@@ -633,13 +633,13 @@ func runSatisfied(f *flight, runKind string) bool {
 // snap.Trigger later (applyHostHold, forcesFetch). So a person's refresh or a Refresh-all run that joined an
 // already-running scheduled job instead changes only what gets reported here, decided fresh from who actually
 // ended up attached to the job by the time it finished: a scheduled poll that a person's own refresh or a
-// "Refresh all" run joined is not silently "scheduled" to the client that asked for it, and would otherwise
-// show no pill and no announcement for new items the person explicitly asked to see.
+// "Refresh all" run joined is not silently "scheduled" to the client that asked for it, which would otherwise
+// not announce new items the person explicitly asked to see.
 func effectiveTrigger(f *flight, trigger string) string {
 	if trigger != fetch.TriggerScheduled {
 		return trigger
 	}
-	// Only a "Refresh all" run: an import run's items never raise the pill, and a retention run is housekeeping.
+	// Only a "Refresh all" run: an import run is not a refresh the person asked for, and a retention run is housekeeping.
 	for _, run := range f.runs {
 		if run.Kind == RunManual {
 			return fetch.TriggerManual
