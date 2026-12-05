@@ -885,6 +885,7 @@ describe("a press on the title while a read is on its way, or fails", () => {
     await user.click(title());
     await screen.findByText("Article number 9");
     expect(liveStore.get().pendingByFeed).toEqual({});
+    await waitFor(() => expect(screen.getByTestId("toast-region")).not.toHaveTextContent(/Couldn't load new articles/));
   });
 
   it("says nothing when a read the reader did not ask for fails", async () => {

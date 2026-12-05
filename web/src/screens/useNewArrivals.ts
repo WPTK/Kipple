@@ -10,7 +10,7 @@ import { offlineStore } from "@/lib/offlineState";
 import { useStore, useStoreSelector } from "@/lib/store";
 import { undoStore } from "@/lib/undo";
 import { useLatestRef } from "@/lib/useLatestRef";
-import { announce, toast } from "@/shell/toasts";
+import { announce, settleToasts, toast } from "@/shell/toasts";
 import { sortsAbove, type ListSource, type ListStart, type News } from "./listSource";
 
 // What happens when articles arrive for the open list (#966), and the one way its start is read again (#965). A reader
@@ -203,7 +203,8 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         if ((ref.current.arrived === arrived && !refreshed) || attempt >= LOAD_TRIES || run.why === "look") break;
       }
       if (!alive.current) return false;
-      // A read that came back ends any wait set before it: the next look is timed afresh.
+      // A read that came back ends any wait set before it: the next look is timed afresh. A failure it said is over.
+      settleToasts("arrivals");
       failures.current = 0;
       retryAt.current = -Infinity;
       endWait();
