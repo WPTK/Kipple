@@ -6,6 +6,7 @@ import type { Feed, Folder } from "@/api/types";
 import { Button } from "@/ui/button";
 import { Checkbox, Field, Modal, Notice, RadioRow, inputCls } from "@/ui/kit";
 import { FolderSelect } from "@/ui/FolderSelect";
+import { feedName } from "@/lib/feedStatus";
 import { folderPath, folderTree } from "@/lib/folderTree";
 import { announce, toast } from "@/shell/toasts";
 
@@ -85,6 +86,8 @@ export function MoveDialog({
   const [dest, setDest] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // One feed (the feed menu's Move to folder) is named; several are counted.
+  const what = feeds.length === 1 ? feedName(feeds[0]!) : `${feeds.length} feeds`;
   const run = async () => {
     const target = folders.find((f) => f.id === dest);
     if (!target) return;
@@ -96,7 +99,7 @@ export function MoveDialog({
       const keep = allFeeds.filter((f) => f.folder_id === dest && !f.is_archive && !moved.has(f.id)).map((f) => f.id);
       await reorderApi({ feeds: [{ folder_id: dest, ids: [...keep, ...allFeeds.filter((f) => moved.has(f.id)).map((f) => f.id)] }] });
       invalidateFeeds(qc);
-      toast(`Moved ${feeds.length} feed${feeds.length === 1 ? "" : "s"} to ${folderPath(folderTree(folders), target.id)}`);
+      toast(`Moved ${what} to ${folderPath(folderTree(folders), target.id)}`);
       onDone(target.id);
       onClose();
     } catch (e) {
@@ -108,7 +111,7 @@ export function MoveDialog({
     <Modal
       open
       onOpenChange={(o) => !o && !busy && onClose()}
-      title={`Move ${feeds.length} feed${feeds.length === 1 ? "" : "s"}`}
+      title={`Move ${what}`}
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>

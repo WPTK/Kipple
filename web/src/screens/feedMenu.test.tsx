@@ -142,10 +142,11 @@ describe("the feed menu on the Feeds screen", () => {
 
     const before = await menuButton("Echo");
     await pick("Echo", "Move to folder");
-    const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
+    const move = await screen.findByRole("dialog", { name: "Move Echo" });
     await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "1");
     await user.click(within(move).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(sent(http, "/api/reorder")).toEqual([{ feeds: [{ folder_id: "1", ids: ["1", "4", "3"] }] }]));
+    expect(await within(screen.getByTestId("toast-region")).findByText("Moved Echo to News")).toBeInTheDocument();
     // The row is drawn anew in the other folder, and the focus follows it there: the dialog's own return cannot.
     await waitFor(() => expect(before.isConnected).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Echo" })));
@@ -174,7 +175,7 @@ describe("the feed menu on the Feeds screen", () => {
     const user = userEvent.setup();
     await user.click(await menuButton("Echo"));
     await user.click(await screen.findByRole("menuitem", { name: "Move to folder" }));
-    const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
+    const move = await screen.findByRole("dialog", { name: "Move Echo" });
     await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "2");
     await user.click(within(move).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "More actions for Echo" })).toBeNull());
@@ -278,7 +279,7 @@ describe("the feed menu on a feed's own list", () => {
     await screen.findByRole("heading", { level: 1, name: "Alpha" });
     let user = await openActions();
     await user.click(screen.getByRole("menuitem", { name: "Move to folder" }));
-    const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
+    const move = await screen.findByRole("dialog", { name: "Move Alpha" });
     await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "2");
     await user.click(within(move).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(sent(http, "/api/reorder")).toEqual([{ feeds: [{ folder_id: "2", ids: ["2", "1"] }] }]));
