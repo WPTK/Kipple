@@ -1328,9 +1328,14 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     readerCard: () => {
       const el = parentRef.current;
       if (!el) return undefined;
-      if (Page) return newestInView(el, src.cards);
+      if (Page) {
+        // The stories the last look at the page found in view; measured here only before there is one.
+        const seen = pageLook.current?.inView;
+        return seen ? (src.cards.find((c) => seen.has(c.id)) ?? src.cards[0]) : newestInView(el, src.cards);
+      }
       const from = el.scrollTop < 8 ? 0 : (virtualizer.getVirtualItemForOffset(el.scrollTop + 1)?.index ?? 0);
-      for (const r of rows.slice(from)) {
+      for (let i = from; i < rows.length; i++) {
+        const r = rows[i]!;
         if (r.kind === "item") return r.item;
         if (r.kind === "group") return r.items[0];
       }

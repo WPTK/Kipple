@@ -589,7 +589,7 @@ describe("arrivals in a page layout (the Gazette)", () => {
       if (!id) return real.call(this);
       return box(id === "1001" || id === "1002" ? -500 : 10);
     });
-    place(DOWN);
+    readerScrollsTo(DOWN);
     items = [...items.slice(0, 3), arrival(9, 3.5), ...items.slice(3)];
     fetchDone(["1009"]);
     await settle(900);
