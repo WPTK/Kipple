@@ -381,7 +381,8 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
   folder, OPML and move buttons are in that menu. The top of the screen lists only the Feed index and Feed health (the
   whole-library lists are the Articles tab's pills, so the Feeds screen does not repeat them; Settings > Sync & Feeds also
   links to Feed health), and the star stays on every row (the Feeds screen is where favorites are made). Since 1.8.1
-  every feed row also has a visible menu button; see Phone fixes (1.8.1, #965 to #971).
+  every feed row on the Feeds screen also has a visible menu button (the sidebar tree does not); see Phone fixes
+  (1.8.1, #965 to #971).
 - **Show only unread feeds** is a view of this screen for this visit, not a device setting. Edit and Select always show
   every feed, because a reorder is saved against the whole tree.
 - **Mark all as read** is in each folder's menu (the folder and its subfolders), shown only when the folder has unread
@@ -393,7 +394,7 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
 - **Find a feed** is offered when there are more than 12 feeds (`FIND_MIN_FEEDS`). Below that the whole list fits a screen and a field is one more thing to skip. On the Feeds screen it is a field at the top; in the sidebar it is a button beside the Feeds label that opens the field, and Escape on an empty field closes it and returns to the button. It keeps feeds whose title or short address holds the text, and every feed under a folder whose name holds it; folders with no match go, the ones with a match stay. It works over what is loaded (no request per keystroke). While there is text, collapsed folders draw open so a match is never hidden, and what is saved is not changed. The count is announced politely in Feed health's words ("Showing 3 of 137 feeds"). Escape clears the text.
 - **Collapse all folders** and **Expand all folders** sit in the Feeds screen's Feed actions menu and as one button beside the sidebar's Feeds label. They write the same per-device list as a single folder's chevron. Neither is offered with one folder or fewer, and the Feeds screen's item is left out while a find is active.
 - **Badge numbers.** A folder or feed badge shows the number, and `1.2k`, `13k`, `1.2m` above 999 (the sidebar's Muted count keeps its 99+), instead of stopping at 99+. The accessible name is always the exact figure ("1,234 unread"). The tab bar keeps its 99+ cap, where the room is a few characters. The header's count is unchanged. Dot only and Off are unchanged and no stored choice is migrated. Rejected: a higher cap (999+), which loses the size of a backlog exactly where it is large.
-- **Feed index.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Amended in 1.8.1: every block has the feed menu, and the item reads "Mark all N as read" (Phone fixes (1.8.1, #965 to #971)). Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
+- **Feed index.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Amended in 1.8.1: every block has the feed menu, and the item reads "Mark all as read" (Phone fixes (1.8.1, #965 to #971)). Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
 
 ## Item actions (design review 1.5, issue #613)
 
@@ -403,7 +404,8 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
   Share. Share appears only where the browser can share; Copy link always does. The menu's Star fills while the article is starred.
 - The open article's More menu: Mark as read, Mute similar, Edit feed, Open original.
 - Amended in 1.8.1: these items are unchanged, but the menu is no longer the only way to the original. The article's
-  title and a line under the byline are real links (Phone fixes (1.8.1, #965 to #971)).
+  title links to it, and Open original repeats after the text; a line under the byline opens the site's home page
+  (Phone fixes (1.8.1, #965 to #971)).
 - Icons come in two sizes through the `Icon` wrapper (16 and 20 px). The star marks starred articles and favorite
   feeds and folders; a pin or heart for favorites is declined (#629).
 
@@ -630,7 +632,7 @@ Newest rule wins over the earlier sections it names.
 ### A new version is taken without a notice (#967)
 - **No "newer version" notice.** A web build that differs from the server's is loaded by the page reloading itself, at
   launch or on return after 5 minutes away, once per server build.
-- **Never where something would be lost:** an open article, typing, a dialog or menu, an unsent change, or no connection.
+- **Never where something would be lost:** an open article, typing, a dialog or menu, a message still offering Undo, an unsent change, no connection or an expired sign-in.
 - **The one notice left** says the page is too old for the server.
 - **Settings > About** shows both builds, Reload when they differ, the service worker's state and "Same-build
   reinstalls since this page loaded". A change of service worker says nothing on its own.
@@ -647,13 +649,17 @@ Newest rule wins over the earlier sections it names.
 - The design is in design.md, section 7.5.
 
 ### Feed menu and article links (#968, #969)
-- **Actions on a feed are two taps away.** Wherever a feed has a row or its own list, one visible menu button offers the
-  same menu: Edit feed, Refresh now, Mark all N as read (while something is unread), Open website (when the feed has a
-  site address), Move to folder, a separator, then Delete feed.
+- **Every action on an object is at most two taps from wherever the object is shown,** through one visible menu button
+  with the same menu (#969 states this for every object). 1.8.1 applies it to feeds: the Feeds screen rows, the Feed
+  index blocks and a single feed's list. The feed menu: Edit feed, Refresh now, Mark all as read (while something is
+  unread), Open website (when the feed has a site address and the device is online), Move to folder, a separator, then
+  Delete feed. Feed health keeps its own menu; whether it takes the shared one is not ruled on yet.
 - **The destructive item is last,** in the danger style, and its confirmation names the outcome. A long press or a right
   click is a shortcut to the menu, never the only way to it.
-- **The sidebar tree gets no button.** Its items stay the only Tab stops.
-- **"Mark feed as read" is now "Mark all N as read"** in the feed menu, still asked first, with an Undo.
+- **The sidebar tree gets no button.** Its items stay the only Tab stops (the tree's tab-stop rule above).
+  A right click there is not built yet.
+- **"Mark feed as read" is now "Mark all as read"** in the feed menu, still asked first (the question names no count),
+  with an Undo.
 - **An article's title links to the original page,** marked with a small arrow, and its name says it opens the original.
   A line under the byline names the site and opens its home page. "Open original" repeats after the text.
 - **All of these are real links,** so the browser's link menu works. They follow "Open links in" and are not offered offline.
@@ -663,7 +669,8 @@ Newest rule wins over the earlier sections it names.
 - **A ring, selected or focused, takes the shape of its control,** and neither replaces the other. No parent clips a
   control into another shape: a container leaves room and its children are concentric with it.
 - **The focus ring is the keyboard's.** A tap or a click on a button, choice, switch or stepper leaves none. A field that
-  is typed into keeps it.
+  is typed into keeps it. A pen counts as a finger: after a pen or finger tap in a field, a hardware keyboard's Enter
+  puts no ring where focus goes back until the next Tab, arrow key or Escape.
 - **The app tracks whether a key or a press came last** (`lib/lastInput.ts`) instead of trusting the browser. Script that
   puts focus back uses `focusFromScript`.
 - **Not keyboard use:** typing on a phone's own keyboard, and a modifier held alone. A radio rings on `:focus`. Every ring

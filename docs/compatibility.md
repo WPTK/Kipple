@@ -199,9 +199,11 @@ might not expect:
   new subscription is removed instead of becoming a duplicate (the next `subscription/list` does not list it).
 - **Unsubscribing** a feed that has starred items keeps those items in a hidden archive feed; its items still appear
   in the reading list and starred streams with an `origin.streamId` that is not in `subscription/list`.
-- **New items of a feed with full-text extraction on** are held back from every listing for up to 60 seconds after
-  they arrive (30 seconds by default), until the extracted text is ready, so a client never stores the short feed
-  version.
+- **New items of a feed set to Web page** (or of any feed not set to Feed text, while full text for all feeds is on) are
+  held back from every listing for up to 60 seconds after they arrive (30 seconds by default), until the extracted text
+  is ready, so a client never stores the short feed version. A feed left on Automatic is not held and fetches no page
+  ahead of time: a client gets the feed's own text, and the web page of a cut-short entry only if the page was fetched
+  before the client read the entry.
 
 ### Running the conformance suite
 

@@ -490,6 +490,10 @@ repository is the ready file). `latest` is the newest stable release; `X.Y` and 
 `docker compose pull kipple && docker compose up -d kipple` (name the service). To go back across a migration, start the
 previous tag's image only after restoring the pre-migration snapshot (see below).
 
+The first start of 1.8.1 recounts the words of stored articles in the background (Chinese and Japanese text is counted
+per character), and the app is usable meanwhile. After going back to the earlier version, leave it running until its own
+content pass has finished before updating again.
+
 To check the build provenance and read the software bill of materials (needs the GitHub CLI and Docker):
 
     gh attestation verify oci://ghcr.io/wptk/kipple:<version> --repo WPTK/Kipple
@@ -558,8 +562,8 @@ service worker (`/sw.js`) needs HTTPS or `127.0.0.1`. If the site sits behind an
 worker script are fetched with the session cookie, so a signed-in browser is fine; a proxy that answers those two
 files with a login page would stop installation and offline support, not reading. Offline, the app opens from its
 cache, shows what it kept (the first page of Unread, and anything you opened) and queues stars and read marks until
-the connection returns. Signing out clears all of it. A new build is picked up the next time the app is opened or
-comes to the front, and the page reloads itself when it is safe to (see About, debug info and versions).
+the connection returns. Signing out clears all of it. A new build is picked up the next time the app is opened, or shown again after five minutes away, and the page reloads
+itself when it is safe to (see About, debug info and versions).
 
 ## Reset the web password
 

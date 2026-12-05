@@ -1,1 +1,1 @@
-Feeds: one feed menu (Edit feed, Refresh now, Mark all as read, Open website, Move to folder, Delete feed) is on every feed row, on each block of the feed index and in the list of a single feed. A long press on a feed row opens it. (#969)
+Feeds: one feed menu (Edit feed, Refresh now, Mark all as read, Open website, Move to folder, Delete feed) is on every feed row of the Feeds screen, on each block of the feed index and in the list of a single feed. A long press on a feed row opens it. (#969)
