@@ -6,9 +6,11 @@
 // at the top, and the place is forgotten. So does a place the reader left AWAY_MS or more before the page loaded
 // (#965), unless the page loaded on an article covering that list: going back from an article keeps the place,
 // however long it was open. The place of the list on screen, or covered by an article, is stamped when the reader
-// leaves it: for another screen, or by hiding or leaving the page. A browser that throws a hidden tab away has hidden
+// leaves it: for another screen, or by hiding or leaving the page. Only a list this page load has had on screen, or
+// the one it loaded on an article over, is stamped. A browser that throws a hidden tab away has hidden
 // it first. A return from AWAY_MS or more away counts as a new page load for every list but two: the one on screen,
-// which goes to its newest article itself, and the one an open article covers (a search too), which keeps its place
+// which goes to its newest article itself (drawn again later, it keeps where the reader then is), and the one an
+// open article covers (a search too), which keeps its place
 // until the reader is back on it. Lists left before the return open at their top (awayReturnAt).
 // shortcut: one place per list per device, so two tabs on the same list overwrite each other's place and stamp;
 // upgrade if use in several tabs at once is reported.
@@ -33,10 +35,16 @@ let loadPath = location.pathname;
 /** The list an article covered as this page loaded, until that list is shown or a long absence counts as a new load
  * (undefined: the load has named no list yet). */
 let coveredAtLoad: string | null | undefined;
+/** The lists this page load has had on screen, and the one it loaded on an article over: only their places are
+ * stamped, so a list seen only under an article opened from another screen keeps the age of its place. */
+const shown = new Set<string>();
 /** When the page was hidden, while it is. */
 let hiddenAt: number | null = null;
 /** When the reader last came back from AWAY_MS or more away with no list on screen or covered (0: not in this page). */
 let awayReturn = 0;
+/** The list on screen at that return, which went to its newest article then: drawn again (a turn, a new width), it
+ * keeps where the reader has been since. */
+let shownAtReturn: string | null = null;
 
 /** Tests: a new page load. */
 export function newPageLoad(): void {
@@ -45,8 +53,10 @@ export function newPageLoad(): void {
   covering = null;
   loadPath = location.pathname;
   coveredAtLoad = undefined;
+  shown.clear();
   hiddenAt = null;
   awayReturn = 0;
+  shownAtReturn = null;
 }
 
 /** Say whose place is stamped when the reader leaves the page. The list shown before is left now. `cover`: the list
@@ -54,6 +64,7 @@ export function newPageLoad(): void {
 export function showingPlaceList(key: string | null, cover: string | null = null): void {
   if (coveredAtLoad === undefined) coveredAtLoad = cover !== null && location.pathname === loadPath ? key : null;
   else if (cover === null && key === coveredAtLoad) coveredAtLoad = null;
+  if (key !== null && (cover === null || key === coveredAtLoad)) shown.add(key);
   if (key !== showing) stampLeft();
   showing = key;
   covering = cover;
@@ -65,6 +76,9 @@ export const awayReturnAt = (): number => awayReturn;
 
 /** The list an open article covers now, which keeps its place however long the reader was away. */
 export const coveredList = (): string | null => covering;
+
+/** The list that was on screen at the last return from AWAY_MS or more away (shownAtReturn). */
+export const returnedToList = (): string | null => shownAtReturn;
 
 function read(): Places {
   try {
@@ -84,7 +98,7 @@ function write(p: Places): void {
 }
 
 function stampLeft(): void {
-  if (showing === null) return;
+  if (showing === null || !shown.has(showing)) return;
   const p = read();
   const place = p[showing];
   if (!place) return;
@@ -104,6 +118,7 @@ document.addEventListener("visibilitychange", () => {
   // A clock set back meanwhile leaves the time away unknown: it counts as long.
   if (hiddenAt !== null && (now - hiddenAt >= AWAY_MS || now < hiddenAt)) {
     loadedAt = awayReturn = now;
+    shownAtReturn = showing;
     if (coveredAtLoad !== covering) coveredAtLoad = null;
   }
   hiddenAt = null;
