@@ -827,17 +827,23 @@ func TestPoolJobRunsItselfWhenTheReaderRunItJoinedStoresNothing(t *testing.T) {
 
 	// A reader's run for the item waits for the slot and gives up; the pool job joins it meanwhile.
 	reader := make(chan ftrun.Outcome, 1)
+	readerItem := load(item)
 	go func() {
-		out, _ := r.s.runner.Run(context.Background(), ftrun.Request{Item: load(item), Now: 1, Timeout: 300 * time.Millisecond})
+		out, _ := r.s.runner.Run(context.Background(), ftrun.Request{Item: readerItem, Now: 1, Timeout: 300 * time.Millisecond})
 		reader <- out
 	}()
-	time.Sleep(50 * time.Millisecond) // the reader's run is registered
+	waitFor(t, "the reader's run to register", func() bool { return r.s.runner.InFlight(item) })
 	pool := make(chan struct{})
 	go func() {
 		defer close(pool)
 		r.s.runFulltext(context.Background(), ftJob{itemID: item, feedID: id, url: "https://art.test/a/2", host: ftrun.HostKey("https://art.test/a/2")})
 	}()
-	out := <-reader
+	var out ftrun.Outcome
+	select {
+	case out = <-reader:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the reader's run did not return")
+	}
 	require.False(t, out.Written, "the reader's run stored nothing")
 	close(gate)
 	<-held
