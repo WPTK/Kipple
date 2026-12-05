@@ -47,13 +47,15 @@ export function ListenBar({
     announce("Reading stopped: the article text changed");
   }, [body, n]);
 
-  // When reading stops (Stop, the end, the text replaced), the controls that had focus are gone: focus goes to Listen.
+  // The first control is one button throughout (Listen, Pause, Resume), so focus on it stays when reading starts and
+  // ends. When reading stops (Stop, the end, the text replaced), the other controls are gone: one that had focus hands
+  // it to the first control, without scrolling the page to the bar.
   const groupRef = useRef<HTMLDivElement>(null);
   const focusInside = useRef(false);
   useEffect(() => {
     if (st.status !== "idle" || !focusInside.current) return;
     const at = document.activeElement;
-    if (!at || at === document.body || !at.isConnected) groupRef.current?.querySelector("button")?.focus(); // Listen, the first control when idle
+    if (!at || at === document.body || !at.isConnected) groupRef.current?.querySelector("button")?.focus({ preventScroll: true });
   }, [st.status]);
 
   // Turning "Listen to articles" off mid-playback hides the bar: the speech must stop with it.
@@ -85,24 +87,12 @@ export function ListenBar({
       }}
       className="kp-ui mx-auto mb-4 flex max-w-[min(var(--kp-col),100%)] flex-col gap-2 rounded-xl border border-line bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-1">
-        {idle ? (
-          <Button onClick={play}>
-            <Headphones aria-hidden="true" />
-            Listen
-          </Button>
-        ) : (
+        <Button onClick={idle ? play : st.status === "playing" ? () => n.pause() : () => n.resume()}>
+          {idle ? <Headphones aria-hidden="true" /> : st.status === "playing" ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+          {idle ? "Listen" : st.status === "playing" ? "Pause" : "Resume"}
+        </Button>
+        {idle ? null : (
           <>
-            {st.status === "playing" ? (
-              <Button onClick={() => n.pause()}>
-                <Pause aria-hidden="true" />
-                Pause
-              </Button>
-            ) : (
-              <Button onClick={() => n.resume()}>
-                <Play aria-hidden="true" />
-                Resume
-              </Button>
-            )}
             <Button variant="ghost" size="icon" aria-label="Previous paragraph" disabled={st.index === 0} onClick={() => n.skip(-1)}>
               <SkipBack aria-hidden="true" />
             </Button>
