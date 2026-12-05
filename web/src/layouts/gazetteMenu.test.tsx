@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { closeRowMenu } from "@/gestures/rowMenu";
+import { closeRowMenu, openRowMenu } from "@/gestures/rowMenu";
 import { LONG_PRESS_MS } from "@/gestures/tracking";
+import { trackLastInput } from "@/lib/lastInput";
 import { card } from "@/test/mockApi";
 import { Gazette } from "./gazette";
 import { planGazette } from "./gazettePlan";
@@ -64,13 +65,45 @@ describe("a Gazette story's menu", () => {
   it("opened with the context-menu key on a focused story, gives focus back to its More button on Escape", async () => {
     vi.useRealTimers();
     draw();
+    const stop = trackLastInput();
     const link = within(story(2)).getByRole("link");
     link.focus();
+    fireEvent.keyDown(link, { key: "ContextMenu" });
     fireEvent.contextMenu(link);
     await screen.findByRole("menu");
+    stop();
     await userEvent.setup().keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
     await vi.waitFor(() => expect(document.activeElement).toBe(within(story(2)).getByRole("button", { name: `More actions: ${cards[1]!.title}` })));
+  });
+
+  it("opened by a long press while another story has focus, leaves focus off its own More button on close", async () => {
+    vi.useRealTimers();
+    draw();
+    within(story(1)).getByRole("link").focus();
+    const link = within(story(3)).getByRole("link");
+    fireEvent(link, new PointerEvent("pointerdown", touch("pointerdown")));
+    act(() => openRowMenu(cards[2]!.id)); // what the long press calls when it fires
+    await userEvent.setup().click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Star" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.activeElement).not.toBe(within(story(3)).getByRole("button", { name: `More actions: ${cards[2]!.title}` }));
+  });
+
+  it("opened with a mouse's context menu while another story has focus, leaves focus off its own More button on close", async () => {
+    vi.useRealTimers();
+    const stop = trackLastInput();
+    draw();
+    within(story(1)).getByRole("link").focus();
+    const link = within(story(3)).getByRole("link");
+    fireEvent.pointerDown(link, { pointerType: "mouse", button: 2 });
+    fireEvent.contextMenu(link, { button: 2 });
+    await screen.findByRole("menu");
+    await userEvent.setup().keyboard("{Escape}");
+    stop();
+    expect(screen.queryByRole("menu")).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.activeElement).not.toBe(within(story(3)).getByRole("button", { name: `More actions: ${cards[2]!.title}` }));
   });
 
   it("opens from a long press on touch, and the release does not open the story", async () => {

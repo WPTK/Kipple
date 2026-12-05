@@ -19,6 +19,9 @@ const MOVES_ON = /^(Tab|Escape|Arrow)/;
 let last: "key" | "pointer" | null = null;
 let takes: boolean | undefined;
 
+/** What the last input was: a key, a pointer, or nothing yet (or nothing that counts since the window lost focus). */
+export const lastInputWas = () => last;
+
 /** Starts watching input, once, before the app draws (main.tsx). Returns a function that stops and forgets. */
 export function trackLastInput(): () => void {
   const root = document.documentElement;

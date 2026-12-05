@@ -6,7 +6,7 @@ import { invalidateFeeds, refreshFeed } from "@/api/admin";
 import { failed } from "@/api/client";
 import { keys, useBootstrap } from "@/api/queries";
 import type { Feed } from "@/api/types";
-import { closeRowMenu, rowMenuStore } from "@/gestures/rowMenu";
+import { closeRowMenu, openRowMenu, rowMenuFromFocus, rowMenuStore } from "@/gestures/rowMenu";
 import { useLongPressMenu } from "@/gestures/useLongPressMenu";
 import { cn } from "@/lib/cn";
 import { useDevicePrefs } from "@/lib/devicePrefs";
@@ -195,7 +195,7 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) setHadFocus(!!document.activeElement && document.activeElement !== document.body);
+    if (open) setHadFocus(rowMenuFromFocus() && !!document.activeElement && document.activeElement !== document.body);
   }
   // A row that leaves with its menu open does not leave it open for the row that comes back.
   useEffect(
@@ -209,7 +209,7 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
       open={open}
       onOpenChange={(o) => {
         if (!o) return closeRowMenu();
-        rowMenuStore.set(key);
+        openRowMenu(key, true);
       }}
     >
       <DropdownMenu.Trigger asChild>
