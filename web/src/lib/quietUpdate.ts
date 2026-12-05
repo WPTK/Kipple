@@ -7,16 +7,25 @@ import { offlineStore } from "./offlineState";
 // shortcut: copy of AWAY_MS in lib/away.ts, replaced by the import when the 1.8.1 branches are joined
 const AWAY_MS = 5 * 60_000;
 
-/** The server build this device last reloaded for, so a reload that lands on the same old page is not repeated. */
+/**
+ * The server builds this device has reloaded for, newest last, so that no reload is repeated: not onto the same old
+ * page, and not between two servers that take turns.
+ */
 export const RELOADED_FOR = "kipple-reloaded-for";
+const REMEMBERED = 8;
 
 /** Input types that take no typing. */
 const NOT_TEXT = new Set(["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]);
 
-function typing(): boolean {
-  const a = document.activeElement;
-  if (a instanceof HTMLInputElement) return !NOT_TEXT.has(a.type);
-  return a instanceof HTMLTextAreaElement || !!a?.closest('[contenteditable]:not([contenteditable="false"])');
+function takesText(el: Element): boolean {
+  if (el instanceof HTMLInputElement) return !NOT_TEXT.has(el.type);
+  return el instanceof HTMLTextAreaElement || !!el.closest('[contenteditable]:not([contenteditable="false"])');
+}
+
+/** Whether a field on the page still holds what was typed in it: that may be a draft nobody saved. */
+function holdsText(el: Element): boolean {
+  if (!el.isConnected) return false;
+  return !!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.textContent);
 }
 
 /** Whether the page can be thrown away now: nothing on it would be lost, and a reload would reach the server. */
@@ -31,7 +40,7 @@ function canStartOver(qc: QueryClient): boolean {
     s.pending === 0 &&
     qc.isMutating() === 0 &&
     !window.location.pathname.startsWith("/i/") &&
-    !typing() &&
+    !(document.activeElement && takesText(document.activeElement)) &&
     !document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]')
   );
 }
@@ -39,8 +48,9 @@ function canStartOver(qc: QueryClient): boolean {
 /** Remember the build about to be reloaded for. False when it was already tried, or nothing can remember it. */
 function claim(build: string): boolean {
   try {
-    if (localStorage.getItem(RELOADED_FOR) === build) return false;
-    localStorage.setItem(RELOADED_FOR, build);
+    const tried = localStorage.getItem(RELOADED_FOR)?.split(" ") ?? [];
+    if (tried.includes(build)) return false;
+    localStorage.setItem(RELOADED_FOR, [...tried, build].slice(-REMEMBERED).join(" "));
     return true;
   } catch {
     return false;
@@ -50,7 +60,7 @@ function claim(build: string): boolean {
 export interface QuietUpdateOptions {
   /** Whether changes made on this device still wait to be sent (lib/offline.ts owns the queue). */
   unsent: () => Promise<boolean>;
-  reload?: () => void | Promise<void>;
+  reload?: () => void;
   now?: () => number;
 }
 
@@ -58,10 +68,11 @@ export interface QuietUpdateOptions {
  * A newer version is taken without saying anything: the page reloads itself into it, at a moment it would start fresh
  * anyway. There are two such moments, and each is decided by the first live bootstrap that follows it: the launch, and
  * coming back after being hidden for AWAY_MS (the server is asked again then). Either ends at the first touch, click,
- * key or wheel. Nothing is reloaded under an open article, a text field, a dialog or menu, a change that still waits, a
- * lost connection or an expired sign-in; and at most once for each server build. Returns a cleanup.
+ * key or wheel. Nothing is reloaded under an open article, a text field that has focus or still holds what was typed in
+ * it, a dialog or menu, a change that still waits, a lost connection or an expired sign-in; and at most once for each
+ * server build. Returns a cleanup.
  */
-export function startQuietUpdates(qc: QueryClient, { unsent, reload = () => reloadForUpdate(), now = Date.now }: QuietUpdateOptions): () => void {
+export function startQuietUpdates(qc: QueryClient, { unsent, reload = () => window.location.reload(), now = Date.now }: QuietUpdateOptions): () => void {
   /** A fresh start that no server answer has decided yet. */
   let open = true;
   let touches = 0;
@@ -74,11 +85,21 @@ export function startQuietUpdates(qc: QueryClient, { unsent, reload = () => relo
   const TOUCHES = ["pointerdown", "touchstart", "keydown", "wheel"] as const;
   for (const t of TOUCHES) window.addEventListener(t, touch, { capture: true, passive: true });
 
+  /** Text fields the reader has typed in. */
+  const typed = new Set<Element>();
+  const noteTyped = (e: Event) => {
+    if (!(e.target instanceof Element) || !takesText(e.target) || typed.has(e.target)) return;
+    for (const el of typed) if (!el.isConnected) typed.delete(el);
+    typed.add(e.target);
+  };
+  window.addEventListener("input", noteTyped, { capture: true, passive: true });
+
   const take = async (build: string, seen: number) => {
-    const waiting = await unsent().catch(() => true);
-    // The reader may have started on the page while the queue was read.
-    if (waiting || seen !== touches || !canStartOver(qc) || !claim(build)) return;
-    await reload();
+    if (await unsent().catch(() => true)) return;
+    await reloadForUpdate(() => {
+      // Asked at the very end: reading the queue and asking the browser both take a moment the reader may use.
+      if (seen === touches && ![...typed].some(holdsText) && canStartOver(qc) && claim(build)) reload();
+    });
   };
   const unsubscribe = serverBuildStore.subscribe(() => {
     if (!open) return;
@@ -103,6 +124,7 @@ export function startQuietUpdates(qc: QueryClient, { unsent, reload = () => relo
 
   return () => {
     for (const t of TOUCHES) window.removeEventListener(t, touch, { capture: true });
+    window.removeEventListener("input", noteTyped, { capture: true });
     document.removeEventListener("visibilitychange", onVisibility);
     unsubscribe();
   };

@@ -631,8 +631,10 @@ export function initOffline(qc: QueryClient): () => void {
   });
   cleanups.push(unsubNet);
 
-  // A worker that fails to install, or an update check the sign-in proxy answers, is the same as no network: nothing
-  // is said, and the worker in control stays.
+  // The page never calls registration.update(): a navigation checks for a new script by itself. On Apple devices a
+  // check the page asks for can see an older certificate (kept with the HTTP cache) than the navigation's check does,
+  // and the two then replace the same worker in turn. A worker that fails to install, or an update check the sign-in
+  // proxy answers, is the same as no network: nothing is said, and the worker in control stays.
   if (import.meta.env.PROD && "serviceWorker" in navigator) {
     cleanups.push(watchController(navigator.serviceWorker));
     void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});

@@ -70,7 +70,7 @@ describe("the service worker's state", () => {
     const controller = { postMessage: (_m: unknown, ports: MessagePort[]) => ports[0]!.postMessage("fff0000000") };
     const c = await readClientFacts(bundle, 3, container(controller, async () => ({ installing: {}, waiting: null })));
     expect(c.worker).toEqual({ build: "fff0000000", installing: true, waiting: false });
-    expect(workerText(c)).toBe("In control: build fff0000000. Installing: yes. Waiting: no. Changes since this page loaded: 3.");
+    expect(workerText(c)).toBe("In control: build fff0000000. Installing: yes. Waiting: no. Worker changes since this page loaded: 3.");
   });
 
   it("says when the worker does not answer (an older one), when none is in control, and when there is none to ask", async () => {
@@ -79,7 +79,7 @@ describe("the service worker's state", () => {
     expect(workerText(await readClientFacts(bundle, 0, container(null)))).toMatch(/^In control: none\./);
     expect(workerText(await readClientFacts(bundle, 0, undefined))).toBe("not available in this browser");
     const broken = await readClientFacts(bundle, 0, container(null, () => Promise.reject(new Error("no"))));
-    expect(broken.worker).toBeNull();
+    expect(workerText(broken)).toBe("could not be read");
   });
 });
 
@@ -101,7 +101,7 @@ describe("debug text", () => {
       "Public URL set: yes",
       "Web build on the server: abc123def4",
       "Web build in this page: v0.5.0-beta.1 (abc123def4)",
-      "Service worker: In control: build abc123def4. Installing: no. Waiting: no. Changes since this page loaded: 0.",
+      "Service worker: In control: build abc123def4. Installing: no. Waiting: no. Worker changes since this page loaded: 0.",
       "Opened as: installed app",
       "Browser: TestBrowser/1.0",
       "Started (UTC): 2026-10-01T13:00:00Z",

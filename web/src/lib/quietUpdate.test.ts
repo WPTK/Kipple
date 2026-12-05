@@ -53,8 +53,18 @@ afterEach(() => {
   stops.splice(0).forEach((s) => s());
   BUNDLE.build = realBuild;
   document.body.innerHTML = "";
+  Reflect.deleteProperty(navigator, "serviceWorker");
   vi.restoreAllMocks();
 });
+
+/** A field the reader typed in and then left. */
+function typedIn(html: string, text: string): HTMLInputElement {
+  document.body.innerHTML = html;
+  const field = document.body.firstElementChild as HTMLInputElement;
+  field.value = text;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  return field;
+}
 
 describe("at launch", () => {
   it("reloads when the first server answer names another build and the page is untouched", async () => {
@@ -85,6 +95,19 @@ describe("at launch", () => {
     read(false);
     await new Promise((r) => setTimeout(r, 0));
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("gives up when the reader starts while the browser is asked about the worker", async () => {
+    let found!: () => void;
+    const getRegistration = () => new Promise<undefined>((r) => (found = () => r(undefined)));
+    Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration }, configurable: true });
+    const { reload } = launch();
+    await answer("server0001");
+    window.dispatchEvent(new Event("pointerdown"));
+    found();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reload).not.toHaveBeenCalled();
+    expect(localStorage.getItem(RELOADED_FOR)).toBeNull();
   });
 });
 
@@ -141,6 +164,8 @@ describe("never", () => {
     ["while a text field has focus", () => focused('<input type="search">')],
     ["while a text area has focus", () => focused("<textarea></textarea>")],
     ["while editable text has focus", () => focused('<div contenteditable="true" tabindex="0">x</div>')],
+    ["over a field that still holds typing nobody saved", () => void typedIn('<input type="text">', "half a name")],
+    ["over a text area that still holds typing nobody saved", () => void typedIn("<textarea></textarea>", "half a note")],
     ["while a dialog is open", () => void (document.body.innerHTML = '<div role="dialog"></div>')],
     ["while a menu is open", () => void (document.body.innerHTML = '<div role="menu"></div>')],
     ["while changes wait to be sent", () => offlineStore.set((s) => ({ ...s, pending: 2 }))],
@@ -168,6 +193,16 @@ describe("never", () => {
     expect(broken.reload).not.toHaveBeenCalled();
   });
 
+  it.each<[string, (field: HTMLInputElement) => void]>([
+    ["emptied again", (field) => void (field.value = "")],
+    ["gone", (field) => field.remove()],
+  ])("but a field that was typed in and is %s holds nothing", async (_name, after) => {
+    const { reload } = launch();
+    after(typedIn('<input type="text">', "half a name"));
+    await answer("server0001");
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it("but a focused button or checkbox is no text field", async () => {
     const { reload } = launch();
     focused('<input type="checkbox">');
@@ -190,6 +225,22 @@ describe("once for each server build", () => {
     away(10 * MINUTE);
     await answer("server0002"); // the next build is a new one
     expect(again.reload).toHaveBeenCalledOnce();
+  });
+
+  it("cannot be kept reloading by two servers that take turns", async () => {
+    const one = launch();
+    await answer("server0001");
+    expect(one.reload).toHaveBeenCalledOnce();
+    one.stop();
+    BUNDLE.build = "server0001"; // the reload brought the second server's page, and the first one answers it
+    const two = launch();
+    await answer("page000000");
+    expect(two.reload).toHaveBeenCalledOnce();
+    two.stop();
+    BUNDLE.build = "page000000";
+    const three = launch();
+    await answer("server0001");
+    expect(three.reload).not.toHaveBeenCalled();
   });
 
   it("does not reload at all where it cannot remember having done so", async () => {

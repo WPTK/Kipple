@@ -1,7 +1,7 @@
 import type { About } from "@/api/about";
 
 /** The service worker as this page sees it. */
-export interface WorkerFacts {
+interface WorkerFacts {
   /** The web build of the worker in control: null when none is, "" when it does not say (an older worker). */
   build: string | null;
   installing: boolean;
@@ -12,8 +12,8 @@ export interface WorkerFacts {
 export interface ClientFacts {
   bundleVersion: string;
   bundleBuild: string;
-  /** Null where there is no service worker to ask (an insecure origin, some private windows). */
-  worker: WorkerFacts | null;
+  /** Null where there is no service worker to ask (an insecure origin, some private windows); "unread" when asking failed. */
+  worker: WorkerFacts | "unread" | null;
   /** How many times the controlling worker changed since this page loaded. */
   controllerChanges: number;
   standalone: boolean;
@@ -51,8 +51,9 @@ const AUTH_LABELS: Record<About["auth_mode"], string> = {
 export function workerText(c: Pick<ClientFacts, "worker" | "controllerChanges">): string {
   const w = c.worker;
   if (!w) return "not available in this browser";
+  if (w === "unread") return "could not be read";
   const control = w.build === null ? "none" : w.build === "" ? "a worker that does not report its build" : `build ${w.build}`;
-  return `In control: ${control}. Installing: ${yes(w.installing)}. Waiting: ${yes(w.waiting)}. Changes since this page loaded: ${c.controllerChanges}.`;
+  return `In control: ${control}. Installing: ${yes(w.installing)}. Waiting: ${yes(w.waiting)}. Worker changes since this page loaded: ${c.controllerChanges}.`;
 }
 
 /** One fact about this Kipple. `technical` rows are for a bug report: the debug text has them, the screen does not. */
@@ -121,14 +122,14 @@ async function askBuild(worker: Pick<ServiceWorker, "postMessage">): Promise<str
 
 type Workers = Pick<ServiceWorkerContainer, "controller" | "getRegistration">;
 
-async function readWorker(sw: Workers | undefined): Promise<WorkerFacts | null> {
+async function readWorker(sw: Workers | undefined): Promise<ClientFacts["worker"]> {
   if (!sw) return null;
   try {
     const reg = await within<ServiceWorkerRegistration | undefined>(sw.getRegistration(), undefined);
     const build = sw.controller ? await askBuild(sw.controller) : null;
     return { build, installing: !!reg?.installing, waiting: !!reg?.waiting };
   } catch {
-    return null;
+    return "unread";
   }
 }
 

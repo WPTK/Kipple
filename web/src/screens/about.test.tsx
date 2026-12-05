@@ -276,9 +276,9 @@ describe("Settings > About, builds and the worker", () => {
     worker("aaaaaaaaaa", { waiting: {}, installing: null });
     routes();
     go("/settings/about");
-    expect(await screen.findByText("In control: build aaaaaaaaaa. Installing: no. Waiting: yes. Changes since this page loaded: 0.")).toBeInTheDocument();
+    expect(await screen.findByText("In control: build aaaaaaaaaa. Installing: no. Waiting: yes. Worker changes since this page loaded: 0.")).toBeInTheDocument();
     act(() => controllerChangesStore.set(2));
-    expect(await screen.findByText(/Changes since this page loaded: 2\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Worker changes since this page loaded: 2\./)).toBeInTheDocument();
   });
 });
 
