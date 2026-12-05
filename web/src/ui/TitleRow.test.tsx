@@ -16,12 +16,17 @@ describe("the title row's status (\"3 new\")", () => {
     // Start edge, not the end of the title's share.
     expect(has(status, "left-0")).toBe(true);
     expect(has(status, "right-0")).toBe(false);
-    // Its 0.75rem line from 4 px (0.5rem of row padding less 0.25rem) to 16 px; the title starts at 16 px or lower, from
-    // the top of its target, so a title of two lines leaves it room too and a title of one stays where it was.
+    // Its 0.75rem line from 4 px (0.5rem of row padding less 0.25rem) to 16 px. The title is centred in its target but
+    // starts at least 0.5rem down it (16 px under the row's top), so a title of two lines grows the row instead of meeting
+    // the status, and a title of one stays where it was.
     expect(has(status, "-top-1")).toBe(true);
     expect(has(status, "leading-3")).toBe(true);
-    expect(has(target, "pt-2")).toBe(true);
-    expect(has(target, "items-start")).toBe(true);
+    expect(has(target, "flex-col")).toBe(true);
+    expect(has(target, "before:flex-1")).toBe(true);
+    expect(has(target, "after:flex-1")).toBe(true);
+    expect(has(target, "before:min-h-2")).toBe(true);
+    // With Large targets the title button keeps its text's height: the target is what is pressed.
+    expect(has(screen.getByRole("button"), "min-h-0!")).toBe(true);
     // The pad that covers what is behind its text is on the far side, so its text lines up with the title's.
     expect(has(status, "pl-1")).toBe(false);
   });
@@ -31,8 +36,7 @@ describe("the title row's status (\"3 new\")", () => {
     const status = screen.getByRole("status");
     const target = status.parentElement!;
     expect(has(status, "top-0")).toBe(true);
-    expect(has(target, "pt-3")).toBe(true);
-    expect(has(target, "items-start")).toBe(true);
+    expect(has(target, "before:min-h-3")).toBe(true);
   });
 
   it("takes the same room with no text as with one", () => {
