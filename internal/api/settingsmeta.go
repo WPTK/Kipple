@@ -457,7 +457,7 @@ var settingDefs = withScopes([]settingDef{
 	{Key: "imgproxy.cache_mb", Label: "Image cache size", Description: "The oldest images go when the cache is full. Zero turns it off.",
 		Group: groupImages, Kind: "int", Min: new(0), Max: new(imgCacheMaxMB), Step: new(64), Unit: "MB", Surface: surfaceSettings, check: checkImgCacheMB},
 
-	{Key: "fetch.fulltext_all", Label: "Fetch the full article for every feed", Description: "Download each new article's page and show its full text, whatever a feed's own setting says. This uses more time and bandwidth on each check.",
+	{Key: "fetch.fulltext_all", Label: "Fetch the full article for every feed", Description: "Download each new article's page and show it, in every feed whose full text is Automatic. A feed set to Web page or Feed text keeps its own choice. This uses more time and bandwidth on each check.",
 		Group: groupLibrary, Kind: "bool", Surface: surfaceSettings, check: boolVal},
 	{Key: "library.favorites", Label: "Sidebar favorites", Description: "The folders and feeds you pinned to the top of the sidebar.",
 		Group: groupLibrary, Kind: "json", Surface: surfaceHidden, check: checkFavorites},

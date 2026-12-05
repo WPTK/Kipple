@@ -9,6 +9,7 @@ import (
 
 	"github.com/WPTK/kipple/internal/ftrun"
 	"github.com/WPTK/kipple/internal/sanitize"
+	"github.com/WPTK/kipple/internal/store"
 )
 
 // extractBudget is the whole synchronous extraction (design §7.1).
@@ -21,17 +22,21 @@ const transientRetryAfter = time.Hour
 type fulltextResponse struct {
 	Mode        *int    `json:"mode"`
 	Effective   int     `json:"effective"`
-	Status      string  `json:"status"` // ok | error | skipped
-	ContentHTML *string `json:"content_html"`
-	WordCount   int64   `json:"word_count"`
+	Status      string  `json:"status"`       // ok | error | skipped
+	ContentHTML *string `json:"content_html"` // the web page's text, only while that is what the article shows
+	WordCount   int64   `json:"word_count"`   // of content_html, 0 without it
 	Error       *string `json:"error"`
+	Showing     string  `json:"showing"`   // feed | web: the text the article shows now
+	FeedMode    string  `json:"feed_mode"` // adapt | web | feed
+	Source      string  `json:"source"`    // article | feed | setting | adapt
 }
 
 // itemFulltext is POST /api/items/{id}/fulltext (design §7.1, §7.5).
 //
 // mode: 1 or 0 sets items.fulltext_mode, null clears it (follow the feed), an
-// omitted field keeps it. When the effective mode is 1 and there is no stored
-// extraction it extracts synchronously; ?refresh=1 forces a new attempt, which
+// omitted field keeps it. feed_mode (adapt, web or feed) sets the choice of the
+// article's feed in the same transaction; omitted keeps it. When the effective
+// mode is 1 and there is no stored extraction it extracts synchronously; ?refresh=1 forces a new attempt, which
 // is also how a failed extraction is retried (a stored failure is reported as
 // is, so opening the article does not refetch a page that already failed).
 // The exception is a transient failure (timeout, connection error, 5xx, 429)
@@ -45,7 +50,8 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Mode json.RawMessage `json:"mode"`
+		Mode     json.RawMessage `json:"mode"`
+		FeedMode *string         `json:"feed_mode"`
 	}
 	if !decodeBody(w, r, &body, true) {
 		return
@@ -64,11 +70,19 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request")
 		return
 	}
+	choice := store.TextChoice{SetMode: setMode, Mode: mode}
+	if body.FeedMode != nil {
+		if !isTextMode(*body.FeedMode) {
+			writeError(w, http.StatusBadRequest, "bad_request")
+			return
+		}
+		choice.Feed = *body.FeedMode
+	}
 	refresh := r.URL.Query().Get("refresh") == "1"
 	ctx := r.Context()
 
-	if setMode {
-		found, err := s.db.SetFulltextMode(ctx, id, mode)
+	if choice.SetMode || choice.Feed != "" {
+		found, feed, err := s.db.SetTextChoice(ctx, id, choice)
 		if err != nil {
 			s.serverError(w, "fulltext mode", err)
 			return
@@ -76,6 +90,9 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 		if !found {
 			writeError(w, http.StatusNotFound, "not_found")
 			return
+		}
+		if feed != 0 {
+			s.publishFeedChanged(feed)
 		}
 	}
 	it, found, err := s.db.GetFulltextItem(ctx, id)
@@ -90,11 +107,10 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 
 	resp := fulltextResponse{Mode: it.Mode, Effective: it.Effective, Status: "skipped"}
 	hasGood := it.HasRow && it.HTML != ""
-	var html string
 	switch {
 	case it.Effective != 1:
 	case hasGood && !refresh:
-		resp.Status, html, resp.WordCount = "ok", it.HTML, it.Words
+		resp.Status = "ok"
 	case it.HasRow && !hasGood && it.Error != "" && !refresh &&
 		!(it.ErrorTransient && s.now().Unix()-it.AttemptedAt > int64(transientRetryAfter/time.Second)):
 		resp.Status, resp.Error = "error", &it.Error
@@ -122,18 +138,23 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if out.Save.Error == "" {
-			resp.Status, html, resp.WordCount = "ok", out.Save.HTML, int64(out.Save.WordCount)
+			resp.Status = "ok"
 		} else {
 			msg := out.Save.Error
-			resp.Status, resp.Error = "error", &msg
-			if hasGood { // a failed refresh keeps the earlier extraction
-				html, resp.WordCount = it.HTML, it.Words
-			}
+			resp.Status, resp.Error = "error", &msg // a failed refresh keeps the earlier extraction
+		}
+		// What is shown follows what is stored now.
+		if cur, found, err := s.db.GetFulltextItem(ctx, id); err != nil {
+			s.serverError(w, "fulltext", err)
+			return
+		} else if found {
+			it = cur
 		}
 	}
-	if html != "" {
-		html = sanitize.ServeHTML(html, s.serveOptions(ctx, it.FeedID))
-		resp.ContentHTML = &html
+	resp.Showing, resp.FeedMode, resp.Source = it.Showing, it.FeedMode, it.Source
+	if it.Showing == store.ShowingWeb && resp.Status != "skipped" {
+		html := sanitize.ServeHTML(it.HTML, s.serveOptions(ctx, it.FeedID))
+		resp.ContentHTML, resp.WordCount = &html, it.Words
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

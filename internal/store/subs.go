@@ -505,6 +505,9 @@ func removeFeed(ctx context.Context, tx *sql.Tx, id int64, archiveStarred bool) 
 	if _, err := tx.ExecContext(ctx, "DELETE FROM feeds WHERE id = ?", id); err != nil {
 		return err
 	}
+	if err := listFeedTextOnly(ctx, tx, id, false); err != nil { // the id can be given to a later feed
+		return err
+	}
 	return dropFavorite(ctx, tx, FavFeed, id)
 }
 

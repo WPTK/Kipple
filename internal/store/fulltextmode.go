@@ -3,48 +3,225 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
 )
 
-// SettingFulltextAll is the global full-text switch ("Fetch the full article
-// for every feed"). Its semantics need no schema: the effective full-text mode
-// of an item is
+// Which text an article is read as: the feed's own, or the web page's (full text). The first of these
+// that says decides (design section 7.5):
 //
-//	COALESCE(items.fulltext_mode, CASE WHEN <fetch.fulltext_all> THEN 1 ELSE feeds.fulltext END)
+//  1. the article's own choice, items.fulltext_mode (1 web page, 0 feed text);
+//  2. the feed's choice, when it has one: always the web page (feeds.fulltext = 1) or always the
+//     feed's text (the feed is listed in SettingFeedTextOnly);
+//  3. the global switch, fetch.fulltext_all: the web page;
+//  4. otherwise the feed adapts: the web page when the entry looks cut short (LooksCutShort).
 //
-// so an item-level 1/0 always wins, and while the switch is on the per-feed flag
-// no longer matters (a feed's own fulltext=0 does not override it). Flipping it
-// rewrites nothing: it changes what new fetches extract and what every read path
-// treats as full text from then on. EVERY place that needs the effective mode
-// goes through EffectiveFulltext (Go) or FulltextModeSQL (SQL); do not spell the
-// COALESCE out by hand.
+// Unless the choice is the article's own, a stored web page with fewer words than the feed's entry is
+// not shown (showsWebSQL): a short or broken extraction never replaces a complete article.
+//
+// Both questions are answered in SQL (WantsWebSQL, showsWebSQL) so lists, reading-time filters, the
+// article and the Reader API streams agree; do not spell the rules out by hand.
+
+// SettingFulltextAll is the global full-text switch ("Fetch the full article for every feed"). Flipping
+// it rewrites nothing: it changes what new fetches extract and what every read path shows from then on.
 const SettingFulltextAll = "fetch.fulltext_all"
 
-// EffectiveFulltext is the effective full-text mode (0 or 1) of one item:
-// itemMode is items.fulltext_mode (nil = follow), feed is feeds.fulltext, all is
-// fetch.fulltext_all.
-func EffectiveFulltext(itemMode *int, feed, all bool) int {
+// SettingFeedTextOnly is library.feed_text_only: the ids of the feeds set to always show the feed's own
+// text, a JSON array of numbers; no row when there are none. It is a setting and not a column value so
+// that an earlier release still opens the database (to it, those feeds have full text off).
+// SetFeedTextMode is its only writer besides a feed's deletion.
+const SettingFeedTextOnly = "library.feed_text_only"
+
+// A feed's full text choice.
+const (
+	TextAdapt = "adapt" // no choice: decided article by article
+	TextWeb   = "web"   // always the web page; new items are extracted as they arrive
+	TextFeed  = "feed"  // always the feed's own text
+)
+
+// The text on screen.
+const (
+	ShowingFeed = "feed"
+	ShowingWeb  = "web"
+)
+
+// What decided an article's mode.
+const (
+	SourceArticle = "article"
+	SourceFeed    = "feed"
+	SourceSetting = "setting"
+	SourceAdapt   = "adapt"
+)
+
+// textSource names what decided an article's mode.
+func textSource(itemMode *int, feedMode string, all bool) string {
 	switch {
 	case itemMode != nil:
-		return *itemMode
-	case all, feed:
-		return 1
+		return SourceArticle
+	case feedMode != TextAdapt:
+		return SourceFeed
+	case all:
+		return SourceSetting
 	}
-	return 0
+	return SourceAdapt
 }
 
-// FulltextModeSQL is EffectiveFulltext as a SQL expression. itemCol is the
-// items.fulltext_mode column reference and feedExpr an expression for the
-// feed's fulltext flag (a column or a scalar subquery); neither is user input.
-// The switch value is inlined as a literal so the planner sees a constant.
-func FulltextModeSQL(itemCol, feedExpr string, all bool) string {
-	if all {
-		return "COALESCE(" + itemCol + ", 1)"
+func showing(web int) string {
+	if web == 1 {
+		return ShowingWeb
 	}
-	return "COALESCE(" + itemCol + ", " + feedExpr + ", 0)"
+	return ShowingFeed
+}
+
+// feedTextOnlySQL is true when the feed whose id is feedID is set to always show the feed's text.
+func feedTextOnlySQL(feedID string) string {
+	return feedID + " IN (SELECT value FROM json_each((SELECT value FROM settings WHERE key = '" + SettingFeedTextOnly + "')))"
+}
+
+// FeedTextModeSQL is a feed's choice (TextAdapt, TextWeb or TextFeed). feeds names the feeds row.
+func FeedTextModeSQL(feeds string) string {
+	return "CASE WHEN " + feeds + ".fulltext = 1 THEN '" + TextWeb + "' WHEN " + feedTextOnlySQL(feeds+".id") + " THEN '" + TextFeed + "' ELSE '" + TextAdapt + "' END"
+}
+
+// feedQueuesSQL is 1 when a feed's new items are extracted as they arrive: the feed always shows the web
+// page, or the global switch is on and the feed has no choice of its own. A feed that adapts fetches a page
+// only when an article is opened.
+func feedQueuesSQL(feeds string, all bool) string {
+	if all {
+		return "(" + feeds + ".fulltext = 1 OR NOT " + feedTextOnlySQL(feeds+".id") + ")"
+	}
+	return feeds + ".fulltext = 1"
+}
+
+// wantsWebSQL is the precedence above as SQL: 1 or 0. itemMode and feedID are column references and
+// cutShort an expression that is 1 for an entry that looks cut short; none is user input. The switch is
+// inlined as a literal so the planner sees a constant, and with it on no entry has to be read.
+func wantsWebSQL(itemMode, feedID, cutShort string, all bool) string {
+	if all {
+		cutShort = "1"
+	}
+	return "CASE WHEN " + itemMode + " IS NOT NULL THEN " + itemMode +
+		" WHEN (SELECT fulltext FROM feeds WHERE id = " + feedID + ") = 1 THEN 1" +
+		" WHEN " + feedTextOnlySQL(feedID) + " THEN 0 ELSE " + cutShort + " END"
+}
+
+// WantsWebSQL is 1 when a live item is to be read as its web page, whether or not the page is stored
+// yet. item prefixes the items row's columns ("i." or "items."). The entry is read by the item's id, so
+// a query on items needs no column its index does not already carry.
+func WantsWebSQL(item string, all bool) string {
+	cutShort := "(SELECT " + cutShortFunc + "(xc.content_html, x.url, x.title, xf.site_url, xf.url, xc.enclosures_json)" +
+		" FROM items x JOIN feeds xf ON xf.id = x.feed_id LEFT JOIN item_content xc ON xc.item_id = x.id WHERE x.id = " + item + "id)"
+	return wantsWebSQL(item+"fulltext_mode", item+"feed_id", cutShort, all)
+}
+
+// showsWebSQL is 1 when the stored web page is the text on screen. ft names the item's item_fulltext row
+// (all NULL when it has none).
+func showsWebSQL(item, ft string, all bool) string {
+	return "CASE WHEN " + ft + ".content_html IS NULL THEN 0 WHEN " + item + "fulltext_mode IS NOT NULL THEN " + item + "fulltext_mode" +
+		" WHEN " + ft + ".word_count < " + item + "word_count THEN 0 ELSE " + WantsWebSQL(item, all) + " END"
+}
+
+// readFeedTextOnly is the stored list of SettingFeedTextOnly, empty when there is none.
+func readFeedTextOnly(ctx context.Context, q Querier) ([]int64, error) {
+	raw, ok, err := settingRawErr(ctx, q, SettingFeedTextOnly)
+	if err != nil || !ok {
+		return nil, err
+	}
+	var ids []int64
+	if err := json.Unmarshal(raw, &ids); err != nil {
+		return nil, fmt.Errorf("store: %s: %w", SettingFeedTextOnly, err)
+	}
+	return ids, nil
+}
+
+// listFeedTextOnly puts a feed on the list or takes it off.
+func listFeedTextOnly(ctx context.Context, tx *sql.Tx, feedID int64, on bool) error {
+	ids, err := readFeedTextOnly(ctx, tx)
+	if err != nil {
+		return err
+	}
+	at, found := slices.BinarySearch(ids, feedID)
+	switch {
+	case on == found:
+		return nil
+	case on:
+		ids = slices.Insert(ids, at, feedID)
+	default:
+		ids = slices.Delete(ids, at, at+1)
+	}
+	var v any = ids
+	if len(ids) == 0 {
+		v = nil // no row
+	}
+	return setSettingsTx(ctx, tx, map[string]any{SettingFeedTextOnly: v})
+}
+
+// SetFeedTextMode stores a feed's full text choice (TextAdapt, TextWeb or TextFeed): the one place that
+// writes feeds.fulltext and the list together, so a feed is never both. It reports whether the choice
+// changed. The feed must exist.
+func SetFeedTextMode(ctx context.Context, tx *sql.Tx, feedID int64, mode string) (changed bool, err error) {
+	var was string
+	if err := tx.QueryRowContext(ctx, "SELECT "+FeedTextModeSQL("feeds")+" FROM feeds WHERE id = ?", feedID).Scan(&was); err != nil {
+		return false, err
+	}
+	if was == mode {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE feeds SET fulltext = ?, updated_at = unixepoch() WHERE id = ?", boolInt(mode == TextWeb), feedID); err != nil {
+		return false, err
+	}
+	return true, listFeedTextOnly(ctx, tx, feedID, mode == TextFeed)
+}
+
+// TextChoice is a choice made on an article: its own mode, its feed's, or both.
+type TextChoice struct {
+	SetMode bool
+	Mode    *int   // items.fulltext_mode when SetMode; nil follows the feed
+	Feed    string // the feed's choice (TextAdapt, TextWeb or TextFeed), "" to leave it
+}
+
+// SetTextChoice stores a choice in one transaction. found is false when the item does not exist, and
+// feed is the id of the feed whose choice changed, 0 when none did (the archive feed and a feed being
+// deleted keep theirs).
+func (d *DB) SetTextChoice(ctx context.Context, itemID int64, c TextChoice) (found bool, feed int64, err error) {
+	err = d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		found, feed = false, 0
+		var feedID int64
+		var url string
+		var archive bool
+		err := tx.QueryRowContext(ctx, "SELECT f.id, f.url, f.disabled_reason IS 'archive' FROM items i JOIN feeds f ON f.id = i.feed_id WHERE i.id = ?", itemID).
+			Scan(&feedID, &url, &archive)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		if c.SetMode {
+			var m any
+			if c.Mode != nil {
+				m = *c.Mode
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE items SET fulltext_mode = ? WHERE id = ?", m, itemID); err != nil {
+				return err
+			}
+		}
+		if c.Feed == "" || archive || isDeleting(url) {
+			return nil
+		}
+		changed, err := SetFeedTextMode(ctx, tx, feedID, c.Feed)
+		if changed {
+			feed = feedID
+		}
+		return err
+	})
+	return found, feed, err
 }
 
 // boolCache holds one setting's value between changes. A load that raced an
@@ -167,16 +344,10 @@ func (d *DB) holdArgs(holdCut int64) []any {
 	return []any{sql.Named("hold_cut", holdCut), sql.Named("pending", d.HoldPending())}
 }
 
-// FeedFulltextNow is the effective full-text mode of the feed's new items right
-// now: the feed's current flag and the current switch, not what a fetch
-// snapshotted earlier.
+// FeedFulltextNow reports whether the feed's new items are to be extracted right now: from its current
+// choice and the current switch, not what a fetch snapshotted earlier.
 func (d *DB) FeedFulltextNow(ctx context.Context, feedID int64) (bool, error) {
-	if d.FulltextAll(ctx) {
-		return true, nil
-	}
-	var ft int
-	if err := d.reader.QueryRowContext(ctx, "SELECT fulltext FROM feeds WHERE id = ?", feedID).Scan(&ft); err != nil {
-		return false, err
-	}
-	return ft == 1, nil
+	var on bool
+	err := d.reader.QueryRowContext(ctx, "SELECT "+feedQueuesSQL("feeds", d.FulltextAll(ctx))+" FROM feeds WHERE id = ?", feedID).Scan(&on)
+	return on, err
 }
