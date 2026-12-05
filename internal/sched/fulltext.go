@@ -12,6 +12,7 @@ import (
 	"github.com/WPTK/kipple/internal/events"
 	"github.com/WPTK/kipple/internal/fetch"
 	"github.com/WPTK/kipple/internal/ftrun"
+	"github.com/WPTK/kipple/internal/store"
 )
 
 // Ingest extraction limits (design §4.3, §7.5). Every one is overridable in
@@ -396,19 +397,31 @@ func (s *Scheduler) queueFulltext(feedID int64, cand []fetch.Item, held map[stri
 // the outcome with one small guarded write. It re-reads the item first, so work
 // for an item that was deleted, whose URL or feed setting changed, or that
 // already has an outcome is skipped. If the item is being extracted already
-// (someone opened it), the runner joins that run instead of fetching twice.
+// (someone opened it), the runner joins that run instead of fetching twice. A
+// joined run that stored nothing (the reader left, or gave up waiting for the
+// site's slot) does not count: the item is read again and this job runs it.
 func (s *Scheduler) runFulltext(ctx context.Context, j ftJob) {
-	it, ok, err := s.db.GetFulltextItem(ctx, j.itemID)
-	if err != nil {
-		if ctx.Err() == nil {
-			s.log.Warn("sched: fulltext load item", "item", j.itemID, "err", err)
+	var it store.FulltextItem
+	var out ftrun.Outcome
+	var err error
+	for range 2 {
+		var ok bool
+		it, ok, err = s.db.GetFulltextItem(ctx, j.itemID)
+		if err != nil {
+			if ctx.Err() == nil {
+				s.log.Warn("sched: fulltext load item", "item", j.itemID, "err", err)
+			}
+			return
 		}
-		return
+		if !ok || it.URL != j.url || it.Effective != 1 || it.HasRow {
+			return
+		}
+		out, err = s.runner.Run(ctx, ftrun.Request{Item: it, Now: s.clk.Now().Unix(), Timeout: s.opt.FulltextItemTimeout, Background: true})
+		if out.Joined && ctx.Err() == nil && (errors.Is(err, ftrun.ErrAborted) || (err == nil && !out.Written)) {
+			continue
+		}
+		break
 	}
-	if !ok || it.URL != j.url || it.Effective != 1 || it.HasRow {
-		return
-	}
-	out, err := s.runner.Run(ctx, ftrun.Request{Item: it, Now: s.clk.Now().Unix(), Timeout: s.opt.FulltextItemTimeout, Background: true})
 	switch {
 	case errors.Is(err, ftrun.ErrAborted):
 		return // shutdown, not the page's fault; on-demand covers it
@@ -418,7 +431,7 @@ func (s *Scheduler) runFulltext(ctx context.Context, j ftJob) {
 		}
 		return
 	case !out.Written || out.Joined:
-		return // refused by the guard, or the on-demand caller already has the result
+		return // refused by the guard, or the run it joined stored the result and told its own caller
 	}
 	if out.Save.Error != "" {
 		s.log.Info("sched: fulltext failed", "feed", it.FeedID, "item", j.itemID, "error", out.Save.Error, "transient", out.Save.ErrorTransient)

@@ -17,6 +17,8 @@ import (
 
 	"github.com/WPTK/kipple/internal/extract"
 	"github.com/WPTK/kipple/internal/fetch"
+	"github.com/WPTK/kipple/internal/ftrun"
+	"github.com/WPTK/kipple/internal/store"
 )
 
 // ftFeed builds an RSS document with items whose links are base+"/a/<i>"; a
@@ -762,4 +764,59 @@ func TestPendingClearsWhenExtractionFinishes(t *testing.T) {
 	r.waitEvents("fetch.done", 1)
 	r.waitRows(id, 2, 0)
 	waitFor(t, "pending cleared", func() bool { return r.db.HoldPending() == "[]" })
+}
+
+// A pool job that joins a reader's run which leaves the slot queue (the reader
+// timed out waiting for a busy site) runs the extraction itself, so the item
+// still gets its page.
+func TestPoolJobRunsItselfWhenTheReaderRunItJoinedStoresNothing(t *testing.T) {
+	t.Parallel()
+	gate := make(chan struct{})
+	fx := &fakeExt{gate: gate}
+	r := newRig(t, Options{Extractor: fx, FulltextPerHost: 1})
+	srv := newFTServer(t, nil)
+	srv.body.Store(ftFeed("https://art.test", 1, 2))
+	id := r.add(srv.URL+"/f", nil)
+	r.s.Wake()
+	r.waitEvents("fetch.done", 1)
+	r.sql("UPDATE items SET fulltext_mode = 1 WHERE feed_id = ?", id)
+	busy := r.num("SELECT id FROM items WHERE feed_id = ? AND url = 'https://art.test/a/1'", id)
+	item := r.num("SELECT id FROM items WHERE feed_id = ? AND url = 'https://art.test/a/2'", id)
+	load := func(id int64) store.FulltextItem {
+		it, ok, err := r.db.GetFulltextItem(context.Background(), id)
+		require.NoError(t, err)
+		require.True(t, ok)
+		return it
+	}
+
+	// Another run holds the site's only slot.
+	held := make(chan struct{})
+	go func() {
+		defer close(held)
+		_, _ = r.s.runner.Run(context.Background(), ftrun.Request{Item: load(busy), Now: 1, Timeout: time.Minute, Background: true})
+	}()
+	fx.waitCalls(t, 1)
+
+	// A reader's run for the item waits for the slot and gives up; the pool job joins it meanwhile.
+	reader := make(chan ftrun.Outcome, 1)
+	go func() {
+		out, _ := r.s.runner.Run(context.Background(), ftrun.Request{Item: load(item), Now: 1, Timeout: 300 * time.Millisecond})
+		reader <- out
+	}()
+	time.Sleep(50 * time.Millisecond) // the reader's run is registered
+	pool := make(chan struct{})
+	go func() {
+		defer close(pool)
+		r.s.runFulltext(context.Background(), ftJob{itemID: item, feedID: id, url: "https://art.test/a/2", host: ftrun.HostKey("https://art.test/a/2")})
+	}()
+	out := <-reader
+	require.False(t, out.Written, "the reader's run stored nothing")
+	close(gate)
+	<-held
+	select {
+	case <-pool:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pool job did not finish")
+	}
+	require.EqualValues(t, 1, r.num("SELECT count(*) FROM item_fulltext WHERE item_id = ? AND content_html IS NOT NULL", item))
 }
