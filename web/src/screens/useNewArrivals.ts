@@ -254,11 +254,9 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         .catch((e: unknown) => {
           // Only a tap is owed an answer: a read the reader did not ask for fails without a word, and what was counted stays.
           if (run.why === "tap") toast(failed("load new articles", e, e instanceof ApiError && e.code === STORED_COPY ? "Kipple is slow to answer." : undefined), "error", undefined, "arrivals");
-          // What it was to see is still to be seen: tried again, later each time. (An empty list asks for itself.)
-          if (run.why !== "empty") {
-            retryAt.current = performance.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures.current++);
-            seen.current = { arrived: -1, refreshes: run.say ? -1 : seen.current.refreshes };
-          }
+          // What it was to see is still to be seen: tried again, later each time.
+          retryAt.current = performance.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures.current++);
+          seen.current = { arrived: -1, refreshes: run.say ? -1 : seen.current.refreshes };
           return false;
         })
         .finally(() => {
@@ -277,33 +275,38 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   const consider = useCallback(() => {
     const l = ref.current;
     if (!alive.current || running.current || l.src.pending || document.visibilityState === "hidden" || !online() || !takesArrivals(l.scope)) return;
-    // An empty list fills itself (`fill`).
-    if (l.empty) return;
     if (outdated(found.current, !!l.src.digest)) {
       found.current = NOTHING;
       seen.current = { ...seen.current, arrived: -1 };
     }
     const live = liveStore.get();
     const due = l.arrived !== seen.current.arrived || live.refreshes !== seen.current.refreshes;
+    // What an earlier look left behind, to load once the reader is idle.
+    const left = found.current.sectioned || found.current.cards.some((c) => !l.loadedIds.has(c.id));
+    const waitFor = (until: number): boolean => {
+      const wait = until - performance.now();
+      if (wait <= 0) return false;
+      timers.current.wait ??= setTimeout(() => {
+        timers.current.wait = undefined;
+        afterWait.current();
+      }, wait);
+      return true;
+    };
+    if (l.empty) {
+      // An empty list fills itself for what arrives (`fill`). Here: what a look found before its rows were gone, and a
+      // fill that failed, once its wait is up.
+      if ((left || failures.current > 0) && settled() && !waitFor(retryAt.current)) void bring("empty");
+      return;
+    }
     if (!due) {
       // Nothing new to look at: only load what an earlier look left behind, now that the reader is idle.
-      const left = found.current.sectioned || found.current.cards.some((c) => !l.loadedIds.has(c.id));
       if (!left || !settled()) return;
     } else if (l.src.digest && l.pending === 0 && failures.current === 0) {
       // A Digest reads all its sections: only for what is waiting (or for what a failed read was to bring).
       seen.current = { arrived: l.arrived, refreshes: live.refreshes };
       return void recount();
     }
-    if (due) {
-      const wait = Math.max(lastRead.current + LOOK_GAP_MS, retryAt.current) - performance.now();
-      if (wait > 0) {
-        timers.current.wait ??= setTimeout(() => {
-          timers.current.wait = undefined;
-          afterWait.current();
-        }, wait);
-        return;
-      }
-    }
+    if (due && waitFor(Math.max(lastRead.current + LOOK_GAP_MS, retryAt.current))) return;
     void bring("look");
   }, [ref, settled, recount, bring]);
 

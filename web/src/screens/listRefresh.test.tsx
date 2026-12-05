@@ -1033,6 +1033,34 @@ describe("an empty list when feeds finish a fetch", () => {
     expect(liveStore.get().arrivalsHandled[scopeKey({ view: "unread" })] ?? 0).toBe(0);
   });
 
+  it("tries a failed read again by itself", { timeout: 15_000 }, async () => {
+    let items: Items = [];
+    let broken = false;
+    open(() => items, "/l/unread", { "GET /api/items": () => (broken ? json({ error: "down" }, 500) : json(pageOf(items, null, AS_OF))) });
+    await screen.findByText("All caught up");
+    broken = true;
+    items = [card(1)];
+    fetchDone(["1001"]);
+    await settle(1500);
+    broken = false;
+    await screen.findByText("Article number 1", undefined, { timeout: 8000 });
+  });
+
+  it("loads what a look found once its rows are gone", { timeout: 15_000 }, async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    // The reader has dealt with every row.
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf([], null, AS_OF)], pageParams: [""] }));
+    place(0);
+    fireEvent.scroll(list());
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+  });
+
   it("makes the other cached lists stale when it fills itself", async () => {
     let items: Items = [];
     open(() => items);
