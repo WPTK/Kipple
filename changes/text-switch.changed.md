@@ -1,0 +1,1 @@
+Reader: an article its feed cuts short opens on the web page, a line under the byline says which text is showing, and switching it applies to the whole feed, with Undo and Just this article. Feed editor: full text can be Automatic, Web page or Feed text. (#970)

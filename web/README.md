@@ -105,8 +105,8 @@ Advanced (`advanced`: the Advanced group). At 900 px and up a rail of the groups
 interval and statistics state under theirs) and a group opens as its own page with a back button. Each group page has
 its own loading and error state for the server settings. Keys the screen draws itself
 (`ui.mark_read_on_scroll` sits in Accessibility; the one font choice, `ui.font_body`, is drawn as "Reading font") are left out of the generic list. `fetch.fulltext_all` (fetch the full article for every
-feed, with its note about bandwidth and refresh time) appears under Library like any other bool; while it is on, the
-feed editor shows that feed's own switch as "On for all feeds". The screen is capped at 720 px wide.
+feed, with its note about bandwidth and refresh time) appears under Library like any other bool; a feed set to Web page or
+Feed text in its editor keeps that choice. The screen is capped at 720 px wide.
 
 **Reading appearance** (the "Aa" button in every list header, Search included, and the article toolbar, and Settings > Appearance):
 theme (including "Follow system" and "On a schedule", both with any day and night

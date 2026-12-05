@@ -7,8 +7,9 @@
 // For each width (desktop 1280x800, phone 375x812) it signs in with a fresh browser and, from the keyboard:
 //   R1  Opens an article from All and presses Enter on Next article twice: focus stays on Next beside the list (the
 //       article that arrived is announced), or moves to the new article's title full screen; never to the page.
-//   R2  Full text: Enter keeps focus on the button while the full text loads, and Enter again turns it back; on and off differ
-//       in the glyph (check-mark page vs plain page), not only the tint (#563).
+//   R2  Full text: Enter keeps focus on the button while the web page loads, and Enter again turns it back; on and off differ
+//       in the glyph (check-mark page vs plain page), not only the tint (#563), and the line under the byline names the
+//       text the button says is on screen.
 //   R3  Previous onto the first article: the button is switched off (aria-disabled) and keeps focus.
 //   R4  (desktop) After Next the open article is the list's Tab stop, not the row focused before (#390).
 //   H1  (desktop) Oldest first keeps focus when pressed; the order is put back.
@@ -112,6 +113,11 @@ await t.eachViewport(async (page, vp) => {
       const glyph = () => ft.locator("svg").evaluate((el) => el.getAttribute("class") ?? "");
       const glyphOk = (pressed, cls) => (pressed ? /lucide-file-check/.test(cls) : /lucide-file-text/.test(cls));
       const before = await glyph();
+      const named = async (pressed, what) => {
+        const words = await page.getByTestId("full-text-line").innerText();
+        check(words.startsWith(pressed ? "Web page text" : "Feed text"), `${tag} R2 ${what}`, "the line names the text on screen", `aria-pressed=${pressed} but the line says "${words}"`);
+      };
+      await named(on, "line");
       check(glyphOk(on, before), `${tag} R2 glyph`, `Full text ${on ? "on" : "off"} has the ${on ? "check-mark" : "plain"} page`, `Full text aria-pressed=${on} but the glyph is "${before}"`);
       await t.shot(page, `${tag}-R2-fulltext-${on ? "on" : "off"}`);
       await ft.focus();
@@ -126,6 +132,7 @@ await t.eachViewport(async (page, vp) => {
       await page.waitForFunction(() => document.querySelector('[aria-label="Full text"]')?.getAttribute("aria-disabled") !== "true", undefined, { timeout: 20000 }).catch(() => {});
       const now = (await ft.getAttribute("aria-pressed")) === "true";
       const after = await glyph();
+      await named(now, "line after");
       check(glyphOk(now, after), `${tag} R2 glyph after`, "the glyph follows the state after the flip", `aria-pressed=${now} but the glyph is "${after}"`);
       check(now === on || after !== before, `${tag} R2 differs`, "on and off differ in more than color", `state flipped but the glyph stayed "${after}"`);
       await t.shot(page, `${tag}-R2-fulltext-${now ? "on" : "off"}-after`);
