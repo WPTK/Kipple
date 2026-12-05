@@ -51,6 +51,8 @@ export function ArticleSkeleton({ card }: { card?: Card }) {
         <div dir="auto" className="mt-2 text-sm text-fg2">
           {card ? byline(card) : <Bone className="h-[1lh] w-2/5" />}
         </div>
+        {/* The room of the source line (SourceLine), which an article with an address has. */}
+        {!card || card.url ? <div data-testid="loading-source-room" className="min-h-11" /> : null}
       </header>
       <div className="article-body">
         {card?.image ? <ListImage src={card.image} failure={failure} className="mb-[var(--kp-pgap)] aspect-video max-h-[min(70dvh,40rem)] w-full rounded-lg bg-surface" /> : null}

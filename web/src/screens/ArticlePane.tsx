@@ -35,6 +35,8 @@ import { endCopy, focusListRow, rememberListPlace } from "./ListPane";
 import type { Scope } from "@/api/types";
 import { ReadingMenu } from "./AppearanceControls";
 import { ListenBar } from "./ListenBar";
+import { OriginalAtEnd, TitleLink } from "./OriginalLink";
+import { SourceLine } from "./SourceLine";
 import { ARTICLE_FRAME, ARTICLE_HEADER, ARTICLE_TITLE, ArticleSkeleton, columnWidth } from "./ArticleSkeleton";
 import { DropdownMenu } from "@/ui/menu";
 
@@ -426,8 +428,11 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
                 {a.source || a.feed.title}
               </Link>
             </p>
-            <h1 id="article-title" ref={headingRef} tabIndex={-1} dir="auto" className={ARTICLE_TITLE}>
-              <Hl text={a.title || "Untitled"} field="title" feedId={a.feed_id} />
+            {/* Linked to the original, the heading is still named by the title alone; the link inside says where it goes. */}
+            <h1 id="article-title" ref={headingRef} tabIndex={-1} dir="auto" className={ARTICLE_TITLE} aria-label={articleUrl ? a.title || "Untitled" : undefined}>
+              <TitleLink itemId={id} url={articleUrl} title={a.title || "Untitled"}>
+                <Hl text={a.title || "Untitled"} field="title" feedId={a.feed_id} />
+              </TitleLink>
             </h1>
             <p dir="auto" className="mt-2 text-sm text-fg2">
               {a.author ? (
@@ -438,6 +443,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               ) : null}
               {[fullDate(a.published_at), a.reading_minutes ? `${a.reading_minutes} min read` : null].filter(Boolean).join(" · ")}
             </p>
+            <SourceLine siteUrl={a.feed.site_url} articleUrl={a.url} />
           </header>
           {/* Not a live region: whatever muted the open article (a filter saved from it) says so in its own toast. */}
           {a.muted_by !== null && a.muted_by !== undefined ? (
@@ -480,6 +486,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               dangerouslySetInnerHTML={{ __html: html }}
             />
           )}
+          {a.trimmed || textless ? null : <OriginalAtEnd itemId={id} url={articleUrl} />}
           {paging && canPage ? (
             <ArticleEnd at={at + 1} of={order.length} more={list.more} canNext={canNext} label={nextLabel} end={endCopy(scope)} onNext={footerNext} />
           ) : null}

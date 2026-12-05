@@ -68,11 +68,14 @@ describe("article skeleton takes the open article's place", () => {
     const loading = frame(screen.getByTestId("loading-card-title"));
     expect(loading.article).toContain("kp-article");
     // The byline is the open article's own line (author, date, reading time), so it wraps as the real one does.
-    const bylineText = screen.getByTestId("loading-card-title").closest("header")!.lastElementChild!.textContent!;
+    const bylineText = screen.getByTestId("loading-card-title").nextElementSibling!.textContent!;
     expect(bylineText).toMatch(/^Ada · .+ · 3 min read$/);
+    // The source line under it has its room held.
+    expect(screen.getByTestId("loading-source-room")).toHaveClass("min-h-11");
     await waitFor(() => expect(answer).toBeTypeOf("function"));
     answer(json(detail(1)));
     const real = frame(await screen.findByRole("heading", { level: 1, name: "Article number 1" }));
+    expect(screen.getByRole("link", { name: "example.com, opens the website" })).toHaveClass("min-h-11");
     expect(loading.article).toBe(real.article);
     // The same reading column (the Article width setting), so a title wraps at the same width.
     expect(loading.col).toBe("62rem");

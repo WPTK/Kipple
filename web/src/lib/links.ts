@@ -28,6 +28,11 @@ export function resolveLinkTarget(pref: LinkTarget | null, nav?: Nav): LinkTarge
   return pref ?? defaultLinkTarget(nav);
 }
 
+/** The attributes of a real link to an external page, by the same rule as openExternal. */
+export function externalLinkProps(target: LinkTarget): { target: "_blank" | undefined; rel: string } {
+  return { target: target === "new" ? "_blank" : undefined, rel: "noopener noreferrer" };
+}
+
 /** Open an external URL the way this device wants: this tab, or a new one with no opener and no referrer. */
 export function openExternal(url: string, target: LinkTarget = resolveLinkTarget(devicePrefsStore.get().linkTarget)): void {
   if (target === "same") window.location.assign(url);
