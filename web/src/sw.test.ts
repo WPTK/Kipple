@@ -18,6 +18,7 @@ interface Stored {
   statusText: string;
   headers: [string, string][];
   body: string;
+  redirected: boolean;
 }
 
 function fakeCache() {
@@ -26,11 +27,13 @@ function fakeCache() {
     async put(req: string | { url: string }, res: Response) {
       // Cache.put rejects a response whose body was read or is held by a reader, so a copy the worker took must be a clone.
       if (res.bodyUsed || res.body?.locked) throw new TypeError("the response body is already used");
-      m.set(abs(req), { status: res.status, statusText: res.statusText, headers: [...res.headers.entries()], body: await res.text() });
+      m.set(abs(req), { status: res.status, statusText: res.statusText, headers: [...res.headers.entries()], body: await res.text(), redirected: res.redirected });
     },
     async match(req: string | { url: string }) {
       const s = m.get(abs(req));
-      return s ? new Response(s.body, { status: s.status, statusText: s.statusText, headers: s.headers }) : undefined;
+      if (!s) return undefined;
+      const res = new Response(s.body, { status: s.status, statusText: s.statusText, headers: s.headers });
+      return s.redirected ? Object.defineProperty(res, "redirected", { value: true }) : res;
     },
     async keys() {
       return [...m.keys()].map((url) => ({ url }));
@@ -226,6 +229,38 @@ describe("a sign-in redirect", () => {
     await w.lifecycle("activate");
     expect(await (await w.fetch("/assets/a.js"))!.text()).toBe(`body of ${ORIGIN}/assets/a.js`);
     expect(await (await w.fetch("/assets/f.woff2"))!.text()).toBe(`body of ${ORIGIN}/assets/f.woff2`);
+  });
+
+  it("activate carries an earlier worker's good assets into the new static cache and drops pages kept under asset names", async () => {
+    const w = setup(["/assets/a.js"]);
+    w.stores.set("kipple-static", fakeCache());
+    const old = w.stores.get("kipple-static")!;
+    await old.put("/assets/f.woff2", new Response("font", { headers: { "Content-Type": "font/woff2" } }));
+    await old.put("/assets/g.woff2", new Response("<p>sign in</p>", { headers: { "Content-Type": "text/html; charset=utf-8" } }));
+    await old.put("/assets/h.woff2", Object.defineProperty(new Response("moved"), "redirected", { value: true }));
+    await old.put("/assets/i.woff2", new Response("gone", { status: 404 }));
+    w.setNetwork((u) => new Response(`body of ${u}`));
+    await w.lifecycle("install");
+    await w.lifecycle("activate");
+    expect(w.stores.has("kipple-static")).toBe(false);
+    expect((await w.stores.get("kipple-static-2")!.keys()).map((k) => k.url)).toEqual([`${ORIGIN}/assets/f.woff2`]);
+    w.setNetwork(() => {
+      throw new TypeError("offline");
+    });
+    expect(await (await w.fetch("/assets/f.woff2"))!.text()).toBe("font");
+    await expect(w.fetch("/assets/g.woff2")).rejects.toThrow();
+  });
+
+  it("activates even when carrying the earlier static cache over fails", async () => {
+    const w = setup(["/assets/a.js"]);
+    w.stores.set("kipple-static", fakeCache());
+    w.stores.get("kipple-static")!.keys = async () => {
+      throw new Error("broken cache");
+    };
+    w.setNetwork((u) => new Response(`body of ${u}`));
+    await w.lifecycle("install");
+    await w.lifecycle("activate");
+    expect(w.stores.has("kipple-static")).toBe(false);
   });
 
   it("reaches the page on a navigation and an API read, and is not kept", async () => {
@@ -539,6 +574,15 @@ describe("slow and failing networks", () => {
       throw new TypeError("offline");
     });
     expect(await (await w.fetch("/manifest.webmanifest"))!.text()).toBe("old");
+  });
+
+  it("offline, a root file comes from this build's shell before an older one that kept a sign-in page", async () => {
+    const w = setup(["/manifest.webmanifest"]);
+    w.stores.set("kipple-shell-0000000000000-old", fakeCache());
+    await w.stores.get("kipple-shell-0000000000000-old")!.put("/manifest.webmanifest", new Response("<p>sign in</p>", { headers: { "Content-Type": "text/html" } }));
+    w.stores.set("kipple-shell-0000000000001-aaaa", fakeCache());
+    await w.stores.get("kipple-shell-0000000000001-aaaa")!.put("/manifest.webmanifest", new Response("manifest"));
+    expect(await (await w.fetch("/manifest.webmanifest"))!.text()).toBe("manifest");
   });
 
   it("an image the cache cannot store still loads, and a partial response is not stored", async () => {

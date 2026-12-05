@@ -249,9 +249,13 @@ describe("a newer web build on the server", () => {
 describe("Settings > About, builds and the worker", () => {
   const about = (web_build: string) => routes({ "GET /api/about": () => json({ ...ABOUT, web_build }) });
 
+  const controllerOf = (build: string | null) =>
+    build === null ? null : { postMessage: (m: { type: string }, ports: MessagePort[]) => m.type === "build" && ports[0]!.postMessage(build) };
+
   function worker(controllerBuild: string | null, registration: object = {}) {
-    const controller = controllerBuild === null ? null : { postMessage: (m: { type: string }, ports: MessagePort[]) => m.type === "build" && ports[0]!.postMessage(controllerBuild) };
-    Object.defineProperty(navigator, "serviceWorker", { value: { controller, getRegistration: async () => registration }, configurable: true });
+    const sw = Object.assign(new EventTarget(), { controller: controllerOf(controllerBuild), getRegistration: async () => registration });
+    Object.defineProperty(navigator, "serviceWorker", { value: sw, configurable: true });
+    return sw;
   }
 
   it("offers Reload when the server's web build differs from the page's, and reloads on it", async () => {
@@ -302,6 +306,18 @@ describe("Settings > About, builds and the worker", () => {
     expect(reinstalls).toHaveTextContent("0");
     act(() => sameBuildReinstallsStore.set(2));
     await waitFor(() => expect(screen.getByText("Same-build reinstalls since this page loaded").nextElementSibling).toHaveTextContent("2"));
+  });
+
+  it("reads the worker again when another build takes control, without counting it as a reinstall", async () => {
+    const sw = worker("aaaaaaaaaa", { installing: {} });
+    routes();
+    go("/settings/about");
+    expect(await screen.findByText("In control: build aaaaaaaaaa. Installing: yes. Waiting: no.")).toBeInTheDocument();
+    sw.controller = controllerOf("bbbbbbbbbb");
+    sw.getRegistration = async () => ({});
+    act(() => void sw.dispatchEvent(new Event("controllerchange")));
+    expect(await screen.findByText("In control: build bbbbbbbbbb. Installing: no. Waiting: no.")).toBeInTheDocument();
+    expect(screen.getByText("Same-build reinstalls since this page loaded").nextElementSibling).toHaveTextContent("0");
   });
 });
 
