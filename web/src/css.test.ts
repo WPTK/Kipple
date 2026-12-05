@@ -165,11 +165,15 @@ describe("the focus ring inside a segmented control", () => {
     expect(readFileSync("src/ui/segmented.tsx", "utf8")).toContain("has-[:focus]:kp-ring-inset");
   });
 
-  it("is not all that sets a choice off: each has an edge, 3:1 where the theme's surface is its page color", () => {
-    expect(readFileSync("src/ui/segmented.tsx", "utf8")).toContain(': "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--kp-border)]');
-    const flat = SCHEMES.filter((s) => s.tokens.surface === s.tokens.bg);
-    expect(flat.length).toBeGreaterThan(0);
-    for (const s of flat) expect(contrast(s.tokens.border, s.tokens.bg), s.name).toBeGreaterThanOrEqual(3);
+  it("is not all that sets a choice off: each has an edge in the field color, 3:1 against the page in every theme", () => {
+    expect(readFileSync("src/ui/segmented.tsx", "utf8")).toContain(': "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--kp-field)]');
+    for (const s of SCHEMES) expect(contrast(s.tokens.field, s.tokens.bg), s.name).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("a native radio", () => {
+  it("is round, so the ring drawn around it is too", () => {
+    expect(readFileSync("src/ui/kit.tsx", "utf8")).toMatch(/const radioBox = "[^"]*\brounded-full\b/);
   });
 });
 

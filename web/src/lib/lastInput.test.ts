@@ -133,12 +133,39 @@ describe("data-pointer-focus on the page", () => {
     expect(asked.at(-1)).toBe(true);
   });
 
+  it("takes typing after a pen tap for the screen's own keyboard too", () => {
+    const asked = browserTakesFocusVisible();
+    press($("#plain"), "pen");
+    $("#plain").focus();
+    for (const k of ["a", "Enter"]) key(k, undefined, $("#plain"));
+    focusFromScript($("#b"));
+    expect(asked.at(-1)).toBe(false);
+  });
+
   it("counts Enter in a field after a click: that is a keyboard", () => {
     const asked = browserTakesFocusVisible();
     press($("#plain"));
     key("Enter", undefined, $("#plain"));
     focusFromScript($("#b"));
     expect(asked.at(-1)).toBe(true);
+  });
+
+  it("forgets a press once the window loses focus, so a key the page never saw can bring focus back with a ring", () => {
+    press($("#b"));
+    $("#b").focus();
+    $("#b").dispatchEvent(new FocusEvent("blur"));
+    expect(flagged()).toBe(true); // a control's own blur is not the window's
+    window.dispatchEvent(new FocusEvent("blur"));
+    $("#c").focus();
+    expect(flagged()).toBe(false);
+  });
+
+  it("keeps a press's look when the window comes back to the control it left, as after switching programs", () => {
+    press($("#b"));
+    $("#b").focus();
+    window.dispatchEvent(new FocusEvent("blur"));
+    $("#b").dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    expect(flagged()).toBe(true);
   });
 
   it("goes with the watch", () => {

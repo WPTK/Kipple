@@ -84,7 +84,7 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
                 "has-[:focus]:kp-ring-inset",
                 wrap && "basis-[30%]",
                 o.disabled && "cursor-not-allowed opacity-50",
-                on ? "bg-selection font-semibold text-fg shadow-[inset_0_0_0_2px_var(--kp-accent)] [--kp-ring-sel:2px]" : "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--kp-border)] hover:bg-selection",
+                on ? "bg-selection font-semibold text-fg shadow-[inset_0_0_0_2px_var(--kp-accent)] [--kp-ring-sel:2px]" : "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--kp-field)] hover:bg-selection",
               )}
             >
               <input

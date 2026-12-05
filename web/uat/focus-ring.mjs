@@ -19,12 +19,16 @@
 //   F5  The arrow keys move through a row of segments, and through the theme cards, with the ring (WebKit calls none of
 //       the focuses it moves that way visible).
 //   S3  A stepper button's ring is not cut by any box around it.
+//   R1  In the Digest, Enter on "N more" puts focus on the first article it brought in, with the ring.
+//   R2  In the Feed index, Back after a headline opened with Enter gives the headline back its ring; opened by a press,
+//       it comes back with none.
 // It changes only device settings in its own throwaway browser (the stepper it presses is the "try another number" one,
-// which saves nothing). It only runs against a loopback address with the seed's credentials unless --allow-remote is
-// given. Exit code: 0 clean, 1 findings, 2 setup error. First time on a machine: `npx playwright install webkit`.
+// which saves nothing; the Digest is set for R1 and cleared after), and R2 marks the two headlines it opens read. It only
+// runs against a loopback address with the seed's credentials unless --allow-remote is given. Exit code: 0 clean,
+// 1 findings, 2 setup error. First time on a machine: `npx playwright install webkit`.
 import { start, waitForPageStill } from "./common.mjs";
 
-const t = await start(import.meta.url, 24);
+const t = await start(import.meta.url, 28);
 const { check, step } = t;
 
 /** Whether `loc` draws a ring: an outline on the control, or for a radio inside a drawn choice, on that choice. */
@@ -41,6 +45,18 @@ const activeRing = (page) =>
     const host = a?.type === "radio" ? a.closest("label") : a;
     const s = host ? getComputedStyle(host) : null;
     return { what: a ? `${a.tagName.toLowerCase()} ${a.getAttribute("aria-label") ?? ""}`.trim() : "nothing", shown: !!s && s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0 };
+  });
+
+/** Whether what has focus draws a ring, on itself or, for a row's link (.row-link), on the ::before that covers the row. */
+const rowRing = (page) =>
+  page.evaluate(() => {
+    const a = document.activeElement;
+    const shown = (s) => s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0;
+    return {
+      what: a ? `${a.tagName.toLowerCase()} in ${a.closest("[data-item-id]")?.getAttribute("data-item-id") ?? "no row"}` : "nothing",
+      row: a?.closest("[data-item-id]")?.getAttribute("data-item-id") ?? null,
+      shown: !!a && (shown(getComputedStyle(a)) || shown(getComputedStyle(a, "::before"))),
+    };
   });
 
 /** Away from `loc` and back with the keyboard. */
@@ -249,6 +265,66 @@ await t.eachViewport(async (page, vp) => {
     });
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached", timeout: 10000 });
+  });
+
+  const device = (b) =>
+    page.evaluate((x) => fetch("/api/device", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Kipple-Client": "web" }, body: JSON.stringify(x) }).then((r) => r.status), b);
+  const settled = (fn, arg, ms = 8000) => page.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false);
+
+  await step(`${tag} R1`, async () => {
+    const set = await device({ "client.layout": "digest", "client.digest_rows": 3 });
+    if (set !== 200) return t.fail(`${tag} R1 setup`, `the Digest was not set as the layout (${set})`);
+    try {
+      await page.goto("/l/unread", { waitUntil: "load" });
+      await page.locator("section[data-section] article[data-item-id]").first().waitFor({ timeout: 20000 });
+      await settled(() => !document.querySelector('[data-testid="digest-skeleton"]'), undefined, 15000);
+      const more = page.locator("section[data-section]").getByRole("button", { name: /^([0-9]+ more|More)\b/ }).first();
+      if (!(await more.count())) return t.fail(`${tag} R1 setup`, "no section of the seeded library has more articles than it shows");
+      const section = page.locator("section[data-section]").filter({ has: more });
+      const before = await section.locator("article[data-item-id]").count();
+      // Reached by the arrow keys, not Tab: focused here, then opened with a key.
+      await more.focus();
+      await page.keyboard.press("Enter");
+      const moved = await settled(([n]) => {
+        const row = document.activeElement?.closest("article[data-item-id]");
+        const rows = [...(row?.closest("section[data-section]")?.querySelectorAll("article[data-item-id]") ?? [])];
+        return !!row && rows.indexOf(row) === n;
+      }, [before]);
+      await waitForPageStill(page);
+      const ring = await rowRing(page);
+      check(moved && ring.shown, `${tag} R1`, `Enter on "more" puts focus on the first article it brought in, with the ring (${ring.what})`, `moved ${moved}; focus on ${ring.what}; ring ${ring.shown}`);
+      await t.shot(page, `${tag}-R1-digest-more`);
+    } finally {
+      await device({ "client.layout": null, "client.digest_rows": null });
+    }
+  });
+
+  await step(`${tag} R2`, async () => {
+    const ready = async () => {
+      await page.getByTestId("feed-index-scroll").locator("[data-feed-index]").waitFor({ timeout: 20000 });
+      return settled(() => document.querySelectorAll("section[data-feed-block] article[data-item-id] a").length > 1);
+    };
+    await page.goto("/feeds/index", { waitUntil: "load" });
+    if (!(await ready())) return t.fail(`${tag} R2 setup`, "the Feed index shows fewer than two headlines");
+    // Two headlines, so the second open does not find focus already where it is going.
+    for (const [n, how] of [[0, "Enter"], [1, verb]]) {
+      const headline = page.locator("section[data-feed-block] article[data-item-id] a").nth(n);
+      await headline.scrollIntoViewIfNeeded();
+      const id = await headline.evaluate((el) => el.closest("[data-item-id]").getAttribute("data-item-id"));
+      if (how === "Enter") {
+        await headline.focus();
+        await page.keyboard.press("Enter");
+      } else await press(headline);
+      await page.waitForURL(`**/i/${id}?*`, { timeout: 10000 });
+      await page.goBack();
+      await ready();
+      const back = await settled((i) => document.activeElement?.closest("[data-item-id]")?.getAttribute("data-item-id") === i, id, 5000);
+      await waitForPageStill(page);
+      const ring = await rowRing(page);
+      const want = how === "Enter";
+      check(back && ring.shown === want, `${tag} R2 ${how}`, `Back after a headline opened by ${how} focuses it ${want ? "with" : "without"} the ring`, `focus back on it ${back} (on ${ring.what}); ring ${ring.shown}`);
+      await t.shot(page, `${tag}-R2-feed-index-${how}`);
+    }
   });
 });
 
