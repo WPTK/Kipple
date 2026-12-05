@@ -496,6 +496,50 @@ function hiddenFor(ms: number) {
 describe("arrivals in a page layout (the Gazette)", () => {
   beforeEach(() => updateDevicePrefs({ layout: "gazette", pageTipSeen: true }));
 
+  it("counts only what sorts above the newest story in view, not a back-dated arrival below it", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    const real = Element.prototype.getBoundingClientRect;
+    const box = (top: number, height = 100) => ({ x: 0, y: top, left: 0, right: 400, width: 400, height, top, bottom: top + height, toJSON: () => ({}) }) as DOMRect;
+    // The first two stories are above the view: the third is the newest one in it.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if ((this as HTMLElement).dataset.testid === "list-scroll") return box(0, 800);
+      const id = (this as HTMLElement).dataset.itemId;
+      if (!id) return real.call(this);
+      return box(id === "1001" || id === "1002" ? -500 : 10);
+    });
+    place(DOWN);
+    items = [...items.slice(0, 3), arrival(9, 3.5), ...items.slice(3)];
+    fetchDone(["1009"]);
+    await settle(900);
+    expect(count()).toBe("");
+    items = [items[0]!, arrival(10, 1.5), ...items.slice(1)];
+    fetchDone(["1010"]);
+    await waitFor(() => expect(count()).toBe("1 new"), { timeout: 6000 });
+  });
+
+  it("goes to the top at once on each press of the title during a read", async () => {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    g.stop();
+    g.server.items = [arrival(9), ...g.server.items];
+    const before = g.loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(g.loads()).toBe(before + 1));
+    const scroll = vi.spyOn(list(), "scrollTo");
+    const user = userEvent.setup();
+    await user.click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(count()).toBe("Loading…");
+    scroll.mockClear();
+    await user.click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    g.go();
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+  });
+
   it("keeps its place after a short absence, and returns to the top with what arrived after five minutes or more", async () => {
     let items = five();
     open(() => items);

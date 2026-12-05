@@ -281,6 +281,7 @@ describe("an article read inside the app", () => {
     act(() => window.history.back());
     await screen.findByTestId("list-scroll");
     await waitFor(() => expect(tops()).toContain(900));
+    await settle(600); // nothing sends it to the top afterwards either
     clock.mockRestore();
     expect(tops()).not.toContain(0);
   });

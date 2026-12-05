@@ -957,6 +957,42 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
 
+  it("goes to the top at once on each press of the title during a read", async () => {
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    let arrived = false;
+    mockFetch({
+      "GET /api/bootstrap": () => json(library([3, 3])),
+      "GET /api/items": async (u) => {
+        const folder = u.searchParams.get("folder");
+        if (!folder) return json(pageOf([]));
+        const n = Number(folder) - 10;
+        const body = pageOf(articlesOf(n, 3, (k) => (arrived && n === 0 && k === 0 ? { id: "999999", title: "Alpha newest" } : {})), null, "900000");
+        if (hold) await hold;
+        return json(body);
+      },
+      "GET /api/settings": () => json({ settings: [], values: {} }),
+    });
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    scrollTo(900);
+    hold = new Promise<void>((r) => (release = r));
+    arrived = true;
+    done("20", "999999");
+    await wait(700);
+    const scroll = vi.spyOn(screen.getByTestId("list-scroll"), "scrollTo");
+    const user = userEvent.setup();
+    await user.click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(count()).toBe("Loading…");
+    scroll.mockClear();
+    await user.click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    hold = null;
+    release();
+    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+  });
+
   it("scrolled back to its top, loads what waited without a press", async () => {
     const { arrive } = twoFolders();
     go("/l/unread");
