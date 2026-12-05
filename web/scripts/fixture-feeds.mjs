@@ -23,7 +23,8 @@ const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 // Long enough that Kipple takes the entry for a whole one and fetches no page unless asked.
 const body = (topic, title) =>
   `The long read about ${topic}, from ${title}. A paragraph of text so the article has a body, and a second sentence about the same thing. ` +
-  "It goes on for long enough to be a whole article of its own, with a third sentence that says what the first two said in other words, and a fourth that rounds it off.";
+  "It goes on for long enough to be a whole article of its own, with a third sentence that says what the first two said in other words, and a fourth that rounds it off. " +
+  "A last sentence keeps every entry well past the length under which an entry is taken for only the start of one.";
 /** The web page behind an entry's link: the entry's words and more, so the page is worth reading. */
 function page(title, topic) {
   const more = [1, 2, 3, 4].map((n) => `<p>Part ${n} of the web page about ${topic}, which the feed did not send. ${body(topic, title)}</p>`).join("");
