@@ -341,11 +341,11 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 			}
 			r, err := tx.ExecContext(ctx, `INSERT INTO feeds
 				(folder_id, url, url_key, host, custom_title, site_url, position, enabled, disabled_reason,
-				 interval_minutes, retention, fulltext, dedup_mode, user_agent, ignore_http_cache,
+				 interval_minutes, retention, dedup_mode, user_agent, ignore_http_cache,
 				 disable_http2, allow_insecure_tls, allow_private_net, initial_read_before, next_fetch_at)
-				VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 				target, norm, key, host, nullStr(fetch.FeedTitle(f.Title)), httpURLOrEmpty(f.SiteURL), nextFeedPos, enabled, reason,
-				nullInt(a.Interval), nullInt(a.Retention), b2i(a.Fulltext), dedup, nullStrP(a.UserAgent),
+				nullInt(a.Interval), nullInt(a.Retention), dedup, nullStrP(a.UserAgent),
 				b2i(a.IgnoreHTTPCache), b2i(a.DisableHTTP2), b2i(a.AllowInsecureTLS), b2i(a.AllowPrivateNet),
 				readBefore, now)
 			if err != nil {
@@ -355,6 +355,11 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 			id, err := r.LastInsertId()
 			if err != nil {
 				return err
+			}
+			if a.TextMode != "" {
+				if _, err := store.SetFeedTextMode(ctx, tx, id, a.TextMode); err != nil {
+					return fmt.Errorf("opml: insert %s: %w", norm, err)
+				}
 			}
 			res.FeedsAdded++
 			if privateReason != "" {

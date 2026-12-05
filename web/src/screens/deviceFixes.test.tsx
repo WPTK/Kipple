@@ -878,25 +878,24 @@ describe("manage feeds", () => {
     }
   });
 
-  it("the feed editor says 'On for all feeds' when the global full-text switch is on", async () => {
+  it("the feed editor offers Automatic, Web page and Feed text, also while every feed is set to be fetched, and saves the choice", async () => {
     const boot = { ...boot3, settings: { "fetch.fulltext_all": true } };
-    routes(
-      {
-        "GET /api/feeds/1": () =>
-          json({ ...boot.feeds[0], url: "https://a.example/feed", url_original: null, custom_title: null, position: 0, enabled: true, disabled_reason: null, dedup_mode: "auto", rekey_pending: false, user_agent: null, has_http_auth: false, ignore_http_cache: false, disable_http2: false, allow_insecure_tls: false, allow_private_net: false, next_fetch_at: 0 }),
-      },
-      boot,
-    );
+    const feed = { ...boot.feeds[0], fulltext_mode: "adapt", url: "https://a.example/feed", url_original: null, custom_title: null, position: 0, enabled: true, disabled_reason: null, dedup_mode: "auto", rekey_pending: false, user_agent: null, has_http_auth: false, ignore_http_cache: false, disable_http2: false, allow_insecure_tls: false, allow_private_net: false, next_fetch_at: 0 };
+    const { calls } = routes({ "GET /api/feeds/1": () => json(feed), "PATCH /api/feeds/1": () => json({ ...feed, fulltext_mode: "feed" }) }, boot);
     go("/feeds");
     await screen.findByText("Alpha");
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Edit" }));
     await user.click(screen.getByRole("button", { name: "Edit Alpha" }));
     const dlg = await screen.findByRole("dialog", { name: "Edit feed" });
-    const sw = await within(dlg).findByRole("checkbox", { name: /Fetch full article text/ });
-    expect(sw).toBeChecked();
-    expect(sw).toBeDisabled();
-    expect(within(dlg).getByText(/On for all feeds/)).toBeInTheDocument();
+    const choice = await within(dlg).findByRole("group", { name: "Full text" });
+    expect(within(choice).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Automatic", "Web page", "Feed text"]);
+    expect(within(choice).getByRole("radio", { name: "Automatic" })).toBeChecked();
+    expect(within(choice).getByRole("radio", { name: "Feed text" })).toBeEnabled();
+    expect(within(dlg).getByText(/Automatic follows "Fetch the full article for every feed"/)).toBeInTheDocument();
+    await user.click(within(choice).getByRole("radio", { name: "Feed text" }));
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(String(c.init?.body)))).toEqual([{ fulltext_mode: "feed" }]));
   });
 });
 

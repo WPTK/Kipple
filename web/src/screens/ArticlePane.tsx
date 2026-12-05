@@ -7,7 +7,7 @@ import { actionIcon, actionLabel, MoreIcon } from "@/lib/itemActionTable";
 import { Icon } from "@/ui/Icon";
 import { ChevronDown, ChevronLeft, ChevronUp, FileCheck, FileText, Share2, Star } from "lucide-react";
 import { ApiError, failed as failedToast } from "@/api/client";
-import { useFulltext, useItem, useOpenItem, useToggleStar } from "@/api/queries";
+import { showsWebPage, useFulltext, useItem, useOpenItem, useTextRequest, useToggleStar } from "@/api/queries";
 import { useSwipeBack } from "@/gestures/useSwipeBack";
 import { prefersReducedMotion } from "@/gestures/tracking";
 import { enhanceEmbeds, enhanceImages, enhanceTables, handleArticleClick, hasNothingToRead, watchImages, watchScrollRegions } from "@/lib/articleDom";
@@ -37,6 +37,7 @@ import { ReadingMenu } from "./AppearanceControls";
 import { ListenBar } from "./ListenBar";
 import { ARTICLE_FRAME, ARTICLE_HEADER, ARTICLE_TITLE, ArticleSkeleton, columnWidth } from "./ArticleSkeleton";
 import { DropdownMenu } from "@/ui/menu";
+import { FullTextLine } from "./FullTextLine";
 
 interface Props {
   id: string;
@@ -113,16 +114,23 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, a?.id, pane]);
 
-  // Effective full-text with nothing stored yet: ask the server to extract (design 7.5).
+  // The article asks for its web page and none is stored yet: ask the server to fetch it (design 7.5). When nobody chose
+  // the page for it, a fetch that fails says nothing and the feed's text stays.
   const ft = item.data?.fulltext;
   const asked = useRef<string | null>(null);
   useEffect(() => {
-    if (ft && ft.effective === 1 && !ft.available && !ft.error && asked.current !== id) {
+    if (ft && ft.effective === 1 && !ft.available && !ft.error && !item.data?.trimmed && asked.current !== id) {
       asked.current = id;
-      fulltext.mutate({ id });
+      fulltext.mutate({ id, quiet: ft.source === "adapt" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, ft?.effective, ft?.available, ft?.error]);
+  // Busy means a request about this article is on its way. The wide pane is not remounted per article (that would drop
+  // focus from the toolbar on Next), and this one may have been asked before the reader moved on and came back.
+  const asking = useTextRequest(id);
+  const ftBusy = !!asking;
+  // The line says the page is coming only for a request that is after it: a switch to the web page, or one that stores no choice.
+  const gettingPage = !!asking && (asking.mode === 1 || (asking.mode === undefined && !asking.feed_mode));
 
   // Keyed on the markup alone: a read or star patch must not re-run the sanitizer over the whole body.
   const content = item.data?.content_html;
@@ -189,9 +197,17 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   const manageFeed = () => {
     if (item.data) openFeedEditor(item.data.feed_id);
   };
+  // The toolbar button and the line under the byline: whichever text is on screen, ask for the other. The article keeps
+  // the choice and its feed takes it too.
   const toggleFulltext = () => {
-    if (!item.data) return;
-    fulltext.mutate({ id, mode: item.data.fulltext.effective === 1 ? 0 : 1 });
+    const d = item.data;
+    if (!d || ftBusy) return;
+    const t = d.fulltext;
+    const web = !showsWebPage(t);
+    // A server older than 1.8.1 names no feed choice and takes none.
+    const feed = t.feed_mode ? { feed_mode: web ? ("web" as const) : ("feed" as const), feedId: d.feed_id } : {};
+    asked.current = id;
+    fulltext.mutate({ id, mode: web ? 1 : 0, refresh: web && !!t.error, ...feed });
   };
 
   // Escape leaves the article and returns to the list at every width; beside the list the row keeps focus. Radix closes a
@@ -311,10 +327,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     return () => clearMarks(root);
   }, [html, bodyGroups, item.data?.trimmed]);
 
-  const ftOn = a?.fulltext.effective === 1;
-  // The wide pane is not remounted per article (that would drop focus from the toolbar on Next), so the
-  // mutation outlives the article it was started for: busy only means busy for this one.
-  const ftBusy = fulltext.isPending && fulltext.variables?.id === id;
+  const ftOn = !!a && showsWebPage(a.fulltext);
   // The toolbar is the pane's, not the article's: beside the list it stays mounted while the next article loads or
   // fails, so the button that was pressed keeps focus, and Next still works from an article that could not open.
   const toolbar = (top: boolean) => (
@@ -438,6 +451,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               ) : null}
               {[fullDate(a.published_at), a.reading_minutes ? `${a.reading_minutes} min read` : null].filter(Boolean).join(" · ")}
             </p>
+            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine page={ftOn} busy={gettingPage} onSwitch={toggleFulltext} />}
           </header>
           {/* Not a live region: whatever muted the open article (a filter saved from it) says so in its own toast. */}
           {a.muted_by !== null && a.muted_by !== undefined ? (
@@ -455,7 +469,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               {a.muted_by_name ? <Button variant="ghost" onClick={() => openFilterEditor({ mode: "edit", id: a.muted_by as string })}>Edit rule</Button> : null}
             </div>
           ) : null}
-          {a.fulltext.error && ftOn ? (
+          {/* Only for a page someone chose: in a feed that decides by itself, the feed's text simply stays. */}
+          {a.fulltext.error && a.fulltext.effective === 1 && !ftOn && a.fulltext.source !== "adapt" ? (
             <p role="status" className="kp-ui mx-auto mb-4 flex max-w-[min(var(--kp-col),100%)] items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2 text-sm">
               <span className="flex-1">Couldn't load full text. Showing the version from the feed instead.</span>
               <Button size="default" onClick={() => fulltext.mutate({ id, refresh: true })}>

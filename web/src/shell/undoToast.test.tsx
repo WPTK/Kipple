@@ -47,4 +47,16 @@ describe("a toast's action", () => {
     expect(screen.queryByText("Feed paused")).toBeNull();
     act(() => clearToasts());
   });
+
+  it("can offer a second answer, which also closes the toast", async () => {
+    const { Toasts, toast, clearToasts } = await import("./toasts");
+    render(<Toasts />);
+    const ran: string[] = [];
+    act(() => void toast("Switched", "info", { label: "Undo", run: () => ran.push("undo") }, undefined, { label: "Just this article", run: () => ran.push("one") }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    act(() => screen.getByRole("button", { name: "Just this article" }).click());
+    expect(ran).toEqual(["one"]);
+    expect(screen.queryByText("Switched")).toBeNull();
+    act(() => clearToasts());
+  });
 });

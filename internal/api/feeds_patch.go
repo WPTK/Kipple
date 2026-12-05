@@ -17,7 +17,7 @@ import (
 
 // ---- PATCH /api/feeds/{id} ----
 
-var patchKeys = []string{"custom_title", "folder_id", "position", "interval_minutes", "retention", "auto_read_days", "fulltext", "dedup_mode",
+var patchKeys = []string{"custom_title", "folder_id", "position", "interval_minutes", "retention", "auto_read_days", "fulltext", "fulltext_mode", "dedup_mode",
 	"user_agent", "http_auth", "ignore_http_cache", "disable_http2", "allow_insecure_tls", "allow_private_net", "enabled", "url", "expected_url"}
 
 // parsePatch validates every field of a PATCH body; msg is non-empty on failure.
@@ -106,7 +106,26 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 			} else {
 				p.Cols[k] = v
 			}
-		case "fulltext", "ignore_http_cache", "disable_http2", "allow_insecure_tls", "allow_private_net":
+		case "fulltext_mode":
+			v, ok := rawString(raw)
+			if !ok || !isTextMode(v) {
+				return p, "fulltext_mode must be adapt, web or feed"
+			}
+			p.TextMode = &v
+		case "fulltext": // what earlier pages send: on is the web page, off is no choice
+			b, ok := rawBool(raw)
+			if !ok {
+				return p, "fulltext must be true or false"
+			}
+			if _, both := m["fulltext_mode"]; both {
+				return p, "send fulltext_mode or fulltext, not both"
+			}
+			v := store.TextAdapt
+			if b {
+				v = store.TextWeb
+			}
+			p.TextMode = &v
+		case "ignore_http_cache", "disable_http2", "allow_insecure_tls", "allow_private_net":
 			b, ok := rawBool(raw)
 			if !ok {
 				return p, k + " must be true or false"
@@ -133,6 +152,11 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 		}
 	}
 	return p, ""
+}
+
+// isTextMode reports a feed's full text choice.
+func isTextMode(v string) bool {
+	return v == store.TextAdapt || v == store.TextWeb || v == store.TextFeed
 }
 
 func boolToInt(b bool) int {

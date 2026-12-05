@@ -33,7 +33,7 @@ type Queryer interface {
 func ExportFrom(ctx context.Context, q Queryer, w io.Writer) error {
 	rows, err := q.QueryContext(ctx, `
 		SELECT fo.id, COALESCE(fo.parent_id, 0), fo.name, f.url, f.site_url, COALESCE(`+store.FeedOwnTitleSQL("f")+`, ''),
-		       f.interval_minutes, f.retention, f.fulltext, f.dedup_mode, f.user_agent,
+		       f.interval_minutes, f.retention, `+store.FeedTextModeSQL("f")+`, f.dedup_mode, f.user_agent,
 		       f.ignore_http_cache, f.disable_http2, f.allow_insecure_tls, f.allow_private_net, f.enabled
 		FROM folders fo JOIN folder_paths fp ON fp.id = fo.id LEFT JOIN feeds f ON f.folder_id = fo.id AND `+store.ListedFeedSQL("f")+`
 		WHERE NOT (fo.is_default = 1 AND f.id IS NULL)
@@ -46,9 +46,9 @@ func ExportFrom(ctx context.Context, q Queryer, w io.Writer) error {
 	// The query lists folders in pre-order, each folder's own feeds beside it. The tree is built first
 	// because a folder's subfolders are written before its own feeds (the order the web app shows).
 	type feed struct {
-		url, site, title, dedup, ua            sql.NullString
-		interval, retention                    sql.NullInt64
-		ft, nocache, h2, insecure, private, on sql.NullInt64
+		url, site, title, text, dedup, ua  sql.NullString
+		interval, retention                sql.NullInt64
+		nocache, h2, insecure, private, on sql.NullInt64
 	}
 	type folderNode struct {
 		id    int64
@@ -63,7 +63,7 @@ func ExportFrom(ctx context.Context, q Queryer, w io.Writer) error {
 		var fid, parent int64
 		var folder string
 		var f feed
-		if err := rows.Scan(&fid, &parent, &folder, &f.url, &f.site, &f.title, &f.interval, &f.retention, &f.ft, &f.dedup, &f.ua,
+		if err := rows.Scan(&fid, &parent, &folder, &f.url, &f.site, &f.title, &f.interval, &f.retention, &f.text, &f.dedup, &f.ua,
 			&f.nocache, &f.h2, &f.insecure, &f.private, &f.on); err != nil {
 			return err
 		}
@@ -115,8 +115,11 @@ func ExportFrom(ctx context.Context, q Queryer, w io.Writer) error {
 			if f.retention.Valid {
 				attr(&b, "kipple:retention", strconv.FormatInt(f.retention.Int64, 10))
 			}
-			if f.ft.Int64 == 1 {
-				attr(&b, "kipple:fulltext", "1")
+			switch f.text.String {
+			case store.TextWeb:
+				attr(&b, "kipple:fulltext", "1") // the value an earlier release reads
+			case store.TextFeed:
+				attr(&b, "kipple:fulltext", store.TextFeed)
 			}
 			if f.dedup.String != "auto" {
 				attr(&b, "kipple:dedup", f.dedup.String)

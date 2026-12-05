@@ -18,6 +18,9 @@ var blockTags = map[string]bool{
 	"figure": true, "figcaption": true, "section": true, "article": true,
 }
 
+// BlockTag reports an element that separates the words before it from the words after it.
+func BlockTag(name string) bool { return blockTags[name] }
+
 // PlainText returns the visible text of an HTML fragment with entities
 // decoded, script/style content dropped and whitespace collapsed. Block-level
 // tags separate words so "<p>a</p><p>b</p>" reads "a b".

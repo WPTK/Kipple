@@ -50,7 +50,7 @@ func TestFulltextErrorClassRoundTripAndURLGuard(t *testing.T) {
 	// Full text switched off meanwhile (feed or item) drops a background save, for
 	// successes and failures; an item forced on still saves under a feed that is off.
 	e.exec("DELETE FROM item_fulltext WHERE item_id = ?", item)
-	e.exec("UPDATE feeds SET fulltext = 0 WHERE id = ?", id)
+	e.setFeedText(id, TextFeed)
 	for _, sv := range []FulltextSave{{HTML: "<p>y</p>", Text: "y", WordCount: 1}, {Error: "boom", ErrorTransient: true}} {
 		written, err = e.db.SaveFulltextIfURL(e.ctx, item, url, 5000, sv)
 		require.NoError(t, err)
@@ -61,7 +61,7 @@ func TestFulltextErrorClassRoundTripAndURLGuard(t *testing.T) {
 	written, err = e.db.SaveFulltextIfURL(e.ctx, item, url, 5000, FulltextSave{HTML: "<p>y</p>", Text: "y", WordCount: 1})
 	require.NoError(t, err)
 	require.False(t, written, "item forced off")
-	e.exec("UPDATE feeds SET fulltext = 0 WHERE id = ?", id)
+	e.setFeedText(id, TextFeed)
 	e.exec("UPDATE items SET fulltext_mode = 1 WHERE id = ?", item)
 	written, err = e.db.SaveFulltextIfURL(e.ctx, item, url, 5000, FulltextSave{HTML: "<p>y</p>", Text: "y", WordCount: 1})
 	require.NoError(t, err)

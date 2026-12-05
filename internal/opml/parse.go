@@ -24,8 +24,8 @@ const NS = "https://kipple.invalid/opml/1"
 // Attrs are the validated kipple:* overrides of one feed. Nil means "not set".
 type Attrs struct {
 	Interval         *int
-	Retention        *int // 0 = unlimited
-	Fulltext         *bool
+	Retention        *int   // 0 = unlimited
+	TextMode         string // kipple:fulltext: store.TextWeb ("1"), TextFeed ("feed") or TextAdapt ("0"); "" not set
 	Dedup            *string
 	UserAgent        *string
 	IgnoreHTTPCache  *bool
@@ -471,7 +471,16 @@ func parseAttrs(attrs []xml.Attr) (Attrs, []string) {
 				a.UserAgent = &v
 			}
 		case "fulltext":
-			a.Fulltext, ok = parseBool(v)
+			if v == store.TextFeed {
+				a.TextMode, ok = store.TextFeed, true
+			} else if on, isBool := parseBool(v); isBool {
+				a.TextMode, ok = store.TextAdapt, true
+				if *on {
+					a.TextMode = store.TextWeb
+				}
+			} else {
+				ok = false
+			}
 		case "ignore_http_cache":
 			a.IgnoreHTTPCache, ok = parseBool(v)
 		case "disable_http2":

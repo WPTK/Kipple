@@ -65,13 +65,14 @@ type SearchQuery struct {
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
+// isCJK reports a Han, Kana or Hangul character.
+func isCJK(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+}
+
 // hasCJK reports Han, Kana or Hangul: one such character carries about a word, so two are enough
 // for the search-as-you-type prefix.
-func hasCJK(s string) bool {
-	return strings.ContainsFunc(s, func(r rune) bool {
-		return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
-	})
-}
+func hasCJK(s string) bool { return strings.ContainsFunc(s, isCJK) }
 
 func hasWordRune(s string) bool { return strings.ContainsFunc(s, isWordRune) }
 

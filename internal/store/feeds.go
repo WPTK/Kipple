@@ -129,7 +129,7 @@ func SubscribedURLs(ctx context.Context, q Querier, urls []string) (map[string]b
 
 const snapshotCols = `id, url, host, enabled, etag, last_modified, body_hash, user_agent, http_auth,
 	ignore_http_cache, disable_http2, allow_insecure_tls, allow_private_net, dedup_mode, rekey_pending,
-	interval_minutes, retention, fulltext, redirect_to, redirect_kind, redirect_count,
+	interval_minutes, retention, redirect_to, redirect_kind, redirect_count,
 	consecutive_failures, initial_read_before, last_success_at, ua_fallback, url_original IS NOT NULL, url_succeeded,
 	coalesce(ttl_hint_s, 0)`
 
@@ -137,7 +137,7 @@ const snapshotCols = `id, url, host, enabled, etag, last_modified, body_hash, us
 // e.g. "WHERE id = ?") on the reader pool and resolves the settings-dependent
 // fields: the effective interval, User-Agent and TTL flag.
 func (d *DB) feedSnapshots(ctx context.Context, set FetchSettings, where string, args ...any) ([]fetch.Snapshot, error) {
-	rows, err := d.reader.QueryContext(ctx, "SELECT "+snapshotCols+" FROM feeds "+where, args...)
+	rows, err := d.reader.QueryContext(ctx, "SELECT "+snapshotCols+", "+feedQueuesSQL("feeds", set.FulltextAll)+" FROM feeds "+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -147,17 +147,17 @@ func (d *DB) feedSnapshots(ctx context.Context, set FetchSettings, where string,
 		var s fetch.Snapshot
 		var etag, lm, bh, ua, auth, rto, rkind sql.NullString
 		var interval, retention, irb, lsa sql.NullInt64
-		var enabled, ignore, h2, insecure, private, rekey, ft, uaFallback, changed, urlOK int
+		var enabled, ignore, h2, insecure, private, rekey, uaFallback, changed, urlOK int
 		if err := rows.Scan(&s.ID, &s.URL, &s.Host, &enabled, &etag, &lm, &bh, &ua, &auth,
 			&ignore, &h2, &insecure, &private, &s.DedupMode, &rekey,
-			&interval, &retention, &ft, &rto, &rkind, &s.Redirect.Count,
-			&s.ConsecutiveFailures, &irb, &lsa, &uaFallback, &changed, &urlOK, &s.DocTTLS); err != nil {
+			&interval, &retention, &rto, &rkind, &s.Redirect.Count,
+			&s.ConsecutiveFailures, &irb, &lsa, &uaFallback, &changed, &urlOK, &s.DocTTLS, &s.Fulltext); err != nil {
 			return nil, err
 		}
 		s.Enabled = enabled == 1
 		s.ETag, s.LastModified, s.BodyHash, s.HTTPAuth = etag.String, lm.String, bh.String, auth.String
 		s.IgnoreHTTPCache, s.DisableHTTP2, s.AllowInsecureTLS, s.AllowPrivateNet = ignore == 1, h2 == 1, insecure == 1, private == 1
-		s.RekeyPending, s.Fulltext = rekey == 1, EffectiveFulltext(nil, ft == 1, set.FulltextAll) == 1
+		s.RekeyPending = rekey == 1
 		s.Redirect.To, s.Redirect.Kind = rto.String, rkind.String
 		s.IntervalMinutes = int(interval.Int64)
 		s.Retention = -1
