@@ -23,8 +23,11 @@ let takes: boolean | undefined;
 export function trackLastInput(): () => void {
   const root = document.documentElement;
   const pressed = (el: Element | null) => root.toggleAttribute(ATTR, !!el && !el.matches(TYPED));
-  // Whether a finger was the last thing to press, so what is typed into a field comes from the screen's own keyboard.
+  // Whether a finger or a pen was the last thing to press, so what is typed into a field comes from the screen's own keyboard.
   let finger = false;
+  // What had focus when the window lost it. Input outside the page (its address bar, a frame, another program) never
+  // reaches these listeners, so a press before it says nothing about how focus comes back.
+  let away: Element | null = null;
   const onKey = (e: KeyboardEvent) => {
     // Neither a modifier on its own nor a shortcut for the browser or the system is a move through the page. Option-Tab
     // is one: it is how Safari moves to buttons and links.
@@ -33,17 +36,29 @@ export function trackLastInput(): () => void {
     if (finger && e.target instanceof Element && e.target.matches(TYPED) && !MOVES_ON.test(e.key)) return;
     finger = false;
     last = "key";
+    away = null;
     root.removeAttribute(ATTR);
   };
   const onPointer = (e: Event) => {
     last = "pointer";
-    finger = (e as PointerEvent).pointerType === "touch";
+    away = null;
+    finger = (e as PointerEvent).pointerType !== "mouse";
     // A press on what already has focus (or on its label) moves nothing, so no focusin follows.
     const at = document.activeElement;
     const on = e.target instanceof Element ? e.target : null;
     if (at && on && (at.contains(on) || on.closest("label")?.control === at)) pressed(at);
   };
+  const onBlur = (e: Event) => {
+    // A control's own blur passes through here too, on its way down.
+    if (e.target !== e.currentTarget) return;
+    last = null;
+    away = document.activeElement;
+  };
   const onFocus = (e: Event) => {
+    // Focus coming back to where it was, as after switching programs, keeps the look it had.
+    const back = e.target === away;
+    away = null;
+    if (back) return;
     if (last === "pointer") pressed(e.target instanceof Element ? e.target : null);
     else root.removeAttribute(ATTR);
   };
@@ -51,7 +66,9 @@ export function trackLastInput(): () => void {
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("pointerdown", onPointer, true);
   window.addEventListener("focusin", onFocus, true);
+  window.addEventListener("blur", onBlur, true);
   return () => {
+    window.removeEventListener("blur", onBlur, true);
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("pointerdown", onPointer, true);
     window.removeEventListener("focusin", onFocus, true);
