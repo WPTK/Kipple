@@ -43,6 +43,45 @@ describe("article while its detail loads", () => {
     expect(screen.getByText("Loading article")).toBeTruthy();
     expect(document.querySelector('img[src="/img/lead.jpg"]')).not.toBeNull();
   });
+
+  it("ends the title with the open article's link mark, so the title wraps where the real one will", async () => {
+    let answer!: (r: Response) => void;
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf([card(1), card(2, { url: "" })])),
+      "GET /api/status": () => json({ runs: [], inflight: 0, unread_total: 3 }),
+      "GET /api/items/1001": () => new Promise<Response>((r) => (answer = r)),
+      "GET /api/items/1002": () => new Promise<Response>(() => undefined),
+    });
+    window.history.replaceState({ idx: 0 }, "", "/i/1001?from=unread");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    const title = await screen.findByTestId("loading-card-title");
+    const mark = (el: Element) => el.querySelector("span.whitespace-nowrap > svg[aria-hidden='true']")?.parentElement?.outerHTML;
+    const loading = mark(title);
+    expect(loading).toBeDefined();
+    expect(title.textContent).toBe("Article number 1");
+    // Offline the open article's title is plain text, and so is the loading one.
+    act(() => browserOnlineStore.set(false));
+    expect(mark(title)).toBeUndefined();
+    act(() => browserOnlineStore.set(true));
+    await waitFor(() => expect(answer).toBeTypeOf("function"));
+    answer(json(detail(1)));
+    const heading = await screen.findByRole("heading", { level: 1, name: "Article number 1" });
+    expect(mark(heading)).toBe(loading);
+  });
+
+  it("draws no link mark for an article with no address", async () => {
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf([card(1, { url: "" })])),
+      "GET /api/status": () => json({ runs: [], inflight: 0, unread_total: 1 }),
+      "GET /api/items/1001": () => new Promise<Response>(() => undefined),
+    });
+    window.history.replaceState({ idx: 0 }, "", "/i/1001?from=unread");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    const title = await screen.findByTestId("loading-card-title");
+    expect(title.querySelector("svg")).toBeNull();
+  });
 });
 
 describe("article skeleton takes the open article's place", () => {

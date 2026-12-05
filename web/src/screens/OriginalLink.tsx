@@ -3,7 +3,10 @@ import { ArrowUpRight } from "lucide-react";
 import { useDevicePrefs } from "@/lib/devicePrefs";
 import { actionIcon, actionLabel } from "@/lib/itemActionTable";
 import { externalLinkProps, resolveLinkTarget } from "@/lib/links";
+import { browserOnlineStore } from "@/lib/offlineState";
+import { safeHttpUrl } from "@/lib/safeUrl";
 import { sendItemEvent } from "@/lib/statsSender";
+import { useStore } from "@/lib/store";
 import { Icon } from "@/ui/Icon";
 
 /**
@@ -46,12 +49,26 @@ export function TitleLink({ itemId, url, title, children }: { itemId: string; ur
       className="relative block w-fit max-w-full underline-offset-4 hover:underline focus-visible:underline any-pointer-coarse:-mb-3 any-pointer-coarse:min-w-11 any-pointer-coarse:pb-3"
     >
       {children}
-      {/* The mark stays with the last word: a word joiner before it, drawn by CSS so the heading's text is the title alone. */}
-      <span className="whitespace-nowrap before:content-['\2060']">
-        <ArrowUpRight aria-hidden="true" className="ms-1 inline size-[0.7em] text-fg2" />
-      </span>
+      <TitleMark />
     </OriginalLink>
   );
+}
+
+/**
+ * The arrow after a linked title, which the loading article draws too so its title wraps where the open one's will.
+ * It stays with the last word: a word joiner before it, drawn by CSS so the heading's text is the title alone.
+ */
+export function TitleMark() {
+  return (
+    <span className="whitespace-nowrap before:content-['\2060']">
+      <ArrowUpRight aria-hidden="true" className="ms-1 inline size-[0.7em] text-fg2" />
+    </span>
+  );
+}
+
+/** Whether an article's title links to its original: a usable address, with the browser online (ArticlePane's rule). */
+export function useTitleLinked(url: string | undefined): boolean {
+  return useStore(browserOnlineStore) && !!safeHttpUrl(url);
 }
 
 /** Open original again, where the reading ends. */
