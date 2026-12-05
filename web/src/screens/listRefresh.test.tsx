@@ -500,6 +500,18 @@ describe("a read nobody asked for that fails", () => {
     expect(loads()).toBe(before + 2);
   });
 
+  it("leaves no wait behind once a read succeeds: the next arrival is looked at as usual", { timeout: 30_000 }, async () => {
+    const { server, loads, before } = await failedOnce();
+    await waitFor(() => expect(loads()).toBe(before + 2), { timeout: 8000 }); // the first retry fails too: the next is ten seconds off
+    await settle(500);
+    server.broken = false;
+    await userEvent.setup().click(title());
+    await screen.findByText("Article number 9");
+    server.items = [arrival(10), ...server.items];
+    fetchDone(["1010"]);
+    await screen.findByText("Article number 10", undefined, { timeout: 6000 });
+  });
+
   it("is tried at once when the connection comes back", async () => {
     const { server } = await failedOnce();
     server.broken = false;
@@ -509,6 +521,37 @@ describe("a read nobody asked for that fails", () => {
 });
 
 describe("a refresh that ends while the list is being read", () => {
+  it("is said aloud even when it ended during the last of a load's reads", { timeout: 15_000 }, async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items = five();
+    let hold = false;
+    const reading: (() => void)[] = [];
+    open(() => items, "/l/unread", {
+      "GET /api/items": async () => {
+        const body = pageOf(items, null, AS_OF);
+        if (hold) await new Promise<void>((r) => reading.push(r));
+        return json(body);
+      },
+    });
+    await screen.findByText("Article number 1");
+    hold = true;
+    items = [arrival(6), ...items];
+    fetchDone(["1006"]);
+    for (const n of [7, 8, 9]) {
+      await waitFor(() => expect(reading).toHaveLength(1), { timeout: 3000 });
+      if (n === 9) refreshEnds();
+      else {
+        items = [arrival(n), ...items];
+        fetchDone([`100${n}`]);
+        await settle(30);
+      }
+      hold = n !== 9;
+      reading.shift()!();
+    }
+    await screen.findByText("Article number 8");
+    await waitFor(() => expect(say).toHaveBeenCalledWith("List updated"), { timeout: 1000 });
+  });
+
   it("is still said aloud once the list has been replaced", async () => {
     const say = vi.spyOn(toasts, "announce");
     const { server, stop, go, loads } = gated();

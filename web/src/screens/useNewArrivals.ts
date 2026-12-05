@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, failed } from "@/api/client";
 import { arrivalsAmong, idAfter, liveStore, noteArrivals, takesArrivals } from "@/api/events";
@@ -105,7 +105,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   const ref = useLatestRef(list);
   const refreshes = useStoreSelector(liveStore, (s) => s.refreshes);
   const [status, setStatus] = useState("");
-  /** Bumped to ask for another look: a run ended with something still to see, or a wait is over. */
+  /** Bumped to ask for another look: a run ended with something still to see. */
   const [again, setAgain] = useState(0);
   const found = useRef<Found>(NOTHING);
   /** What the last read saw: a list that opens with articles already waiting has seen none of them. */
@@ -118,7 +118,14 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   /** Reads that failed one after another, and when the next may be made without a tap. */
   const failures = useRef(0);
   const retryAt = useRef(-Infinity);
-  const timers = useRef<{ look?: ReturnType<typeof setTimeout>; settle?: ReturnType<typeof setTimeout> }>({});
+  /** `look`: the moment after an arrival. `wait`: the rest of the gap between looks, or until a failed read is retried. */
+  const timers = useRef<{ look?: ReturnType<typeof setTimeout>; wait?: ReturnType<typeof setTimeout>; settle?: ReturnType<typeof setTimeout> }>({});
+  /** `consider`, for the end of a wait it set itself. */
+  const afterWait = useRef<() => void>(() => undefined);
+  const endWait = useCallback(() => {
+    clearTimeout(timers.current.wait);
+    timers.current.wait = undefined;
+  }, []);
 
   /** At the top, nothing in hand, and no finger down or Undo on offer for a row the new list would not have. */
   const settled = useCallback(() => !down.current && !undoStore.get().toast && ref.current.idle(), [ref]);
@@ -180,11 +187,15 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         // The worker's stored copy is old by design.
         if (start.cached) throw new ApiError(0, "stored_copy");
         // What arrived (or a refresh that ended) while this was on its way belongs in this result, not after it.
-        if ((ref.current.arrived === arrived && liveStore.get().refreshes === live.refreshes) || attempt >= LOAD_TRIES) break;
+        const refreshed = liveStore.get().refreshes !== live.refreshes;
+        if (refreshed && run.why === "look") run.say = true;
+        if ((ref.current.arrived === arrived && !refreshed) || attempt >= LOAD_TRIES) break;
       }
       if (!alive.current) return false;
+      // A read that came back ends any wait set before it: the next look is timed afresh.
       failures.current = 0;
       retryAt.current = -Infinity;
+      endWait();
       const l = ref.current;
       if (!!l.src.digest !== sectioned) {
         // The layout changed under the read: what was read is for the old one.
@@ -210,7 +221,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       if (run.why === "tap" || run.say) announce("List updated");
       return true;
     },
-    [qc, ref, settled, mayReplace],
+    [qc, ref, settled, mayReplace, endWait],
   );
 
   const bring = useCallback(
@@ -271,9 +282,9 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     if (due) {
       const wait = Math.max(lastRead.current + LOOK_GAP_MS, retryAt.current) - performance.now();
       if (wait > 0) {
-        timers.current.look ??= setTimeout(() => {
-          timers.current.look = undefined;
-          setAgain((n) => n + 1);
+        timers.current.wait ??= setTimeout(() => {
+          timers.current.wait = undefined;
+          afterWait.current();
         }, wait);
         return;
       }
@@ -298,8 +309,9 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     return () => {
       alive.current = false;
       clearTimeout(t.look);
+      clearTimeout(t.wait);
       clearTimeout(t.settle);
-      t.look = t.settle = undefined;
+      t.look = t.wait = t.settle = undefined;
     };
   }, []);
   const signedOut = useStoreSelector(offlineStore, (s) => s.sessionExpired);
@@ -308,13 +320,15 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   useEffect(() => {
     const back = () => {
       lastRead.current = retryAt.current = -Infinity;
-      clearTimeout(timers.current.look);
-      timers.current.look = undefined;
+      endWait();
       settleSoon();
     };
     window.addEventListener("online", back);
     return () => window.removeEventListener("online", back);
-  }, [settleSoon]);
+  }, [endWait, settleSoon]);
+  useLayoutEffect(() => {
+    afterWait.current = consider;
+  }, [consider]);
   const undo = useStore(undoStore).toast?.id;
   useEffect(settleSoon, [list.open, list.hold, undo, settleSoon]);
   // The count follows the list: what is waiting, what it holds, where the reader is.
