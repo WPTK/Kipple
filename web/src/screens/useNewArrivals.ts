@@ -56,8 +56,10 @@ export interface ArrivalsList {
   open: boolean;
   /** Changes when something that held the list may have let go (the selection, rows on their way out). */
   hold: string;
-  /** The reader is at the top with nothing in hand. */
+  /** The reader is at the top, and no place is still coming back. */
   idle: () => boolean;
+  /** A row the reader holds: selected, focused or left open by a swipe; or a menu or a dialog open. */
+  inHand: () => boolean;
   atTop: () => boolean;
   /** Where the reader is: an arrival must sort above this article to be counted. Undefined in an empty list. */
   readerCard: () => Card | undefined;
@@ -136,8 +138,10 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     timers.current.wait = undefined;
   }, []);
 
-  /** At the top, nothing in hand, and no finger down or Undo on offer for a row the new list would not have. */
-  const settled = useCallback(() => !down.current && !undoStore.get().toast && ref.current.idle(), [ref]);
+  /** Something the reader holds, a press in progress among it: the list is not replaced under it. */
+  const inHand = useCallback(() => down.current || ref.current.inHand(), [ref]);
+  /** At the top, nothing in hand, and no Undo on offer for a row the new list would not have. */
+  const settled = useCallback(() => !inHand() && !undoStore.get().toast && ref.current.idle(), [ref, inHand]);
 
   const recount = useCallback(() => {
     const l = ref.current;
@@ -157,12 +161,13 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     (run: Run, news: readonly Card[]): boolean => {
       if (run.why === "empty") return true;
       if (run.why === "look") return (news.length > 0 || !!ref.current.src.digest) && settled();
-      // A tap, or a return after a long absence. An article opened since the return keeps its list as it is.
-      if (run.why === "away" && ref.current.open) return false;
+      // A tap, or a return after a long absence. An article opened since the return keeps its list as it is, and the
+      // list stays under what the reader holds: what was read loads once they let go.
+      if (run.why === "away" && (ref.current.open || inHand())) return false;
       // A reader who has touched the list since is moved only if they are back at its top with nothing in hand.
       return inputs.current === run.inputs || settled();
     },
-    [ref, settled],
+    [ref, settled, inHand],
   );
 
   const read = useCallback(
@@ -216,13 +221,16 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       }
       // Other cached lists of what arrived are stale now too; they ask again when next opened.
       void qc.invalidateQueries({ queryKey: keys.itemsAll, refetchType: "none" });
+      // Focus on a row gives way with it: a reader who had it there is told why.
+      const el = l.scroller.current;
+      const tookRow = !!el && document.activeElement !== el && el.contains(document.activeElement);
       l.startFresh();
       const lists = await start.apply();
       found.current = NOTHING;
       ref.current.covered(taken, lists);
       liveStore.set((s) => ({ ...s, arrivalsHandled: { ...s.arrivalsHandled, [l.key]: Math.max(s.arrivalsHandled[l.key] ?? 0, arrived) } }));
       ref.current.scrollToStart(false);
-      if (run.why === "tap" || run.say) announce("List updated");
+      if (run.why === "tap" || run.say || tookRow) announce("List updated");
       return true;
     },
     [qc, ref, settled, mayReplace, endWait],

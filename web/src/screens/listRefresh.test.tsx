@@ -372,6 +372,69 @@ describe("arrivals while the reader is elsewhere", () => {
     menu.remove();
   });
 
+  it("keeps the list, and counts, while a row rests open from a swipe", async () => {
+    // Gesture time: a slow drag, not a flick.
+    const real = performance.now.bind(performance);
+    let later = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => real() + later);
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    const row = document.querySelector('[data-item-id="1001"]')!.closest<HTMLElement>(".swipe-content")!;
+    const ptr = (type: "pointerDown" | "pointerMove" | "pointerUp", x: number) => {
+      later += 300;
+      fireEvent[type](row, { pointerType: "touch", pointerId: 1, clientX: x, clientY: 100, isPrimary: true });
+    };
+    ptr("pointerDown", 300);
+    ptr("pointerMove", 270);
+    ptr("pointerMove", 220);
+    ptr("pointerUp", 220);
+    expect(row.style.transform).toBe("translateX(-144px)");
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+  });
+
+  it("on a phone, a row the reader moved the focus to holds the list", async () => {
+    fingerOnly();
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 2");
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    act(() => list().querySelector<HTMLElement>('[data-item-id="1002"] a')!.focus());
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+  });
+
+  it("a return after five minutes leaves the list behind an open Mark all dialog, which marks what it said", async () => {
+    const MARK = "Mark everything unread as read";
+    let items = five();
+    let asOf = AS_OF;
+    const { calls } = open(() => items, "/l/unread", {
+      "GET /api/items": () => json(pageOf(items, null, asOf)),
+      "POST /api/items/mark-read": () => json({ changed: [], restored: [] }),
+    });
+    await screen.findByText("Article number 1");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "List actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: MARK }));
+    await screen.findByRole("button", { name: MARK });
+    items = [arrival(9), ...items];
+    asOf = "1009";
+    fetchDone(["1009"]);
+    hiddenFor(AWAY_MS);
+    await settle(1000);
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    await user.click(screen.getByRole("button", { name: MARK }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")).toBe(true));
+    expect(JSON.parse(String(calls.find((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")!.init?.body)).max_id).toBe(AS_OF);
+  });
+
   it("keeps an open article's list as it is: the count, and no reload, even at the top", async () => {
     wide();
     let items = five();

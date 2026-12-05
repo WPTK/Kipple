@@ -14,7 +14,7 @@ import { applyRead, changeError, scopeKey, useBootstrap } from "@/api/queries";
 import { clearPending, liveStore, pendingFor } from "@/api/events";
 import { CANT_REFRESH_OFFLINE, useRefreshAll, useRefreshing } from "@/api/refresh";
 import type { Card, Feed, Scope } from "@/api/types";
-import { SwipeRow } from "@/gestures/SwipeRow";
+import { SwipeRow, rowRestsOpen } from "@/gestures/SwipeRow";
 import { openRowMenu } from "@/gestures/rowMenu";
 import { prefersReducedMotion } from "@/gestures/tracking";
 import { COLLAPSE_MS, captureAnchor, compensate, type ScrollAnchor } from "@/lib/collapse";
@@ -751,6 +751,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
 
   // Restore focus to the anchor row when returning to the list.
   const restoredFocus = useRef(false);
+  /** The row focus the list itself put back or moved on: on a phone with only a finger nobody is holding it. */
+  const givenFocus = useRef<Element | null>(null);
+  const giveFocus = useCallback((id: string) => {
+    focusRow(parentRef.current, id);
+    givenFocus.current = document.activeElement;
+  }, []);
   useEffect(() => {
     if (restoredFocus.current || !saved?.selectedId || items.length === 0) return;
     restoredFocus.current = true;
@@ -763,8 +769,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const i = rowIndexOf(reveal);
       if (i >= 0) virtualizer.scrollToIndex(i, { align: "center" });
     }
-    requestAnimationFrame(() => focusRow(parentRef.current, saved.selectedId as string));
-  }, [items.length, saved?.selectedId, rowIndexOf, virtualizer, saved]);
+    requestAnimationFrame(() => giveFocus(saved.selectedId as string));
+  }, [items.length, saved?.selectedId, rowIndexOf, virtualizer, saved, giveFocus]);
 
   // The reader pane (or the arrow keys in it) changed the open item: keep it in view.
   const lastActive = useRef<string | undefined>(undefined);
@@ -1015,9 +1021,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     const next = before.slice(at + 1).find((id) => now.has(id)) ?? before.slice(0, at).reverse().find((id) => now.has(id));
     if (next) {
       setFocusId(next);
-      requestAnimationFrame(() => requestAnimationFrame(() => focusRow(parentRef.current, next)));
+      requestAnimationFrame(() => requestAnimationFrame(() => giveFocus(next)));
     } else requestAnimationFrame(() => focusFromScript(parentRef.current, { preventScroll: true }));
-  }, [shownIds, held, setFocusId]);
+  }, [shownIds, held, setFocusId, giveFocus]);
 
   // After rows are removed, put the first visible row back where it was on screen.
   useLayoutEffect(() => {
@@ -1306,14 +1312,17 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     empty: items.length === 0,
     open: !!activeId,
     hold: `${selected ?? ""}|${leaving.size}`,
-    // Not while a place is still coming back. A phone with only a finger keeps the focus and the selection of the row
-    // it last opened: nobody is holding those. Focus on the list itself holds no row.
-    idle: () => {
+    // Not while a place is still coming back. (Only a page layout puts its offset back late; rows are made at theirs.)
+    idle: () => !!parentRef.current && atTop() && !activeId && !place.id && place.index === null && !(Page && !pageRestored.current) && leaving.size === 0,
+    // A row left open by a swipe, a menu or a dialog, a row with the focus or the selection. A phone with only a finger
+    // keeps the selection of the row it last opened, and the focus the list gave back: nobody is holding those. Focus on
+    // the list itself holds no row.
+    inHand: () => {
+      if (rowRestsOpen() || document.querySelector('[role="dialog"],[role="menu"]')) return true;
       const el = parentRef.current;
-      // (Only a page layout puts its offset back late; rows are made at theirs.)
-      if (!el || !atTop() || activeId || place.id || place.index !== null || (Page && !pageRestored.current) || leaving.size > 0) return false;
-      if (!fingerOnly && (selected || (document.activeElement !== el && el.contains(document.activeElement)))) return false;
-      return !document.querySelector('[role="dialog"],[role="menu"]');
+      const f = document.activeElement;
+      const onRow = !!el && f !== el && el.contains(f);
+      return fingerOnly ? onRow && f !== givenFocus.current : !!selected || onRow;
     },
     atTop,
     readerCard: () => {
