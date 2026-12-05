@@ -4,6 +4,8 @@ import { authStore, signingOutStore } from "@/api/client";
 import { keys } from "@/api/queryKeys";
 import { BUNDLE, noteServerBuild, serverBuildStore } from "./buildInfo";
 import { offlineStore } from "./offlineState";
+import { clearToasts, toast } from "@/shell/toasts";
+import { resetUndo, undoStore } from "./undo";
 import { RELOADED_FOR, startQuietUpdates, type QuietUpdateOptions } from "./quietUpdate";
 
 const MINUTE = 60_000;
@@ -48,6 +50,8 @@ beforeEach(() => {
   offlineStore.set({ online: true, pending: 0, updateReady: false, sessionExpired: false });
   localStorage.removeItem(RELOADED_FOR);
   window.history.replaceState(null, "", "/l/unread");
+  clearToasts();
+  resetUndo();
 });
 afterEach(() => {
   stops.splice(0).forEach((s) => s());
@@ -175,6 +179,8 @@ describe("never", () => {
     ["while the sign-in has expired", () => offlineStore.set((s) => ({ ...s, sessionExpired: true }))],
     ["during a sign-out", () => signingOutStore.set(true)],
     ["when signed out", () => authStore.set("out")],
+    ["while a message offers Undo", () => undoStore.set({ toast: { id: 1, text: "3 articles marked read" }, canUndo: true })],
+    ["while a message offers a way back", () => void toast("This feed now opens on the web page.", "info", { label: "Undo", run: () => {} })],
   ])("%s", async (_name, arrange) => {
     const { qc, reload } = launch();
     arrange(qc);
@@ -199,6 +205,13 @@ describe("never", () => {
   ])("but a field that was typed in and is %s holds nothing", async (_name, after) => {
     const { reload } = launch();
     after(typedIn('<input type="text">', "half a name"));
+    await answer("server0001");
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("but a message that offers nothing is no reason to wait", async () => {
+    const { reload } = launch();
+    toast("Feed saved");
     await answer("server0001");
     expect(reload).toHaveBeenCalledOnce();
   });

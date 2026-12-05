@@ -44,6 +44,11 @@ export function toast(message: string, kind: ToastItem["kind"] = "info", action?
   return id;
 }
 
+/** Whether a message on screen still offers an action (Undo, Just this article): the reader may yet take it. */
+export function toastOffersAction(): boolean {
+  return !!undoStore.get().toast || toasts.get().some((t) => t.action || t.second);
+}
+
 export function dismissToast(id: number): void {
   toasts.set((t) => t.filter((x) => x.id !== id));
 }
