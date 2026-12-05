@@ -46,16 +46,23 @@ function KeyboardList() {
   );
 }
 
+/**
+ * Label and value pairs. In a narrow pane (a phone) each label stands over its value, so a value has the whole width; from
+ * 28rem the two sit side by side, the labels' column no wider than 40%. A value wraps at its spaces and breaks inside a word
+ * only when the word is longer than its line.
+ */
 function Rows({ rows }: { rows: readonly { label: string; value: string }[] }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-      {rows.map((r) => (
-        <div key={r.label} className="contents">
-          <dt className="text-fg2">{r.label}</dt>
-          <dd className="min-w-0 font-medium break-words">{r.value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="@container">
+      <dl className="flex flex-col gap-2 text-sm @[28rem]:grid @[28rem]:grid-cols-[fit-content(40%)_1fr] @[28rem]:gap-x-4">
+        {rows.map((r) => (
+          <div key={r.label} className="flex flex-col @[28rem]:contents">
+            <dt className="text-fg2">{r.label}</dt>
+            <dd className="min-w-0 font-medium break-words">{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

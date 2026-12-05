@@ -101,6 +101,22 @@ describe("Settings > About", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it("stacks each label over its value in a narrow pane, and gives the values at least 60% of a wide one", async () => {
+    routes();
+    go("/settings/about");
+    const label = await screen.findByText("Web build in this page");
+    const row = label.parentElement!;
+    const dl = row.parentElement!;
+    // jsdom applies no container query: the classes are the layout. Narrow: one column, the row a column of its own.
+    expect(row.className).toMatch(/(^| )flex-col( |$)/);
+    expect(dl.parentElement!.className).toMatch(/(^| )@container( |$)/);
+    expect(dl.className).not.toMatch(/(^| )grid-cols-\[auto/);
+    // Wide: two columns, the label's no wider than 40%, and a value breaks inside a word only when the word is longer than its line.
+    expect(dl.className).toContain("@[28rem]:grid-cols-[fit-content(40%)_1fr]");
+    expect(row.className).toContain("@[28rem]:contents");
+    expect(label.nextElementSibling!.className).toMatch(/(^| )break-words( |$)/);
+  });
+
   it("lists the keys, the arrow keys, Home, End, Page up and down, Enter and Esc, and none that is a single letter", async () => {
     routes();
     const { container } = go("/settings/about");
