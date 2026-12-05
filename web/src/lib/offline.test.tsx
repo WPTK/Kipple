@@ -30,12 +30,12 @@ import {
   resetPrefetchForTests,
   setOfflineBackendForTests,
   supersede,
-  watchForUpdates,
+  watchController,
   wipeOfflineData,
 } from "./offline";
 import { devicePrefsStore } from "./devicePrefs";
 import * as toasts from "@/shell/toasts";
-import { API_VERSION, offlineStore, setBrowserOnline, setOnline, setPending } from "./offlineState";
+import { API_VERSION, controllerChangesStore, offlineStore, setBrowserOnline, setOnline, setPending } from "./offlineState";
 
 /** The browser's own network state: what navigator.onLine says and what the app's store holds (it follows the events). */
 function browser(on: boolean) {
@@ -604,7 +604,7 @@ describe("<OfflineNotice />", () => {
     expect(screen.getByTestId("offline-notice")).not.toHaveClass("sr-only-live");
     act(() => offlineStore.set((s) => ({ ...s, updateReady: true })));
     expect(screen.getByRole("status")).toBe(region);
-    expect(region).toHaveTextContent("A newer version of Kipple is ready.");
+    expect(region).toHaveTextContent("This page is too old for the server. Reload Kipple to update it.");
     expect(within(region).queryByRole("button")).toBeNull();
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
@@ -655,14 +655,15 @@ describe("<OfflineNotice />", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Sending 2 changes");
   });
 
-  it("offers a reload when a newer version is ready", () => {
+  it("offers a reload, and says to reload, when the page is too old for the server", () => {
     offlineStore.set((s) => ({ ...s, updateReady: true }));
     render(<OfflineNotice />);
+    expect(screen.getByRole("status")).toHaveTextContent("This page is too old for the server. Reload Kipple to update it.");
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
 });
 
-describe("new builds", () => {
+describe("the controlling worker", () => {
   function fakeContainer(controller: object | null) {
     const listeners = new Set<() => void>();
     const sw = {
@@ -677,21 +678,38 @@ describe("new builds", () => {
     return sw;
   }
 
-  it("a page that was controlled offers a reload when the controller changes", () => {
-    const sw = fakeContainer({});
-    watchForUpdates(sw as unknown as ServiceWorkerContainer);
+  it.each([
+    ["a page that was already controlled", {}],
+    ["a tab opened before any worker", null],
+  ])("a controller change on %s raises nothing; it is only counted", (_name, controller) => {
+    controllerChangesStore.set(0);
+    const sw = fakeContainer(controller);
+    const stop = watchController(sw as unknown as ServiceWorkerContainer);
+    const before = offlineStore.get();
     sw.change({});
-    expect(offlineStore.get().updateReady).toBe(true);
+    sw.change({});
+    expect(offlineStore.get()).toBe(before);
+    render(<OfflineNotice />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(controllerChangesStore.get()).toBe(2);
+    stop();
+    sw.change({});
+    expect(controllerChangesStore.get()).toBe(2);
   });
 
-  it("a tab opened before any worker: the first controller is the install, the next change is an update", () => {
-    const sw = fakeContainer(null);
-    const stop = watchForUpdates(sw as unknown as ServiceWorkerContainer);
-    sw.change({}); // the first worker claims the page
-    expect(offlineStore.get().updateReady).toBe(false);
-    sw.change({}); // a new build takes over later
-    expect(offlineStore.get().updateReady).toBe(true);
-    stop();
+  it("is not asked to check for a new script when the tab comes back", async () => {
+    const update = vi.fn();
+    const getRegistration = vi.fn().mockResolvedValue({ update });
+    Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration }, configurable: true });
+    const stop = initOffline(new QueryClient());
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, "serviceWorker");
+    }
   });
 });
 
