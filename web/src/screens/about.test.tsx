@@ -254,14 +254,21 @@ describe("Settings > About, builds and the worker", () => {
     Object.defineProperty(navigator, "serviceWorker", { value: { controller, getRegistration: async () => registration }, configurable: true });
   }
 
-  it("offers Reload when the server's web build differs from the page's", async () => {
+  it("offers Reload when the server's web build differs from the page's, and reloads on it", async () => {
     BUNDLE.build = "aaaaaaaaaa";
     about("bbbbbbbbbb");
+    const postMessage = vi.fn();
+    worker(null, { waiting: { postMessage } });
     go("/settings/about");
     expect(await screen.findByText("This page and the server have different web builds.")).toBeInTheDocument();
     expect(screen.getByText("bbbbbbbbbb")).toBeInTheDocument();
     expect(screen.getByText(/\(aaaaaaaaaa\)/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    const user = userEvent.setup();
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(postMessage).toHaveBeenCalledWith({ type: "skip-waiting" });
   });
 
   it("offers none when they are the same", async () => {

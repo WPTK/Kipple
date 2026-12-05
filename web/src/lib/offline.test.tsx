@@ -34,6 +34,8 @@ import {
   wipeOfflineData,
 } from "./offline";
 import { devicePrefsStore } from "./devicePrefs";
+import { BUNDLE, noteServerBuild, serverBuildStore } from "./buildInfo";
+import { RELOADED_FOR } from "./quietUpdate";
 import * as toasts from "@/shell/toasts";
 import { API_VERSION, controllerChangesStore, offlineStore, setBrowserOnline, setOnline, setPending } from "./offlineState";
 
@@ -697,6 +699,24 @@ describe("the controlling worker", () => {
     expect(controllerChangesStore.get()).toBe(2);
   });
 
+  it("is registered, and its changes counted, from the app's start in a production build", () => {
+    vi.stubEnv("PROD", true);
+    const register = vi.fn().mockResolvedValue({});
+    const sw = Object.assign(fakeContainer({}), { register });
+    Object.defineProperty(navigator, "serviceWorker", { value: sw, configurable: true });
+    controllerChangesStore.set(0);
+    const stop = initOffline(new QueryClient());
+    try {
+      expect(register).toHaveBeenCalledWith("/sw.js", { scope: "/" });
+      sw.change({});
+      expect(controllerChangesStore.get()).toBe(1);
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, "serviceWorker");
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("is not asked to check for a new script when the tab comes back", async () => {
     const update = vi.fn();
     const getRegistration = vi.fn().mockResolvedValue({ update });
@@ -710,6 +730,45 @@ describe("the controlling worker", () => {
       stop();
       Reflect.deleteProperty(navigator, "serviceWorker");
     }
+  });
+});
+
+describe("a newer web build, from the app's start", () => {
+  const realBuild = BUNDLE.build;
+  const reload = vi.fn();
+  const unanswered: Array<(e: Error) => void> = [];
+  let stop = () => {};
+  beforeEach(() => {
+    BUNDLE.build = "page000000";
+    serverBuildStore.set(null);
+    localStorage.removeItem(RELOADED_FOR);
+    reload.mockClear();
+    vi.stubGlobal("location", { ...window.location, pathname: "/l/unread", reload });
+    // No answer while the test runs: a queued change stays queued, and the app is not told it is offline.
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((_resolve, reject) => unanswered.push(reject))));
+  });
+  afterEach(async () => {
+    stop();
+    // Let the send that is still waiting end, or the next flush would queue up behind it.
+    unanswered.splice(0).forEach((reject) => reject(new TypeError("offline")));
+    await flushQueue();
+    BUNDLE.build = realBuild;
+    vi.unstubAllGlobals();
+  });
+
+  it("is reloaded into", async () => {
+    stop = initOffline(new QueryClient());
+    noteServerBuild("server0001");
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  it("waits while a change left by an earlier session has still to be sent", async () => {
+    await queueStar("1001", true);
+    setPending(0); // as at a launch, before the queue has been counted
+    stop = initOffline(new QueryClient());
+    noteServerBuild("server0001");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 
