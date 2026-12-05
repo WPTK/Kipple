@@ -8,6 +8,7 @@ import { rowMenuStore } from "@/gestures/rowMenu";
 import { AWAY_MS } from "@/lib/away";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
 import { LIST_PLACE_KEY, newPageLoad } from "@/lib/listPlace";
+import { WIDE_QUERY } from "@/lib/useMedia";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
 import { resetUndo } from "@/lib/undo";
 import { clearToasts } from "@/shell/toasts";
@@ -267,6 +268,48 @@ describe("a list left for another screen", () => {
   });
 });
 
+describe("the list on screen at a return from five minutes or more away", () => {
+  it("keeps where the reader then is when it is drawn again for a new width", async () => {
+    let isWide = false;
+    const changes = new Set<() => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return isWide && query.includes(WIDE_QUERY);
+      },
+      media: query,
+      onchange: null,
+      addEventListener: (_: string, cb: () => void) => void changes.add(cb),
+      removeEventListener: (_: string, cb: () => void) => void changes.delete(cb),
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => false,
+    }));
+    open(thirty);
+    await screen.findByText("Article number 1");
+    // Left once before the absence, and come back to.
+    goTo("/settings");
+    await waitFor(() => expect(screen.queryByTestId("list-scroll")).toBeNull());
+    goTo("/l/unread");
+    await screen.findByText("Article number 1");
+    await settle();
+    // Offline, so the return keeps the rows it has and only goes to the top.
+    Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false });
+    const clock = away(AWAY_MS);
+    await settle();
+    readerScrollsTo(900);
+    await settle(500);
+    const tops = scrolls();
+    const before = list();
+    isWide = true;
+    act(() => {
+      for (const cb of [...changes]) cb();
+    });
+    await waitFor(() => expect(list()).not.toBe(before));
+    await waitFor(() => expect(tops()).toContain(900));
+    clock.mockRestore();
+  });
+});
+
 describe("a list left for another list, while the page is hidden", () => {
   async function leftForFeed() {
     open(thirty);
@@ -360,6 +403,26 @@ describe("a page loaded on an article (a reload, or a tab the browser threw away
     const hiddenAt = Date.now();
     setVisibility("hidden");
     expect((storedPlace() as { left?: number } | undefined)?.left).toBeGreaterThanOrEqual(hiddenAt);
+  });
+});
+
+describe("a list only seen under an article opened from another screen", () => {
+  it("opens at its newest article when its place was left five minutes ago or more", async () => {
+    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ all: { id: "1007", at: Date.now() - AWAY_MS - MINUTE, left: Date.now() - AWAY_MS - MINUTE } }));
+    window.history.replaceState({ idx: 0 }, "", "/settings");
+    newPageLoad();
+    open(thirty, null);
+    await settle();
+    goTo("/i/1001?from=all");
+    await screen.findByText("Article number 1");
+    goTo("/settings");
+    await waitFor(() => expect(window.location.pathname).toBe("/settings"));
+    await settle();
+    const tops = scrolls();
+    goTo("/l/all");
+    await screen.findByTestId("list-scroll");
+    await settle(300);
+    expect(tops().some((t) => (t ?? 0) > 0)).toBe(false);
   });
 });
 

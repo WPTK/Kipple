@@ -2,7 +2,7 @@ import type { VirtualItem } from "@tanstack/react-virtual";
 import type { Scope } from "@/api/types";
 import { scopeKey } from "@/api/queries";
 import { onBecameUnread } from "@/lib/itemActions";
-import { awayReturnAt, coveredList, newPageLoad } from "@/lib/listPlace";
+import { awayReturnAt, coveredList, newPageLoad, returnedToList } from "@/lib/listPlace";
 
 // Scroll and selection memory per list, so "back" lands where you were
 // (design 3.4: one restore path). Module scope: survives route changes.
@@ -75,10 +75,11 @@ export const memoryFor = (key: string): ListMemory => {
 
 /** As list `key` opens: a list left before the reader came back from AWAY_MS or more away (lib/listPlace) opens at
  * its top, as after a new page load: only the rows read, sent and hidden are kept. Not one opened with an article
- * (`open`), nor one paging reached, nor the one the article being closed covered: that article is the reader's place. */
+ * (`open`), nor one paging reached, nor the one the article being closed covered: that article is the reader's place.
+ * Nor the one on screen at that return, which went to its newest article then. */
 export function openingMemory(key: string, open: boolean): void {
   const m = memory.get(key);
-  if (!m || open || m.reveal || m.leftAt === undefined || m.leftAt >= awayReturnAt() || key === coveredList()) return;
+  if (!m || open || m.reveal || m.leftAt === undefined || m.leftAt >= awayReturnAt() || key === coveredList() || key === returnedToList()) return;
   memory.set(key, { offset: 0, hidden: m.hidden, sentByScroll: m.sentByScroll, seenByScroll: m.seenByScroll });
 }
 
