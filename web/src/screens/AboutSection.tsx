@@ -3,7 +3,7 @@ import { errorMessage } from "@/api/client";
 import { useAbout } from "@/api/about";
 import { aboutRows, clientRows, debugText, readClientFacts, type ClientFacts } from "@/lib/aboutText";
 import { BUNDLE, reloadForUpdate, serverRebuilt } from "@/lib/buildInfo";
-import { controllerChangesStore } from "@/lib/offlineState";
+import { sameBuildReinstallsStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
 import { Button } from "@/ui/button";
 import { Notice, Skeleton } from "@/ui/kit";
@@ -72,14 +72,14 @@ export function AboutSection() {
   const [copy, setCopy] = useState<CopyState>("idle");
   const area = useRef<HTMLTextAreaElement>(null);
 
-  const controllerChanges = useStore(controllerChangesStore);
+  const sameBuildReinstalls = useStore(sameBuildReinstallsStore);
   useEffect(() => {
     let live = true;
-    void readClientFacts(BUNDLE, controllerChanges).then((c) => live && setClient(c));
+    void readClientFacts(BUNDLE, sameBuildReinstalls).then((c) => live && setClient(c));
     return () => {
       live = false;
     };
-  }, [controllerChanges]);
+  }, [sameBuildReinstalls]);
 
   if (about.isPending || !client) return <Skeleton rows={6} label="Loading" />;
   if (about.isError) {

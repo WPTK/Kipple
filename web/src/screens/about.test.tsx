@@ -8,7 +8,7 @@ import { authStore } from "@/api/client";
 import { initialLive, liveStore } from "@/api/events";
 import { BUNDLE, serverBuildStore } from "@/lib/buildInfo";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
-import { controllerChangesStore, offlineStore } from "@/lib/offlineState";
+import { sameBuildReinstallsStore, offlineStore } from "@/lib/offlineState";
 import { RELOADED_FOR, startQuietUpdates } from "@/lib/quietUpdate";
 import type { Release } from "@/lib/whatsNewParse";
 import { DEFAULT_THEME_SETTINGS } from "@/theme/settings";
@@ -78,7 +78,7 @@ beforeEach(() => {
   themeStore.set({ ...DEFAULT_THEME_SETTINGS });
   offlineStore.set({ online: true, pending: 0, updateReady: false, sessionExpired: false });
   serverBuildStore.set(null);
-  controllerChangesStore.set(0);
+  sameBuildReinstallsStore.set(0);
   sessionStorage.removeItem(RELOADED_FOR);
   vi.stubGlobal("EventSource", NoES);
 });
@@ -293,13 +293,15 @@ describe("Settings > About, builds and the worker", () => {
     expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
   });
 
-  it("shows the worker in control, what is waiting or installing, and the changes since the page loaded", async () => {
+  it("shows the worker in control, what is waiting or installing, and the same-build reinstalls since the page loaded", async () => {
     worker("aaaaaaaaaa", { waiting: {}, installing: null });
     routes();
     go("/settings/about");
-    expect(await screen.findByText("In control: build aaaaaaaaaa. Installing: no. Waiting: yes. Worker changes since this page loaded: 0.")).toBeInTheDocument();
-    act(() => controllerChangesStore.set(2));
-    expect(await screen.findByText(/Worker changes since this page loaded: 2\./)).toBeInTheDocument();
+    expect(await screen.findByText("In control: build aaaaaaaaaa. Installing: no. Waiting: yes.")).toBeInTheDocument();
+    const reinstalls = screen.getByText("Same-build reinstalls since this page loaded").nextElementSibling;
+    expect(reinstalls).toHaveTextContent("0");
+    act(() => sameBuildReinstallsStore.set(2));
+    await waitFor(() => expect(screen.getByText("Same-build reinstalls since this page loaded").nextElementSibling).toHaveTextContent("2"));
   });
 });
 

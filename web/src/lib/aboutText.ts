@@ -14,8 +14,8 @@ export interface ClientFacts {
   bundleBuild: string;
   /** Null where there is no service worker to ask (an insecure origin, some private windows); "unread" when asking failed. */
   worker: WorkerFacts | "unread" | null;
-  /** How many times the controlling worker changed since this page loaded. */
-  controllerChanges: number;
+  /** How many times a worker took control with the same web build as the one it replaced, since this page loaded. */
+  sameBuildReinstalls: number;
   standalone: boolean;
   userAgent: string;
 }
@@ -48,12 +48,12 @@ const AUTH_LABELS: Record<About["auth_mode"], string> = {
 };
 
 /** The worker's state in one line, readable on a phone. */
-export function workerText(c: Pick<ClientFacts, "worker" | "controllerChanges">): string {
+export function workerText(c: Pick<ClientFacts, "worker">): string {
   const w = c.worker;
   if (!w) return "not available in this browser";
   if (w === "unread") return "could not be read";
   const control = w.build === null ? "none" : w.build === "" ? "a worker that does not report its build" : `build ${w.build}`;
-  return `In control: ${control}. Installing: ${yes(w.installing)}. Waiting: ${yes(w.waiting)}. Worker changes since this page loaded: ${c.controllerChanges}.`;
+  return `In control: ${control}. Installing: ${yes(w.installing)}. Waiting: ${yes(w.waiting)}.`;
 }
 
 /** One fact about this Kipple. `technical` rows are for a bug report: the debug text has them, the screen does not. */
@@ -88,6 +88,7 @@ function browserRows(c: ClientFacts): Row[] {
   return [
     { label: "Web build in this page", value: `${c.bundleVersion} (${c.bundleBuild})` },
     { label: "Service worker", value: workerText(c) },
+    ...(c.worker && c.worker !== "unread" ? [{ label: "Same-build reinstalls since this page loaded", value: String(c.sameBuildReinstalls) }] : []),
     { label: "Opened as", value: c.standalone ? "installed app" : "browser tab", technical: true },
     { label: "Browser", value: c.userAgent },
   ];
@@ -119,7 +120,7 @@ const within = <T>(p: Promise<T>, fallback: T): Promise<T> =>
   });
 
 /** Ask a worker for its web build (web/sw/sw.js answers on the port it is handed); "" when it does not. */
-async function askBuild(worker: Pick<ServiceWorker, "postMessage">): Promise<string> {
+export async function askBuild(worker: Pick<ServiceWorker, "postMessage">): Promise<string> {
   const { port1, port2 } = new MessageChannel();
   const answer = new Promise<string>((resolve) => {
     port1.onmessage = (e) => resolve(typeof e.data === "string" ? e.data : "");
@@ -145,10 +146,10 @@ async function readWorker(sw: Workers | undefined): Promise<ClientFacts["worker"
   }
 }
 
-/** The browser-side facts, read when the About screen opens and again when the controlling worker changes. Never throws. */
+/** The browser-side facts, read when the About screen opens and again when a same-build reinstall is counted. Never throws. */
 export async function readClientFacts(
   bundle: { version: string; build: string },
-  controllerChanges: number,
+  sameBuildReinstalls: number,
   sw: Workers | undefined = typeof navigator === "undefined" ? undefined : navigator.serviceWorker,
 ): Promise<ClientFacts> {
   const worker = await readWorker(sw);
@@ -158,5 +159,5 @@ export async function readClientFacts(
   } catch {
     // matchMedia is missing in some test environments
   }
-  return { bundleVersion: bundle.version, bundleBuild: bundle.build, worker, controllerChanges, standalone, userAgent: navigator.userAgent };
+  return { bundleVersion: bundle.version, bundleBuild: bundle.build, worker, sameBuildReinstalls, standalone, userAgent: navigator.userAgent };
 }
