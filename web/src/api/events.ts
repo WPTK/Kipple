@@ -106,7 +106,7 @@ export const liveStore = createStore<LiveState>(initialLive);
  * An event id from the wire (the SSE `id:`, or the `event_id` of an answer) as a number. The server's ids are
  * microsecond-based and stay under 2^53. Absent or unreadable is 0: the oldest, which ends and updates nothing.
  */
-function eventSeq(v: string | number | undefined | null): number {
+export function eventSeq(v: string | number | undefined | null): number {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }

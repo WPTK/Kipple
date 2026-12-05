@@ -877,6 +877,18 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     await waitFor(() => expect(count()).toBe("1 new"));
   });
 
+  it("asks the server for no bootstrap on a look that only counts what arrived", async () => {
+    const { calls, view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    arrive(0, "999990", 10);
+    done("20", "999990");
+    await waitFor(() => expect(count()).toBe("1 new"));
+    expect(calls.filter((c) => c.url.pathname === "/api/bootstrap" && new Headers(c.init?.headers).has("X-Kipple-Fresh"))).toEqual([]);
+  });
+
   it("goes by where the reader is now: a story that came after the look is still in its own section", async () => {
     const { calls, view, arrive } = readingTheSecond([3, 25, 3]);
     go("/l/unread");
@@ -995,6 +1007,31 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     boot = library(now);
     hiddenFor(AWAY_MS);
     await waitFor(() => expect(headings(container)).toEqual(after), { timeout: 5000 });
+  });
+
+  it("after five minutes away, plans the new page from the server's answer even when a status patch lands in the cache during the read", async () => {
+    const counts = [0, 0];
+    let boot = library(counts);
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    const qc = makeQueryClient({ retry: false });
+    routes({
+      boot,
+      counts,
+      extra: {
+        "GET /api/bootstrap": (_u, init) => {
+          // A status poll's patch of the cached bootstrap, after the away read began and before its answer is back.
+          if (new Headers(init?.headers).has("X-Kipple-Fresh")) qc.setQueryData<Bootstrap>(keys.bootstrap, (b) => b && { ...b });
+          return json(boot);
+        },
+      },
+    });
+    const { container } = render(<App client={qc} />);
+    await waitFor(() => expect(container.querySelector("[data-testid=list-scroll], [role=status]")).not.toBeNull());
+    await wait(300);
+    counts.splice(0, 2, 2, 0);
+    boot = library(counts);
+    hiddenFor(AWAY_MS);
+    await waitFor(() => expect(headings(container)).toEqual(["Alpha"]), { timeout: 5000 });
   });
 
   it("goes to the top at once on each press of the title during a read", async () => {
