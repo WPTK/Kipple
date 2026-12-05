@@ -271,6 +271,20 @@ describe("Settings > About, builds and the worker", () => {
     expect(postMessage).toHaveBeenCalledWith({ type: "skip-waiting" });
   });
 
+  it("still shows this page's build and the worker when the version details cannot be loaded", async () => {
+    BUNDLE.build = "aaaaaaaaaa";
+    worker("aaaaaaaaaa");
+    routes({ "GET /api/about": () => json({ error: "boom", message: "boom" }, 500) });
+    go("/settings/about");
+    expect(await screen.findByText(/Couldn't load the version details/)).toBeInTheDocument();
+    expect(await screen.findByText("Web build in this page")).toBeInTheDocument();
+    expect(screen.getByText(/\(aaaaaaaaaa\)/)).toBeInTheDocument();
+    expect(screen.getByText(/In control: build aaaaaaaaaa\./)).toBeInTheDocument();
+    expect(screen.queryByText("Web build on the server")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy debug info" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  });
+
   it("offers none when they are the same", async () => {
     BUNDLE.build = "aaaaaaaaaa";
     about("aaaaaaaaaa");

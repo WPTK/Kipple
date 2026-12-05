@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/api/client";
 import { useAbout } from "@/api/about";
-import { aboutRows, debugText, readClientFacts, type ClientFacts } from "@/lib/aboutText";
+import { aboutRows, clientRows, debugText, readClientFacts, type ClientFacts } from "@/lib/aboutText";
 import { BUNDLE, reloadForUpdate, serverRebuilt } from "@/lib/buildInfo";
 import { controllerChangesStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
@@ -46,6 +46,19 @@ function KeyboardList() {
   );
 }
 
+function Rows({ rows }: { rows: readonly { label: string; value: string }[] }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      {rows.map((r) => (
+        <div key={r.label} className="contents">
+          <dt className="text-fg2">{r.label}</dt>
+          <dd className="min-w-0 font-medium break-words">{r.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /**
  * Settings > About: the version and build of the server and of this page (with Reload when the two web builds differ),
  * the state of the service worker, and a "Copy debug info" button that builds a plain-text block for a bug report,
@@ -70,9 +83,11 @@ export function AboutSection() {
 
   if (about.isPending || !client) return <Skeleton rows={6} label="Loading" />;
   if (about.isError) {
+    // What this browser knows still shows; the Reload comparison and the debug block need the server's answer.
     return (
       <>
         <Notice tone="error">{`Couldn't load the version details: ${errorMessage(about.error)}`}</Notice>
+        <Rows rows={clientRows(client)} />
         <KeyboardList />
       </>
     );
@@ -95,14 +110,7 @@ export function AboutSection() {
 
   return (
     <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-        {rows.map((r) => (
-          <div key={r.label} className="contents">
-            <dt className="text-fg2">{r.label}</dt>
-            <dd className="min-w-0 font-medium break-words">{r.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <Rows rows={rows} />
       {serverRebuilt(a.web_build, client.bundleBuild) ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <p>This page and the server have different web builds.</p>

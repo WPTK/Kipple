@@ -79,6 +79,13 @@ function allRows(a: About, c: ClientFacts): Row[] {
     { label: "Cloudflare Access validation", value: a.access_enabled ? "on" : "off" },
     { label: "Public URL set", value: yes(a.public_url_set) },
     { label: "Web build on the server", value: a.web_build || "unknown" },
+    ...browserRows(c),
+  ];
+}
+
+/** The rows only this browser knows, which need no answer from the server. */
+function browserRows(c: ClientFacts): Row[] {
+  return [
     { label: "Web build in this page", value: `${c.bundleVersion} (${c.bundleBuild})` },
     { label: "Service worker", value: workerText(c) },
     { label: "Opened as", value: c.standalone ? "installed app" : "browser tab", technical: true },
@@ -89,6 +96,11 @@ function allRows(a: About, c: ClientFacts): Row[] {
 /** The rows the About screen shows, in order. */
 export function aboutRows(a: About, c: ClientFacts): { label: string; value: string }[] {
   return allRows(a, c).filter((r) => !r.technical);
+}
+
+/** The rows the About screen shows when the server's details cannot be loaded. */
+export function clientRows(c: ClientFacts): { label: string; value: string }[] {
+  return browserRows(c).filter((r) => !r.technical);
 }
 
 /** The plain-text block for a bug report. Nothing in it identifies the person or where Kipple runs. */
