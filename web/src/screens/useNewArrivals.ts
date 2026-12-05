@@ -300,9 +300,10 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       }, wait);
       return true;
     };
-    // A fill or a return that failed is made again in every list, also one that takes no arrivals.
+    // A fill or a return that failed is made again in every list, also one that takes no arrivals. A fill owed to a list
+    // that has rows again is read as a return: what the reader holds when it comes back keeps the list.
     if (owed.current && settled()) {
-      if (!waitFor(retryAt.current)) void bring(owed.current);
+      if (!waitFor(retryAt.current)) void bring(owed.current === "empty" && !l.empty ? "away" : owed.current);
       return;
     }
     if (!takesArrivals(l.scope)) return;
