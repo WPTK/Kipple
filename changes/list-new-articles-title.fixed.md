@@ -1,1 +1,1 @@
-List: the floating "new articles" button is gone. New articles load by themselves at the top of the list, and further down the title bar counts the ones above you; press the title to load them. (#966)
+List: new articles load by themselves at the top of the list; further down, the title bar counts the ones above you and pressing the title loads them. (#966)
