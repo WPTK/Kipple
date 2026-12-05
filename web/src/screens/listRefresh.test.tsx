@@ -1222,6 +1222,22 @@ describe("an empty list when feeds finish a fetch", () => {
     expect(loads()).toBe(before);
   });
 
+  it("still fills for an arrival after a feed whose arrivals it had handled is gone, with nothing counted as waiting", async () => {
+    // Feed 1 brought two fetches and feed 2 one, all handled; feed 1 has since been deleted. A starred list counts no
+    // articles as waiting: only the fetches tell it to read.
+    const feed = bootstrap.feeds[0]!;
+    liveStore.set((s) => ({ ...s, arrivals: { "1": 2, "2": 1 }, arrivalsHandled: { [scopeKey({ view: "starred" })]: 3 } }));
+    let items: Items = [];
+    const { loads } = open(() => items, "/l/starred", { "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [{ ...feed, id: "2" }, { ...feed, id: "3" }] }) });
+    await screen.findByText("No starred articles");
+    await settle(60);
+    const before = loads();
+    items = [card(2)];
+    firstFetch("3");
+    await screen.findByText("Article number 2", undefined, { timeout: 3000 });
+    expect(loads()).toBe(before + 1);
+  });
+
   it("is not kept from a first arrival by what another list has handled", async () => {
     // Another list (all of Starred) has already taken in five arrivals; this feed's list is empty and has seen none.
     liveStore.set((s) => ({ ...s, arrivalsHandled: { [scopeKey({ view: "starred" })]: 5 } }));

@@ -1396,7 +1396,11 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const emptyNow = useRef(false);
   emptyNow.current = settledEmpty;
   const { fill } = arrivals;
+  const feedsKnown = !!boot.data;
   useEffect(() => {
+    // The sum falls when a feed it counted leaves (deleted, or moved out of the folder): the mark follows it down, so
+    // the next arrival is still above it.
+    if (feedsKnown) liveStore.set((s) => ((s.arrivalsHandled[key] ?? 0) > arrivedHere ? { ...s, arrivalsHandled: { ...s.arrivalsHandled, [key]: arrivedHere } } : s));
     if (!settledEmpty) {
       // Loaded with articles (or still loading): what has arrived so far is not owed a read.
       if (!src.pending && !src.error) liveStore.set((s) => ((s.arrivalsHandled[key] ?? 0) >= arrivedHere ? s : { ...s, arrivalsHandled: { ...s.arrivalsHandled, [key]: arrivedHere } }));
@@ -1407,7 +1411,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       if (emptyNow.current) void fill();
     }, EMPTY_RELOAD_MS);
     return () => clearTimeout(h);
-  }, [arrivedHere, key, settledEmpty, src.pending, src.error, fill]);
+  }, [arrivedHere, key, settledEmpty, src.pending, src.error, fill, feedsKnown]);
 
   // Row callbacks take the item as an argument, so they stay the same function between renders and the
   // memoized rows below skip renders that did not change them.
