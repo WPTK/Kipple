@@ -51,7 +51,9 @@ export function trackLastInput(): () => void {
   const onBlur = (e: Event) => {
     // A control's own blur passes through here too, on its way down.
     if (e.target !== e.currentTarget) return;
-    last = null;
+    // A press by a finger or a pen stands: on a touch screen no key from outside the page brings focus back, and a
+    // hardware keyboard's keys reach onKey anyway.
+    if (!finger) last = null;
     away = document.activeElement;
   };
   const onFocus = (e: Event) => {
