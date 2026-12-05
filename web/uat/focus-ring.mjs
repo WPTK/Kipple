@@ -236,7 +236,8 @@ await t.eachViewport(async (page, vp) => {
         }
         return null;
       });
-      check(back && cut === null, `${tag} S3`, "the ring around a stepper button is whole", `reached ${back}; cut by ${cut}`);
+      const { shown } = await ringOf(plus);
+      check(back && shown && cut === null, `${tag} S3`, "the ring around a stepper button is whole", `reached ${back}; ring ${shown}; cut by ${cut}`);
     });
 
     await step(`${tag} F3`, async () => {
