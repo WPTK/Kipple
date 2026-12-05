@@ -247,6 +247,72 @@ describe("switching by hand", () => {
     await shows("feed", 1);
   });
 
+  it("carries a switch to the web page to the next article, which asks for its page", async () => {
+    const held: Record<number, ItemDetail> = { 1: onFeed(1), 2: onFeed(2) };
+    const { calls } = server(held, {
+      1: () => {
+        held[1] = onPage(1, { mode: 1, feed_mode: "web", source: "article" });
+        held[2] = onFeed(2, { effective: 1, feed_mode: "web", source: "feed" });
+        return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+      },
+      2: () => {
+        held[2] = onPage(2, { feed_mode: "web", source: "feed" });
+        return answer(held[2]);
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    // Article 2 has been read once, under the feed's old choice.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next article" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await shows("feed", 2);
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await shows("feed", 1);
+    await user.click(lineButton());
+    await shows("web", 1);
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await shows("web", 2);
+    expect(bodies(calls)).toEqual([{ mode: 1, feed_mode: "web" }, {}]);
+  });
+
+  it("says a tapped page could not be loaded, keeps the feed's text under its name, and asks again on the next tap", async () => {
+    const held = { 1: onFeed(1) };
+    const failed = () => onFeed(1, { mode: 1, effective: 1, error: "timeout", feed_mode: "web", source: "article" });
+    const { calls } = server(held, {
+      1: (u) => {
+        if (u.searchParams.get("refresh") !== "1") {
+          held[1] = failed();
+          return answer(held[1], { status: "error", chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+        }
+        held[1] = onPage(1, { mode: 1, feed_mode: "web", source: "article" });
+        return answer(held[1], { chose: true });
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    await user.click(lineButton());
+    expect(await screen.findByText("Couldn't load full text. Showing the version from the feed instead.")).toBeInTheDocument();
+    await shows("feed", 1);
+    await user.click(lineButton());
+    await shows("web", 1);
+    expect(asked(calls).map((c) => c.url.searchParams.get("refresh"))).toEqual([null, "1"]);
+  });
+
+  it.each([
+    ["feed", "web", "Show web page", /Couldn't load the full article/],
+    ["web", "feed", "Show feed text", /Couldn't switch to the feed text/],
+  ] as const)("says a switch that fails on the %s text went wrong, and changes nothing", async (on, _other, name, message) => {
+    server({ 1: on === "web" ? onPage(1) : onFeed(1) }, { 1: () => json({ error: "server_error", message: "boom" }, 500) });
+    open(1);
+    await shows(on, 1);
+    await userEvent.setup().click(screen.getByRole("button", { name }));
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    await shows(on, 1);
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+
   it("says nothing about the feed when the feed already had that choice", async () => {
     const held = { 1: onFeed(1, { mode: 0, feed_mode: "web", source: "article" }) };
     const { calls } = server(held, {
@@ -431,9 +497,12 @@ describe("a switch against what else is going on", () => {
   });
 });
 
-it("draws no line for an article with no web address", async () => {
-  server({ 1: { ...onFeed(1), url: "" } });
+it.each([
+  ["with no web address", { url: "" }],
+  ["that retention trimmed", { trimmed: true }],
+])("draws no line for an article %s", async (_what, over) => {
+  server({ 1: { ...onFeed(1), ...over } });
   open(1);
-  await waitFor(() => expect(body()).toHaveTextContent("Feed text of 1"));
+  await screen.findByRole("heading", { level: 1, name: "Article number 1" });
   expect(screen.queryByTestId("full-text-line")).toBeNull();
 });

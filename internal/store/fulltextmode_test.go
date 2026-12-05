@@ -152,6 +152,8 @@ func TestTextChoiceCarriesToTheFeed(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	feed, whole, teaser := textFeed(t, e)
+	e.fetchBody(e.addFeed("https://ex.com/second"), rss(spec{guid: "other", body: "<p>Only the start.</p>"}))
+	other := scalar[int64](t, e.db.Reader(), "SELECT id FROM items WHERE url = 'https://ex.com/other'")
 	eff := func(id int64) int {
 		it, _, err := e.db.GetFulltextItem(e.ctx, id)
 		require.NoError(t, err)
@@ -174,6 +176,7 @@ func TestTextChoiceCarriesToTheFeed(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, TextStored{Found: true, Feed: feed, WasMode: new(1), WasFeed: TextWeb}, got, "what the two had before")
 	require.Equal(t, 0, eff(teaser), "the next article of the feed, a teaser, stays on the feed's text")
+	require.Equal(t, 1, eff(other), "another feed keeps its own choice")
 	require.Equal(t, 0, scalar[int](t, e.db.Reader(), "SELECT fulltext FROM feeds WHERE id = ?", feed))
 	require.Equal(t, fmt.Sprintf("[%d]", feed), scalar[string](t, e.db.Reader(), "SELECT value FROM settings WHERE key = ?", SettingFeedTextOnly))
 

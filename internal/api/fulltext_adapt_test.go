@@ -103,6 +103,28 @@ func TestTeaserEntryKeepsItsTextWhenThePageFails(t *testing.T) {
 	require.Equal(t, "web", res["showing"])
 }
 
+// A tap for a page that cannot be fetched stores the choice and answers with the feed's text, saying why.
+func TestChosenPageThatFailsAnswersWithTheFeedText(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	c := h.login()
+	site := newFTSite(t)
+	site.fail.Store(true)
+	id := h.adaptItem(site, h.adaptFeed(site), wholeText)
+
+	res := h.switchText(c, id, `{"mode":1,"feed_mode":"web"}`)
+	require.Equal(t, "error", res["status"])
+	require.NotEmpty(t, res["error"])
+	require.Equal(t, "feed", res["showing"])
+	require.Contains(t, res["content_html"], "whole entry")
+	require.Equal(t, map[string]any{"mode": nil, "feed_mode": "adapt"}, res["replaced"])
+	det, ft := h.opened(c, id)
+	require.EqualValues(t, 1, ft["mode"], "the choice is kept")
+	require.Equal(t, ft, res["fulltext"])
+	require.Equal(t, "article", ft["source"])
+	require.Contains(t, det["content_html"], "whole entry")
+}
+
 // A complete entry is read as the feed sent it, and a shorter fetched page never replaces it
 // unless the article itself is switched to the page.
 func TestWholeEntryKeepsItsTextOverAShorterPage(t *testing.T) {
