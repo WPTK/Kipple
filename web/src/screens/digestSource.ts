@@ -335,22 +335,27 @@ function digestNews(page: () => Plan | null, reads: readonly { key: string; page
   });
   /** Where each new article was read: its section, and how far down it. */
   const readAt = new Map(found.flatMap((f) => f.fresh.map((c) => [c.id, { key: f.key, row: f.items.indexOf(c) }] as const)));
-  /** The section each story of the page is in, by its place on the page; worked out once for each state of the page. */
-  let mapped: { plan: Plan; sectionOf: Map<string, number> } | undefined;
-  const sectionOf = (plan: Plan): Map<string, number> => {
+  /** Each section's place on the page, by its key and by each of its stories; worked out once for each state of the page. */
+  let mapped: { plan: Plan; ofSection: Map<string, number>; ofStory: Map<string, number> } | undefined;
+  const places = (plan: Plan) => {
     if (mapped?.plan !== plan) {
-      mapped = { plan, sectionOf: new Map() };
-      for (const [i, d] of plan.defs.entries()) for (const c of plan.results.get(d.key)?.data?.cards ?? []) mapped.sectionOf.set(c.id, i);
+      mapped = { plan, ofSection: new Map(), ofStory: new Map() };
+      for (const [i, d] of plan.defs.entries()) {
+        mapped.ofSection.set(d.key, i);
+        for (const c of plan.results.get(d.key)?.data?.cards ?? []) mapped.ofStory.set(c.id, i);
+      }
     }
-    return mapped.sectionOf;
+    return mapped;
   };
   /** Whether `card` sorts above `reader` on the page, drawn or not. */
   const sortsOver = (card: Card, reader: Card | undefined): boolean => {
     const plan = page();
     const key = readAt.get(card.id)?.key;
-    const there = plan?.defs.findIndex((d) => d.key === key) ?? -1;
-    if (!plan || there < 0) return false;
-    const here = reader && sectionOf(plan).get(reader.id);
+    if (!plan || key === undefined) return false;
+    const { ofSection, ofStory } = places(plan);
+    const there = ofSection.get(key);
+    if (there === undefined) return false;
+    const here = reader && ofStory.get(reader.id);
     return here === undefined || there < here || (there === here && sortsAbove(card, reader));
   };
   const drawn = (key: string): number => page()?.drawn(key) ?? 0;

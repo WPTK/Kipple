@@ -94,8 +94,10 @@ interface Found extends News {
    * What one kind of page found says nothing about the other.
    */
   sectioned: boolean;
+  /** A refresh the reader asked for brought some of this: "List updated" is still owed when it loads. */
+  say: boolean;
 }
-const NOTHING: Found = { cards: [], above: () => false, short: () => false, sectioned: false };
+const NOTHING: Found = { cards: [], above: () => false, short: () => false, sectioned: false, say: false };
 /** Whether `f` is what a read of the other kind of page left: the layout has changed since. */
 const outdated = (f: Found, sectioned: boolean): boolean => f !== NOTHING && f.sectioned !== sectioned;
 
@@ -169,6 +171,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       let taken: Taken;
       let arrived: number;
       let sectioned: boolean;
+      if (found.current.say) run.say = true;
       for (let attempt = 1; ; attempt++) {
         const l = ref.current;
         const live = liveStore.get();
@@ -208,7 +211,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       const news = takesArrivals(l.scope) ? (start.news?.() ?? inDateOrder(start, l.loadedIds, l.src.asOf)) : NOTHING;
       if (!mayReplace(run, news.cards)) {
         noteArrivals(news.cards);
-        found.current = { cards: news.cards, above: news.above, short: news.short, sectioned };
+        found.current = { cards: news.cards, above: news.above, short: news.short, sectioned, say: run.say && news.cards.length > 0 };
         return false;
       }
       // Other cached lists of what arrived are stale now too; they ask again when next opened.

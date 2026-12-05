@@ -159,6 +159,40 @@ describe("arrivals while the list is at its top and idle", () => {
     await waitFor(() => expect(say).toHaveBeenCalledWith("List updated"));
   });
 
+  it("says the list was updated for a refresh that ended while the reader was down it, once what it brought loads", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    refreshEnds();
+    await countIs("1 new");
+    expect(say).not.toHaveBeenCalledWith("List updated");
+    readerScrollsTo(0);
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await waitFor(() => expect(say).toHaveBeenCalledWith("List updated"));
+  });
+
+  it("says nothing of a refresh that brought this list nothing when something arrives later", { timeout: 15_000 }, async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items = five();
+    const { loads } = open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    const before = loads();
+    refreshEnds();
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    readerScrollsTo(0);
+    await settle();
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await screen.findByText("Article number 9", undefined, { timeout: 6000 });
+    await settle(100);
+    expect(say).not.toHaveBeenCalledWith("List updated");
+  });
+
   it("leaves the list as it is when the look finds nothing new for it", async () => {
     const { loads } = open(five);
     await screen.findByText("Article number 1");
