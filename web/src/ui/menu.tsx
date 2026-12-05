@@ -53,7 +53,9 @@ function Root({ open, defaultOpen = false, onOpenChange, ...rest }: ComponentPro
  * The finger's press must not be cancelled: WebKit sends no click at all after a pointerdown whose default was prevented
  * (measured with real touch input in WebKit and Chromium), and Radix's own handler cancels the press it opens on. So
  * Radix's pointerdown handler goes to TriggerPress as a prop, which passes it on for a mouse only; a finger's or pen's
- * press runs no Radix code and the browser's ordinary tap and click follow. A screen reader's activation is a click too.
+ * press runs no Radix code and the browser's ordinary tap and click follow. An activation that sends only a click, with
+ * no press before it (el.click(), some assistive technology), opens nothing; a screen reader that sends a touch press
+ * before its click opens the menu like a tap, and the keyboard path opens it as Radix does.
  */
 function Trigger({ asChild, children, onPointerDown, onPointerCancel, onClick, ...rest }: ComponentProps<typeof Radix.Trigger>) {
   return (

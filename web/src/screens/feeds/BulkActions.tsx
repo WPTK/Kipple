@@ -272,7 +272,7 @@ function FeedsToDelete({
   onAlsoStarred: (v: boolean) => void;
   disabled: boolean;
   noneNote?: boolean;
-  /** Whether to list the feeds: not when the title already names the one feed. */
+  /** Whether to list the feeds: not when the title already names the one feed and no address tells it apart. */
   listed?: boolean;
 }) {
   const copy = deleteCopy(feeds.length, starred);
@@ -382,7 +382,7 @@ export function DeleteDialog({
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
       <NotDrawnNote count={notDrawn} />
-      <FeedsToDelete feeds={feeds} starred={starred} alsoStarred={alsoStarred} onAlsoStarred={setAlsoStarred} disabled={busy} noneNote listed={count !== 1} />
+      <FeedsToDelete feeds={feeds} starred={starred} alsoStarred={alsoStarred} onAlsoStarred={setAlsoStarred} disabled={busy} noneNote listed={count !== 1 || !!feeds[0]?.address_hint} />
       {busy ? <DeleteWorking count={count} /> : null}
     </Modal>
   );
