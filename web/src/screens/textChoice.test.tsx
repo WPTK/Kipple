@@ -3,7 +3,9 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { initialLive, liveStore } from "@/api/events";
-import type { Fulltext, FulltextResponse, ItemDetail } from "@/api/types";
+import { keys } from "@/api/queryKeys";
+import type { FeedTextMode, Fulltext, FulltextResponse, ItemDetail } from "@/api/types";
+import { setOnline } from "@/lib/offlineState";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
 import { resetUndo } from "@/lib/undo";
 import { WIDE_QUERY } from "@/lib/useMedia";
@@ -57,9 +59,9 @@ const asked = (calls: Calls) => calls.filter((c) => c.url.pathname.endsWith("/fu
 const bodies = (calls: Calls) => asked(calls).map((c) => JSON.parse(String(c.init?.body)) as unknown);
 const reads = (calls: Calls, n: number) => calls.filter((c) => c.method === "GET" && c.url.pathname === `/api/items/${1000 + n}`).length;
 
-function open(n: number) {
+function open(n: number, client = makeQueryClient({ retry: false })) {
   window.history.replaceState({ idx: 0 }, "", `/i/${1000 + n}?from=unread`);
-  return render(<App client={makeQueryClient({ retry: false })} />);
+  return render(<App client={client} />);
 }
 const line = () => screen.getByTestId("full-text-line");
 const lineButton = () => within(line()).getByRole("button");
@@ -146,6 +148,18 @@ describe("a cut-short entry", () => {
     await waitFor(() => expect(asked(calls)).toHaveLength(1));
     await shows("feed", 1);
     expect(screen.queryByText(failure)).toBeNull();
+  });
+
+  it("says a page the server is too busy to fetch could not be loaded when asked for, and nothing when nobody asked", async () => {
+    const busy = () => json({ error: "fulltext_busy", message: "the site is busy with other pages; try again" }, 503, { "Retry-After": "5" });
+    const { calls } = server({ 1: onFeed(1, { effective: 1 }) }, { 1: busy });
+    open(1);
+    await waitFor(() => expect(asked(calls)).toHaveLength(1));
+    await shows("feed", 1);
+    expect(screen.queryByText(failure)).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show web page" }));
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    await shows("feed", 1);
   });
 });
 
@@ -611,4 +625,176 @@ it.each([
   open(1);
   await screen.findByRole("heading", { level: 1, name: "Article number 1" });
   expect(screen.queryByTestId("full-text-line")).toBeNull();
+});
+
+/** A switch whose answer is lost: the server may have stored it, and only a read that reaches the server can tell. */
+describe("a switch whose answer is lost", () => {
+  const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+  const boom = () => json({ error: "server_error", message: "boom" }, 500);
+  /**
+   * Article 1 on its feed's text, article 2 of the same feed. A switch is stored as `stores` (the feed's choice), then
+   * answered by `fails`; while `later` is set, the next switch is answered by it instead. Reads of article 1 answer as
+   * `read.now`: live, from the service worker's copy of before the switch, with an error, or once a promise settles.
+   */
+  function lost({ fails = boom, stores = "web" as FeedTextMode } = {}) {
+    const held: Record<number, ItemDetail> = { 1: onFeed(1), 2: onFeed(2) };
+    const before = onFeed(1);
+    const read: { now: "live" | "cached" | "failing" | Promise<void> } = { now: "live" };
+    const next: { later?: () => Response } = {};
+    const { calls } = server(
+      held,
+      {
+        1: () => {
+          if (next.later) return next.later();
+          held[1] = onFeed(1, { mode: 1, effective: 1, error: "timeout", feed_mode: stores, source: "article" });
+          return fails();
+        },
+      },
+      {
+        "GET /api/items/1001": async () => {
+          const r = read.now;
+          if (r === "cached") return json(before, 200, { "X-Kipple-Cache": "1" });
+          if (r === "failing") return boom();
+          if (r !== "live") await r;
+          return json(held[1]);
+        },
+      },
+    );
+    return { held, read, next, calls };
+  }
+  const offline = () => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  it("frees the line as soon as the request fails, while the article is read again", async () => {
+    const { read } = lost();
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    let release!: () => void;
+    read.now = new Promise<void>((r) => (release = r));
+    await user.click(lineButton());
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(line()).toHaveTextContent("Feed text·Show web page"));
+    expect(lineButton()).not.toHaveAttribute("aria-disabled");
+    expect(toolbarButton()).not.toHaveAttribute("aria-disabled");
+    release();
+    expect(await screen.findByText("This feed now opens on the web page.")).toBeInTheDocument();
+  });
+
+  it("keeps the article and the feed's other articles when the read after it fails too", async () => {
+    const { read } = lost();
+    const client = makeQueryClient({ retry: false });
+    open(1, client);
+    await shows("feed", 1);
+    client.setQueryData(keys.item("1002"), onFeed(2));
+    read.now = "failing";
+    await userEvent.setup().click(lineButton());
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    await settle();
+    await settle();
+    await shows("feed", 1);
+    expect(screen.queryByText("Couldn't open this article")).toBeNull();
+    expect(client.getQueryData(keys.item("1002"))).toBeDefined();
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+
+  it("takes no answer from the service worker's copy, and offers the ways back once a read reaches the server", async () => {
+    const { read, calls } = lost({ fails: offline });
+    open(1);
+    await shows("feed", 1);
+    read.now = "cached";
+    const before = reads(calls, 1);
+    await userEvent.setup().click(lineButton());
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(reads(calls, 1)).toBeGreaterThan(before));
+    await settle();
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+    // The connection comes back while the article is still open.
+    read.now = "live";
+    act(() => setOnline(true));
+    expect(await screen.findByText("This feed now opens on the web page.")).toBeInTheDocument();
+  });
+
+  it("drops the comparison when the article is left", async () => {
+    const { read, calls } = lost({ fails: offline });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    read.now = "cached";
+    await user.click(lineButton());
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    await settle();
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    const before = reads(calls, 1);
+    read.now = "live";
+    act(() => setOnline(true));
+    await settle();
+    await settle();
+    expect(reads(calls, 1)).toBe(before);
+  });
+
+  it("drops the comparison when a newer request about the article starts", async () => {
+    const { read, next, held } = lost({ fails: offline });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    read.now = "cached";
+    await user.click(lineButton());
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    await settle();
+    // Asked again: the server already holds the feed's choice, so this answer replaces nothing.
+    next.later = () => {
+      held[1] = onPage(1, { mode: 1, feed_mode: "web", source: "article" });
+      return answer(held[1], { chose: true });
+    };
+    await user.click(lineButton());
+    await shows("web", 1);
+    read.now = "live";
+    act(() => setOnline(true));
+    await settle();
+    await settle();
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+
+  it("offers no ways back when the server holds a choice of the feed this request did not ask for", async () => {
+    const { read } = lost({ stores: "feed" });
+    const client = makeQueryClient({ retry: false });
+    open(1, client);
+    await shows("feed", 1);
+    client.setQueryData(keys.item("1002"), onFeed(2));
+    read.now = "live";
+    await userEvent.setup().click(lineButton());
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    // The feed's choice did change, so what is held for it is read again.
+    await waitFor(() => expect(client.getQueryData(keys.item("1002"))).toBeUndefined());
+    await settle();
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+
+  it("offers the ways back no more when a failed Undo was stored", async () => {
+    const held = { 1: onPage(1) };
+    const { calls } = server(held, {
+      1: (_u, sent) => {
+        if ((sent as { mode?: 0 | null }).mode === 0) {
+          held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
+          return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+        }
+        // Undo is stored, then its answer is lost.
+        held[1] = onPage(1);
+        return boom();
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect((await screen.findAllByText(/Couldn't change that back/)).length).toBeGreaterThan(0);
+    await shows("web", 1);
+    expect((await screen.findAllByText("Changed back.")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(asked(calls)).toHaveLength(2);
+  });
 });
