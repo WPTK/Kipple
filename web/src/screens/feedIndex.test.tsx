@@ -290,7 +290,9 @@ describe("the Feed index", () => {
     // Leaving and coming back (a history POP) starts a page with one step drawn; the stop in block 450 is asked for
     // while rendering, so that block is in the first commit that has the data and its link takes the focus.
     window.history.back();
-    await screen.findByText("Feed 450 story 2");
+    // 450 blocks, each with its menu button, drawn again if React starts the render over, take seconds in jsdom with
+    // coverage while the rest of the suite runs.
+    await screen.findByText("Feed 450 story 2", undefined, { timeout: 20_000 });
     await waitFor(() => expect(screen.getByRole("link", { name: "Feed 450 story 2" })).toHaveFocus());
     expect(block(container, 450)).not.toBeNull();
     expect(block(container, 451)).toBeNull();
@@ -300,7 +302,7 @@ describe("the Feed index", () => {
     act(() => within(block(container, 5)).getByRole("link", { name: /Feed 005/ }).focus());
     await waitFor(() => expect(container.querySelectorAll("section[data-feed-block]")).toHaveLength(REVEAL_STEP));
     expect(block(container, 450)).toBeNull();
-  });
+  }, 60_000);
 
   it("has no accessibility violations", async () => {
     routes([feed(1, "Alpha", { unread: 2, status: "failing", last_error: "dial tcp: no such host", last_error_class: "dns" })], { 1: headlines(1, 3, [1]) });
