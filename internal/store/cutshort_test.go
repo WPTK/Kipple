@@ -50,9 +50,9 @@ func TestLooksCutShort(t *testing.T) {
 		{"nothing at all and no title", EntryShape{HTML: "", Title: "-"}, true},
 
 		{"video page", EntryShape{HTML: "", Link: "https://www.youtube.com/watch?v=abc", SiteURL: "https://www.youtube.com/channel/x", FeedURL: "https://www.youtube.com/feeds/videos.xml"}, false},
-		{"short video page", EntryShape{HTML: p("A clip."), Link: "https://youtu.be/abc", SiteURL: "-", FeedURL: "-"}, false},
-		{"numbered video page", EntryShape{HTML: p("A clip."), Link: "https://vimeo.com/123456", SiteURL: "-", FeedURL: "-"}, false},
-		{"a written page on a video host", EntryShape{HTML: p("A teaser."), Link: "https://vimeo.com/blog/post/news", SiteURL: "-", FeedURL: "-"}, true},
+		{"short video page", EntryShape{HTML: p("A clip."), Link: "https://youtu.be/abc", SiteURL: "https://youtu.be/", FeedURL: "-"}, false},
+		{"numbered video page", EntryShape{HTML: p("A clip."), Link: "https://vimeo.com/123456", SiteURL: "https://vimeo.com/", FeedURL: "-"}, false},
+		{"a written page on a video host", EntryShape{HTML: p("A teaser."), Link: "https://vimeo.com/blog/post/news", SiteURL: "https://vimeo.com/", FeedURL: "-"}, true},
 
 		{"whole post in Japanese", EntryShape{HTML: p(strings.Repeat("今日は良い天気でした。", 25))}, false},
 		{"teaser in Japanese", EntryShape{HTML: p(strings.Repeat("今日は良い天気でした。", 6))}, true},
@@ -66,7 +66,8 @@ func TestLooksCutShort(t *testing.T) {
 		{"link blog even with an ellipsis", EntryShape{HTML: p("They wrote that…"), Link: "https://elsewhere.test/story"}, false},
 		{"another host of the same site", EntryShape{HTML: p("A teaser."), Link: "https://blog.site.example/a"}, true},
 		{"the feed's address names the site", EntryShape{HTML: p("A teaser."), SiteURL: "https://hosting.test/", FeedURL: "https://site.example/feed"}, true},
-		{"no site address known", EntryShape{HTML: p("A teaser."), SiteURL: "-", FeedURL: "-"}, true},
+		{"no site address known", EntryShape{HTML: p("A teaser."), SiteURL: "-", FeedURL: "-"}, false},
+		{"kept from a link blog after unsubscribing", EntryShape{HTML: p("They wrote that…"), Link: "https://elsewhere.test/story", SiteURL: "-", FeedURL: "kipple:archive"}, false},
 		{"no link to fetch", EntryShape{HTML: p("A teaser."), Link: "-"}, false},
 		{"not a web link", EntryShape{HTML: p("A teaser."), Link: "mailto:someone@site.example"}, false},
 

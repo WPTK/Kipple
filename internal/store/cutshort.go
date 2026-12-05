@@ -42,8 +42,10 @@ type EntryShape struct {
 // or is very short and has a title (a post without a title is short because it is a short post).
 //
 // It never is when there is no page to fetch, when the link goes to another site than the feed's
-// own (a link blog: the page is not the entry) or to a video, when the entry carries a file that is
-// not a picture (a podcast: the entry is the file), or when it is pictures with no words.
+// own (a link blog: the page is not the entry) or to a video, when neither the feed's site nor its
+// address names a web host (the archive feed of starred articles kept after unsubscribing: whether
+// the link leaves the site cannot be told), when the entry carries a file that is not a picture (a
+// podcast: the entry is the file), or when it is pictures with no words.
 //
 // The words of the link are read in English only.
 func LooksCutShort(e EntryShape) bool {
@@ -59,7 +61,10 @@ func LooksCutShort(e EntryShape) bool {
 	if u := webURL(e.FeedURL); u != nil {
 		feed = u.Hostname()
 	}
-	if (site != "" || feed != "") && !fetch.SameSite(link.Hostname(), site) && !fetch.SameSite(link.Hostname(), feed) {
+	if site == "" && feed == "" {
+		return false
+	}
+	if !fetch.SameSite(link.Hostname(), site) && !fetch.SameSite(link.Hostname(), feed) {
 		return false
 	}
 	if carriesFile(e.Enclosures) {
