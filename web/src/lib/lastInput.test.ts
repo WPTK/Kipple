@@ -85,21 +85,33 @@ describe("data-pointer-focus on the page", () => {
     press($("#b"));
     $("#b").focus();
     for (const mod of ["ctrlKey", "metaKey", "altKey"] as const) key("c", { [mod]: true });
+    for (const mod of ["ctrlKey", "metaKey"] as const) key("Tab", { [mod]: true }); // to another tab or program
     expect(flagged()).toBe(true);
   });
 
-  it("is taken away by Tab with a modifier: Option-Tab is how Safari moves to buttons and links", () => {
+  it("is not taken away by a modifier held on its own, which a radio would show at once", () => {
+    press($("#r"));
+    $("#r").focus();
+    key("Shift", { shiftKey: true });
+    key("Control", { ctrlKey: true });
+    key("Alt", { altKey: true });
+    key("Meta", { metaKey: true });
+    for (const k of ["CapsLock", "AltGraph", "Fn"]) key(k);
+    expect(flagged()).toBe(true);
+    key("Tab", { shiftKey: true });
+    expect(flagged()).toBe(false);
+  });
+
+  it("is taken away by Option-Tab, which is how Safari moves to buttons and links", () => {
     const asked = browserTakesFocusVisible();
-    for (const mod of ["altKey", "ctrlKey", "metaKey"] as const) {
-      press($("#b"));
-      $("#b").focus();
-      key("Tab", { [mod]: true });
-      expect(flagged(), mod).toBe(false);
-      $("#c").focus();
-      expect(flagged(), mod).toBe(false);
-      focusFromScript($("#b"));
-      expect(asked.at(-1), mod).toBe(true);
-    }
+    press($("#b"));
+    $("#b").focus();
+    key("Tab", { altKey: true });
+    expect(flagged()).toBe(false);
+    $("#c").focus();
+    expect(flagged()).toBe(false);
+    focusFromScript($("#b"));
+    expect(asked.at(-1)).toBe(true);
   });
 
   it("takes typing after a tap for the phone's own keyboard: only a key that moves on counts there", () => {

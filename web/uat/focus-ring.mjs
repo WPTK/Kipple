@@ -8,6 +8,7 @@
 //   F1  A pressed segment shows no ring, also when the browser calls that focus visible (what a script that puts focus
 //       back gets from some Safari versions, asked for here with focus({ focusVisible: true })); reached with Tab it
 //       shows one, and the next press takes it away. In WebKit, Option-Tab (Safari's way to buttons) shows one too.
+//       Shift held on its own after a press brings none.
 //   F2  The same for a stepper's plus button.
 //   F3  A field that is typed into keeps its ring after a press.
 //   F4  A panel opened by a press rings nothing that is not typed into, and gives focus back without a ring; opened and
@@ -23,7 +24,7 @@
 // given. Exit code: 0 clean, 1 findings, 2 setup error. First time on a machine: `npx playwright install webkit`.
 import { start, waitForPageStill } from "./common.mjs";
 
-const t = await start(import.meta.url, 23);
+const t = await start(import.meta.url, 24);
 const { check, step } = t;
 
 /** Whether `loc` draws a ring: an outline on the control, or for a radio inside a drawn choice, on that choice. */
@@ -76,6 +77,10 @@ await t.eachViewport(async (page, vp) => {
     await waitForPageStill(page);
     const again = await ringOf(target);
     check(!again.shown, `${where} ${verb} again`, `the next ${verb} takes the ring away`, `a ring stays after a ${verb}: ${again.how}`);
+    await page.keyboard.press("Shift");
+    await waitForPageStill(page);
+    const held = await ringOf(target);
+    check(!held.shown, `${where} Shift`, `Shift on its own after a ${verb} brings no ring`, `a ring after Shift: ${held.how}`);
     if (page.context().browser().browserType().name() === "webkit") {
       await page.keyboard.press("Alt+Tab");
       await waitForPageStill(page);

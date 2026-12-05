@@ -11,6 +11,8 @@ const NOT_TYPED = ["button", "checkbox", "color", "file", "image", "radio", "ran
 // A field that is typed into keeps its ring however it got focus.
 const TYPED = `textarea, [contenteditable]:not([contenteditable="false"]), input${NOT_TYPED.map((t) => `:not([type="${t}"])`).join("")}`;
 
+// Keys that do nothing until another joins them.
+const MODIFIER = /^(Shift|CapsLock|Control|Alt|AltGraph|Meta|Fn|OS)$/;
 // The keys that move on from a field that is typed into. A phone's on-screen keyboard has none of them.
 const MOVES_ON = /^(Tab|Escape|Arrow)/;
 
@@ -24,9 +26,9 @@ export function trackLastInput(): () => void {
   // Whether a finger was the last thing to press, so what is typed into a field comes from the screen's own keyboard.
   let finger = false;
   const onKey = (e: KeyboardEvent) => {
-    // A shortcut for the browser or the system is not a move through the page. Tab is one with any modifier: Option-Tab
-    // is how Safari moves to buttons and links.
-    if ((e.metaKey || e.ctrlKey || e.altKey) && e.key !== "Tab") return;
+    // Neither a modifier on its own nor a shortcut for the browser or the system is a move through the page. Option-Tab
+    // is one: it is how Safari moves to buttons and links.
+    if (MODIFIER.test(e.key) || e.metaKey || e.ctrlKey || (e.altKey && e.key !== "Tab")) return;
     // Nor is typing on a phone: its Go or Return key must not bring a ring to the control focus goes back to.
     if (finger && e.target instanceof Element && e.target.matches(TYPED) && !MOVES_ON.test(e.key)) return;
     finger = false;
