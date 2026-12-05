@@ -14,10 +14,6 @@ import (
 // extractBudget is the whole synchronous extraction (design §7.1).
 const extractBudget = 15 * time.Second
 
-// transientRetryAfter is how long a stored transient extraction failure is
-// reported as is before opening the article tries again (design §7.5).
-const transientRetryAfter = time.Hour
-
 type fulltextResponse struct {
 	Mode      *int   `json:"mode"`
 	Effective int    `json:"effective"`
@@ -127,7 +123,7 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 	case hasGood && !refresh:
 		resp.Status = "ok"
 	case it.HasRow && !hasGood && it.Error != "" && !refresh &&
-		!(it.ErrorTransient && s.now().Unix()-it.AttemptedAt > int64(transientRetryAfter/time.Second)):
+		!store.RetriesTransient(it.ErrorTransient, it.AttemptedAt, s.now().Unix()):
 		resp.Status, resp.Error = "error", &it.Error
 	default:
 		// One run per item across the whole process: the runner extracts, saves

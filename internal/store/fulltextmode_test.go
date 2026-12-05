@@ -176,6 +176,26 @@ func TestShorterPageGuardCountsJapanese(t *testing.T) {
 	require.Equal(t, ShowingFeed, showing(page("whole", "<p>ログイン して ください</p>")), "a stub shorter than the entry is not")
 }
 
+// A transient failure older than the retry window is not reported on the article, so opening it asks for
+// the page again; a recent one, or a permanent one, still is.
+func TestStaleTransientFailureIsNotReported(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, whole, teaser := textFeed(t, e)
+	const at = 1000
+	window := int64(TransientRetryAfter / time.Second)
+	require.NoError(t, e.db.SaveFulltext(e.ctx, teaser, at, FulltextSave{Error: "503", ErrorTransient: true}))
+	require.NoError(t, e.db.SaveFulltext(e.ctx, whole, at, FulltextSave{Error: "404"}))
+	reported := func(id, now int64) bool {
+		det, _, err := e.db.GetItem(e.ctx, id, now)
+		require.NoError(t, err)
+		return det.Fulltext.Error != nil
+	}
+	require.True(t, reported(teaser, at+window), "a transient failure within the window")
+	require.False(t, reported(teaser, at+window+1), "a transient failure past the window")
+	require.True(t, reported(whole, at+window+1), "a permanent failure")
+}
+
 // A choice made on one article reaches the next one of the feed, and the two are stored in one write.
 func TestTextChoiceCarriesToTheFeed(t *testing.T) {
 	t.Parallel()

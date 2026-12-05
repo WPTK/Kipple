@@ -5,7 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 )
+
+// TransientRetryAfter is how long a stored transient extraction failure is reported as is before opening
+// the article tries again (design §7.5).
+const TransientRetryAfter = time.Hour
+
+// RetriesTransient reports a stored failure that opening the article fetches again: a transient one last
+// attempted longer than TransientRetryAfter before now (unix s).
+func RetriesTransient(transient bool, attemptedAt, now int64) bool {
+	return transient && now-attemptedAt > int64(TransientRetryAfter/time.Second)
+}
 
 // FulltextItem is what POST /api/items/{id}/fulltext needs about an item and
 // its feed (design §7.5).

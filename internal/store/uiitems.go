@@ -448,19 +448,22 @@ type ItemDetail struct {
 func (d *DB) GetItem(ctx context.Context, id, now int64) (det ItemDetail, ok bool, err error) {
 	var text string
 	var img, enc, ftHTML, ftErr, origin, feedTitle, mutedName sql.NullString
-	var mutedBy sql.NullInt64
+	var mutedBy, ftAt sql.NullInt64
 	var read, starred int
 	var mode sql.NullInt64
+	var ftClass sql.NullString
 	var ftEff, ftShows int
 	var ftRow sql.NullInt64
 	all := d.FulltextAll(ctx)
 	err = d.reader.QueryRowContext(ctx, `SELECT `+cardCols(all)+`, COALESCE(c.content_html, ''), c.enclosures_json,
 			f.id, `+feedTitleSQL("f")+`, f.site_url,
-			i.fulltext_mode, `+WantsWebSQL("i.", all)+`, `+showsWebSQL("i.", "ft", all)+`, `+FeedTextModeSQL("f")+`, ft.item_id, ft.content_html, ft.error
+			i.fulltext_mode, `+WantsWebSQL("i.", all)+`, `+showsWebSQL("i.", "ft", all)+`, `+FeedTextModeSQL("f")+`, ft.item_id, ft.content_html, ft.error,
+			ft.error_class, ft.extracted_at
 		FROM items i LEFT JOIN item_content c ON c.item_id = i.id JOIN feeds f ON f.id = i.feed_id
 		LEFT JOIN item_fulltext ft ON ft.item_id = i.id WHERE i.id = ?`, id).
 		Scan(&det.ID, &det.FeedID, &det.Title, &det.URL, &det.Author, &text, &img, &det.PublishedAt, &det.SortAt, &read, &starred, &det.WordCount, &origin, &feedTitle, &mutedBy, &mutedName,
-			&det.ContentHTML, &enc, &det.Feed.ID, &det.Feed.Title, &det.Feed.SiteURL, &mode, &ftEff, &ftShows, &det.Fulltext.FeedMode, &ftRow, &ftHTML, &ftErr)
+			&det.ContentHTML, &enc, &det.Feed.ID, &det.Feed.Title, &det.Feed.SiteURL, &mode, &ftEff, &ftShows, &det.Fulltext.FeedMode, &ftRow, &ftHTML, &ftErr,
+			&ftClass, &ftAt)
 	switch {
 	case err == nil:
 		det.setSource(origin, feedTitle)
@@ -472,7 +475,8 @@ func (d *DB) GetItem(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 			det.Fulltext.Mode = &m
 		}
 		det.Fulltext.Available = ftRow.Valid && ftHTML.Valid
-		if ftErr.Valid {
+		// A transient failure the next request retries is not reported, so opening the article asks again.
+		if ftErr.Valid && !RetriesTransient(ftClass.String == "transient", ftAt.Int64, now) {
 			det.Fulltext.Error = &ftErr.String
 		}
 		det.Fulltext.Showing, det.Fulltext.Source = showing(ftShows), textSource(det.Fulltext.Mode, det.Fulltext.FeedMode, all)
