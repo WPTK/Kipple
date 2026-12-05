@@ -331,7 +331,7 @@ export const showsWebPage = (t: Fulltext): boolean => (t.showing ? t.showing ===
 const TEXT_REQUEST = ["fulltext"] as const;
 
 /** One request about an article's text. */
-export interface TextRequest {
+interface TextRequest {
   id: string;
   /** The article's own choice to store: absent stores nothing, null clears it. */
   mode?: 0 | 1 | null;
