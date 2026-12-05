@@ -156,6 +156,9 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 		}
 		// What is shown follows what is stored now.
 		if cur, found, err := s.db.GetFulltextItem(ctx, id); err != nil {
+			if ctx.Err() != nil {
+				return // the caller went away; the run itself was stored
+			}
 			s.serverError(w, "fulltext", err)
 			return
 		} else if found {
@@ -169,6 +172,9 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 	if chose || it.Showing == store.ShowingWeb {
 		det, found, err := s.db.GetItem(ctx, id, s.now().Unix())
 		if err != nil {
+			if ctx.Err() != nil {
+				return // the caller went away; the run itself was stored
+			}
 			s.serverError(w, "fulltext", err)
 			return
 		}
