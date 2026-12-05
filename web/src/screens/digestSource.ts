@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { InfiniteQueryObserver, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { arrivalsAmong, liveStore } from "@/api/events";
-import { itemsQuery, keys, LIST_KEEP_MS, readItems, scopeKey, SECTION_SUFFIX, useBootstrap } from "@/api/queries";
-import type { Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
+import { itemsQuery, keys, LIST_KEEP_MS, readBootstrap, readItems, scopeKey, SECTION_SUFFIX, useBootstrap } from "@/api/queries";
+import type { Bootstrap, Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
 import { sectionsFor, useDevicePrefs, type DigestOrder, type DigestSections } from "@/lib/devicePrefs";
 import { chainOf, folderTree } from "@/lib/folderTree";
 import { byFeed, byFolder, byLength, type Section } from "@/lib/sections";
@@ -165,7 +165,9 @@ export function planDigest(input: DigestInput, read: (sc: Scope) => SectionResul
     const pending = liveStore.get().pendingByFeed;
     const waits = (d: (typeof live)[number]) => !input.arrivals && d.feedIds.some((id) => (pending[id] ?? 0) > 0);
     const kept = live.filter((d) => !(scope.view === "unread" && countOf(d) === 0 && !waits(d)));
-    fixed = { sig, keys: kept.map((d) => d.key), counts: new Map(kept.map((d) => [d.key, countOf(d)])), bounds: new Map(), shown: new Set(), left: null };
+    // A section kept only for what is waiting has a count the bootstrap does not know yet: unknown, not none, so it
+    // shows while it loads and when it fails.
+    fixed = { sig, keys: kept.map((d) => d.key), counts: new Map(kept.map((d) => [d.key, countOf(d) === 0 && waits(d) ? null : countOf(d)])), bounds: new Map(), shown: new Set(), left: null };
     opened.delete(listKey);
     opened.set(listKey, fixed);
     while (opened.size > PLACES_MAX) opened.delete(opened.keys().next().value!);
@@ -201,7 +203,7 @@ export function planDigest(input: DigestInput, read: (sc: Scope) => SectionResul
     }
   }
   const layout = layoutDigest(defs, { view: scope.view, rows: input.rows, expanded: place.presses, activated: askedFor }, loaded);
-  return { defs, askedFor, results, layout, shown: fixed.shown, waiting: defs.length > askedFor.size, drawn: (key: string) => drawnRows(input.rows, place.presses, key) };
+  return { defs, askedFor, results, layout, shown: fixed.shown, waiting: defs.length > askedFor.size };
 }
 export type Plan = ReturnType<typeof planDigest>;
 
@@ -325,9 +327,9 @@ const EMPTY_CARDS: Card[] = [];
 
 /**
  * What a read of the page's sections found that the page does not hold. Each section is a list of its own, with its own
- * bound; an article lands above the reader when its section would draw it and is above theirs, or it sorts above them
- * within their own. A section not asked for yet is below everything on the page. Where the reader is, and how many rows
- * a section draws, are asked of the page as it is: both move on after the read.
+ * bound; an article lands above the reader when its section is above theirs, or it sorts above them within their own.
+ * A section not asked for yet is below everything on the page. Where the reader is is asked of the page as it is: it
+ * moves on after the read.
  */
 function digestNews(page: () => Plan | null, reads: readonly { key: string; page: ItemsPage }[]): News {
   const then = page();
@@ -362,20 +364,16 @@ function digestNews(page: () => Plan | null, reads: readonly { key: string; page
     const here = reader && ofStory.get(reader.id);
     return here === undefined || there < here || (there === here && sortsAbove(card, reader));
   };
-  const drawn = (key: string): number => page()?.drawn(key) ?? 0;
   return {
     cards: found.flatMap((f) => f.fresh),
-    above: (card, reader) => {
-      const at = readAt.get(card.id);
-      return !!at && at.row < drawn(at.key) && sortsOver(card, reader);
-    },
-    // A section whose rows (or whose read) filled up with new ones above the reader, with more of them after.
+    // A press on the title brings every new article the read found into the page, the ones behind a section's
+    // "N more" too: each one counts, as it does in a run of rows.
+    above: (card, reader) => readAt.has(card.id) && sortsOver(card, reader),
+    // A section whose read ended on a new one above the reader, with more of the list after it.
     short: (reader) =>
       found.some((f) => {
-        const edge = Math.min(drawn(f.key), f.items.length);
-        const last = f.items[edge - 1];
-        const next = f.items[edge];
-        return !!last && readAt.has(last.id) && (next ? readAt.has(next.id) : f.more) && sortsOver(last, reader);
+        const last = f.items[f.items.length - 1];
+        return !!last && readAt.has(last.id) && f.more && sortsOver(last, reader);
       }),
   };
 }
@@ -485,11 +483,17 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
     async (_limit?: number, signal?: AbortSignal, quiet = false): Promise<ListStart> => {
       const { input: inp, plan: p } = latest.current;
       const asked = inp && p ? p.defs.filter((d) => p.askedFor.has(d.key)).map((d) => ({ key: d.key, sc: sectionScope(inp.scope, d) })) : [];
-      const reads = await Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal, { fresh: true, quiet })) })));
+      // A new page is planned from the counts the server has now, read beside the sections: the cached bootstrap may
+      // be from before a long absence, and a folder that gained its first unread article since would be left off.
+      const began = Date.now();
+      const [reads, boot] = await Promise.all([
+        Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal, { fresh: true, quiet })) }))),
+        readBootstrap(qc, signal, { fresh: true, quiet }),
+      ]);
       return {
         cards: reads.flatMap((r) => r.page.items),
         more: reads.some((r) => !!r.page.next_cursor),
-        cached: reads.some((r) => r.cached),
+        cached: reads.some((r) => r.cached) || !!boot.fromCache,
         news: () => digestNews(() => latest.current.plan, reads),
         apply: async () => {
           const read = new Set(reads.map((r) => String(keys.section(r.sc)[1])));
@@ -500,12 +504,17 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           // Reset, not removed: a section asked for while this read was out keeps its observer, which asks again.
           void qc.resetQueries({ queryKey: keys.itemsAll, predicate: (q) => isSection(q) && !read.has(String(q.queryKey[1])) });
           for (const r of reads) qc.setQueryData<InfiniteData<ItemsPage, string>>(keys.section(r.sc), { pages: [r.page], pageParams: [""] });
+          // The bootstrap read here, unless one that came back since is newer.
+          if ((qc.getQueryState(keys.bootstrap)?.dataUpdatedAt ?? 0) < began) qc.setQueryData(keys.bootstrap, boot);
+          const counts = qc.getQueryData<Bootstrap>(keys.bootstrap) ?? boot;
           // Every section of the new page is covered: read here, or read fresh when the page gets to it.
           const now = latest.current.input;
-          const lists = now ? planDigest({ ...now, place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
+          const lists = now ? planDigest({ ...now, feeds: counts.feeds, folders: counts.folders, place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
           // The page drawn is planned again from the new one, even when no section's list moved (a page that was empty).
           setPlace(listKey, (p) => ({ ...p }));
-          return lists;
+          // The New page's sections are the visit's: what arrives in a folder it did not list is never shown on it, so
+          // the read covers the page's whole scope and owes nothing to such a folder.
+          return now?.scope.after ? [{ ...(now.scope.feed ? { feed: now.scope.feed } : {}), ...(now.scope.folder ? { folder: now.scope.folder } : {}) }] : lists;
         },
       };
     },

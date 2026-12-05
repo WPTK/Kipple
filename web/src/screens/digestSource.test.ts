@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { initialLive, liveStore } from "@/api/events";
 import { clearDigestPlaces, digestPageLeftAt, holdPage, oldestAsOf, planDigest, sectionViews, type DigestInput } from "./digestSource";
 
 describe("oldestAsOf", () => {
@@ -167,5 +168,27 @@ describe("the Digest's reading-time sections", () => {
     // A page built afresh has no memory of it.
     clearDigestPlaces();
     expect(titles(0)).toEqual([]);
+  });
+});
+
+describe("a section kept for an article that arrived", () => {
+  const folders = [
+    { id: "10", name: "Alpha", parent_id: null },
+    { id: "11", name: "Beta", parent_id: null },
+  ];
+  const feed = (id: string, folder_id: string, unread: number) => ({ id, title: `F${id}`, folder_id, unread, starred_count: 0, is_archive: false, pace: null });
+  const input: DigestInput = { scope: { view: "unread" }, feeds: [feed("1", "10", 2), feed("2", "11", 0)], folders, sections: "folder", order: "sidebar", rows: 3, place: { steps: 0, presses: new Map() } };
+
+  beforeEach(() => {
+    clearDigestPlaces();
+    liveStore.set({ ...initialLive, pendingByFeed: { "2": 1 } });
+  });
+  afterEach(() => liveStore.set(initialLive));
+
+  it("shows its error and Retry when its first request fails, not nothing", () => {
+    const failed = new Error("offline");
+    const plan = planDigest(input, (sc) => (sc.folder === "11" ? { error: failed, fetching: false, fetchingMore: false, moreFailed: false } : undefined));
+    const beta = sectionViews(plan).find((s) => s.title === "Beta");
+    expect(beta?.error).toBe(failed);
   });
 });

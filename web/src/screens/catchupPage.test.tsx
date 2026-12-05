@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
-import { initialLive, liveStore } from "@/api/events";
+import { initialLive, liveStore, reduceEvent } from "@/api/events";
 import type { Bootstrap, Card, Feed } from "@/api/types";
 import { resetCatchup, catchupGroups, withinVisit } from "@/lib/catchup";
 import { devicePrefsStore, resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
@@ -215,6 +215,16 @@ describe("the New page", () => {
     expect(bodies.every((b) => b.scope.after_id === "100" && b.scope.view === "unread")).toBe(true);
     expect(bodies[0].scope.all).toBe(true);
     expect(bodies[0].max_id).toBe("900");
+  });
+
+  it("a press on the title clears what arrived in a folder the visit did not list, so it is not owed another read", async () => {
+    routes([2, 0]);
+    const { container } = go("/l/new");
+    await screen.findByText("Alpha story 1");
+    expect(headings(container)).toEqual(["Alpha2 new"]);
+    liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: "21", run_ids: [], outcome: "ok", new_items: 2, new_item_ids: ["5000", "5001"], trigger: "scheduled" } }));
+    await userEvent.setup().click(document.querySelector<HTMLButtonElement>("[data-title-target] button")!);
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 
   it("passes axe", async () => {
