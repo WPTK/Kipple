@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { deleteFeeds, deleteFolder, invalidateFeeds, patchFeed, reorder as reorderApi, useDeleteArticleCount } from "@/api/admin";
+import { deleteFeeds, deleteFolder, invalidateFeeds, patchFeed, refetchFeeds, reorder as reorderApi, useDeleteArticleCount } from "@/api/admin";
 import { errorMessage } from "@/api/client";
 import type { Feed, Folder } from "@/api/types";
 import { Button } from "@/ui/button";
@@ -98,7 +98,8 @@ export function MoveDialog({
       // The destination's own feeds keep their order; the moved ones go to the end in the order they are listed.
       const keep = allFeeds.filter((f) => f.folder_id === dest && !f.is_archive && !moved.has(f.id)).map((f) => f.id);
       await reorderApi({ feeds: [{ folder_id: dest, ids: [...keep, ...allFeeds.filter((f) => moved.has(f.id)).map((f) => f.id)] }] });
-      invalidateFeeds(qc);
+      // The dialog stays (Moving) until the list is drawn anew, so the caller's focus finds the feed's new row.
+      await refetchFeeds(qc);
       toast(`Moved ${what} to ${folderPath(folderTree(folders), target.id)}`);
       onDone(target.id);
       onClose();

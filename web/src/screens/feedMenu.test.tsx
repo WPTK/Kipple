@@ -212,6 +212,27 @@ describe("the feed menu on the Feeds screen", () => {
     expect(toasts.queryByText("Refreshing Alpha…")).toBeNull();
   });
 
+  it("after a move, puts the focus on the feed's new row however long the list takes to come back", async () => {
+    let moved = false;
+    go("/feeds", library(), undefined, {
+      // The list after the move comes back slowly, well past how long the focus waits for a row.
+      "GET /api/bootstrap": () => (moved ? new Promise((r) => setTimeout(() => r(json(echoIn("1"))), 1600)) : json(library())),
+      "POST /api/reorder": () => {
+        moved = true;
+        return json({ changed_feeds: ["3"], changed_folders: [] });
+      },
+    });
+    const user = userEvent.setup();
+    const before = await menuButton("Echo");
+    await user.click(before);
+    await user.click(await screen.findByRole("menuitem", { name: "Move to folder" }));
+    const move = await screen.findByRole("dialog", { name: "Move Echo" });
+    await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "1");
+    await user.click(within(move).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(before.isConnected).toBe(false), { timeout: 3000 });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Echo" })));
+  });
+
   it("after a move into a closed folder, puts the focus on that folder's actions button", async () => {
     updateDevicePrefs({ collapsedFolders: ["2"] });
     go("/feeds", library(), echoIn("2"));
