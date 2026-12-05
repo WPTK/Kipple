@@ -185,10 +185,8 @@ describe("a section kept for an article that arrived", () => {
   });
   afterEach(() => liveStore.set(initialLive));
 
-  it("shows its error and Retry when its first request fails, not nothing", () => {
-    const failed = new Error("offline");
-    const plan = planDigest(input, (sc) => (sc.folder === "11" ? { error: failed, fetching: false, fetchingMore: false, moreFailed: false } : undefined));
-    const beta = sectionViews(plan).find((s) => s.title === "Beta");
-    expect(beta?.error).toBe(failed);
+  it("draws no heading or placeholder rows for it while it loads: it shows only once its articles come", () => {
+    const plan = planDigest(input, () => undefined);
+    expect(sectionViews(plan).map((s) => s.title)).toEqual(["Alpha"]);
   });
 });
