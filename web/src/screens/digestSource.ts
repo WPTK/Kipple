@@ -165,7 +165,9 @@ export function planDigest(input: DigestInput, read: (sc: Scope) => SectionResul
     const pending = liveStore.get().pendingByFeed;
     const waits = (d: (typeof live)[number]) => !input.arrivals && d.feedIds.some((id) => (pending[id] ?? 0) > 0);
     const kept = live.filter((d) => !(scope.view === "unread" && countOf(d) === 0 && !waits(d)));
-    fixed = { sig, keys: kept.map((d) => d.key), counts: new Map(kept.map((d) => [d.key, countOf(d)])), bounds: new Map(), shown: new Set(), left: null };
+    // A section kept only for what is waiting has a count the bootstrap does not know yet: unknown, not none, so it
+    // shows while it loads and when it fails.
+    fixed = { sig, keys: kept.map((d) => d.key), counts: new Map(kept.map((d) => [d.key, countOf(d) === 0 && waits(d) ? null : countOf(d)])), bounds: new Map(), shown: new Set(), left: null };
     opened.delete(listKey);
     opened.set(listKey, fixed);
     while (opened.size > PLACES_MAX) opened.delete(opened.keys().next().value!);
