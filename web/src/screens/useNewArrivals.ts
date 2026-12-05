@@ -122,8 +122,11 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   /** Bumped to ask for another look: a run ended with something still to see. */
   const [again, setAgain] = useState(0);
   const found = useRef<Found>(NOTHING);
-  /** What the last read saw: a list that opens with articles already waiting has seen none of them. */
-  const seen = useRef({ arrived: list.pending > 0 ? -1 : list.arrived, refreshes });
+  /**
+   * What the last read saw: a list that opens on rows kept from before, with articles already waiting, has seen none of
+   * them. One that opens on a load of its own has read the newest there is.
+   */
+  const seen = useRef({ arrived: list.pending > 0 && !list.src.pending ? -1 : list.arrived, refreshes });
   const running = useRef<Run | null>(null);
   const inputs = useRef(0);
   const down = useRef(false);

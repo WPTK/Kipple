@@ -542,6 +542,14 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(count()).toBe("");
   });
 
+  it("opened with nothing kept and articles waiting, reads its start once: the load is the newest there is", async () => {
+    liveStore.set((s) => ({ ...s, pendingByFeed: { "1": 1 }, pendingIds: { "1": ["1009"] } }));
+    const { calls } = open(() => [arrival(9), ...five()]);
+    await screen.findByText("Article number 9");
+    await settle(LOOK_DELAY_MS + 500);
+    expect(calls.filter((c) => c.url.pathname === "/api/items" && new Headers(c.init?.headers).has("X-Kipple-Fresh"))).toEqual([]);
+  });
+
   it("asks for the unread counts again, so the header does not stay behind", async () => {
     const { calls } = open(five);
     await screen.findByText("Article number 1");
