@@ -38,7 +38,8 @@ const (
 )
 
 // ErrAborted is returned to a background caller whose context ended (shutdown)
-// before the extraction finished. Nothing was stored.
+// before the extraction finished, and to an on-demand caller whose context ended
+// while it waited for the site's slot. Nothing was stored.
 var ErrAborted = errors.New("ftrun: extraction aborted")
 
 // Options configures New.
@@ -88,8 +89,9 @@ type Request struct {
 	// Background marks an ingest extraction. It is dropped, not stored, when
 	// ctx ends, and its save is guarded: it writes only while the item still
 	// has Item.URL and full text is still on for it. Without it (the on-demand
-	// endpoint) the extraction is detached from ctx, which only bounds how long
-	// the caller waits, and its save is unconditional.
+	// endpoint) the wait for the site's slot ends with ctx or after Timeout (an
+	// Outcome with a transient Save.Error, not stored); once the slot is held the
+	// extraction is detached from ctx, and its save is unconditional.
 	Background bool
 }
 
@@ -144,13 +146,26 @@ func (r *Runner) Run(ctx context.Context, req Request) (Outcome, error) {
 
 func (r *Runner) lead(ctx context.Context, req Request) (Outcome, error) {
 	it := req.Item
-	work := ctx
-	if !req.Background {
-		work = context.WithoutCancel(ctx)
-	}
 	host := HostKey(it.URL)
-	if err := r.acquire(work, host); err != nil {
-		return Outcome{}, ErrAborted // only a background run's ctx can end here
+	work := ctx
+	if req.Background {
+		if err := r.acquire(ctx, host); err != nil {
+			return Outcome{}, ErrAborted // shutdown
+		}
+	} else {
+		// A reader's run waits for the site's slot on the reader's request, for at most its timeout, and
+		// is detached only once it holds the slot: a reader who moved on drops out of the queue.
+		actx, cancel := context.WithTimeout(ctx, req.Timeout)
+		err := r.acquire(actx, host)
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return Outcome{}, ErrAborted
+			}
+			// Nothing is stored: the page was never asked for.
+			return Outcome{Save: store.FulltextSave{Error: "the site is busy with other pages; try again", ErrorTransient: true}}, nil
+		}
+		work = context.WithoutCancel(ctx)
 	}
 	defer r.release(host)
 
