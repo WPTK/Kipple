@@ -99,9 +99,21 @@ function ringUtility(name: string): string {
 
 describe("a focus ring is the keyboard's (#971)", () => {
   it("every rule that draws one stands off after a press", () => {
-    const draws = rules().filter((r) => last(r.sel).includes(":focus-visible") && /(^|[;\s])outline:(?!\s*none)/.test(r.body));
+    const draws = rules().filter((r) => /:focus\b/.test(last(r.sel)) && /(^|[;\s])outline:(?!\s*none)/.test(r.body));
     expect(draws.length).toBeGreaterThanOrEqual(4); // the ring, a row link's, a code block's or table's, forced colors
-    for (const r of draws) expect(last(r.sel), last(r.sel)).toContain(KEYBOARD);
+    for (const r of draws) for (const sel of selectors(r.sel).filter((s) => /:focus\b/.test(s))) expect(sel).toContain(KEYBOARD);
+  });
+
+  it("a radio's follows :focus, since WebKit calls no focus the arrow keys move to visible", () => {
+    const wrappers = [
+      ["src/ui/segmented.tsx", "has-[:focus]:kp-ring-inset"],
+      ["src/theme/ThemePicker.tsx", "has-[:focus]:kp-ring"],
+      ["src/ui/kit.tsx", "has-[[type=radio]:focus]:kp-ring"],
+    ] as const;
+    for (const [file, cls] of wrappers) expect(readFileSync(file, "utf8"), file).toContain(cls);
+    const radio = `${KEYBOARD} input[type="radio"]:focus`;
+    const drawn = rules().filter((r) => selectors(r.sel).includes(radio)).map((r) => r.body);
+    expect(drawn.join(" ")).toMatch(/outline: var\(--kp-ring-w\) solid/);
   });
 
   it("the shared utilities stand off too", () => {
@@ -150,7 +162,14 @@ describe("the focus ring inside a segmented control", () => {
   });
 
   it("is used by the segmented control", () => {
-    expect(readFileSync("src/ui/segmented.tsx", "utf8")).toContain("has-[:focus-visible]:kp-ring-inset");
+    expect(readFileSync("src/ui/segmented.tsx", "utf8")).toContain("has-[:focus]:kp-ring-inset");
+  });
+
+  it("is not all that sets a choice off: each has an edge, 3:1 where the theme's surface is its page color", () => {
+    expect(readFileSync("src/ui/segmented.tsx", "utf8")).toContain(': "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--kp-border)]');
+    const flat = SCHEMES.filter((s) => s.tokens.surface === s.tokens.bg);
+    expect(flat.length).toBeGreaterThan(0);
+    for (const s of flat) expect(contrast(s.tokens.border, s.tokens.bg), s.name).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -162,6 +181,8 @@ describe("forced colors", () => {
 
 /** A rule's selector without the comment above it (the rules() text keeps everything since the last brace). */
 const last = (sel: string): string => sel.split("*/").at(-1)!.trim();
+/** The selectors of a list, leaving the commas inside :not(...) alone. */
+const selectors = (sel: string): string[] => last(sel).split(/,(?![^(]*\))/).map((s) => s.trim());
 
 describe("long words", () => {
   it("the article body breaks a long word only where it would overflow, so table cells keep their words whole (#477)", () => {

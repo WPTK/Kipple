@@ -157,9 +157,11 @@ body {
 
 /* The one focus ring, two-toned so it shows on any surface: the accent outline over a ring of the page color that
    fills the gap between the control and the outline. Components do not draw their own: a wrapper that shows focus for
-   a hidden input inside it uses the kp-ring utility (has-[:focus-visible]:kp-ring), a control that draws its ring
-   inside itself kp-ring-inset. The ring takes the corners of what it is drawn on, and no parent clips it. The ring's
-   width and colors are variables so high contrast and forced colors change them in one place.
+   a hidden input inside it uses the kp-ring utility, a control that draws its ring inside itself kp-ring-inset. The
+   ring takes the corners of what it is drawn on, and no parent clips it. The ring's width and colors are variables so
+   high contrast and forced colors change them in one place.
+   A radio, and a wrapper of one (has-[:focus]:kp-ring), is ringed on :focus rather than :focus-visible: WebKit calls
+   none of the focuses the arrow keys move through a group visible.
    The ring is the keyboard's: every rule that draws one stands off while <html> has data-pointer-focus (lib/lastInput.ts:
    a finger or a mouse put focus there, on something not typed into), whatever the browser's :focus-visible says. */
 :root {
@@ -167,12 +169,14 @@ body {
   --kp-ring-gap: 2px;
   --kp-ring-color: var(--kp-accent);
 }
-:where(:root:not([data-pointer-focus])) :focus-visible {
+:where(:root:not([data-pointer-focus])) :focus-visible,
+:where(:root:not([data-pointer-focus])) input[type="radio"]:focus {
   outline: var(--kp-ring-w) solid var(--kp-ring-color);
   outline-offset: var(--kp-ring-gap);
 }
 /* A sheet or menu that takes focus keeps its own shadow: the ring is its outline alone. */
-:where(:root:not([data-pointer-focus])) :focus-visible:not([role="dialog"], [role="alertdialog"], [role="menu"]) {
+:where(:root:not([data-pointer-focus])) :focus-visible:not([role="dialog"], [role="alertdialog"], [role="menu"]),
+:where(:root:not([data-pointer-focus])) input[type="radio"]:focus {
   box-shadow: 0 0 0 var(--kp-ring-gap) var(--kp-bg);
 }
 /* After a press: the browser's own ring goes too. */
@@ -524,7 +528,7 @@ a.sr-only-live:focus {
   /* The card's lines carry their own muted color (text-fg2); on Highlight they must follow HighlightText too. */
   label:has(input:checked) * { color: HighlightText; }
   /* A selected segment already has the Highlight outline and fill: its focus ring is drawn inside, in the text color. */
-  :where(:root:not([data-pointer-focus])) label[data-pressed="true"]:has(:focus-visible) { outline: var(--kp-ring-w) solid HighlightText; outline-offset: calc(var(--kp-ring-w) * -2); box-shadow: none; }
+  :where(:root:not([data-pointer-focus])) label[data-pressed="true"]:has(:focus) { outline: var(--kp-ring-w) solid HighlightText; outline-offset: calc(var(--kp-ring-w) * -2); box-shadow: none; }
   button, select, input, textarea { border: 1px solid ButtonText; }
   .swipe-panel { border: 1px solid CanvasText; }
   mark.kp-hl { forced-color-adjust: none; background: Mark; color: MarkText; border-bottom-color: MarkText; }

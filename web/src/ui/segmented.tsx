@@ -69,7 +69,8 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
       {hint ? <p className="mb-2 text-xs text-fg2">{hint}</p> : <div className="mb-2" />}
       {/* Each choice keeps its 44 px touch width, so a row that does not fit wraps to a second line, never squeezes them.
           The group is the container radius and each choice the control radius, 4 px in (the border and the padding), so
-          the corners are concentric. Nothing is clipped: both rings are drawn on the choice and follow its corners. */}
+          the corners are concentric. Nothing is clipped: both rings are drawn on the choice and follow its corners. Each
+          choice has an edge of its own: where a theme's surface is its page color, nothing else sets one off. */}
       <div ref={box} className="flex w-full flex-wrap gap-0.75 rounded-xl border border-field bg-bg p-0.75">
         {options.map((o, i) => {
           const on = o.value === value;
@@ -79,10 +80,11 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
               data-pressed={on}
               className={cn(
                 "relative flex min-h-11 min-w-fit flex-1 cursor-pointer items-center justify-center rounded-lg px-1 text-center text-xs font-medium select-none min-[380px]:text-sm",
-                "has-[:focus-visible]:kp-ring-inset",
+                // :focus, as for every radio (index.css).
+                "has-[:focus]:kp-ring-inset",
                 wrap && "basis-[30%]",
                 o.disabled && "cursor-not-allowed opacity-50",
-                on ? "bg-selection font-semibold text-fg shadow-[inset_0_0_0_2px_var(--kp-accent)] [--kp-ring-sel:2px]" : "bg-surface text-fg hover:bg-selection",
+                on ? "bg-selection font-semibold text-fg shadow-[inset_0_0_0_2px_var(--kp-accent)] [--kp-ring-sel:2px]" : "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--kp-border)] hover:bg-selection",
               )}
             >
               <input

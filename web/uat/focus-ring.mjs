@@ -7,7 +7,7 @@
 // For each width (desktop 1280x800 with a mouse, phone 375x812 with touch) it signs in with a fresh browser and:
 //   F1  A pressed segment shows no ring, also when the browser calls that focus visible (what a script that puts focus
 //       back gets from some Safari versions, asked for here with focus({ focusVisible: true })); reached with Tab it
-//       shows one, and the next press takes it away.
+//       shows one, and the next press takes it away. In WebKit, Option-Tab (Safari's way to buttons) shows one too.
 //   F2  The same for a stepper's plus button.
 //   F3  A field that is typed into keeps its ring after a press.
 //   F4  A panel opened by a press rings nothing that is not typed into, and gives focus back without a ring; opened and
@@ -76,6 +76,12 @@ await t.eachViewport(async (page, vp) => {
     await waitForPageStill(page);
     const again = await ringOf(target);
     check(!again.shown, `${where} ${verb} again`, `the next ${verb} takes the ring away`, `a ring stays after a ${verb}: ${again.how}`);
+    if (page.context().browser().browserType().name() === "webkit") {
+      await page.keyboard.press("Alt+Tab");
+      await waitForPageStill(page);
+      const opt = await activeRing(page);
+      check(opt.shown, `${where} Option-Tab`, `Option-Tab after a ${verb} shows the ring (on ${opt.what})`, `no ring on ${opt.what}`);
+    }
   }
 
   await page.goto("/settings/appearance", { waitUntil: "load" });

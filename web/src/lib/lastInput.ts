@@ -4,8 +4,7 @@
  *
  * <html> carries data-pointer-focus while a finger or a mouse put the focus where it is, on anything that is not typed
  * into: index.css then draws no ring, whatever :focus-visible says. A key takes the attribute away again. Focus that
- * script puts back (focusFromScript), or that the arrow keys moved through a group of radios, tells the browser the
- * same, where it takes focus({ focusVisible }).
+ * script puts back (focusFromScript) tells the browser the same, where it takes focus({ focusVisible }).
  */
 const ATTR = "data-pointer-focus";
 const NOT_TYPED = ["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"];
@@ -25,8 +24,9 @@ export function trackLastInput(): () => void {
   // Whether a finger was the last thing to press, so what is typed into a field comes from the screen's own keyboard.
   let finger = false;
   const onKey = (e: KeyboardEvent) => {
-    // A shortcut for the browser or the system is not a move through the page.
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // A shortcut for the browser or the system is not a move through the page. Tab is one with any modifier: Option-Tab
+    // is how Safari moves to buttons and links.
+    if ((e.metaKey || e.ctrlKey || e.altKey) && e.key !== "Tab") return;
     // Nor is typing on a phone: its Go or Return key must not bring a ring to the control focus goes back to.
     if (finger && e.target instanceof Element && e.target.matches(TYPED) && !MOVES_ON.test(e.key)) return;
     finger = false;
@@ -45,23 +45,12 @@ export function trackLastInput(): () => void {
     if (last === "pointer") pressed(e.target instanceof Element ? e.target : null);
     else root.removeAttribute(ATTR);
   };
-  // WebKit moves through a group of radios with the arrow keys and calls none of those focuses visible. Asking again
-  // on the radio that has focus changes nothing, so leave it and come back, asking for the ring.
-  const onKeyUp = (e: KeyboardEvent) => {
-    const el = document.activeElement;
-    if (last !== "key" || !e.key.startsWith("Arrow") || !(el instanceof HTMLInputElement) || el.type !== "radio") return;
-    if (el.matches(":focus-visible") || !takesFocusVisible()) return;
-    el.blur();
-    focusFromScript(el, { preventScroll: true });
-  };
   // In the capture phase at the window, so nothing that stops an event hides it.
   window.addEventListener("keydown", onKey, true);
-  window.addEventListener("keyup", onKeyUp, true);
   window.addEventListener("pointerdown", onPointer, true);
   window.addEventListener("focusin", onFocus, true);
   return () => {
     window.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("keyup", onKeyUp, true);
     window.removeEventListener("pointerdown", onPointer, true);
     window.removeEventListener("focusin", onFocus, true);
     root.removeAttribute(ATTR);

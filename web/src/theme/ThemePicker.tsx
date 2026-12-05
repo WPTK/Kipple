@@ -28,7 +28,7 @@ function Option({ s, name, checked, onSelect }: { s: Scheme; name: string; check
   return (
     <label
       className={cn(
-        "relative flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border p-2 has-[:focus-visible]:kp-ring",
+        "relative flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border p-2 has-[:focus]:kp-ring",
         checked ? selectedCard : "border-field bg-surface hover:bg-selection",
       )}
     >

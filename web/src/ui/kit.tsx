@@ -386,7 +386,7 @@ export function RadioCard({
   const roomy = children != null && children !== false;
   const card = cn(
     // The card rings for its radio alone: a field under it draws its own ring.
-    "rounded-xl border p-3 has-[[type=radio]:focus-visible]:kp-ring",
+    "rounded-xl border p-3 has-[[type=radio]:focus]:kp-ring",
     checked ? selectedCard : "border-field bg-surface",
     disabled ? "opacity-60" : "hover:bg-selection",
   );
