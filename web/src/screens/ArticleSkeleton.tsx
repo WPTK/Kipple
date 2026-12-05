@@ -17,7 +17,8 @@ export function columnWidth(w: keyof typeof ARTICLE_WIDTH_REM): string | undefin
  */
 export const ARTICLE_FRAME = "kp-article px-4 pt-4 pb-10 md:px-6";
 export const ARTICLE_HEADER = "kp-ui mx-auto mb-5 max-w-[min(var(--kp-col),100%)]";
-export const ARTICLE_TITLE = "mt-1 text-title leading-tight font-[650] text-balance wrap-anywhere outline-none [font-family:var(--kp-reading-font)] [font-size-adjust:0.5]";
+// On a touch screen the title is a link under the feed name's link: the wider gap keeps the feed name's 44 px clear of it.
+export const ARTICLE_TITLE = "mt-1 any-pointer-coarse:mt-3 text-title leading-tight font-[650] text-balance wrap-anywhere outline-none [font-family:var(--kp-reading-font)] [font-size-adjust:0.5]";
 
 /** The article's byline as the open article writes it: the author, then the date and the reading time. */
 function byline(c: Card): string {

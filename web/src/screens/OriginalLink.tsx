@@ -37,7 +37,14 @@ function OriginalLink({ itemId, url, ...rest }: { itemId: string; url: string } 
 export function TitleLink({ itemId, url, title, children }: { itemId: string; url: string | undefined; title: string; children: ReactNode }) {
   if (!url) return children;
   return (
-    <OriginalLink itemId={itemId} url={url} aria-label={`${title}, opens the original`} className="hit-pad block w-fit max-w-full underline-offset-4 hover:underline focus-visible:underline">
+    <OriginalLink
+      itemId={itemId}
+      url={url}
+      aria-label={`${title}, opens the original`}
+      // On a touch screen one line of title is made 44 px tall downwards only, into the gap under it: above it is the
+      // feed name's own target. The negative margin keeps the layout where it was.
+      className="relative block w-fit max-w-full underline-offset-4 hover:underline focus-visible:underline any-pointer-coarse:-mb-3 any-pointer-coarse:min-w-11 any-pointer-coarse:pb-3"
+    >
       {children}
       {/* The mark stays with the last word: a word joiner before it, drawn by CSS so the heading's text is the title alone. */}
       <span className="whitespace-nowrap before:content-['\2060']">

@@ -71,7 +71,11 @@ await t.eachViewport(async (page, vp) => {
       await page.waitForURL((u) => u.pathname !== was, { timeout: 15000 }).catch(() => {});
       // Beside the list focus stays in the pane, on the toolbar's Next; on a phone the new article's title takes it.
       const after = posOf(await footer(`Article ${at + 1} of`).catch(() => "")); // loaded: on a phone its title has taken focus by now
-      const focused = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.id || "");
+      // The title is told by its id (its name is the article's own), a button by its label.
+      const focused = await page.evaluate(() => {
+        const el = document.activeElement;
+        return el?.id === "article-title" ? el.id : el?.getAttribute("aria-label") || el?.id || "";
+      });
       const focusOk = tag === "desktop" ? focused === "Next article" : focused === "article-title";
       check(after === at + 1 && focusOk, `${tag} E1 next`, `the footer's Next opens article ${at + 1} and focus lands on ${tag === "desktop" ? "the toolbar's Next" : "its title"}`, `now at article ${after}, focus on ${focused || "body"}`);
     }

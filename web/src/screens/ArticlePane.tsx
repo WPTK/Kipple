@@ -424,7 +424,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
                   <span aria-hidden="true">{" · "}</span>
                 </>
               )}
-              <Link to={openListTo({ feed: a.feed_id })} className="hit-pad hover:underline">
+              {/* Above the title under it, whose tall letters reach past its box into this link's 44 px. */}
+              <Link to={openListTo({ feed: a.feed_id })} className="hit-pad z-[1] hover:underline">
                 {a.source || a.feed.title}
               </Link>
             </p>
