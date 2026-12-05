@@ -61,6 +61,18 @@ describe("a Gazette story's menu", () => {
     expect(await screen.findByRole("menu")).toBeInTheDocument();
   });
 
+  it("opened with the context-menu key on a focused story, gives focus back to its More button on Escape", async () => {
+    vi.useRealTimers();
+    draw();
+    const link = within(story(2)).getByRole("link");
+    link.focus();
+    fireEvent.contextMenu(link);
+    await screen.findByRole("menu");
+    await userEvent.setup().keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(within(story(2)).getByRole("button", { name: `More actions: ${cards[1]!.title}` })));
+  });
+
   it("opens from a long press on touch, and the release does not open the story", async () => {
     const { onOpen } = draw();
     const link = within(story(4)).getByRole("link");
