@@ -9,6 +9,7 @@ import { keys, scopeKey } from "@/api/queries";
 import { rowMenuStore } from "@/gestures/rowMenu";
 import { AWAY_MS } from "@/lib/away";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
+import { trackLastInput } from "@/lib/lastInput";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
 import { offlineStore } from "@/lib/offlineState";
 import { resetUndo } from "@/lib/undo";
@@ -546,6 +547,29 @@ describe("arrivals while the reader is elsewhere", () => {
     await countIs("1 new");
     hiddenFor(AWAY_MS);
     await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+  });
+
+  it("on a touch screen with a keyboard, Back with a key to the top of a list with articles waiting keeps the list: the row it gives focus to is in hand", async () => {
+    fingerOnly();
+    const stop = trackLastInput();
+    try {
+      let items = five();
+      open(() => items);
+      await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));
+      await waitFor(() => expect(window.location.pathname).toBe("/i/1001"));
+      items = [arrival(9), ...items];
+      fetchDone(["1009"]);
+      await settle();
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      act(() => window.history.back());
+      await screen.findByText("Article number 2");
+      await waitFor(() => expect(document.activeElement?.closest("[data-item-id]")?.getAttribute("data-item-id")).toBe("1001"));
+      await countIs("1 new");
+      await settle();
+      expect(screen.queryByText("Article number 9")).toBeNull();
+    } finally {
+      stop();
+    }
   });
 
   it("a list come back to part-way down loads again once the reader is back at its top", async () => {

@@ -5,6 +5,7 @@ import App, { makeQueryClient } from "@/App";
 import type { Bootstrap } from "@/api/types";
 import { closeRowMenu } from "@/gestures/rowMenu";
 import { closeFeedEditor } from "@/lib/feedEditor";
+import { trackLastInput } from "@/lib/lastInput";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
 import { setBrowserOnline } from "@/lib/offlineState";
 import { resetUndo } from "@/lib/undo";
@@ -278,13 +279,36 @@ describe("the feed menu on the Feeds screen", () => {
   it("opened with the context-menu key on a focused row, gives focus back to the row's menu button on Escape", async () => {
     go("/feeds");
     await menuButton("Alpha");
+    const stop = trackLastInput();
     const link = screen.getByRole("link", { name: /^Alpha/ });
     link.focus();
+    fireEvent.keyDown(link, { key: "ContextMenu" });
     fireEvent.contextMenu(link);
     await screen.findByRole("menu");
+    stop();
     await userEvent.setup().keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Alpha" })));
+  });
+
+  it("opened by a long press while another row has focus, leaves focus off the row's menu button on close", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    go("/feeds");
+    await menuButton("Alpha");
+    screen.getByRole("link", { name: /^Bravo/ }).focus();
+    const link = screen.getByRole("link", { name: /^Alpha/ });
+    const touch = { pointerType: "touch", pointerId: 1, clientX: 50, clientY: 50, isPrimary: true };
+    fireEvent.pointerDown(link, touch);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(520);
+    });
+    await screen.findByRole("menu");
+    fireEvent.pointerUp(link, touch);
+    vi.useRealTimers();
+    await userEvent.setup().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "More actions for Alpha" }));
   });
 
   it("is on a favorite feed's row and on the feeds under a favorite folder, each opening its own", async () => {

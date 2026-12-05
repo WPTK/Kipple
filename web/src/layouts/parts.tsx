@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Star } from "lucide-react";
 import type { Card, Feed, Scope } from "@/api/types";
-import { closeRowMenu, rowMenuStore } from "@/gestures/rowMenu";
+import { closeRowMenu, openRowMenu, rowMenuFromFocus, rowMenuStore } from "@/gestures/rowMenu";
 import { cn } from "@/lib/cn";
 import { actionIcon, actionLabel, MoreIcon, type ActionId, type ActionState } from "@/lib/itemActionTable";
 import { Icon } from "@/ui/Icon";
@@ -212,22 +212,24 @@ export function RowMenu({
 }) {
   // Only the menu that opens and the one that closes draw again: the others see the same answer.
   const open = useStoreSelector(rowMenuStore, (openId) => openId === item.id);
-  // Whether something had focus when the menu opened (a key or a click on the button) as opposed to a long press or a
-  // swipe, which open it from the row with focus nowhere. Only the first gets focus back on close.
+  // Whether the menu opened from its button or a key with something focused, as opposed to a long press, a swipe or a
+  // mouse's context menu, which open it from the row wherever focus is (rowMenuFromFocus). Only the first gets focus
+  // back on close.
   const [hadFocus, setHadFocus] = useState(false);
   // Read in the render that opens the menu, however it opened (its button, a long press, the context-menu key), before
   // the menu takes focus.
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) setHadFocus(!!document.activeElement && document.activeElement !== document.body);
+    if (open) setHadFocus(rowMenuFromFocus() && !!document.activeElement && document.activeElement !== document.body);
   }
   const canShare = canNativeShare();
   const muted = item.muted_by !== null && item.muted_by !== undefined;
   const tabIndex = useRowTabIndex();
   return (
     <DropdownMenu.Root open={open} onOpenChange={(o) => {
-        if (o) rowMenuStore.set(item.id);
+        // Only its button (a click, Enter, Space, an arrow key) opens it through here.
+        if (o) openRowMenu(item.id, true);
         else closeRowMenu();
       }} modal={false}>
       <DropdownMenu.Trigger asChild>

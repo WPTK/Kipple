@@ -1,6 +1,6 @@
 import { memo, useCallback, type ComponentType, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLatestRef } from "@/lib/useLatestRef";
-import { focusFromScript } from "@/lib/lastInput";
+import { focusFromScript, lastInputWas } from "@/lib/lastInput";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { remeasureMounted } from "@/lib/remeasure";
@@ -763,11 +763,14 @@ export function ListPane({ scope, activeId, onControls }: Props) {
 
   // Restore focus to the anchor row when returning to the list.
   const restoredFocus = useRef(false);
-  /** The row focus the list itself put back or moved on: on a phone with only a finger nobody is holding it. */
+  /**
+   * The row focus the list itself put back or moved on: on a phone with only a finger nobody is holding it. After a key
+   * the reader moves through the list with keys, so focus given then is held like any other.
+   */
   const givenFocus = useRef<Element | null>(null);
   const giveFocus = useCallback((id: string) => {
     focusRow(parentRef.current, id);
-    givenFocus.current = document.activeElement;
+    givenFocus.current = lastInputWas() === "key" ? null : document.activeElement;
   }, []);
   useEffect(() => {
     if (restoredFocus.current || !saved?.selectedId || items.length === 0) return;
