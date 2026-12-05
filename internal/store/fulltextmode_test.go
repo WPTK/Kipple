@@ -234,10 +234,23 @@ func TestReadingLengthFilterCountsTheTextShown(t *testing.T) {
 						if pageWords > 0 {
 							e.extraction(id, pageWords)
 						}
+						// The expected text follows from the rule itself, not from what the statement under test says.
+						effective := 0
+						switch {
+						case item != nil:
+							effective = *item
+						case fm == TextWeb:
+							effective = 1
+						case fm == TextFeed:
+						case all, id == teaser:
+							effective = 1
+						}
+						showsWeb := pageWords > 0 && (item != nil && *item == 1 || effective == 1 && pageWords >= entryWords)
 						det, _, err := e.db.GetItem(e.ctx, id, e.clk.Now().Unix())
 						require.NoError(t, err)
+						require.Equal(t, map[bool]string{true: ShowingWeb, false: ShowingFeed}[showsWeb], det.Fulltext.Showing, name)
 						want := int64(entryWords)
-						if det.Fulltext.Showing == ShowingWeb {
+						if showsWeb {
 							want = int64(pageWords)
 						}
 						require.Equal(t, want, det.WordCount, name)

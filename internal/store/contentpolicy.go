@@ -20,11 +20,15 @@ const contentBatch = 200
 // contentTables are the tables holding stored article HTML: the feed's own content, extracted full text, and the
 // stubs a trimmed item is restored from. count reads the stored word count of a row, and words is the statement
 // that stores a recounted one; it takes the count and the row id.
+//
+// Extracted pages are recounted before the entries: an entry recounted first can be read as longer than its stored
+// page meanwhile (a page is shown only when it is no shorter), so until the pass reached the pages, articles in a
+// script the counter changed for would serve the entry, to the web app and to sync clients that keep it.
 var contentTables = []struct {
 	table, idCol, extra, count, words string
 }{
-	{"item_content", "item_id", "", "(SELECT word_count FROM items WHERE id = item_content.item_id)", "UPDATE items SET word_count = ? WHERE id = ?"},
 	{"item_fulltext", "item_id", " AND content_html IS NOT NULL", "word_count", "UPDATE item_fulltext SET word_count = ? WHERE item_id = ?"},
+	{"item_content", "item_id", "", "(SELECT word_count FROM items WHERE id = item_content.item_id)", "UPDATE items SET word_count = ? WHERE id = ?"},
 	{"trimmed_content", "id", "", "word_count", "UPDATE trimmed_content SET word_count = ? WHERE id = ?"},
 }
 

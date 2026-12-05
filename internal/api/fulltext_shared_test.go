@@ -96,3 +96,50 @@ func TestOpeningAnItemTheIngestPoolIsExtractingJoinsTheRun(t *testing.T) {
 	require.EqualValues(t, 1, ext.calls.Load(), "one fetch for the pool and the endpoint together")
 	require.Equal(t, 1, h.count("SELECT count(*) FROM item_fulltext WHERE item_id = ? AND content_html IS NOT NULL", item))
 }
+
+// A reader's request that times out waiting for a busy site's slot stores
+// nothing, so it is answered as an error the client can show and retry, not as
+// a 200 that leaves the article as it was without saying why.
+func TestFulltextSlotWaitTimeoutIs503AndStoresNothing(t *testing.T) {
+	t.Parallel()
+	ext := &gatedExtractor{started: make(chan struct{}), gate: make(chan struct{})}
+	var runner *ftrun.Runner
+	h := newHarness(t, func(o *Options) {
+		runner = ftrun.New(ftrun.Options{DB: o.DB, Extractor: ext, PerHost: 1, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		o.Runner = runner
+		o.ExtractBudget = 200 * time.Millisecond
+	})
+	c := h.login()
+	feed := h.addFeed("FT", 0)
+	h.exec("UPDATE feeds SET fulltext = 1 WHERE id = ?", feed)
+	busy := h.addItem(feed, seedItem{Text: "teaser"})
+	item := h.addItem(feed, seedItem{Text: "teaser"})
+	h.exec("UPDATE items SET url = 'https://art.test/a' WHERE id = ?", busy)
+	h.exec("UPDATE items SET url = 'https://art.test/b' WHERE id = ?", item)
+
+	// A pool run holds the site's only slot.
+	it, found, err := h.db.GetFulltextItem(context.Background(), busy)
+	require.NoError(t, err)
+	require.True(t, found)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = runner.Run(context.Background(), ftrun.Request{Item: it, Now: time.Now().Unix(), Timeout: time.Minute, Background: true})
+	}()
+	t.Cleanup(func() {
+		close(ext.gate)
+		<-done
+	})
+	select {
+	case <-ext.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pool run never started")
+	}
+
+	code, body, rec := h.api(c, "POST", fmt.Sprintf("/api/items/%d/fulltext", item), "")
+	require.Equal(t, http.StatusServiceUnavailable, code)
+	require.Equal(t, "busy", body["error"])
+	require.NotEmpty(t, body["message"])
+	require.NotEmpty(t, rec.Header().Get("Retry-After"))
+	require.Equal(t, 0, h.count("SELECT count(*) FROM item_fulltext WHERE item_id = ?", item))
+}

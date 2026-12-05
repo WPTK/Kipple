@@ -18,13 +18,15 @@ func TestWordCountMatchesFields(t *testing.T) {
 	}
 }
 
-// Chinese, Japanese and Korean are written without spaces between words: each of their characters
-// counts as a word, so a count grows with the length of the text in any script.
+// Chinese and Japanese are written without spaces between words: each of their characters counts
+// as a word, so a count grows with the length of the text in any script. Korean puts spaces between
+// words and is counted by them, as in other scripts.
 func TestWordCountCountsEachCJKCharacter(t *testing.T) {
 	for s, want := range map[string]int{
 		"日本語の文章":       6,
 		"中文 句子":        4,
-		"한국어":          3,
+		"한국어":          1,
+		"한국어 문장":       2,
 		"Go言語で書く":      6, // "Go" and five characters
 		"a 日本 b":       4,
 		"ひらがなカタカナ、漢字。": 10, // their punctuation is not a word
