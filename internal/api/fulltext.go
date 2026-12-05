@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/WPTK/kipple/internal/ftrun"
-	"github.com/WPTK/kipple/internal/sanitize"
 	"github.com/WPTK/kipple/internal/store"
 )
 
@@ -20,15 +19,29 @@ const extractBudget = 15 * time.Second
 const transientRetryAfter = time.Hour
 
 type fulltextResponse struct {
-	Mode        *int    `json:"mode"`
-	Effective   int     `json:"effective"`
-	Status      string  `json:"status"`       // ok | error | skipped
-	ContentHTML *string `json:"content_html"` // the web page's text, only while that is what the article shows
-	WordCount   int64   `json:"word_count"`   // of content_html, 0 without it
-	Error       *string `json:"error"`
-	Showing     string  `json:"showing"`   // feed | web: the text the article shows now
-	FeedMode    string  `json:"feed_mode"` // adapt | web | feed
-	Source      string  `json:"source"`    // article | feed | setting | adapt
+	Mode      *int   `json:"mode"`
+	Effective int    `json:"effective"`
+	Status    string `json:"status"` // ok | error | skipped
+	// The article as GET /api/items/{id} reads it now: the text it shows, that text's length and its full
+	// text state. Sent when the web page is that text, and whenever the request stored a choice, so a switch
+	// is shown from this answer. Otherwise content_html and reading_minutes are null, word_count is 0 and
+	// fulltext is absent.
+	ContentHTML    *string         `json:"content_html"`
+	WordCount      int64           `json:"word_count"`
+	ReadingMinutes *int64          `json:"reading_minutes"`
+	Fulltext       *store.Fulltext `json:"fulltext,omitempty"`
+	Error          *string         `json:"error"`     // why this attempt failed, with status error
+	Showing        string          `json:"showing"`   // feed | web: the text the article shows now
+	FeedMode       string          `json:"feed_mode"` // adapt | web | feed
+	Source         string          `json:"source"`    // article | feed | setting | adapt
+	// Replaced is set when the request changed the feed's choice: what the article and the feed had before.
+	Replaced *replacedChoices `json:"replaced,omitempty"`
+}
+
+// replacedChoices is an article's own choice and its feed's, as a switch found them.
+type replacedChoices struct {
+	Mode     *int   `json:"mode"`
+	FeedMode string `json:"feed_mode"`
 }
 
 // itemFulltext is POST /api/items/{id}/fulltext (design §7.1, §7.5).
@@ -81,18 +94,20 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 	refresh := r.URL.Query().Get("refresh") == "1"
 	ctx := r.Context()
 
-	if choice.SetMode || choice.Feed != "" {
-		found, feed, err := s.db.SetTextChoice(ctx, id, choice)
-		if err != nil {
+	chose := choice.SetMode || choice.Feed != ""
+	var stored store.TextStored
+	if chose {
+		var err error
+		if stored, err = s.db.SetTextChoice(ctx, id, choice); err != nil {
 			s.serverError(w, "fulltext mode", err)
 			return
 		}
-		if !found {
+		if !stored.Found {
 			writeError(w, http.StatusNotFound, "not_found")
 			return
 		}
-		if feed != 0 {
-			s.publishFeedChanged(feed)
+		if stored.Feed != 0 {
+			s.publishFeedChanged(stored.Feed)
 		}
 	}
 	it, found, err := s.db.GetFulltextItem(ctx, id)
@@ -152,9 +167,20 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp.Showing, resp.FeedMode, resp.Source = it.Showing, it.FeedMode, it.Source
-	if it.Showing == store.ShowingWeb && resp.Status != "skipped" {
-		html := sanitize.ServeHTML(it.HTML, s.serveOptions(ctx, it.FeedID))
-		resp.ContentHTML, resp.WordCount = &html, it.Words
+	if stored.Feed != 0 {
+		resp.Replaced = &replacedChoices{Mode: stored.WasMode, FeedMode: stored.WasFeed}
+	}
+	if chose || it.Showing == store.ShowingWeb {
+		det, found, err := s.db.GetItem(ctx, id, s.now().Unix())
+		if err != nil {
+			s.serverError(w, "fulltext", err)
+			return
+		}
+		if found {
+			s.proxyDetail(ctx, &det)
+			resp.ContentHTML, resp.WordCount, resp.ReadingMinutes, resp.Fulltext = &det.ContentHTML, det.WordCount, det.ReadingMinutes, &det.Fulltext
+			resp.Showing, resp.FeedMode, resp.Source = det.Fulltext.Showing, det.Fulltext.FeedMode, det.Fulltext.Source
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

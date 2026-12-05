@@ -47,9 +47,8 @@ func searchScope(q CardQuery, all bool) (where []string, args []any) {
 		where = append(where, inFolderTreeSQL("i.feed_id", "?"))
 		args = append(args, q.FolderID)
 	}
-	if w, a := ReadingWhere(readWordsSQL("i.", all), q.MinMinutes, q.MaxMinutes, q.UnknownLength); w != "" {
+	if w := shownReadingWhere("i.", q.MinMinutes, q.MaxMinutes, q.UnknownLength, all); w != "" {
 		where = append(where, w)
-		args = append(args, a...)
 	}
 	return where, args
 }

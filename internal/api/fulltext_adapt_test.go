@@ -90,6 +90,7 @@ func TestTeaserEntryKeepsItsTextWhenThePageFails(t *testing.T) {
 	require.Equal(t, "feed", res["showing"])
 	require.Equal(t, "adapt", res["source"])
 	require.Nil(t, res["content_html"])
+	require.NotContains(t, res, "fulltext", "nothing was chosen and the page is not shown")
 	det, ft := h.opened(c, id)
 	require.Equal(t, "feed", ft["showing"])
 	require.Contains(t, det["content_html"], teaserText)
@@ -155,6 +156,8 @@ func TestSwitchCarriesToTheNextArticleOfTheFeed(t *testing.T) {
 	res := h.switchText(c, first, `{"mode":0,"feed_mode":"feed"}`)
 	require.Equal(t, "feed", res["showing"])
 	require.Equal(t, "feed", res["feed_mode"])
+	require.Equal(t, map[string]any{"mode": nil, "feed_mode": "adapt"}, res["replaced"], "what the switch found")
+	require.Contains(t, res["content_html"], teaserText, "a switch to the feed's text answers with it")
 	_, ft := h.opened(c, next)
 	require.EqualValues(t, 0, ft["effective"], "a teaser, but the feed is on its own text")
 	require.Equal(t, "feed", ft["source"])
@@ -164,6 +167,7 @@ func TestSwitchCarriesToTheNextArticleOfTheFeed(t *testing.T) {
 
 	res = h.switchText(c, whole, `{"mode":1,"feed_mode":"web"}`)
 	require.Equal(t, "web", res["showing"], "the tapped article shows what was asked, though its page is shorter")
+	require.Equal(t, map[string]any{"mode": nil, "feed_mode": "feed"}, res["replaced"])
 	_, ft = h.opened(c, next)
 	require.EqualValues(t, 1, ft["effective"])
 	require.Equal(t, "feed", ft["source"])
@@ -171,6 +175,7 @@ func TestSwitchCarriesToTheNextArticleOfTheFeed(t *testing.T) {
 
 	// "Just this article" puts the feed back and keeps the article's choice.
 	res = h.switchText(c, whole, `{"feed_mode":"adapt"}`)
+	require.Equal(t, map[string]any{"mode": float64(1), "feed_mode": "web"}, res["replaced"])
 	require.EqualValues(t, 1, res["mode"])
 	require.Equal(t, "web", res["showing"])
 	_, ft = h.opened(c, next)
@@ -179,6 +184,14 @@ func TestSwitchCarriesToTheNextArticleOfTheFeed(t *testing.T) {
 	res = h.switchText(c, whole, `{"mode":null,"feed_mode":"adapt"}`)
 	require.Nil(t, res["mode"])
 	require.Equal(t, "feed", res["showing"])
+	require.NotContains(t, res, "replaced", "the feed already had that choice")
+	// The answer is the article as it is read: its text, that text's length and its state.
+	det, _ := h.opened(c, whole)
+	require.Equal(t, det["content_html"], res["content_html"])
+	require.Equal(t, det["word_count"], res["word_count"])
+	require.Equal(t, det["reading_minutes"], res["reading_minutes"])
+	require.NotNil(t, res["reading_minutes"])
+	require.Equal(t, det["fulltext"], res["fulltext"])
 
 	code, _, _ := h.api(c, "POST", "/api/items/"+sid(first)+"/fulltext", `{"mode":1,"feed_mode":"page"}`)
 	require.Equal(t, 400, code)

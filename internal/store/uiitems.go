@@ -131,20 +131,35 @@ type CardQuery struct {
 // ReadingWhere is the SQL for the reading-time filters on column col
 // (word_count), or "" when none is set. Minutes m means word_count in
 // ((m-1)*230, m*230]; unknown keeps the items with no words at all, the ones
-// no minutes range holds.
-func ReadingWhere(col string, minM, maxM int, unknown bool) (string, []any) {
+// no minutes range holds. The bounds are numbers worked out here, so they are
+// written into the SQL.
+func ReadingWhere(col string, minM, maxM int, unknown bool) string {
 	if unknown {
-		return col + " = 0", nil
+		return col + " = 0"
 	}
 	if minM <= 0 && maxM <= 0 {
-		return "", nil
+		return ""
 	}
 	// col is named once: it can be an expression that has to read the entry.
 	low := int64(max(minM-1, 0)) * wordsPerMinute
 	if maxM <= 0 {
-		return col + " > ?", []any{low}
+		return fmt.Sprintf("%s > %d", col, low)
 	}
-	return col + " BETWEEN ? AND ?", []any{low + 1, int64(maxM) * wordsPerMinute}
+	return fmt.Sprintf("%s BETWEEN %d AND %d", col, low+1, int64(maxM)*wordsPerMinute)
+}
+
+// shownReadingWhere is ReadingWhere on the words of the text shown (readWordsSQL) for an item (prefix "i." or
+// "items."). Saying which text that is can take reading the entry, so it is asked only where the filter answers
+// differently for the feed's count and the stored page's: where they agree, either text gives the same answer.
+func shownReadingWhere(prefix string, minM, maxM int, unknown, all bool) string {
+	own := ReadingWhere(prefix+"word_count", minM, maxM, unknown)
+	if own == "" {
+		return ""
+	}
+	page := ReadingWhere("ft.word_count", minM, maxM, unknown)
+	words := "COALESCE((SELECT ft.word_count FROM item_fulltext ft WHERE ft.item_id = " + prefix + "id AND CASE WHEN (" + page + ") = (" + own +
+		") THEN 0 ELSE " + showsWebSQL(prefix, "ft", all) + " END = 1), " + prefix + "word_count)"
+	return ReadingWhere(words, minM, maxM, unknown)
 }
 
 // keysetOp is the row-value comparison that selects the rows after a cursor.
@@ -363,9 +378,8 @@ func listCardsSQL(q CardQuery, all bool) (string, []any, int, error) {
 			where = append(where, inFolderTreeSQL("i.feed_id", "?"))
 			args = append(args, q.FolderID)
 		}
-		if w, a := ReadingWhere(readWordsSQL("i.", all), q.MinMinutes, q.MaxMinutes, q.UnknownLength); w != "" {
+		if w := shownReadingWhere("i.", q.MinMinutes, q.MaxMinutes, q.UnknownLength, all); w != "" {
 			where = append(where, w)
-			args = append(args, a...)
 		}
 		if q.AfterID > 0 {
 			where = append(where, "i.id > ?")
@@ -653,11 +667,7 @@ func markSelectSQL(scope MarkScope, f MarkFilter, maxID int64, match string, pro
 		extra += " AND id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH :match)"
 		args = append(args, sql.Named("match", match))
 	}
-	if w, a := ReadingWhere(readWordsSQL("items.", all), f.MinMinutes, f.MaxMinutes, f.UnknownLength); w != "" {
-		for i, v := range a {
-			w = strings.Replace(w, "?", fmt.Sprintf(":wc%d", i), 1)
-			args = append(args, sql.Named(fmt.Sprintf("wc%d", i), v))
-		}
+	if w := shownReadingWhere("items.", f.MinMinutes, f.MaxMinutes, f.UnknownLength, all); w != "" {
 		extra += " AND " + w
 	}
 	if probe {

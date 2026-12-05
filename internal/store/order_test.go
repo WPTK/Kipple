@@ -44,21 +44,11 @@ func TestBoundOperatorTable(t *testing.T) {
 
 func TestReadingWhere(t *testing.T) {
 	t.Parallel()
-	w, a := ReadingWhere("w", 0, 0, false)
-	require.Empty(t, w)
-	require.Empty(t, a)
-	w, a = ReadingWhere("w", 1, 0, false)
-	require.Equal(t, "w > ?", w)
-	require.Equal(t, []any{int64(0)}, a)
-	w, a = ReadingWhere("w", 3, 5, false)
-	require.Equal(t, "w BETWEEN ? AND ?", w)
-	require.Equal(t, []any{int64(461), int64(1150)}, a)
-	w, a = ReadingWhere("w", 0, 5, false)
-	require.Equal(t, "w BETWEEN ? AND ?", w)
-	require.Equal(t, []any{int64(1), int64(1150)}, a)
-	w, a = ReadingWhere("w", 0, 0, true)
-	require.Equal(t, "w = 0", w)
-	require.Empty(t, a)
+	require.Empty(t, ReadingWhere("w", 0, 0, false))
+	require.Equal(t, "w > 0", ReadingWhere("w", 1, 0, false))
+	require.Equal(t, "w BETWEEN 461 AND 1150", ReadingWhere("w", 3, 5, false))
+	require.Equal(t, "w BETWEEN 1 AND 1150", ReadingWhere("w", 0, 5, false))
+	require.Equal(t, "w = 0", ReadingWhere("w", 0, 0, true))
 }
 
 // The ascending keyset scans the same indexes as the descending one, for every

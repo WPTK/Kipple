@@ -63,7 +63,7 @@ func TestTextPrecedence(t *testing.T) {
 					name := fmt.Sprint(all, " ", item != nil && *item == 1, " ", item == nil, " ", fm, " teaser=", id == teaser)
 					e.setAll(all)
 					e.setFeedText(feed, fm)
-					_, _, err := e.db.SetTextChoice(e.ctx, id, TextChoice{SetMode: true, Mode: item})
+					_, err := e.db.SetTextChoice(e.ctx, id, TextChoice{SetMode: true, Mode: item})
 					require.NoError(t, err)
 					want, source := 0, SourceAdapt
 					switch {
@@ -131,10 +131,10 @@ func TestShorterPageIsNotShown(t *testing.T) {
 	e.setAll(false)
 	e.setFeedText(feed, TextWeb)
 	agree(whole, ShowingFeed, feedWords, "a feed on the web page: the shorter page is not shown")
-	_, _, err := e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true, Mode: new(1)})
+	_, err := e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true, Mode: new(1)})
 	require.NoError(t, err)
 	agree(whole, ShowingWeb, 5, "the article's own choice is shown whatever its length")
-	_, _, err = e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true})
+	_, err = e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true})
 	require.NoError(t, err)
 	e.extraction(whole, feedWords)
 	agree(whole, ShowingWeb, feedWords, "as many words as the feed's entry is enough")
@@ -157,36 +157,35 @@ func TestTextChoiceCarriesToTheFeed(t *testing.T) {
 		require.NoError(t, err)
 		return it.Effective
 	}
-	found, changed, err := e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true, Mode: new(1), Feed: TextWeb})
+	got, err := e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true, Mode: new(1), Feed: TextWeb})
 	require.NoError(t, err)
-	require.True(t, found)
-	require.Equal(t, feed, changed)
+	require.Equal(t, TextStored{Found: true, Feed: feed, WasFeed: TextAdapt}, got)
 	require.Equal(t, 1, eff(whole))
 	require.Equal(t, 1, scalar[int](t, e.db.Reader(), "SELECT fulltext FROM feeds WHERE id = ?", feed))
 	e.exec("UPDATE items SET fulltext_mode = NULL WHERE id = ?", whole)
 	require.Equal(t, 1, eff(whole), "the feed's choice, with none on the article")
 
-	_, changed, err = e.db.SetTextChoice(e.ctx, whole, TextChoice{Feed: TextWeb})
+	got, err = e.db.SetTextChoice(e.ctx, whole, TextChoice{Feed: TextWeb})
 	require.NoError(t, err)
-	require.Zero(t, changed, "nothing changed")
+	require.Zero(t, got.Feed, "nothing changed")
 
-	_, changed, err = e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true, Mode: new(0), Feed: TextFeed})
+	e.exec("UPDATE items SET fulltext_mode = 1 WHERE id = ?", whole)
+	got, err = e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true, Mode: new(0), Feed: TextFeed})
 	require.NoError(t, err)
-	require.Equal(t, feed, changed)
+	require.Equal(t, TextStored{Found: true, Feed: feed, WasMode: new(1), WasFeed: TextWeb}, got, "what the two had before")
 	require.Equal(t, 0, eff(teaser), "the next article of the feed, a teaser, stays on the feed's text")
 	require.Equal(t, 0, scalar[int](t, e.db.Reader(), "SELECT fulltext FROM feeds WHERE id = ?", feed))
 	require.Equal(t, fmt.Sprintf("[%d]", feed), scalar[string](t, e.db.Reader(), "SELECT value FROM settings WHERE key = ?", SettingFeedTextOnly))
 
-	_, changed, err = e.db.SetTextChoice(e.ctx, teaser, TextChoice{Feed: TextAdapt})
+	got, err = e.db.SetTextChoice(e.ctx, teaser, TextChoice{Feed: TextAdapt})
 	require.NoError(t, err)
-	require.Equal(t, feed, changed)
+	require.Equal(t, feed, got.Feed)
 	require.Equal(t, 1, eff(teaser))
 	require.Equal(t, 0, e.count("SELECT count(*) FROM settings WHERE key = ?", SettingFeedTextOnly), "no row when the list is empty")
 
-	found, changed, err = e.db.SetTextChoice(e.ctx, 999, TextChoice{Feed: TextWeb})
+	got, err = e.db.SetTextChoice(e.ctx, 999, TextChoice{Feed: TextWeb})
 	require.NoError(t, err)
-	require.False(t, found)
-	require.Zero(t, changed)
+	require.Equal(t, TextStored{}, got)
 }
 
 // The archive feed keeps no choice, and a deleted feed leaves none behind for a feed that gets its id.
@@ -200,10 +199,10 @@ func TestTextChoiceLifetime(t *testing.T) {
 	e.exec("UPDATE items SET starred = 1 WHERE id = ?", whole)
 	require.NoError(t, e.db.DeleteFeed(e.ctx, feed, false))
 	require.Equal(t, fmt.Sprintf("[%d]", other), scalar[string](t, e.db.Reader(), "SELECT value FROM settings WHERE key = ?", SettingFeedTextOnly))
-	found, changed, err := e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true, Mode: new(1), Feed: TextWeb})
+	got, err := e.db.SetTextChoice(e.ctx, whole, TextChoice{SetMode: true, Mode: new(1), Feed: TextWeb})
 	require.NoError(t, err)
-	require.True(t, found)
-	require.Zero(t, changed, "the archive feed")
+	require.True(t, got.Found)
+	require.Zero(t, got.Feed, "the archive feed")
 	require.Equal(t, 0, e.count("SELECT count(*) FROM feeds WHERE disabled_reason = 'archive' AND fulltext = 1"))
 }
 
@@ -615,6 +614,79 @@ func TestReadingLengthFollowsShownText(t *testing.T) {
 	}))
 	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE read = 1"))
 	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE read = 1 AND id = "+strconv.FormatInt(a, 10)))
+}
+
+// The reading-time filters ask which text is shown only where the answer can differ, and still agree with the
+// count on the card whatever the two counts, the choices and the switch are.
+func TestReadingFiltersAgreeWithTheCard(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	counts := []int{0, 40, 600, 2500}
+	pages := []int{-2, -1, 5, 600, 2500} // -2: no page stored; -1: a failed one
+	var feeds []int64
+	for _, body := range []string{"<p>Only the start.</p>", wholeEntry} {
+		specs := numbered(len(counts) * len(pages) * 3)
+		name := fmt.Sprintf("f%d", len(feeds))
+		for i := range specs {
+			specs[i].guid, specs[i].body = name+specs[i].guid, body
+		}
+		feed := e.addFeed("https://ex.com/" + name)
+		e.fetchBody(feed, rss(specs...))
+		first := scalar[int64](t, e.db.Reader(), "SELECT min(id) FROM items WHERE feed_id = ?", feed)
+		next := first
+		for _, c := range counts {
+			for _, p := range pages {
+				for _, mode := range []any{nil, 0, 1} {
+					e.exec("UPDATE items SET word_count = ?, fulltext_mode = ? WHERE id = ?", c, mode, next)
+					switch p {
+					case -2:
+					case -1:
+						e.exec("INSERT INTO item_fulltext (item_id, content_html, word_count, extracted_at, error) VALUES (?, NULL, 0, 1, 'boom')", next)
+					default:
+						e.exec("INSERT INTO item_fulltext (item_id, content_html, word_count, extracted_at) VALUES (?, '<p>page</p>', ?, 1)", next, p)
+					}
+					next = scalar[int64](t, e.db.Reader(), "SELECT COALESCE(min(id), 0) FROM items WHERE feed_id = ? AND id > ?", feed, next)
+				}
+			}
+		}
+		require.Zero(t, next, "every item was set up")
+		feeds = append(feeds, feed)
+	}
+	matches := func(q CardQuery, words int64) bool {
+		if q.UnknownLength {
+			return words == 0
+		}
+		return words > int64(max(q.MinMinutes-1, 0))*wordsPerMinute && (q.MaxMinutes == 0 || words <= int64(q.MaxMinutes)*wordsPerMinute)
+	}
+	list := func(q CardQuery) []Card {
+		q.View, q.Limit = "all", CardMaxLimit
+		cards, _, err := e.db.ListCards(e.ctx, q)
+		require.NoError(t, err)
+		return cards
+	}
+	for _, all := range []bool{false, true} {
+		e.setAll(all)
+		for _, fm := range []string{TextAdapt, TextWeb, TextFeed} {
+			for _, feed := range feeds {
+				e.setFeedText(feed, fm)
+				cards := list(CardQuery{FeedID: feed})
+				require.Len(t, cards, len(counts)*len(pages)*3)
+				for _, f := range []CardQuery{{MinMinutes: 1}, {MaxMinutes: 1}, {MinMinutes: 3, MaxMinutes: 5}, {MinMinutes: 8}, {MaxMinutes: 11}, {UnknownLength: true}} {
+					var want, got []int64
+					for _, c := range cards {
+						if matches(f, c.WordCount) {
+							want = append(want, c.ID)
+						}
+					}
+					f.FeedID = feed
+					for _, c := range list(f) {
+						got = append(got, c.ID)
+					}
+					require.Equal(t, want, got, "all=%v feed=%s filter=%+v", all, fm, f)
+				}
+			}
+		}
+	}
 }
 
 // readLists is a test helper: the ids of an "all" list with the given reading filter, plain or as a search.

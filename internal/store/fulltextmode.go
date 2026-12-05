@@ -185,24 +185,36 @@ type TextChoice struct {
 	Feed    string // the feed's choice (TextAdapt, TextWeb or TextFeed), "" to leave it
 }
 
-// SetTextChoice stores a choice in one transaction. found is false when the item does not exist, and
-// feed is the id of the feed whose choice changed, 0 when none did (the archive feed and a feed being
-// deleted keep theirs).
-func (d *DB) SetTextChoice(ctx context.Context, itemID int64, c TextChoice) (found bool, feed int64, err error) {
+// TextStored is what SetTextChoice found.
+type TextStored struct {
+	Found bool  // the item exists
+	Feed  int64 // the feed whose choice changed, 0 when none did (the archive feed and a feed being deleted keep theirs)
+	// The article's own choice and its feed's as they were before, read in the same transaction.
+	WasMode *int
+	WasFeed string
+}
+
+// SetTextChoice stores a choice in one transaction.
+func (d *DB) SetTextChoice(ctx context.Context, itemID int64, c TextChoice) (out TextStored, err error) {
 	err = d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		found, feed = false, 0
+		out = TextStored{}
 		var feedID int64
-		var url string
+		var url, was string
 		var archive bool
-		err := tx.QueryRowContext(ctx, "SELECT f.id, f.url, f.disabled_reason IS 'archive' FROM items i JOIN feeds f ON f.id = i.feed_id WHERE i.id = ?", itemID).
-			Scan(&feedID, &url, &archive)
+		var mode sql.NullInt64
+		err := tx.QueryRowContext(ctx, "SELECT f.id, f.url, f.disabled_reason IS 'archive', i.fulltext_mode, "+FeedTextModeSQL("f")+
+			" FROM items i JOIN feeds f ON f.id = i.feed_id WHERE i.id = ?", itemID).Scan(&feedID, &url, &archive, &mode, &was)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		found = true
+		out.Found, out.WasFeed = true, was
+		if mode.Valid {
+			m := int(mode.Int64)
+			out.WasMode = &m
+		}
 		if c.SetMode {
 			var m any
 			if c.Mode != nil {
@@ -217,11 +229,11 @@ func (d *DB) SetTextChoice(ctx context.Context, itemID int64, c TextChoice) (fou
 		}
 		changed, err := SetFeedTextMode(ctx, tx, feedID, c.Feed)
 		if changed {
-			feed = feedID
+			out.Feed = feedID
 		}
 		return err
 	})
-	return found, feed, err
+	return out, err
 }
 
 // boolCache holds one setting's value between changes. A load that raced an
