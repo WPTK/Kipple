@@ -497,7 +497,8 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           // A new page: which sections there are, their order, counts and bounds are today's. A section not read here
           // is asked for again when the page gets to it.
           opened.delete(listKey);
-          qc.removeQueries({ queryKey: keys.itemsAll, predicate: (q) => isSection(q) && !read.has(String(q.queryKey[1])) });
+          // Reset, not removed: a section asked for while this read was out keeps its observer, which asks again.
+          void qc.resetQueries({ queryKey: keys.itemsAll, predicate: (q) => isSection(q) && !read.has(String(q.queryKey[1])) });
           for (const r of reads) qc.setQueryData<InfiniteData<ItemsPage, string>>(keys.section(r.sc), { pages: [r.page], pageParams: [""] });
           // Every section of the new page is covered: read here, or read fresh when the page gets to it.
           const now = latest.current.input;
