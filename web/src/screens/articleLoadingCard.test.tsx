@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore } from "@/api/events";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
+import { browserOnlineStore } from "@/lib/offlineState";
 import { clearToasts } from "@/shell/toasts";
 import { clearListMemory } from "./ListPane";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
@@ -83,6 +84,24 @@ describe("article skeleton takes the open article's place", () => {
     expect(loading.header).toBe(real.header);
     // The title is set in the open article's own type, so it wraps where the real one will.
     for (const c of loading.title.split(" ").filter((c) => c.startsWith("text-title") || c.startsWith("leading-"))) expect(real.title).toContain(c);
+  });
+
+  it("holds the source line's room by the line's own rule: a feed's site is enough, and offline there is none", async () => {
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf([card(1, { url: "" })])),
+      "GET /api/status": () => json({ runs: [], inflight: 0, unread_total: 1 }),
+      "GET /api/items/1001": () => new Promise<Response>(() => undefined),
+    });
+    window.history.replaceState({ idx: 0 }, "", "/i/1001?from=unread");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    await screen.findByTestId("loading-card-title");
+    // The article has no address of its own; its feed has a site.
+    expect(await screen.findByTestId("loading-source-room")).toBeInTheDocument();
+    act(() => browserOnlineStore.set(false));
+    expect(screen.queryByTestId("loading-source-room")).toBeNull();
+    act(() => browserOnlineStore.set(true));
+    expect(screen.getByTestId("loading-source-room")).toBeInTheDocument();
   });
 
   it("with no list behind it holds the title and byline as bars, a whole line high each", async () => {

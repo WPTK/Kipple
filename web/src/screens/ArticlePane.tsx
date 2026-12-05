@@ -37,7 +37,7 @@ import { ReadingMenu } from "./AppearanceControls";
 import { ListenBar } from "./ListenBar";
 import { OriginalAtEnd, TitleLink } from "./OriginalLink";
 import { SourceLine } from "./SourceLine";
-import { ARTICLE_FRAME, ARTICLE_HEADER, ARTICLE_TITLE, ArticleSkeleton, columnWidth } from "./ArticleSkeleton";
+import { ARTICLE_BYLINE, ARTICLE_FRAME, ARTICLE_HEADER, ARTICLE_TITLE, ArticleSkeleton, columnWidth } from "./ArticleSkeleton";
 import { DropdownMenu } from "@/ui/menu";
 
 interface Props {
@@ -435,7 +435,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
                 <Hl text={a.title || "Untitled"} field="title" feedId={a.feed_id} />
               </TitleLink>
             </h1>
-            <p dir="auto" className="mt-2 text-sm text-fg2">
+            <p dir="auto" className={ARTICLE_BYLINE}>
               {a.author ? (
                 <>
                   <Hl text={a.author} field="author" feedId={a.feed_id} />
