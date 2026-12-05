@@ -15,6 +15,7 @@ import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi
 import { fingerOnly } from "@/test/media";
 import { clearListMemory, resetScrollReadForTests } from "./ListPane";
 import { clearDigestPlaces, FIRST_SECTIONS, STEP_SECTIONS } from "./digestSource";
+import { AWAY_MS } from "@/lib/away";
 import { rememberListTop } from "@/lib/listPlace";
 import { updatePrefs } from "@/lib/prefs";
 
@@ -742,6 +743,19 @@ describe("mark as read while scrolling in the Digest", () => {
   });
 });
 
+/** The tab is hidden, and shown again `ms` later. */
+const clockNow = Date.now.bind(Date);
+function hiddenFor(ms: number) {
+  const show = (state: "visible" | "hidden") => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  };
+  show("hidden");
+  const later = Date.now() - clockNow() + ms; // on top of any earlier absence in this test
+  vi.spyOn(Date, "now").mockImplementation(() => clockNow() + later);
+  show("visible");
+}
+
 describe("articles that arrive while the Digest is open (#966)", () => {
   const done = (feed: string, id: string, trigger = "scheduled") =>
     act(() => void liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: feed, run_ids: [], outcome: "ok", new_items: 1, new_item_ids: [id], trigger } })));
@@ -871,6 +885,22 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     scrollTo(0);
     await screen.findByText("Arrival 999992", undefined, { timeout: 5000 });
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
+  });
+
+  it("keeps its place after a short absence, and returns to the top with what arrived after five minutes or more (#965)", async () => {
+    const { arrive } = twoFolders();
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    scrollTo(900);
+    const scroll = vi.spyOn(screen.getByTestId("list-scroll"), "scrollTo");
+    arrive();
+    hiddenFor(AWAY_MS - 1000);
+    await wait(500);
+    expect(scroll).not.toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(screen.queryByText("Alpha newest")).toBeNull();
+    hiddenFor(AWAY_MS);
+    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
 
   it("scrolled back to its top, loads what waited without a press", async () => {

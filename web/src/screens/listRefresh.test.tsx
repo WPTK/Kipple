@@ -446,8 +446,37 @@ describe("arrivals while the reader is elsewhere", () => {
   });
 });
 
+/** The tab is hidden, and shown again `ms` later. */
+const clockNow = Date.now.bind(Date);
+function hiddenFor(ms: number) {
+  const show = (state: "visible" | "hidden") => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  };
+  show("hidden");
+  const later = Date.now() - clockNow() + ms; // on top of any earlier absence in this test
+  vi.spyOn(Date, "now").mockImplementation(() => clockNow() + later);
+  show("visible");
+}
+
 describe("arrivals in a page layout (the Gazette)", () => {
   beforeEach(() => updateDevicePrefs({ layout: "gazette", pageTipSeen: true }));
+
+  it("keeps its place after a short absence, and returns to the top with what arrived after five minutes or more", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    const scroll = vi.spyOn(list(), "scrollTo");
+    items = [arrival(9), ...items];
+    hiddenFor(AWAY_MS - 1000);
+    await settle();
+    expect(scroll).not.toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    hiddenFor(AWAY_MS);
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+  });
 
   it("loads them with no prompt while the page is at its top and idle", async () => {
     let items = five();
