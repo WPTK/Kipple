@@ -228,6 +228,8 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
             setHadFocus(false);
           }}
         >
+          {/* A bottom sheet covers the row it came from, so the menu says which feed it is for. */}
+          <DropdownMenu.Label className="truncate px-3 pt-2 pb-1 text-xs font-semibold text-fg2">{feedLabel(feed)}</DropdownMenu.Label>
           <FeedMenuItems feed={feed} actions={actions} from={from} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

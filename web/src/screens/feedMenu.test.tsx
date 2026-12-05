@@ -91,8 +91,10 @@ describe("the feed menu on the Feeds screen", () => {
     go("/feeds");
     for (const name of ["Alpha", "Bravo", "Delta", "Echo"]) await menuButton(name);
     await userEvent.setup().click(await menuButton("Alpha"));
-    await screen.findByRole("menu");
+    const menu = await screen.findByRole("menu");
     expect(items()).toEqual(FEED_MENU);
+    // A bottom sheet covers the row, so the menu names its feed.
+    expect(menu.firstElementChild).toHaveTextContent("Alpha");
     const remove = screen.getByRole("menuitem", { name: "Delete feed" });
     expect(remove).toHaveClass("text-danger");
     expect(remove.previousElementSibling).toHaveAttribute("role", "separator");
