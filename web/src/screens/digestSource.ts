@@ -501,7 +501,9 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           const lists = now ? planDigest({ ...now, place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
           // The page drawn is planned again from the new one, even when no section's list moved (a page that was empty).
           setPlace(listKey, (p) => ({ ...p }));
-          return lists;
+          // The New page's sections are the visit's: what arrives in a folder it did not list is never shown on it, so
+          // the read covers the page's whole scope and owes nothing to such a folder.
+          return now?.scope.after ? [{ ...(now.scope.feed ? { feed: now.scope.feed } : {}), ...(now.scope.folder ? { folder: now.scope.folder } : {}) }] : lists;
         },
       };
     },
