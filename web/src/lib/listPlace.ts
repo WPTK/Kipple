@@ -7,8 +7,9 @@
 // (#965), unless the page loaded on an article covering that list: going back from an article keeps the place,
 // however long it was open. The place of the list on screen, or covered by an article, is stamped when the reader
 // leaves it: for another screen, or by hiding or leaving the page. A browser that throws a hidden tab away has hidden
-// it first. A return from AWAY_MS or more away with no list on screen or covered counts as a new page load: lists left
-// before it open at their top (awayReturnAt).
+// it first. A return from AWAY_MS or more away counts as a new page load for every list but two: the one on screen,
+// which goes to its newest article itself, and the one an open article covers (a search too), which keeps its place
+// until the reader is back on it. Lists left before the return open at their top (awayReturnAt).
 // shortcut: one place per list per device, so two tabs on the same list overwrite each other's place and stamp;
 // upgrade if use in several tabs at once is reported.
 
@@ -25,7 +26,12 @@ type Places = Record<string, { id: string; at: number; left?: number }>;
 let loadedAt = Date.now();
 /** The list on screen, or the one an article covers on a phone; null for one with no place (a search). */
 let showing: string | null = null;
-/** The list an article covered when this page load first named one (undefined: none named yet). */
+/** The list an open article covers on a phone, a search included; null when none does. */
+let covering: string | null = null;
+/** The address this page loaded at: only a list named there is named by the load. */
+let loadPath = location.pathname;
+/** The list an article covered as this page loaded, until that list is shown or a long absence counts as a new load
+ * (undefined: the load has named no list yet). */
 let coveredAtLoad: string | null | undefined;
 /** When the page was hidden, while it is. */
 let hiddenAt: number | null = null;
@@ -36,22 +42,29 @@ let awayReturn = 0;
 export function newPageLoad(): void {
   loadedAt = Date.now();
   showing = null;
+  covering = null;
+  loadPath = location.pathname;
   coveredAtLoad = undefined;
   hiddenAt = null;
   awayReturn = 0;
 }
 
-/** Say whose place is stamped when the reader leaves the page. The list shown before is left now. `covered`: an
- * article is open over the list, not the list itself. */
-export function showingPlaceList(key: string | null, covered = false): void {
-  if (coveredAtLoad === undefined) coveredAtLoad = covered ? key : null;
+/** Say whose place is stamped when the reader leaves the page. The list shown before is left now. `cover`: the list
+ * an article is open over (its key, a search's too), when that article, not the list itself, is on screen. */
+export function showingPlaceList(key: string | null, cover: string | null = null): void {
+  if (coveredAtLoad === undefined) coveredAtLoad = cover !== null && location.pathname === loadPath ? key : null;
+  else if (cover === null && key === coveredAtLoad) coveredAtLoad = null;
   if (key !== showing) stampLeft();
   showing = key;
+  covering = cover;
 }
 
-/** When the reader last came back from AWAY_MS or more away with neither a list nor an article on screen: a list left
- * before then opens at its top, as after a new page load. */
+/** When the reader last came back from AWAY_MS or more away: a list left before then opens at its top, as after a new
+ * page load, unless an article still covers it (coveredList). */
 export const awayReturnAt = (): number => awayReturn;
+
+/** The list an open article covers now, which keeps its place however long the reader was away. */
+export const coveredList = (): string | null => covering;
 
 function read(): Places {
   try {
@@ -89,7 +102,10 @@ document.addEventListener("visibilitychange", () => {
   }
   const now = Date.now();
   // A clock set back meanwhile leaves the time away unknown: it counts as long.
-  if (hiddenAt !== null && showing === null && (now - hiddenAt >= AWAY_MS || now < hiddenAt)) loadedAt = awayReturn = now;
+  if (hiddenAt !== null && (now - hiddenAt >= AWAY_MS || now < hiddenAt)) {
+    loadedAt = awayReturn = now;
+    if (coveredAtLoad !== covering) coveredAtLoad = null;
+  }
   hiddenAt = null;
 });
 

@@ -394,7 +394,7 @@ function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; ar
   // The list an article covers on a phone is still the reader's place (lib/listPlace): it is named here, as the list
   // names itself, so leaving the page from the article stamps it.
   const covered = !wide && !!articleId;
-  useEffect(() => showingPlaceList(scope.q ? null : listKey, covered), [listKey, scope.q, covered]);
+  useEffect(() => showingPlaceList(scope.q ? null : listKey, covered ? listKey : null), [listKey, scope.q, covered]);
   // An article opened from a search draws the words of that search (on a phone no list is mounted to do it).
   const qc = useQueryClient();
   // Reactive (the list's page may load after this renders) and remembered: once the list's cache entry is collected

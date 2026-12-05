@@ -621,8 +621,8 @@ Newest rule wins over the earlier sections it names.
 ### A list opens where the reader left it (#965, #966)
 - **An open article holds the list's place,** however long the absence, in a living tab and after a reload alike. The
   title bar's count and one press on the title reach the newest.
-- **A list that was not on screen while the page was hidden for 5 minutes or more,** with no article open, opens at its
-  newest article. A shorter absence keeps the place.
+- **A list that was not on screen while the page was hidden for 5 minutes or more,** and that no open article covers,
+  opens at its newest article. A shorter absence keeps the place.
 - **The title is the way to the top.** It is one button over its share of the header and is not counted among the
   header's controls, so the four and five of "Phone header and back buttons" stay as they were.
 - **New articles load by themselves only while the reader is at the top with nothing in hand.** Anywhere else no row

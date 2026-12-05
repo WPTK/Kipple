@@ -50,6 +50,7 @@ describe("how long ago the reader left a place (#965)", () => {
   });
   afterEach(() => {
     showingPlaceList(null);
+    window.history.replaceState(null, "", "/");
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
     vi.useRealTimers();
   });
@@ -125,5 +126,46 @@ describe("how long ago the reader left a place (#965)", () => {
     newPageLoad();
     expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY)!).unread.left).toBe(T + 60 * MINUTE);
     expect(listPlace("unread")).toBeNull();
+  });
+
+  describe("the list an article covers as the page loads", () => {
+    const old = () => stored({ all: { id: "9", at: T - 2 * AWAY_MS, left: T - AWAY_MS } });
+
+    it("keeps its place however long ago it was left", () => {
+      old();
+      showingPlaceList("all", "all");
+      expect(listPlace("all")).toBe("9");
+    });
+
+    it("is named only by the load, not by an article opened later from another screen", () => {
+      old();
+      window.history.replaceState(null, "", "/i/1009");
+      showingPlaceList("all", "all");
+      expect(listPlace("all")).toBeNull();
+    });
+
+    it("keeps its place through a long absence while the article still covers it", () => {
+      old();
+      showingPlaceList("all", "all");
+      setVisibility("hidden");
+      vi.setSystemTime(T + 60 * MINUTE);
+      setVisibility("visible");
+      expect(listPlace("all")).toBe("9");
+    });
+
+    it("is no longer one once a long absence ends with another list showing, or once it is shown", () => {
+      old();
+      showingPlaceList("all", "all");
+      showingPlaceList("unread");
+      setVisibility("hidden");
+      vi.setSystemTime(T + 60 * MINUTE);
+      setVisibility("visible");
+      expect(listPlace("all")).toBeNull();
+      newPageLoad();
+      old();
+      showingPlaceList("all", "all");
+      showingPlaceList("all");
+      expect(listPlace("all")).toBeNull();
+    });
   });
 });
