@@ -101,11 +101,31 @@ self.addEventListener("activate", (event) => {
       // lazy chunks until it reloads.
       const others = (await caches.keys()).filter((k) => k.startsWith(SHELL_PREFIX) && k !== SHELL).sort();
       const keep = new Set([SHELL, others[others.length - 1]]); // this build's shell always stays
+      await carryOldStatic();
       await Promise.all([...others.filter((k) => !keep.has(k)), OLD_IMAGES, OLD_STATIC].map((k) => caches.delete(k)));
       await self.clients.claim();
     })(),
   );
 });
+
+// The fonts an earlier worker kept are copied into the renamed static cache before the old one is deleted, so the
+// first offline launch after an update keeps the reading font. Only real files cross over: a redirected answer or a
+// page kept under an asset's name (the sign-in proxy's page) is dropped. A failed copy never stops activation.
+async function carryOldStatic() {
+  try {
+    if (!(await caches.keys()).includes(OLD_STATIC)) return;
+    const from = await caches.open(OLD_STATIC);
+    const to = await caches.open(STATIC);
+    for (const key of await from.keys()) {
+      if (!new URL(key.url).pathname.startsWith("/assets/")) continue;
+      const res = await from.match(key);
+      if (!res || !res.ok || res.redirected || /text\/html/i.test(res.headers.get("Content-Type") || "")) continue;
+      await to.put(key, res);
+    }
+  } catch {
+    // The next online load fills the new cache again.
+  }
+}
 
 self.addEventListener("message", (event) => {
   // The page's "Reload" button asks a waiting worker to take over before it reloads.
