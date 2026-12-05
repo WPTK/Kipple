@@ -38,14 +38,20 @@ const echoIn = (folder: string): Bootstrap => ({ ...library(), feeds: library().
 
 function go(path: string, boot = library(), afterMove?: Bootstrap, routes: Parameters<typeof mockFetch>[0] = {}) {
   let moved = false;
+  // The server drops a deleted feed from the bootstrap that follows.
+  const gone = new Set<string>();
+  const drop = (b: Bootstrap): Bootstrap => ({ ...b, feeds: b.feeds.filter((f) => !gone.has(f.id)) });
   const http = mockFetch({
-    "GET /api/bootstrap": () => json(moved && afterMove ? afterMove : boot),
+    "GET /api/bootstrap": () => json(drop(moved && afterMove ? afterMove : boot)),
     "GET /api/settings": () => json({ settings: [], values: {} }),
     "GET /api/devices": () => json({ devices: [] }),
     "GET /api/items": () => json(pageOf([])),
     "GET /api/status": () => json({ runs: [], inflight: 0, unread_total: 7 }),
     "POST /api/feeds/delete-preview": () => json({ articles: 312 }),
-    "POST /api/feeds/delete": () => json({ deleted: 1 }),
+    "POST /api/feeds/delete": (_url, init) => {
+      for (const id of (JSON.parse(String(init?.body)) as { ids: string[] }).ids) gone.add(id);
+      return json({ deleted: 1 });
+    },
     "POST /api/feeds/1/refresh": () => json({ new_items: 2, pending: false, error: null }),
     "POST /api/items/mark-read": () => json({ changed: ["100"], restored: [] }),
     "POST /api/reorder": () => {
@@ -136,6 +142,26 @@ describe("the feed menu on the Feeds screen", () => {
     await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["4"], delete_starred: false }]));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Alpha" })));
     expect(window.location.pathname).toBe("/feeds");
+  });
+
+  it("after deleting the last feed a narrowed folder shows, puts the focus on the nearest folder still shown", async () => {
+    // Under Unread only, Gadgets (in Tech) shows Delta alone: Golf is read. Tech keeps Foxtrot.
+    const boot = library({
+      folders: [...library().folders, { id: "5", name: "Gadgets", position: 3, is_default: false, unread: 4, parent_id: "2" }],
+      feeds: [...library().feeds.filter((f) => f.id !== "2"), feed("6", "2", "Foxtrot", 2), feed("2", "5", "Delta", 4), feed("7", "5", "Golf", 0)],
+    });
+    const http = go("/feeds", boot);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Feed actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Show only unread feeds" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "More actions for Golf" })).toBeNull());
+    await user.click(await menuButton("Delta"));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
+    await waitFor(() => expect(sent(http, "/api/feeds/delete")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Folder actions for Gadgets" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Folder actions for Tech" })));
   });
 
   it("edits, refreshes, marks read and moves from the menu", async () => {
