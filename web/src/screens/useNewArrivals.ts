@@ -184,7 +184,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       // A reader who has touched the list since is moved only if they are back at its top with nothing in hand.
       return inputs.current === run.inputs || settled();
     },
-    [ref, settled, inHand],
+    [ref, settled],
   );
 
   const read = useCallback(
