@@ -120,6 +120,10 @@ document.addEventListener("visibilitychange", () => {
     loadedAt = awayReturn = now;
     shownAtReturn = showing;
     if (coveredAtLoad !== covering) coveredAtLoad = null;
+    // As after a new page load, only the list on screen or covered now counts as shown.
+    const kept = showing !== null && shown.has(showing) ? showing : null;
+    shown.clear();
+    if (kept !== null) shown.add(kept);
   }
   hiddenAt = null;
 });
