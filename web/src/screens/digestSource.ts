@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { InfiniteQueryObserver, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import { arrivalsAmong } from "@/api/events";
+import { arrivalsAmong, liveStore } from "@/api/events";
 import { itemsQuery, keys, LIST_KEEP_MS, readItems, scopeKey, SECTION_SUFFIX, useBootstrap } from "@/api/queries";
 import type { Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
 import { sectionsFor, useDevicePrefs, type DigestOrder, type DigestSections } from "@/lib/devicePrefs";
@@ -160,7 +160,11 @@ export function planDigest(input: DigestInput, read: (sc: Scope) => SectionResul
   if (!fixed) {
     // On the New page a section's count is what arrived since the mark; a section the visit did not list has none.
     const countOf = (d: (typeof live)[number]): number | null => (input.arrivals ? (input.arrivals.counts.get(d.key) ?? 0) : d.count);
-    const kept = live.filter((d) => !(scope.view === "unread" && countOf(d) === 0));
+    // An article that arrived and is not in the bootstrap's counts yet (they are asked for again a while after a
+    // fetch) still makes its section one with something unread.
+    const pending = liveStore.get().pendingByFeed;
+    const waits = (d: (typeof live)[number]) => !input.arrivals && d.feedIds.some((id) => (pending[id] ?? 0) > 0);
+    const kept = live.filter((d) => !(scope.view === "unread" && countOf(d) === 0 && !waits(d)));
     fixed = { sig, keys: kept.map((d) => d.key), counts: new Map(kept.map((d) => [d.key, countOf(d)])), bounds: new Map(), shown: new Set(), left: null };
     opened.delete(listKey);
     opened.set(listKey, fixed);
@@ -497,7 +501,10 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           for (const r of reads) qc.setQueryData<InfiniteData<ItemsPage, string>>(keys.section(r.sc), { pages: [r.page], pageParams: [""] });
           // Every section of the new page is covered: read here, or read fresh when the page gets to it.
           const now = latest.current.input;
-          return now ? planDigest({ ...now, place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
+          const lists = now ? planDigest({ ...now, place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
+          // The page drawn is planned again from the new one, even when no section's list moved (a page that was empty).
+          setPlace(listKey, (p) => ({ ...p }));
+          return lists;
         },
       };
     },

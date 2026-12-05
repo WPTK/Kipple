@@ -1027,22 +1027,38 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     expect(count()).toBe("");
   });
 
-  it("takes only what the page's sections cover, and does not read again for the rest", async () => {
-    // The last folder has nothing unread, so the page draws no section for its feed.
+  it("takes in a section that had nothing unread when an article arrives in it, before the counts say so, and does not read again after", async () => {
+    // The last folder has nothing unread, so the page draws no section for its feed. The bootstrap never moves here:
+    // the counts come after the page is made again.
     const counts = [3, 3, 3, 0];
-    const { calls } = routes({ boot: library(counts), counts });
+    let arrived = false;
+    const { calls } = routes({ boot: library(counts), counts, extra: { "GET /api/items": (u) => json(pageOf(arrived && u.searchParams.get("folder") === "13" ? [{ ...articlesOf(3, 1)[0]!, id: "999992", title: "Delta newest" }] : u.searchParams.has("folder") ? articlesOf(Number(u.searchParams.get("folder")) - 10, 3) : [], null, "900000")) } });
     go("/l/unread");
     await screen.findByText("Alpha story 1");
+    arrived = true;
     act(() => {
       done("20", "999991");
       done("23", "999992");
     });
-    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({ "23": 1 }));
+    await screen.findByText("Delta newest", undefined, { timeout: 5000 });
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
     await wait(500);
     const after = itemCalls(calls).length;
     scrollTo(0);
     await wait(500);
     expect(itemCalls(calls)).toHaveLength(after);
+  });
+
+  it("fills a page that had nothing unread when an article arrives, before the counts say so", async () => {
+    const counts = [0, 0];
+    let arrived = false;
+    routes({ boot: library(counts), counts, extra: { "GET /api/items": (u) => json(pageOf(arrived && u.searchParams.get("folder") === "10" ? [{ ...articlesOf(0, 1)[0]!, id: "999999", title: "Alpha newest" }] : [], null, "900000")) } });
+    go("/l/unread");
+    await screen.findByText(/caught up/i);
+    arrived = true;
+    done("20", "999999");
+    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 });
 
