@@ -297,7 +297,8 @@ async function rootFile(req) {
   try {
     return await fetch(req);
   } catch (e) {
-    const hit = await caches.match(req);
+    // This build's shell first: an older one may hold a sign-in page under the file's name.
+    const hit = (await caches.match(req, { cacheName: SHELL })) || (await caches.match(req));
     if (hit) return hit;
     throw e;
   }

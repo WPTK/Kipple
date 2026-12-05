@@ -541,6 +541,15 @@ describe("slow and failing networks", () => {
     expect(await (await w.fetch("/manifest.webmanifest"))!.text()).toBe("old");
   });
 
+  it("offline, a root file comes from this build's shell before an older one that kept a sign-in page", async () => {
+    const w = setup(["/manifest.webmanifest"]);
+    w.stores.set("kipple-shell-0000000000000-old", fakeCache());
+    await w.stores.get("kipple-shell-0000000000000-old")!.put("/manifest.webmanifest", new Response("<p>sign in</p>", { headers: { "Content-Type": "text/html" } }));
+    w.stores.set("kipple-shell-0000000000001-aaaa", fakeCache());
+    await w.stores.get("kipple-shell-0000000000001-aaaa")!.put("/manifest.webmanifest", new Response("manifest"));
+    expect(await (await w.fetch("/manifest.webmanifest"))!.text()).toBe("manifest");
+  });
+
   it("an image the cache cannot store still loads, and a partial response is not stored", async () => {
     const w = setup();
     w.setNetwork(() => png());
