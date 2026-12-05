@@ -13,7 +13,8 @@
 //       its newest three headlines, newest first (fewer when the feed has fewer);
 //   I3  the feed's name opens that feed's list;
 //   I4  the feed that can't be fetched says so, and the others say nothing;
-//   I5  the page is one Tab stop and the arrow keys visit the feed names and the headlines in the order drawn;
+//   I5  the page is one Tab stop (the row, then its block's More button) and the arrow keys visit the feed names and the
+//       headlines in the order drawn;
 //   I6  opening a headline shows the article, and coming back shows that headline as read;
 //   I7  "Quiet Feeds First" in the Order menu keeps every feed, puts any feed with a pace first (slowest first) and the
 //       feeds with no pace yet (all of these are new) after them, in the sidebar's order; the choice is saved;
@@ -25,7 +26,7 @@ import { createServer } from "node:http";
 import { URL } from "node:url";
 import { start } from "./common.mjs";
 
-const t = await start(import.meta.url, 20);
+const t = await start(import.meta.url, 21);
 const { check, step } = t;
 
 const FOLDER_A = "UAT Index A";
@@ -152,8 +153,11 @@ try {
       await page.keyboard.press("Home");
       await settled((id) => document.activeElement?.closest("[data-stop-id]")?.getAttribute("data-stop-id") === id, drawn[0], 3000);
       await page.keyboard.press("Tab");
+      const onMore = await page.evaluate(() => !!document.activeElement?.matches("[data-feed-block] [data-row-actions]"));
+      check(onMore, `${tag} I5 more`, "Tab goes from the feed name to that block's More button", "Tab did not reach the block's More button");
+      await page.keyboard.press("Tab");
       const leftList = await page.evaluate(() => !document.activeElement?.closest("[data-feed-index]"));
-      check(leftList, `${tag} I5 tab`, "Tab leaves the page's rows in one press", "Tab went to another row");
+      check(leftList, `${tag} I5 tab`, "the next Tab leaves the page's rows", "Tab went to another row");
 
       // I3: the name opens the feed's list.
       await block(TITLES.b).getByRole("link", { name: TITLES.b, exact: true }).click();

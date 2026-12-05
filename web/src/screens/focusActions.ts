@@ -13,7 +13,7 @@ export function focusActionsButton(id: string): () => void {
   const tick = () => {
     const el = document.getElementById(id);
     const now = document.activeElement;
-    const adrift = !now || now === document.body || !now.isConnected || (now instanceof HTMLElement && now.dataset.folderActions !== undefined);
+    const adrift = !now || now === document.body || !now.isConnected || (now instanceof HTMLElement && now.dataset.rowActions !== undefined);
     if (el && now !== el && adrift) focusFromScript(el);
     if (!stopped && ++tries < 20) timer = setTimeout(tick, 50);
   };

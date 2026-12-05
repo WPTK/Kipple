@@ -50,11 +50,11 @@ export function useReturnPlace<T extends HTMLElement>(name: string, ready: boole
   const scroller = useRef<T>(null);
   const back = useNavigationType() === "POP";
   const id = `${name}:${useLocation().key}`;
-  const [start] = useState<Place | undefined>(() => {
-    const was = back ? places.get(id) : undefined;
-    places.delete(id);
-    return was;
-  });
+  const [start] = useState<Place | undefined>(() => (back ? places.get(id) : undefined));
+  // The entry is forgotten once the page is on screen, never while it renders: a render that React throws away and
+  // starts over (an answer arriving in the middle of a slow one) has to find the place again.
+  const [openedAs] = useState(id);
+  useLayoutEffect(() => void places.delete(openedAs), [openedAs]);
   const [stop, setStop] = useState<string | undefined>(start?.stop);
   const done = useRef(false);
   useLayoutEffect(() => {

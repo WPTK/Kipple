@@ -1,0 +1,220 @@
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { FolderInput, Globe, RefreshCw, Trash2 } from "lucide-react";
+import { Link, type LinkProps } from "react-router";
+import { invalidateFeeds, refreshFeed } from "@/api/admin";
+import { failed } from "@/api/client";
+import { keys, useBootstrap } from "@/api/queries";
+import type { Feed } from "@/api/types";
+import { closeRowMenu, rowMenuStore } from "@/gestures/rowMenu";
+import { useLongPressMenu } from "@/gestures/useLongPressMenu";
+import { cn } from "@/lib/cn";
+import { useDevicePrefs } from "@/lib/devicePrefs";
+import { openFeedEditor } from "@/lib/feedEditor";
+import { failureReason, feedName } from "@/lib/feedStatus";
+import { MarkAllIcon, MoreIcon, actionIcon, actionLabel, markAllLabel, markAllReach } from "@/lib/itemActionTable";
+import { useItemActions } from "@/lib/itemActions";
+import { lazyScreen } from "@/lib/lazyScreen";
+import { externalLinkProps, resolveLinkTarget } from "@/lib/links";
+import { safeHttpUrl } from "@/lib/safeUrl";
+import { useStoreSelector } from "@/lib/store";
+import { useLatestRef } from "@/lib/useLatestRef";
+import { announce, toast } from "@/shell/toasts";
+import { Button } from "@/ui/button";
+import { Icon } from "@/ui/Icon";
+import { DropdownMenu } from "@/ui/menu";
+import { useMarkAllConfirm } from "../MarkAllConfirm";
+import { feedLabel } from "./FeedRowName";
+
+// What can be done to a feed, wherever one is shown: one list of items, in one order, over one set of actions. A
+// surface draws a button for the menu and says where it goes after a move or a delete; the rest is here.
+
+// The dialogs load when first opened: the article list carries this menu, and the main chunk need not carry them.
+const MoveDialog = lazyScreen(() => import("./BulkActions").then((m) => ({ default: m.MoveDialog })));
+const DeleteDialog = lazyScreen(() => import("./BulkActions").then((m) => ({ default: m.DeleteDialog })));
+
+/**
+ * The destructive look of a menu item: danger text (4.5:1 on the menu's page colour in every scheme, npm run
+ * contrast). Highlighted it is underlined instead of filled (danger text is under 4.5:1 on the selection fill in six
+ * schemes); the keyboard also gets the one focus ring.
+ */
+export const MENU_DANGER = "font-semibold text-danger data-[highlighted]:bg-transparent data-[highlighted]:underline";
+
+/** Fetch one feed now and say how it went: Refresh now, in the feed menu and in the feed editor. */
+export async function refreshNow(qc: QueryClient, feed: string): Promise<void> {
+  try {
+    const r = await refreshFeed(feed);
+    invalidateFeeds(qc);
+    if (r.pending) announce("Still fetching. Check Feed health in a moment.");
+    else if (r.error) toast(`Couldn't fetch this feed. ${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`, "error");
+    else toast(r.new_items ? `${r.new_items} new article${r.new_items === 1 ? "" : "s"}` : "No new articles");
+  } catch (e) {
+    toast(failed("fetch this feed", e), "error");
+  }
+}
+
+export interface FeedMenuActions {
+  edit: (feed: Feed) => void;
+  refresh: (feed: Feed) => void;
+  /** Ask first; the Undo toast follows. `unread` is the count the question names. */
+  markRead: (feed: Feed, unread: number) => void;
+  /** `from` names the place the menu was opened in, handed back once the dialog has done its work. */
+  move: (feed: Feed, from: string) => void;
+  remove: (feed: Feed, from: string) => void;
+}
+
+interface Place {
+  /** A feed was moved to `folder`. */
+  onMoved?: (feed: Feed, folder: string, from: string) => void;
+  onDeleted?: (feed: Feed, from: string) => void;
+}
+
+type Asking = { kind: "move" | "delete"; feed: Feed; from: string };
+
+/** The feed menu's actions, which keep their identity between renders, and the dialogs they open: draw `dialogs` once. */
+export function useFeedMenu(place: Place = {}): { actions: FeedMenuActions; dialogs: ReactNode } {
+  const qc = useQueryClient();
+  const act = useItemActions();
+  const markAll = useMarkAllConfirm();
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const now = useLatestRef({ qc, act, ask: markAll.ask });
+  const actions = useMemo<FeedMenuActions>(
+    () => ({
+      edit: (feed) => openFeedEditor(feed.id),
+      refresh: (feed) => void refreshNow(now.current.qc, feed.id),
+      markRead: (feed, unread) => {
+        const scope = { view: "unread", feed: feed.id } as const;
+        now.current.ask(markAllLabel(scope, unread), markAllReach(scope, feedName(feed)), () => {
+          void now.current.act.markAll(scope, undefined, []).then(() => {
+            invalidateFeeds(now.current.qc);
+            void now.current.qc.invalidateQueries({ queryKey: keys.feedsLatest });
+          });
+        });
+      },
+      move: (feed, from) => setAsking({ kind: "move", feed, from }),
+      remove: (feed, from) => setAsking({ kind: "delete", feed, from }),
+    }),
+    [now],
+  );
+  const dialogs = (
+    <>
+      {markAll.dialog}
+      {asking ? <FeedDialog asking={asking} place={place} onClose={() => setAsking(null)} /> : null}
+    </>
+  );
+  return { actions, dialogs };
+}
+
+/** Move to folder and Delete feed: the dialogs of Select mode, for one feed. */
+function FeedDialog({ asking: { kind, feed, from }, place, onClose }: { asking: Asking; place: Place; onClose: () => void }) {
+  const boot = useBootstrap();
+  return (
+    <Suspense fallback={null}>
+      {kind === "move" ? (
+        <MoveDialog feeds={[feed]} folders={boot.data?.folders ?? []} allFeeds={boot.data?.feeds ?? []} onClose={onClose} onDone={(folder) => place.onMoved?.(feed, folder, from)} />
+      ) : (
+        <DeleteDialog feeds={[feed]} onClose={onClose} onDone={() => place.onDeleted?.(feed, from)} />
+      )}
+    </Suspense>
+  );
+}
+
+/**
+ * The items of the feed menu, in order. Open website is left out for a feed with no usable site address. Mark all is
+ * offered while there is something unread; a list that has its own Mark all passes `markAll={false}`.
+ */
+export function FeedMenuItems({ feed, actions, from = "", unread = feed.unread, markAll = true }: { feed: Feed; actions: FeedMenuActions; from?: string; unread?: number; markAll?: boolean }) {
+  const target = resolveLinkTarget(useDevicePrefs().linkTarget);
+  const site = safeHttpUrl(feed.site_url);
+  return (
+    <>
+      <DropdownMenu.Item onSelect={() => actions.edit(feed)}>
+        <Icon of={actionIcon("editFeed")} />
+        {actionLabel("editFeed")}
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => actions.refresh(feed)}>
+        <Icon of={RefreshCw} />
+        Refresh now
+      </DropdownMenu.Item>
+      {markAll && unread > 0 ? (
+        <DropdownMenu.Item onSelect={() => actions.markRead(feed, unread)}>
+          <Icon of={MarkAllIcon} />
+          {markAllLabel({ view: "unread", feed: feed.id }, unread)}
+        </DropdownMenu.Item>
+      ) : null}
+      {site ? (
+        <DropdownMenu.Item asChild>
+          <a href={site} {...externalLinkProps(target)}>
+            <Icon of={Globe} />
+            Open website
+          </a>
+        </DropdownMenu.Item>
+      ) : null}
+      <DropdownMenu.Item onSelect={() => actions.move(feed, from)}>
+        <Icon of={FolderInput} />
+        Move to folder
+      </DropdownMenu.Item>
+      <DropdownMenu.Separator className="my-1 h-px bg-line" />
+      <DropdownMenu.Item className={MENU_DANGER} onSelect={() => actions.remove(feed, from)}>
+        <Icon of={Trash2} />
+        Delete feed
+      </DropdownMenu.Item>
+    </>
+  );
+}
+
+/** The name of a row's menu in rowMenuStore, which article rows use too (by article id). */
+const rowKey = (from: string) => `feed-row:${from}`;
+/** The id of a row's menu button, for focus to be put back on it. */
+export const feedRowMenuId = (from: string) => `feed-row-menu-${from}`;
+
+/** A feed row's link. A long press on it, or the context menu with a mouse, opens the menu of the row `from`. */
+export function FeedRowLink({ from, className, ...rest }: LinkProps & { from: string }) {
+  const press = useLongPressMenu(rowKey(from));
+  return <Link {...rest} {...press} draggable={false} className={cn(className, "select-none [-webkit-touch-callout:none]")} />;
+}
+
+/** A feed row's More button and its menu. `from` is the row's own name: one feed can have a row in several places. */
+export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: FeedMenuActions; from: string }) {
+  const key = rowKey(from);
+  const open = useStoreSelector(rowMenuStore, (k) => k === key);
+  // As on an article row: a menu opened by a long press, with focus nowhere, gives focus back to nothing.
+  const [hadFocus, setHadFocus] = useState(false);
+  // A row that leaves with its menu open does not leave it open for the row that comes back.
+  useEffect(
+    () => () => {
+      if (rowMenuStore.get() === key) closeRowMenu();
+    },
+    [key],
+  );
+  return (
+    <DropdownMenu.Root
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) return closeRowMenu();
+        setHadFocus(!!document.activeElement && document.activeElement !== document.body);
+        rowMenuStore.set(key);
+      }}
+    >
+      <DropdownMenu.Trigger asChild>
+        <Button variant="ghost" size="icon" className="shrink-0" id={feedRowMenuId(from)} data-row-actions="" aria-label={`More actions for ${feedLabel(feed)}`}>
+          <MoreIcon aria-hidden="true" />
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={4}
+          popoverWidth="min-w-56"
+          data-no-focus-return={hadFocus ? undefined : ""}
+          onCloseAutoFocus={(e) => {
+            if (!hadFocus) e.preventDefault();
+            setHadFocus(false);
+          }}
+        >
+          <FeedMenuItems feed={feed} actions={actions} from={from} />
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}

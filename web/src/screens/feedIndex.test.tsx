@@ -290,7 +290,9 @@ describe("the Feed index", () => {
     // Leaving and coming back (a history POP) starts a page with one step drawn; the stop in block 450 is asked for
     // while rendering, so that block is in the first commit that has the data and its link takes the focus.
     window.history.back();
-    await screen.findByText("Feed 450 story 2");
+    // 450 blocks, each with its menu button, drawn again if React starts the render over, take seconds in jsdom with
+    // coverage while the rest of the suite runs.
+    await screen.findByText("Feed 450 story 2", undefined, { timeout: 20_000 });
     await waitFor(() => expect(screen.getByRole("link", { name: "Feed 450 story 2" })).toHaveFocus());
     expect(block(container, 450)).not.toBeNull();
     expect(block(container, 451)).toBeNull();
@@ -300,7 +302,7 @@ describe("the Feed index", () => {
     act(() => within(block(container, 5)).getByRole("link", { name: /Feed 005/ }).focus());
     await waitFor(() => expect(container.querySelectorAll("section[data-feed-block]")).toHaveLength(REVEAL_STEP));
     expect(block(container, 450)).toBeNull();
-  });
+  }, 60_000);
 
   it("has no accessibility violations", async () => {
     routes([feed(1, "Alpha", { unread: 2, status: "failing", last_error: "dial tcp: no such host", last_error_class: "dns" })], { 1: headlines(1, 3, [1]) });
@@ -350,9 +352,15 @@ describe("the Feed index on a large library", () => {
     const { container } = go();
     await screen.findByText("Feed 1 story 1");
     const user = userEvent.setup();
-    expect(within(block(container, 3)).queryByRole("button", { name: /More actions/ })).toBeNull(); // nothing to mark in a read feed
+    // A read feed has the menu too, with nothing to mark in it.
+    await user.click(within(block(container, 3)).getByRole("button", { name: "More actions for Chip" }));
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: /^Mark/ })).toBeNull();
+    await user.keyboard("{Escape}");
     await user.click(within(block(container, 1)).getByRole("button", { name: "More actions for Wire" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Mark feed as read" }));
+    // The feed menu of every other place a feed is shown.
+    expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent?.trim())).toEqual(["Edit feed", "Refresh now", "Mark all 6 as read", "Open website", "Move to folder", "Delete feed"]);
+    await user.click(screen.getByRole("menuitem", { name: "Mark all 6 as read" }));
     expect(calls.filter((c) => c.url.pathname === "/api/items/mark-read")).toHaveLength(0); // it asks first
     await user.click(await screen.findByRole("button", { name: "Mark all 6 as read" }));
     await waitFor(() => expect(calls.filter((c) => c.url.pathname === "/api/items/mark-read")).toHaveLength(1));
@@ -372,6 +380,28 @@ describe("the Feed index on a large library", () => {
     expect(button.className).not.toMatch(/row-touch-unseen|row-reveal/);
     expect(button.tabIndex).toBe(0); // the first block holds the page's Tab stop
     expect(within(block(container, 2)).getByRole("button", { name: "More actions for Byte" }).tabIndex).toBe(-1);
+  });
+
+  it("after a delete from a block's menu, gives the next block the page's Tab stop and its menu button the focus", async () => {
+    const { feeds, latest } = grouped();
+    routesIn(feeds, latest, {
+      "POST /api/feeds/delete-preview": () => json({ articles: 1 }),
+      "POST /api/feeds/delete": () => {
+        feeds.splice(1, 1); // Byte
+        return json({ deleted: 1 });
+      },
+    });
+    const { container } = go();
+    await screen.findByText("Feed 1 story 1");
+    const user = userEvent.setup();
+    await user.click(within(block(container, 2)).getByRole("button", { name: "More actions for Byte" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
+    await user.click(await screen.findByRole("button", { name: "Delete feed and 1 article" }));
+    await waitFor(() => expect(block(container, 2)).toBeNull());
+    const next = within(block(container, 3)).getByRole("button", { name: "More actions for Chip" });
+    await waitFor(() => expect(next).toHaveFocus());
+    expect(next.tabIndex).toBe(0);
+    expect(within(block(container, 1)).getByRole("button", { name: "More actions for Wire" }).tabIndex).toBe(-1);
   });
 
   it("groups the feeds under their folders in the sidebar's order, with a jump list that goes to a folder", async () => {

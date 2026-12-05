@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage, failed } from "@/api/client";
-import { deleteFeed, invalidateFeeds, loadFeedDetail, patchFeed, refreshFeed, useDeleteArticleCount, type FeedDetail } from "@/api/admin";
+import { deleteFeed, invalidateFeeds, loadFeedDetail, patchFeed, useDeleteArticleCount, type FeedDetail } from "@/api/admin";
 import { forgetFeedText, useBootstrap } from "@/api/queries";
 import type { Feed, FeedTextMode } from "@/api/types";
 import { sentence } from "./AddFeedDialog";
@@ -13,10 +13,10 @@ import { Checkbox, Disclosure, Field, Modal, Notice, PasswordField, Skeleton, in
 import { FolderSelect } from "@/ui/FolderSelect";
 import { Segmented } from "@/ui/segmented";
 import { StarredChoice, deleteCopy } from "./BulkActions";
-import { announce, toast } from "@/shell/toasts";
+import { refreshNow } from "./feedMenu";
+import { toast } from "@/shell/toasts";
 import { everyLabel } from "@/lib/interval";
 import { FeedReason } from "../FeedRepair";
-import { failureReason } from "@/lib/feedStatus";
 
 const INTERVALS = [15, 30, 60, 120, 360, 720, 1440, 10080];
 const RETENTIONS = [50, 100, 250, 500, 1000, 0];
@@ -197,17 +197,8 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
 
   const refresh = async () => {
     setBusy(true);
-    try {
-      const r = await refreshFeed(feed.id);
-      invalidateFeeds(qc);
-      if (r.pending) announce("Still fetching. Check Feed health in a moment.");
-      else if (r.error) toast(`Couldn't fetch this feed. ${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`, "error");
-      else toast(r.new_items ? `${r.new_items} new article${r.new_items === 1 ? "" : "s"}` : "No new articles");
-    } catch (e) {
-      toast(failed("fetch this feed", e), "error");
-    } finally {
-      setBusy(false);
-    }
+    await refreshNow(qc, feed.id);
+    setBusy(false);
   };
 
   const remove = async () => {

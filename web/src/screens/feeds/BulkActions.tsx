@@ -77,7 +77,8 @@ export function MoveDialog({
   folders: Folder[];
   allFeeds: Feed[];
   onClose: () => void;
-  onDone: () => void;
+  /** Called once the feeds are in their new folder. */
+  onDone: (folder: string) => void;
 }) {
   const qc = useQueryClient();
   // No folder is chosen at first: one tap on Move must not file the feeds somewhere the person did not pick.
@@ -96,7 +97,7 @@ export function MoveDialog({
       await reorderApi({ feeds: [{ folder_id: dest, ids: [...keep, ...allFeeds.filter((f) => moved.has(f.id)).map((f) => f.id)] }] });
       invalidateFeeds(qc);
       toast(`Moved ${feeds.length} feed${feeds.length === 1 ? "" : "s"} to ${folderPath(folderTree(folders), target.id)}`);
-      onDone();
+      onDone(target.id);
       onClose();
     } catch (e) {
       setError(errorMessage(e));

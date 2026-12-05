@@ -10,12 +10,14 @@
 //       the star is taken off again afterwards;
 //   R3  "Show only unread feeds" (Feed actions menu) leaves out the feeds with nothing unread and says so, and "Show all"
 //       in that note brings them back; nothing scrolls sideways at either state;
-//   R4  a plain visit shows no help sentence under the title.
+//   R4  a plain visit shows no help sentence under the title;
+//   R5  (phone, narrowed to 320 px) every feed row keeps its name and a 44 px More button inside the window, and the
+//       feed menu ends with Delete feed.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start } from "./common.mjs";
 
-const t = await start(import.meta.url, 16);
+const t = await start(import.meta.url, 18);
 const { check, step } = t;
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -89,6 +91,31 @@ await t.eachViewport(async (page, vp) => {
   await step(`${tag} R4`, async () => {
     const help = await page.getByText(/arrow beside a folder/).count();
     check(help === 0, `${tag} R4 help`, "no help sentence on a plain visit", "the old help sentence is back");
+  });
+
+  if (!vp.mobile) return;
+  await step(`${tag} R5`, async () => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/feeds", { waitUntil: "load" });
+    const buttons = main.getByRole("button", { name: /^More actions for / });
+    await buttons.first().waitFor({ timeout: 15000 });
+    const rows = await buttons.evaluateAll((els) =>
+      els.map((b) => {
+        const at = b.getBoundingClientRect();
+        const name = b.parentElement.querySelector(":scope > a")?.getBoundingClientRect();
+        return { width: Math.round(at.width), right: Math.round(at.right), name: Math.round(name?.width ?? 0) };
+      }),
+    );
+    const bad = rows.filter((r) => r.width < 44 || r.right > 320 || r.name < 80);
+    check(bad.length === 0 && !(await sideways()), `${tag} R5 fit`, `${rows.length} feed rows fit 320 px, each with its name and a 44 px More button`, `rows that do not fit: ${JSON.stringify(bad.slice(0, 4))}`);
+    await t.shot(page, `${tag}-feed-rows-320`);
+    await buttons.first().click();
+    const items = page.getByRole("menu").getByRole("menuitem");
+    await items.first().waitFor({ timeout: 5000 });
+    const names = (await items.allInnerTexts()).map((x) => x.trim());
+    check(names.at(-1) === "Delete feed", `${tag} R5 menu`, "the feed menu ends with Delete feed", `the menu offers: ${names.join(", ")}`);
+    await t.shot(page, `${tag}-feed-rows-320-menu`);
+    await page.keyboard.press("Escape");
   });
 });
 

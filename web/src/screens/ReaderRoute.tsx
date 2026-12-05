@@ -5,6 +5,7 @@ import { Link, Navigate, useMatch, useNavigate, useSearchParams } from "react-ro
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, RefreshCw, Timer, Undo2, X } from "lucide-react";
 import { MarkAllIcon, MoreIcon, markAllLabel, markAllReach } from "@/lib/itemActionTable";
 import { useMarkAllConfirm } from "./MarkAllConfirm";
+import { FeedMenuItems, useFeedMenu } from "./feeds/feedMenu";
 import { errorMessage } from "@/api/client";
 import { keys, scopeKey, useBootstrap, useFolderTree } from "@/api/queries";
 import { PATH_SEP, feedOrder, folderTree, parentPath, subtreeFeeds } from "@/lib/folderTree";
@@ -153,6 +154,9 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   const nothingUnread = unreadHere === 0;
   const markAllText = markAllLabel(scope, unreadHere);
   const markAll = useMarkAllConfirm();
+  // On one feed's list the actions menu holds the feed's own menu too. A deleted feed has no list: go to Unread.
+  const feed = scope.feed ? visibleFeeds(boot.data?.feeds).find((f) => f.id === scope.feed) : undefined;
+  const feedMenu = useFeedMenu({ onDeleted: () => navigate(listTo({ view: "unread" }), { replace: true }) });
   const refreshBusy = refreshing || refresh.isPending;
   // A short phone screen (landscape) has no height to spare for a second header row: the Show pills and the feed
   // switch sit on the title row, after the title (#420).
@@ -326,6 +330,14 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
                     {canUndo ? null : <span className="text-xs text-fg2">{NOTHING_TO_UNDO}</span>}
                   </span>
                 </DropdownMenu.Item>
+                {feed ? (
+                  <>
+                    <DropdownMenu.Separator className="my-1 h-px bg-line" />
+                    <DropdownMenu.Label className="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-fg2 uppercase">This feed</DropdownMenu.Label>
+                    {/* Mark all is above, for the list as it is filtered. */}
+                    <FeedMenuItems feed={feed} actions={feedMenu.actions} markAll={false} />
+                  </>
+                ) : null}
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>}
@@ -360,6 +372,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
       {/* A refresh is running: a thin line under the header, so the menu button does not change under the thumb. */}
       {refreshing ? <div role="progressbar" aria-label="Refreshing" data-testid="refresh-line" className="kp-refresh-line absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-line" /> : null}
       {markAll.dialog}
+      {feedMenu.dialogs}
     </header>
   );
 }

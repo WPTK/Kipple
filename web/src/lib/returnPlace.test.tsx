@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, useNavigate } from "react-router";
@@ -6,9 +7,12 @@ import { useReturnPlace } from "./returnPlace";
 // The place of a page made of blocks belongs to the history entry it was left in.
 
 let rowY = 500;
+// Runs in the page's render, after it has read its place. A test gives one render up here, so React renders it afresh.
+const afterRead = vi.fn<() => void>();
 function Page() {
   const { scroller, stop, setStop } = useReturnPlace<HTMLDivElement>("blocks", true);
   const navigate = useNavigate();
+  afterRead();
   return (
     <div>
       <div ref={scroller} data-testid="scroller">
@@ -36,7 +40,14 @@ function Other() {
 function setup() {
   const router = createMemoryRouter(
     [
-      { path: "/blocks", element: <Page /> },
+      {
+        path: "/blocks",
+        element: (
+          <Suspense fallback={null}>
+            <Page />
+          </Suspense>
+        ),
+      },
       { path: "/other", element: <Other /> },
     ],
     { initialEntries: ["/blocks"] },
@@ -75,6 +86,22 @@ describe("useReturnPlace", () => {
     await back(router);
     await back(router); // the first entry again, left at 100 (not the newest place)
     expect(scroller().scrollTop).toBe(100);
+  });
+
+  it("finds the place again when a render on the way back is thrown away and started over", async () => {
+    const router = setup();
+    scrollTo(200);
+    act(() => screen.getByRole("link", { name: "row" }).focus());
+    press("open");
+    let gaveUp = false;
+    afterRead.mockImplementationOnce(() => {
+      gaveUp = true;
+      throw Promise.resolve();
+    });
+    await back(router);
+    expect(gaveUp).toBe(true);
+    expect(scroller().scrollTop).toBe(200);
+    expect(screen.getByTestId("stop")).toHaveTextContent("row");
   });
 
   it("watches every block of the page, not only the first, so a small field above the rows does not hide their changes", async () => {

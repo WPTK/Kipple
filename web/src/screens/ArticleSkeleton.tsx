@@ -4,6 +4,7 @@ import { fullDate } from "@/lib/format";
 import { Bone, BoneLines } from "@/ui/kit";
 import { ListImage, useImageFailure } from "@/layouts/parts";
 import type { Card } from "@/api/types";
+import { SourceLineRoom } from "./SourceLine";
 
 /** The article column's max width for the "Article width" setting; Medium is undefined: the stylesheet gives it the density's own measure (.kp-article). */
 export function columnWidth(w: keyof typeof ARTICLE_WIDTH_REM): string | undefined {
@@ -17,7 +18,10 @@ export function columnWidth(w: keyof typeof ARTICLE_WIDTH_REM): string | undefin
  */
 export const ARTICLE_FRAME = "kp-article px-4 pt-4 pb-10 md:px-6";
 export const ARTICLE_HEADER = "kp-ui mx-auto mb-5 max-w-[min(var(--kp-col),100%)]";
-export const ARTICLE_TITLE = "mt-1 text-title leading-tight font-[650] text-balance wrap-anywhere outline-none [font-family:var(--kp-reading-font)] [font-size-adjust:0.5]";
+// On a touch screen the title is a link: the wider gap above keeps the feed name's 44 px clear of it, and the one
+// below is the room the link's own 44 px reaches into (OriginalLink), so neither takes a tap meant for its neighbour.
+export const ARTICLE_TITLE = "mt-1 any-pointer-coarse:mt-3 text-title leading-tight font-[650] text-balance wrap-anywhere outline-none [font-family:var(--kp-reading-font)] [font-size-adjust:0.5]";
+export const ARTICLE_BYLINE = "mt-2 any-pointer-coarse:mt-3 text-sm text-fg2";
 
 /** The article's byline as the open article writes it: the author, then the date and the reading time. */
 function byline(c: Card): string {
@@ -48,9 +52,10 @@ export function ArticleSkeleton({ card }: { card?: Card }) {
           <BoneLines lines={2} className={ARTICLE_TITLE} />
         )}
         {/* With the list's card the line is the article's own (author, date, reading time), so it wraps where the real one will, on a narrow phone at Largest text too. */}
-        <div dir="auto" className="mt-2 text-sm text-fg2">
+        <div dir="auto" className={ARTICLE_BYLINE}>
           {card ? byline(card) : <Bone className="h-[1lh] w-2/5" />}
         </div>
+        <SourceLineRoom card={card} />
       </header>
       <div className="article-body">
         {card?.image ? <ListImage src={card.image} failure={failure} className="mb-[var(--kp-pgap)] aspect-video max-h-[min(70dvh,40rem)] w-full rounded-lg bg-surface" /> : null}

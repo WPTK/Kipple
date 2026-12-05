@@ -128,7 +128,8 @@ await t.eachViewport(async (page, vp) => {
       await settledFocus(page);
       const body = page.locator("article[aria-labelledby='article-title']").first();
       await body.waitFor({ timeout: 10000 });
-      await body.click({ position: { x: 40, y: 120 } });
+      // The article is clicked in its side padding, clear of the links in its header and text.
+      await body.click({ position: { x: 8, y: 120 } });
       await page.getByRole("button", { name: "List actions" }).click();
       await page.getByRole("menuitem", { name: /^Mark (all|everything)/ }).click();
       await page.getByRole("dialog").getByRole("button", { name: /^Mark (all|everything)/ }).click();
@@ -136,7 +137,7 @@ await t.eachViewport(async (page, vp) => {
       await waitForAnimationsDone(page); // the rows that left collapse out
       // Focus on the page itself (a click on the article, as after a toast or a menu that went away): the rows that
       // left must not pull it into the list, and Space must scroll the article, not move through the list.
-      await body.click({ position: { x: 40, y: 120 } });
+      await body.click({ position: { x: 8, y: 120 } });
       await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
       const scrollerOf = () => page.evaluate(() => {
         let el = document.querySelector("article[aria-labelledby='article-title']");
