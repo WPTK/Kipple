@@ -157,7 +157,8 @@ function arrivedIn(
   };
   if (scope.feed) return arrived[scope.feed] ?? 0;
   if (scope.folder) return sum(feedsInFolder(scope.folder, feeds, folders).map((f) => f.id));
-  return sum(Object.keys(arrived));
+  // As in pendingFor: a feed the bootstrap does not list counts once it does, so its arrival is looked at then.
+  return sum(feeds.map((f) => f.id));
 }
 
 /** How long an empty list waits after articles arrive before it reloads (feeds finish one after another). */

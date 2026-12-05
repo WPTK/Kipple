@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
 import { applyCounts } from "@/api/events";
+import { keys } from "@/api/queries";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore, reduceEvent } from "@/api/events";
 import type { Bootstrap, Card, Feed } from "@/api/types";
@@ -1117,6 +1118,23 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     arrived = true;
     done("20", "999999");
     await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
+  });
+
+  it("takes in an article for a feed the bootstrap did not have yet, once the counts say so", async () => {
+    // The feed was added after the bootstrap was read: its first articles count once the bootstrap is asked for again,
+    // as it is a moment after a fetch.
+    const counts = [3, 3, 1];
+    let boot = library([3, 3]);
+    routes({ boot: library(counts), counts, extra: { "GET /api/bootstrap": () => json(boot) } });
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    const qc = makeQueryClient({ retry: false });
+    render(<App client={qc} />);
+    await screen.findByText("Alpha story 1");
+    boot = library(counts);
+    done("22", "999993");
+    await act(() => qc.invalidateQueries({ queryKey: keys.bootstrap }));
+    await screen.findByText("Gamma story 1", undefined, { timeout: 5000 });
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 });
