@@ -187,6 +187,16 @@ describe("focus that script puts back", () => {
     expect(document.activeElement).toBe($("#b"));
   });
 
+  it("asks for none after a tap and the window losing focus: on a touch screen no key from outside brings focus back", () => {
+    const asked = browserTakesFocusVisible();
+    press($("#b"), "touch");
+    $("#b").focus();
+    window.dispatchEvent(new FocusEvent("blur"));
+    focusFromScript($("#c"));
+    expect(flagged()).toBe(true);
+    expect(asked.at(-1)).toBe(false);
+  });
+
   it("says nothing about a field that is typed into after a press, so it keeps the ring the browser gives it", () => {
     const asked = browserTakesFocusVisible();
     press($("#b"));
