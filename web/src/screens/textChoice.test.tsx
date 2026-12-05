@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { initialLive, liveStore } from "@/api/events";
@@ -310,6 +310,89 @@ describe("switching by hand", () => {
     await userEvent.setup().click(screen.getByRole("button", { name }));
     expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
     await shows(on, 1);
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+
+  it("shows what the server stored when a switch's answer is lost, and still offers the ways back", async () => {
+    const held = { 1: onFeed(1) };
+    const { calls } = server(held, {
+      1: (_u, sent) => {
+        if ((sent as { mode?: 1 | null }).mode === 1) {
+          // Stored, then the answer never arrives.
+          held[1] = onFeed(1, { mode: 1, effective: 1, error: "timeout", feed_mode: "web", source: "article" });
+          return json({ error: "server_error", message: "boom" }, 500);
+        }
+        held[1] = onFeed(1);
+        return answer(held[1], { chose: true });
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    await user.click(screen.getByRole("button", { name: "Show web page" }));
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    expect(await screen.findByText("This feed now opens on the web page.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(bodies(calls)).toEqual([{ mode: 1, feed_mode: "web" }, { mode: null, feed_mode: "adapt" }]));
+  });
+
+  it("offers the ways back again when Undo fails", async () => {
+    const held = { 1: onPage(1) };
+    const { calls } = server(held, {
+      1: (_u, sent) => {
+        if ((sent as { mode?: 0 | null }).mode === 0) {
+          held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
+          return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+        }
+        return json({ error: "server_error", message: "boom" }, 500);
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect((await screen.findAllByText(/Couldn't change that back/)).length).toBeGreaterThan(0);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(asked(calls)).toHaveLength(3));
+  });
+
+  it("says nothing about the feed over another article, and the message leaves with its article", async () => {
+    let release!: () => void;
+    const answering = new Promise<void>((r) => (release = r));
+    let slow = false;
+    const held: Record<number, ItemDetail> = { 1: onPage(1), 2: onPage(2) };
+    const { calls } = server(held, {
+      1: async () => {
+        held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
+        held[2] = onFeed(2, { feed_mode: "feed", source: "feed" });
+        if (slow) await answering;
+        return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    // Shown over its own article, it goes once the reader moves on.
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    expect(await screen.findByText("This feed now opens on its feed text.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await shows("feed", 2);
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+
+    // Answered after the reader moved on, it says nothing.
+    held[1] = onPage(1);
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await shows("web", 1);
+    slow = true;
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    const before = reads(calls, 2);
+    release();
+    // The answer has landed once the article on screen, of the same feed, is read again.
+    await waitFor(() => expect(reads(calls, 2)).toBeGreaterThan(before));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(screen.queryByText(/This feed now/)).toBeNull();
   });
 
