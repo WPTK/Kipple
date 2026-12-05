@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { FolderInput, Globe, RefreshCw, Trash2 } from "lucide-react";
 import { Link, type LinkProps } from "react-router";
@@ -190,6 +190,11 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
   const open = useStoreSelector(rowMenuStore, (k) => k === key);
   // As on an article row: a menu opened by a long press, with focus nowhere, gives focus back to nothing.
   const [hadFocus, setHadFocus] = useState(false);
+  // Read when the menu opens, however it opened (its button, a long press, the context-menu key), before the menu
+  // takes focus.
+  useLayoutEffect(() => {
+    if (open) setHadFocus(!!document.activeElement && document.activeElement !== document.body);
+  }, [open]);
   // A row that leaves with its menu open does not leave it open for the row that comes back.
   useEffect(
     () => () => {
@@ -202,7 +207,6 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
       open={open}
       onOpenChange={(o) => {
         if (!o) return closeRowMenu();
-        setHadFocus(!!document.activeElement && document.activeElement !== document.body);
         rowMenuStore.set(key);
       }}
     >

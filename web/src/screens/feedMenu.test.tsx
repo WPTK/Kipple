@@ -226,6 +226,18 @@ describe("the feed menu on the Feeds screen", () => {
     expect(items()).toEqual(FEED_MENU);
   });
 
+  it("opened with the context-menu key on a focused row, gives focus back to the row's menu button on Escape", async () => {
+    go("/feeds");
+    await menuButton("Alpha");
+    const link = screen.getByRole("link", { name: /^Alpha/ });
+    link.focus();
+    fireEvent.contextMenu(link);
+    await screen.findByRole("menu");
+    await userEvent.setup().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Alpha" })));
+  });
+
   it("is on a favorite feed's row and on the feeds under a favorite folder, each opening its own", async () => {
     go("/feeds", library({ settings: { "library.favorites": [{ t: "folder", id: "2" }, { t: "feed", id: "1" }] } }));
     const favorites = await screen.findByRole("region", { name: "Favorites" });
