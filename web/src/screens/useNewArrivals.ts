@@ -118,6 +118,8 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   const qc = useQueryClient();
   const ref = useLatestRef(list);
   const refreshes = useStoreSelector(liveStore, (s) => s.refreshes);
+  // The count is drawn again when an article it may hold is read.
+  useStoreSelector(liveStore, (s) => s.readArrivals);
   const [status, setStatus] = useState("");
   /** Bumped to ask for another look: a run ended with something still to see. */
   const [again, setAgain] = useState(0);
@@ -156,7 +158,9 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     else if (l.pending > 0 && takesArrivals(l.scope) && found.current.cards.length > 0 && !outdated(found.current, !!l.src.digest)) {
       const { cards, above, short } = found.current;
       const at = l.readerCard();
-      const count = cards.filter((c) => !l.loadedIds.has(c.id) && above(c, at)).length;
+      // A list of unread articles does not count one read since, on this device or another.
+      const gone = l.scope.view === "unread" ? liveStore.get().readArrivals : {};
+      const count = cards.filter((c) => !l.loadedIds.has(c.id) && !gone[c.id] && above(c, at)).length;
       if (count > 0) text = `${count}${short(at) ? "+" : ""} new`;
     }
     setStatus(text);

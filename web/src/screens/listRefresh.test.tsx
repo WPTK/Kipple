@@ -334,6 +334,18 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(count()).toBe("");
   });
 
+  it("stops counting an article read on another device, in a list of unread ones", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    act(() => void handleServerEvent(client, { type: "items.state", data: { ids: ["1009"], read: true } } as never));
+    await countIs("");
+  });
+
   it("does not count an article the list already holds", async () => {
     open(five);
     await screen.findByText("Article number 1");

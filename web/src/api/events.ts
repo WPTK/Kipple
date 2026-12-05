@@ -60,6 +60,8 @@ export interface LiveState {
   arrivals: Record<string, number>;
   /** The arrivals (summed over a list's feeds) each list, by its scope, has already reloaded for or loaded with. Kept here so it outlives the pane. */
   arrivalsHandled: Record<string, number>;
+  /** Ids in `pendingIds` read since they were counted, here or on another device: a list of unread ones no longer counts them. */
+  readArrivals: Record<string, true>;
   transport: "connecting" | "open" | "fallback";
 }
 
@@ -94,6 +96,7 @@ export const initialLive: LiveState = {
   refreshes: 0,
   arrivals: {},
   arrivalsHandled: {},
+  readArrivals: {},
   transport: "connecting",
 };
 
@@ -227,9 +230,20 @@ function reduceRun(s: LiveState, ev: ServerEvent, at: number): LiveState {
     case "filters.changed":
     case "saved_searches.changed":
     case "folder.changed":
-    case "items.state":
     case "counts":
       return s; // cache-only events
+    case "items.state": {
+      const { ids, read } = ev.data;
+      const known = new Set(Object.values(s.pendingIds).flat());
+      const counted = read === undefined ? [] : ids.filter((id) => known.has(id) && !!s.readArrivals[id] !== read);
+      if (counted.length === 0) return s;
+      const readArrivals = { ...s.readArrivals };
+      for (const id of counted) {
+        if (read) readArrivals[id] = true;
+        else delete readArrivals[id];
+      }
+      return { ...s, readArrivals };
+    }
   }
 }
 
