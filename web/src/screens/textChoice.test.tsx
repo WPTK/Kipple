@@ -432,6 +432,8 @@ describe("switching by hand", () => {
 
 /** What the answers and the cache must hold up to: slow links, other devices and requests that overlap. */
 describe("a switch against what else is going on", () => {
+  /** Lets an answer that has been sent land: the cache's notice and the render it sets off. */
+  const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
   const later = () => {
     let release!: () => void;
     const wait = new Promise<void>((r) => (release = r));
@@ -440,16 +442,32 @@ describe("a switch against what else is going on", () => {
 
   it("shows the feed's text from the switch's own answer, though a read afterwards brings the copy from before", async () => {
     const held = { 1: onPage(1) };
-    const { calls } = server(held, { 1: () => answer(onFeed(1, { mode: 0, feed_mode: "feed", source: "article" }), { chose: true, replaced: { mode: null, feed_mode: "adapt" } }) });
+    // Reads after the switch answer once the switch is on screen.
+    let slow: Promise<void> | undefined;
+    let release!: () => void;
+    let answered = 0;
+    server(
+      held,
+      { 1: () => answer(onFeed(1, { mode: 0, feed_mode: "feed", source: "article" }), { chose: true, replaced: { mode: null, feed_mode: "adapt" } }) },
+      {
+        "GET /api/items/1001": async () => {
+          if (slow) await slow;
+          answered++;
+          return json(held[1]);
+        },
+      },
+    );
     open(1);
     await shows("web", 1);
-    const before = reads(calls, 1);
+    const before = answered;
+    slow = new Promise<void>((r) => (release = r));
     await userEvent.setup().click(screen.getByRole("button", { name: "Show feed text" }));
     await shows("feed", 1);
     // The read behind the switch is for the service worker's copy: what it answers (still the page) is not shown.
-    await waitFor(() => expect(reads(calls, 1)).toBeGreaterThan(before));
-    await new Promise((r) => setTimeout(r, 30));
-    await shows("feed", 1);
+    release();
+    await waitFor(() => expect(answered).toBeGreaterThan(before));
+    await settle();
+    expect(body()).toHaveTextContent("Feed text of 1");
   });
 
   it("shows an article read before under the choice its feed was given on another device, once it is opened again", async () => {
@@ -556,6 +574,7 @@ describe("a switch against what else is going on", () => {
 
   it("keeps the web page when the record of opening the article answers after it", async () => {
     const opening = later();
+    let recorded = false;
     const before = onFeed(1, { effective: 1 });
     const held = { 1: before };
     server(
@@ -570,6 +589,7 @@ describe("a switch against what else is going on", () => {
         // Recorded before the page arrived, answered after it.
         "POST /api/items/1001/open": async () => {
           await opening.wait;
+          recorded = true;
           return json({ session_key: "k", item: { ...before, read: true } });
         },
       },
@@ -577,8 +597,9 @@ describe("a switch against what else is going on", () => {
     open(1);
     await shows("web", 1);
     opening.release();
-    await new Promise((r) => setTimeout(r, 30));
-    await shows("web", 1);
+    await waitFor(() => expect(recorded).toBe(true));
+    await settle();
+    expect(body()).toHaveTextContent("Web page of 1");
   });
 });
 
