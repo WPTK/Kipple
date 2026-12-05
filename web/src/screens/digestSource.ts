@@ -486,6 +486,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
       // A new page is planned from the counts the server has now, read beside the sections: the cached bootstrap may
       // be from before a long absence, and a folder that gained its first unread article since would be left off. A
       // quiet look only counts what arrived, so it reads no bootstrap.
+      const began = Date.now();
       const [reads, boot] = await Promise.all([
         Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal, { fresh: true, quiet })) }))),
         quiet ? undefined : readBootstrap(qc, signal, { fresh: true, quiet }),
@@ -505,9 +506,12 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           void qc.resetQueries({ queryKey: keys.itemsAll, predicate: (q) => isSection(q) && !read.has(String(q.queryKey[1])) });
           for (const r of reads) qc.setQueryData<InfiniteData<ItemsPage, string>>(keys.section(r.sc), { pages: [r.page], pageParams: [""] });
           // The cache takes the bootstrap read here unless it holds a newer server answer: a patch of the counts keeps
-          // its answer's event id, so it does not count as newer.
+          // its answer's event id, so it does not count as newer. Such a patch made while the read was out is lost under
+          // the read's answer, so the bootstrap is asked for once more; a refetch starts no read of the page.
           const cur = qc.getQueryData<BootstrapAnswer>(keys.bootstrap);
+          const touched = qc.getQueryState(keys.bootstrap)?.dataUpdatedAt ?? 0;
           if (boot && (!cur || cur.fromCache || eventSeq(cur.event_id) <= eventSeq(boot.event_id))) qc.setQueryData(keys.bootstrap, boot);
+          if (boot && touched >= began) void qc.invalidateQueries({ queryKey: keys.bootstrap });
           // Every section of the new page is covered: read here, or read fresh when the page gets to it.
           const now = latest.current.input;
           const lists = now ? planDigest({ ...now, ...(boot ? { feeds: boot.feeds, folders: boot.folders } : {}), place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];

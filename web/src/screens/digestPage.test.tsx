@@ -1034,6 +1034,38 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     await waitFor(() => expect(headings(container)).toEqual(["Alpha"]), { timeout: 5000 });
   });
 
+  it.each([
+    ["asks for the bootstrap once more when a counts patch landed in the cache during the read", true, 1],
+    ["asks for no other bootstrap when nothing landed in the cache during the read", false, 0],
+  ])("after five minutes away, %s", async (_, patch, more) => {
+    const counts = [0, 0];
+    let boot = library(counts);
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    const qc = makeQueryClient({ retry: false });
+    const { calls } = routes({
+      boot,
+      counts,
+      extra: {
+        "GET /api/bootstrap": (_u, init) => {
+          // A counts event's patch of the cached bootstrap, after the away read began and before its answer is back.
+          if (patch && new Headers(init?.headers).has("X-Kipple-Fresh")) qc.setQueryData<Bootstrap>(keys.bootstrap, (b) => b && { ...b, counts: { ...b.counts, unread: 1 } });
+          return json(boot);
+        },
+      },
+    });
+    const plain = () => calls.filter((c) => c.url.pathname === "/api/bootstrap" && !new Headers(c.init?.headers).has("X-Kipple-Fresh")).length;
+    const { container } = render(<App client={qc} />);
+    await waitFor(() => expect(container.querySelector("[data-testid=list-scroll], [role=status]")).not.toBeNull());
+    await wait(300);
+    const before = plain();
+    counts.splice(0, 2, 2, 0);
+    boot = library(counts);
+    hiddenFor(AWAY_MS);
+    await waitFor(() => expect(headings(container)).toEqual(["Alpha"]), { timeout: 5000 });
+    await wait(300);
+    expect(plain() - before).toBe(more);
+  });
+
   it("goes to the top at once on each press of the title during a read", async () => {
     let hold: Promise<void> | null = null;
     let release: () => void = () => undefined;
