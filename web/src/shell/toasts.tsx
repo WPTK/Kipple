@@ -156,37 +156,58 @@ function ToastCard({
   onDismiss: () => void;
   onHold: (hold: boolean) => void;
 }) {
+  const icon = kind === "error" ? <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" /> : null;
+  const first = action && (
+    <button
+      type="button"
+      className="hit rounded-md px-2 font-bold underline underline-offset-2 aria-disabled:opacity-50"
+      // A busy action keeps its button (focus is not lost) but does nothing: the work is already under way.
+      aria-disabled={action.disabled ? true : undefined}
+      onClick={() => {
+        if (!action.disabled) action.run();
+      }}
+    >
+      {action.label}
+    </button>
+  );
   return (
     <div
       data-kind={kind}
-      // Two actions do not fit beside the message on a narrow phone: they wrap under it.
-      className={`pointer-events-auto flex min-h-11 w-full max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))] items-center gap-3 rounded-xl px-4 py-2 text-sm ${second ? "flex-wrap justify-end " : ""}${TOAST_SURFACE}`}
+      // Two actions do not fit beside the message on a narrow phone: the message and Dismiss take the first row, and the
+      // actions a row of their own under it, together at the start (a grid, so the tab order stays actions, then Dismiss).
+      className={`pointer-events-auto min-h-11 w-full max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))] items-center rounded-xl px-4 py-2 text-sm ${second ? "grid grid-cols-[1fr_auto] gap-x-3 " : "flex gap-3 "}${TOAST_SURFACE}`}
       onPointerEnter={() => onHold(true)}
       onPointerLeave={() => onHold(false)}
       onFocus={() => onHold(true)}
       onBlur={() => onHold(false)}
     >
-      {kind === "error" ? <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" /> : null}
-      <span className={`flex-1 font-medium ${second ? "basis-48" : ""}`}>{message}</span>
-      {action && (
-        <button
-          type="button"
-          className="hit rounded-md px-2 font-bold underline underline-offset-2 aria-disabled:opacity-50"
-          // A busy action keeps its button (focus is not lost) but does nothing: the work is already under way.
-          aria-disabled={action.disabled ? true : undefined}
-          onClick={() => {
-            if (!action.disabled) action.run();
-          }}
-        >
-          {action.label}
-        </button>
+      {second ? (
+        <>
+          <span className="col-start-1 row-start-1 flex items-center gap-3 font-medium">
+            {icon}
+            <span>{message}</span>
+          </span>
+          {/* -ml-2 lines the first action's text up with the message's (each button has its own px-2). */}
+          <div className="col-span-full row-start-2 -ml-2 flex flex-wrap justify-start gap-2">
+            {first}
+            <button type="button" className="hit rounded-md px-2 font-bold underline underline-offset-2" onClick={second.run}>
+              {second.label}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {icon}
+          <span className="flex-1 font-medium">{message}</span>
+          {first}
+        </>
       )}
-      {second && (
-        <button type="button" className="hit rounded-md px-2 font-bold underline underline-offset-2" onClick={second.run}>
-          {second.label}
-        </button>
-      )}
-      <button type="button" aria-label="Dismiss" className="hit -mr-2 inline-flex items-center justify-center rounded-md" onClick={onDismiss}>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        className={`hit -mr-2 inline-flex items-center justify-center rounded-md ${second ? "col-start-2 row-start-1 self-start" : ""}`}
+        onClick={onDismiss}
+      >
         <Icon of={X} />
       </button>
     </div>
