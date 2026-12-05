@@ -35,7 +35,10 @@ const IMAGES = "kipple-images-2";
 const OLD_IMAGES = "kipple-images";
 // An image answer is kept only when the server meant it to last at least this long (a feed icon's week passes).
 const IMAGE_KEEP_MIN_S = 86400;
-const STATIC = "kipple-static";
+// The static cache was renamed once so that sign-in pages earlier workers kept under asset names are dropped (activate
+// deletes the old name).
+const STATIC = "kipple-static-2";
+const OLD_STATIC = "kipple-static";
 const DATA_MAX = 600;
 const IMAGES_MAX = 400;
 const STATIC_MAX = 200;
@@ -98,7 +101,7 @@ self.addEventListener("activate", (event) => {
       // lazy chunks until it reloads.
       const others = (await caches.keys()).filter((k) => k.startsWith(SHELL_PREFIX) && k !== SHELL).sort();
       const keep = new Set([SHELL, others[others.length - 1]]); // this build's shell always stays
-      await Promise.all([...others.filter((k) => !keep.has(k)), OLD_IMAGES].map((k) => caches.delete(k)));
+      await Promise.all([...others.filter((k) => !keep.has(k)), OLD_IMAGES, OLD_STATIC].map((k) => caches.delete(k)));
       await self.clients.claim();
     })(),
   );
@@ -241,7 +244,9 @@ async function navigation(event, req) {
 }
 
 async function assetFirst(event, req) {
-  const hit = await caches.match(req);
+  // This build's shell first: its copy is the file, where one kept by an earlier worker may be a sign-in page.
+  // (cacheName, not caches.open: opening would create an empty shell that offline navigations would then prefer.)
+  const hit = (await caches.match(req, { cacheName: SHELL })) || (await caches.match(req));
   if (hit) return hit;
   const res = await fetch(req);
   // A redirected answer is not the file (the sign-in proxy's page): never kept under the file's name.
