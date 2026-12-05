@@ -81,6 +81,11 @@ describe("how long ago the reader left a place (#965)", () => {
     expect(listPlace("all")).toBe("9");
   });
 
+  it("takes a place stamped later than now (a clock set back since) as too old", () => {
+    stored({ unread: { id: "7", at: T + 24 * 60 * MINUTE, left: T + 24 * 60 * MINUTE } });
+    expect(listPlace("unread")).toBeNull();
+  });
+
   it("judges the age as of the page load: time spent in this page before the list is shown is not time away", () => {
     stored({ unread: { id: "7", at: T - MINUTE, left: T - MINUTE } });
     vi.setSystemTime(T + 60 * MINUTE);

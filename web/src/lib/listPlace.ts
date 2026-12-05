@@ -4,8 +4,13 @@
 // a reload the rows are measured again and new articles may have arrived above it, so only the article itself still
 // points at the right spot. An article that has since left the list (read in Unread, trimmed) means the list starts
 // at the top, and the place is forgotten. So does a place the reader left AWAY_MS or more before the page loaded
-// (#965). The place of the list on screen is stamped when the reader leaves it: for another screen, or by hiding or
-// leaving the page. A browser that throws a hidden tab away has hidden it first.
+// (#965), unless the page loaded on an article covering that list: going back from an article keeps the place,
+// however long it was open. The place of the list on screen, or covered by an article, is stamped when the reader
+// leaves it: for another screen, or by hiding or leaving the page. A browser that throws a hidden tab away has hidden
+// it first. A return from AWAY_MS or more away with no list on screen or covered counts as a new page load: lists left
+// before it open at their top (awayReturnAt).
+// shortcut: one place per list per device, so two tabs on the same list overwrite each other's place and stamp;
+// upgrade if use in several tabs at once is reported.
 
 import { AWAY_MS } from "./away";
 
@@ -20,18 +25,33 @@ type Places = Record<string, { id: string; at: number; left?: number }>;
 let loadedAt = Date.now();
 /** The list on screen, or the one an article covers on a phone; null for one with no place (a search). */
 let showing: string | null = null;
+/** The list an article covered when this page load first named one (undefined: none named yet). */
+let coveredAtLoad: string | null | undefined;
+/** When the page was hidden, while it is. */
+let hiddenAt: number | null = null;
+/** When the reader last came back from AWAY_MS or more away with no list on screen or covered (0: not in this page). */
+let awayReturn = 0;
 
 /** Tests: a new page load. */
 export function newPageLoad(): void {
   loadedAt = Date.now();
   showing = null;
+  coveredAtLoad = undefined;
+  hiddenAt = null;
+  awayReturn = 0;
 }
 
-/** Say whose place is stamped when the reader leaves the page. The list shown before is left now. */
-export function showingPlaceList(key: string | null): void {
+/** Say whose place is stamped when the reader leaves the page. The list shown before is left now. `covered`: an
+ * article is open over the list, not the list itself. */
+export function showingPlaceList(key: string | null, covered = false): void {
+  if (coveredAtLoad === undefined) coveredAtLoad = covered ? key : null;
   if (key !== showing) stampLeft();
   showing = key;
 }
+
+/** When the reader last came back from AWAY_MS or more away with neither a list nor an article on screen: a list left
+ * before then opens at its top, as after a new page load. */
+export const awayReturnAt = (): number => awayReturn;
 
 function read(): Places {
   try {
@@ -63,14 +83,25 @@ function stampLeft(): void {
 // hidden writes it after this, with that moment as its `at`.
 window.addEventListener("pagehide", stampLeft);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") stampLeft();
+  if (document.visibilityState === "hidden") {
+    hiddenAt ??= Date.now();
+    return stampLeft();
+  }
+  const now = Date.now();
+  // A clock set back meanwhile leaves the time away unknown: it counts as long.
+  if (hiddenAt !== null && showing === null && (now - hiddenAt >= AWAY_MS || now < hiddenAt)) loadedAt = awayReturn = now;
+  hiddenAt = null;
 });
 
-/** The article at the top of list `key` when the reader left it, if that was less than AWAY_MS before this page loaded. */
+/** The article at the top of list `key` when the reader left it, if that was less than AWAY_MS before this page loaded,
+ * or at any time when this page loaded on an article covering the list. A stamp later than now (a clock set back since)
+ * is of unknown age, and too old. */
 export function listPlace(key: string): string | null {
   const p = read()[key];
   if (!p || typeof p.id !== "string") return null;
-  return loadedAt - (p.left ?? p.at) < AWAY_MS ? p.id : null;
+  if (key === coveredAtLoad) return p.id;
+  const left = p.left ?? p.at;
+  return left <= Date.now() && loadedAt - left < AWAY_MS ? p.id : null;
 }
 
 /** Record the article at the top of list `key`; null when the list is at its top (nothing to come back to). */
