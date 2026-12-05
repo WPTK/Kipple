@@ -19,12 +19,13 @@ afterEach(() => {
   syncStore.set({ status: "off", refused: [] });
 });
 
-function pointer(type: string, el: Element, pointerType: "touch" | "mouse", { id = 1, x = 100, y = 700 } = {}) {
+function pointer(type: string, el: Element, pointerType: "touch" | "pen" | "mouse", { id = 1, x = 100, y = 700 } = {}) {
   // jsdom has no PointerEvent: a MouseEvent of the same type carries the button and coordinates Radix reads.
   const e = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
   Object.defineProperty(e, "pointerType", { value: pointerType });
   Object.defineProperty(e, "pointerId", { value: id });
   fireEvent(el, e);
+  return e;
 }
 
 function Demo({ onPick = () => {}, onPickSecond = () => {}, onClickCapture }: { onPick?: () => void; onPickSecond?: () => void; onClickCapture?: () => void }) {
@@ -495,6 +496,17 @@ describe("Trigger", () => {
     await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
   });
 
+  it.each(["touch", "pen"] as const)("leaves a %s press uncancelled, so the browser still sends the tap's click", async (type) => {
+    // WebKit sends no click after a pointerdown whose default was prevented: the menu would never open on a tap.
+    touch(true);
+    render(<Demo />);
+    const trigger = screen.getByRole("button", { name: "Show and sort" });
+    expect(pointer("pointerdown", trigger, type).defaultPrevented).toBe(false);
+    pointer("pointerup", trigger, type);
+    fireEvent.click(trigger);
+    expect(await screen.findByRole("menu")).not.toBeNull();
+  });
+
   it("opens nothing when the finger's press becomes a scroll", async () => {
     touch(true);
     render(<Demo />);
@@ -523,6 +535,20 @@ describe("Trigger", () => {
     expect(await screen.findByRole("menu")).not.toBeNull();
   });
 
+  it.each(["{Enter}", " "])("stays open when a click follows the %s that opened it", async (key) => {
+    touch(false);
+    const user = userEvent.setup();
+    render(<Demo />);
+    const trigger = screen.getByRole("button", { name: "Show and sort" });
+    act(() => trigger.focus());
+    await user.keyboard(key);
+    await screen.findByRole("menu");
+    // The click a browser makes for a key on a button, should one arrive.
+    fireEvent.click(trigger);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("menu")).not.toBeNull();
+  });
+
   it("closes the open menu on a second tap on its trigger", async () => {
     touch(false); // a pen on a fine-pointer screen: the popover leaves the trigger reachable
     render(<Demo />);
@@ -536,5 +562,7 @@ describe("Trigger", () => {
     pointer("pointerup", trigger, "touch", { id: 2 });
     fireEvent.click(trigger);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    // Not on the page: the next key press starts from the button the user tapped.
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });
