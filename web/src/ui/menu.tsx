@@ -1,6 +1,7 @@
-import { type ComponentProps, createContext, type MouseEvent, useContext, useRef, useState } from "react";
-import { DropdownMenu as Radix } from "radix-ui";
+import { type ComponentProps, createContext, type MouseEvent, type PointerEventHandler, type PointerEvent as ReactPointerEvent, useContext, useRef, useState } from "react";
+import { DropdownMenu as Radix, Slot } from "radix-ui";
 import { cn } from "@/lib/cn";
+import { focusFromScript } from "@/lib/lastInput";
 import { mediaMatches } from "@/lib/useMedia";
 import { useMain } from "@/ui/useMain";
 import { menuScrollClass, useTabBarClearance } from "@/ui/menuClearance";
@@ -44,37 +45,56 @@ function Root({ open, defaultOpen = false, onOpenChange, ...rest }: ComponentPro
 }
 
 /**
- * Radix's Trigger, opening on the click with a finger or a pen. Radix opens a menu on the press, and a press that becomes
- * a scroll is still a press: a drag that began on a row's More button opened its menu instead of scrolling the list. The
- * browser ends a press that turns into a scroll with pointercancel and sends no click, so opening on the click opens
- * nothing then. A mouse still opens on its press and the keyboard on Enter, Space and the down arrow, as Radix does.
+ * Radix's Trigger, opening on the tap's click with a finger or a pen. Radix opens a menu on the press, and a press that
+ * becomes a scroll is still a press: a drag that began on a row's More button opened its menu instead of scrolling the
+ * list. The browser ends a press that turns into a scroll with pointercancel and sends no click, so opening on the click
+ * opens nothing then. A mouse still opens on its press and the keyboard on Enter, Space and the down arrow, as Radix does.
+ *
+ * The finger's press must not be cancelled: WebKit sends no click at all after a pointerdown whose default was prevented
+ * (measured with real touch input in WebKit and Chromium), and Radix's own handler cancels the press it opens on. So
+ * Radix's pointerdown handler goes to TriggerPress as a prop, which passes it on for a mouse only; a finger's or pen's
+ * press runs no Radix code and the browser's ordinary tap and click follow. A screen reader's activation is a click too.
  */
-function Trigger({ onPointerDown, onPointerCancel, onClick, ...rest }: ComponentProps<typeof Radix.Trigger>) {
+function Trigger({ asChild, children, onPointerDown, onPointerCancel, onClick, ...rest }: ComponentProps<typeof Radix.Trigger>) {
+  return (
+    <Radix.Trigger {...rest} asChild>
+      <TriggerPress asChild={asChild} ownPointerDown={onPointerDown} onPointerCancel={onPointerCancel} onClick={onClick}>
+        {children}
+      </TriggerPress>
+    </Radix.Trigger>
+  );
+}
+
+/** The element under Radix's Trigger. `onPointerDown` is Radix's handler; `ownPointerDown` is the caller's. */
+function TriggerPress({ asChild, ownPointerDown, onPointerDown, onPointerCancel, onClick, ...rest }: ComponentProps<"button"> & { asChild?: boolean; ownPointerDown?: PointerEventHandler<HTMLButtonElement> }) {
   const menu = useContext(MenuOpen);
   // Whether the menu was open when the finger or pen went down, until that press's click; null when no such press is
-  // pending. Radix's own handler is skipped for that press, while a press outside an open menu (this button is outside
-  // it) closes the menu before the click, so the click goes by the state at the press: a second tap closes the menu.
+  // pending. A press outside an open menu (this button is outside it) may close the menu before the click, so the click
+  // goes by the state at the press: a second tap closes the menu.
   const press = useRef<boolean | null>(null);
+  const Comp = asChild ? Slot.Root : "button";
   return (
-    <Radix.Trigger
+    <Comp
       {...rest}
-      onPointerDown={(e) => {
-        onPointerDown?.(e);
+      onPointerDown={(e: ReactPointerEvent<HTMLButtonElement>) => {
+        ownPointerDown?.(e);
         press.current = null;
-        if (e.defaultPrevented || e.pointerType === "mouse") return;
-        e.preventDefault();
-        press.current = menu.open;
+        if (e.defaultPrevented) return;
+        if (e.pointerType === "mouse") onPointerDown?.(e);
+        else press.current = menu.open;
       }}
-      onPointerCancel={(e) => {
+      onPointerCancel={(e: ReactPointerEvent<HTMLButtonElement>) => {
         onPointerCancel?.(e);
         press.current = null;
       }}
-      onClick={(e) => {
+      onClick={(e: MouseEvent<HTMLButtonElement>) => {
         onClick?.(e);
         const wasOpen = press.current;
         press.current = null;
         if (wasOpen === null || e.defaultPrevented) return;
         menu.change(!wasOpen);
+        // Radix gives focus back to the trigger only when the menu closes from inside; a tap on the trigger is outside.
+        if (wasOpen) focusFromScript(e.currentTarget);
       }}
     />
   );
