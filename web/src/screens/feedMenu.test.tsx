@@ -209,6 +209,18 @@ describe("the feed menu on the Feeds screen", () => {
     expect(screen.getAllByRole("button", { name: "More actions for Alpha" })).toHaveLength(2);
   });
 
+  it("after a delete from a favorite's row, puts the focus on the screen's actions button", async () => {
+    const http = go("/feeds", library({ settings: { "library.favorites": [{ t: "feed", id: "4" }] } }));
+    const favorites = await screen.findByRole("region", { name: "Favorites" });
+    const user = userEvent.setup();
+    await user.click(within(favorites).getByRole("button", { name: "More actions for Bravo" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
+    await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["4"], delete_starred: false }]));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Feed actions" })));
+  });
+
   it("leaves Edit and Select as they are", async () => {
     go("/feeds");
     const user = userEvent.setup();
@@ -238,6 +250,22 @@ describe("the feed menu on a feed's own list", () => {
     expect(screen.getByText("This feed")).toBeInTheDocument();
     expect(items()?.slice(-5)).toEqual(["Edit feed", "Refresh now", "Open website", "Move to folder", "Delete feed"]);
     expect(screen.getAllByRole("menuitem", { name: /^Mark/ })).toHaveLength(1);
+  });
+
+  it("moves and edits the feed from there, and stays on its list", async () => {
+    const http = go("/l/unread?feed=1");
+    await screen.findByRole("heading", { level: 1, name: "Alpha" });
+    let user = await openActions();
+    await user.click(screen.getByRole("menuitem", { name: "Move to folder" }));
+    const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
+    await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "2");
+    await user.click(within(move).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(sent(http, "/api/reorder")).toEqual([{ feeds: [{ folder_id: "2", ids: ["2", "1"] }] }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(window.location.pathname + window.location.search).toBe("/l/unread?feed=1");
+    user = await openActions();
+    await user.click(screen.getByRole("menuitem", { name: "Edit feed" }));
+    expect(await screen.findByRole("dialog", { name: "Edit feed" })).toBeInTheDocument();
   });
 
   it("is not on the list of a folder or of the whole library", async () => {
