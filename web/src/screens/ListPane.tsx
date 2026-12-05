@@ -1507,7 +1507,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const failing = scope.feed ? feedById.get(scope.feed) : undefined;
       const c = emptyCopy(
         scope,
-        arrivals.offer,
+        pendingNew,
         failing,
         scope.folder ? feedsInFolder(scope.folder, boot.data?.feeds ?? [], boot.data?.folders ?? []).length : undefined,
       );
