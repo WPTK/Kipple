@@ -314,6 +314,31 @@ describe("switching by hand", () => {
     expect(asked(calls).map((c) => c.url.searchParams.get("refresh"))).toEqual([null, "1"]);
   });
 
+  it("says a tapped page the site was too busy to fetch could not be loaded, though the choice was stored, and asks again on the next tap", async () => {
+    const held = { 1: onFeed(1) };
+    const { calls } = server(held, {
+      1: () => {
+        if (held[1]!.fulltext.mode === 1) {
+          held[1] = onPage(1, { mode: 1, feed_mode: "web", source: "article" });
+          return answer(held[1], { chose: true });
+        }
+        // The choice is stored; the site's slots stayed busy, so no page was fetched and no failure was stored.
+        held[1] = onFeed(1, { mode: 1, effective: 1, feed_mode: "web", source: "article" });
+        const sent = answer(held[1], { status: "error", chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+        return sent.json().then((b: object) => json({ ...b, error: "the site is busy with other pages; try again" }));
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    await user.click(screen.getByRole("button", { name: "Show web page" }));
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(lineButton()).not.toHaveAttribute("aria-disabled"));
+    await user.click(lineButton());
+    await shows("web", 1);
+    expect(asked(calls)).toHaveLength(2);
+  });
+
   it.each([
     ["feed", "web", "Show web page", /Couldn't load the full article/],
     ["web", "feed", "Show feed text", /Couldn't switch to the feed text/],

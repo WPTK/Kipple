@@ -498,10 +498,15 @@ export function useFulltext() {
     mutationFn: postText,
     // The choices as they were, for the ways back when the answer is lost.
     onMutate: ({ id }) => ({ was: qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext }),
-    onSuccess: (res, { id, feedId }) => {
+    onSuccess: (res, { id, mode, feedId, quiet }) => {
       if (feedId && res.replaced && res.feed_mode) {
         forgetFeedText(qc, feedId, id);
         sayFeedSwitched(qc, id, feedId, res.feed_mode, res.replaced);
+      }
+      // A stored choice whose page could not be fetched, with no failure stored (the site was busy): no banner says
+      // so, so the failure is said here. One with a failure stored is said by the banner under the header.
+      if (res.status === "error" && !quiet && res.fulltext && !res.fulltext.error) {
+        toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", new Error(res.error ?? "")), "error");
       }
       // Pending until the text it asked for is on screen.
       return showText(qc, id, res);
