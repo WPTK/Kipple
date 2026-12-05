@@ -290,8 +290,9 @@ Test case format (per the standard guide): ID, title, precondition, steps, expec
 **PWA**
 - TC-P1: Manifest, icons, `apple-touch-icon`, safe-area handling look correct in the browser pane's mobile
   preset (desktop proxy for what Suite 3 confirms on the real device).
-- TC-P2: Service worker precaches hashed assets; a reload after a deploy picks up the new version
-  (`update()` on `visibilitychange`).
+- TC-P2: Service worker precaches hashed assets; a deploy is picked up by the page
+  reloading itself on a launch, or on return after 5+ minutes, when the live bootstrap's `web_build` differs (it never
+  calls `update()`).
 
 Results of the past runs of this suite are kept in the history repo.
 
