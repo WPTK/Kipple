@@ -5,6 +5,8 @@ import { SIGN_IN_RELOAD } from "@/lib/reload";
 // Runs web/sw/sw.js against a fake worker scope: an in-memory CacheStorage and a scripted network.
 
 const ORIGIN = "https://kipple.test";
+/** The web build id stamped into the worker under test. */
+const WEB = "web0000001";
 type Handler = (e: unknown) => void;
 
 function abs(r: string | { url: string }): string {
@@ -89,8 +91,12 @@ function setup(precache: string[] = [], build = "0000000000001-aaaa", opts: { at
   let network: (url: string) => Promise<Response> = async () => {
     throw new TypeError("offline");
   };
-  const fetchFn = (input: string | { url: string }) => network(abs(input));
-  const src = swSource.replace('/*BUILD*/ "dev"', JSON.stringify(build)).replace("/*PRECACHE*/ []", JSON.stringify(precache));
+  const asked: { url: string; init?: RequestInit }[] = [];
+  const fetchFn = (input: string | { url: string }, init?: RequestInit) => {
+    asked.push({ url: abs(input), init });
+    return network(abs(input));
+  };
+  const src = swSource.replace('/*BUILD*/ "dev"', JSON.stringify(build)).replace('/*WEB*/ "dev"', JSON.stringify(WEB)).replace("/*PRECACHE*/ []", JSON.stringify(precache));
   new Function("self", "caches", "fetch", src)(self, caches, fetchFn);
 
   const waits: Promise<unknown>[] = [];
@@ -99,14 +105,15 @@ function setup(precache: string[] = [], build = "0000000000001-aaaa", opts: { at
   };
   return {
     stores,
+    asked,
     skipped: () => skipped,
     setNetwork: (f: (url: string) => Promise<Response> | Response) => (network = async (u) => f(u)),
     lifecycle: async (type: "install" | "activate", extra: Record<string, unknown> = {}) => {
       handlers.get(type)!({ waitUntil: (p: Promise<unknown>) => waits.push(p), ...extra });
       await settle();
     },
-    message: async (data: unknown) => {
-      handlers.get("message")!({ data, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    message: async (data: unknown, ports: unknown[] = []) => {
+      handlers.get("message")!({ data, ports, waitUntil: (p: Promise<unknown>) => waits.push(p) });
       await settle();
     },
     /** Fire a fetch event; undefined when the worker left the request to the browser. */
@@ -178,6 +185,81 @@ describe("install and activate", () => {
     w.stores.set("kipple-images-2", fakeCache());
     await w.lifecycle("activate");
     expect([...w.stores.keys()]).toEqual(["kipple-images-2"]);
+  });
+});
+
+// A sign-in redirect on any of the worker's fetches is the sign-in proxy speaking, never a file or a new version.
+describe("a sign-in redirect", () => {
+  const SHELL = "kipple-shell-0000000000001-aaaa";
+  /** What the browser hands a fetch that asked not to follow a redirect. */
+  const opaque = () => ({ type: "opaqueredirect", status: 0, ok: false, redirected: false, headers: new Headers(), body: null }) as unknown as Response;
+  /** A redirect that was followed to a page on this origin. */
+  const followed = () => Object.defineProperty(new Response("<p>sign in</p>", { headers: { "Content-Type": "text/html" } }), "redirected", { value: true });
+
+  it("fails the install: the new worker never takes over, and no half-filled shell is left", async () => {
+    const w = setup(["/", "/assets/a.js"]);
+    w.setNetwork((u) => (u.endsWith("a.js") ? opaque() : new Response("ok")));
+    await expect(w.lifecycle("install")).rejects.toThrow("/assets/a.js 0");
+    expect(w.asked.map((a) => a.init?.redirect)).toEqual(["manual", "manual"]);
+    expect(w.skipped()).toBe(0);
+    expect([...w.stores.keys()]).toEqual([]);
+  });
+
+  it("is never kept under an asset's name", async () => {
+    const w = setup();
+    w.setNetwork(() => followed());
+    expect(await (await w.fetch("/assets/lazy.js"))!.text()).toBe("<p>sign in</p>");
+    expect([...w.stores.keys()]).toEqual([]);
+  });
+
+  it("reaches the page on a navigation and an API read, and is not kept", async () => {
+    const w = setup();
+    w.stores.set(SHELL, fakeCache());
+    await w.stores.get(SHELL)!.put("/", new Response("shell"));
+    w.setNetwork(() => opaque());
+    expect((await w.fetch("/l/unread", { mode: "navigate" }))!.type).toBe("opaqueredirect");
+    expect((await w.fetch("/api/bootstrap"))!.type).toBe("opaqueredirect");
+    expect(await w.stores.get("kipple-data")!.keys()).toEqual([]);
+  });
+});
+
+describe("the same worker installed again", () => {
+  const SHELL = "kipple-shell-0000000000001-aaaa";
+
+  it("keeps the shell it filled and fetches nothing, so a failing network cannot take it away", async () => {
+    const w = setup(["/", "/assets/a.js"]);
+    w.setNetwork((u) => new Response("body of " + u));
+    await w.lifecycle("install");
+    w.asked.length = 0;
+    w.setNetwork(() => {
+      throw new TypeError("offline");
+    });
+    await w.lifecycle("install");
+    expect(w.asked).toEqual([]);
+    expect(await (await w.stores.get(SHELL)!.match("/assets/a.js"))!.text()).toBe(`body of ${ORIGIN}/assets/a.js`);
+  });
+
+  it("fetches a shell that was left half filled", async () => {
+    const w = setup(["/", "/assets/a.js"]);
+    w.stores.set(SHELL, fakeCache());
+    await w.stores.get(SHELL)!.put("/", new Response("old"));
+    w.setNetwork((u) => new Response("body of " + u));
+    await w.lifecycle("install");
+    expect(await w.stores.get(SHELL)!.keys()).toHaveLength(2);
+  });
+});
+
+describe("which build it is", () => {
+  it("answers on the port it is handed with its web build id, and ignores a question with no port", async () => {
+    const w = setup();
+    const postMessage = vi.fn();
+    await w.message({ type: "build" }, [{ postMessage }]);
+    expect(postMessage).toHaveBeenCalledWith(WEB);
+    await w.message({ type: "build" });
+  });
+
+  it("carries the markers the build fills", () => {
+    for (const marker of ['/*BUILD*/ "dev"', '/*WEB*/ "dev"', "/*PRECACHE*/ []"]) expect(swSource.split(marker)).toHaveLength(2);
   });
 });
 

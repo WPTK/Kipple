@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/api/client";
 import { useAbout } from "@/api/about";
 import { aboutRows, debugText, readClientFacts, type ClientFacts } from "@/lib/aboutText";
-import { BUNDLE } from "@/lib/buildInfo";
+import { BUNDLE, reloadForUpdate, serverRebuilt } from "@/lib/buildInfo";
+import { controllerChangesStore } from "@/lib/offlineState";
+import { useStore } from "@/lib/store";
 import { Button } from "@/ui/button";
 import { Notice, Skeleton } from "@/ui/kit";
 import { openWhatsNew } from "@/shell/WhatsNew";
@@ -45,9 +47,10 @@ function KeyboardList() {
 }
 
 /**
- * Settings > About: the version and build of the server and of this page, and a "Copy debug info" button that
- * builds a plain-text block for a bug report, shows it, and copies it. The block holds no username, address or path.
- * Nothing on this screen contacts anything outside Kipple.
+ * Settings > About: the version and build of the server and of this page (with Reload when the two web builds differ),
+ * the state of the service worker, and a "Copy debug info" button that builds a plain-text block for a bug report,
+ * shows it, and copies it. The block holds no username, address or path. Nothing on this screen contacts anything
+ * outside Kipple.
  */
 export function AboutSection() {
   const about = useAbout();
@@ -56,13 +59,14 @@ export function AboutSection() {
   const [copy, setCopy] = useState<CopyState>("idle");
   const area = useRef<HTMLTextAreaElement>(null);
 
+  const controllerChanges = useStore(controllerChangesStore);
   useEffect(() => {
     let live = true;
-    void readClientFacts(BUNDLE).then((c) => live && setClient(c));
+    void readClientFacts(BUNDLE, controllerChanges).then((c) => live && setClient(c));
     return () => {
       live = false;
     };
-  }, []);
+  }, [controllerChanges]);
 
   if (about.isPending || !client) return <Skeleton rows={6} label="Loading" />;
   if (about.isError) {
@@ -99,6 +103,12 @@ export function AboutSection() {
           </div>
         ))}
       </dl>
+      {serverRebuilt(a.web_build, client.bundleBuild) ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <p>This page and the server have different web builds.</p>
+          <Button variant="solid" onClick={() => void reloadForUpdate()}>Reload</Button>
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button variant="solid" onClick={() => void copyDebug()}>Copy debug info</Button>
         <Button onClick={openWhatsNew}>

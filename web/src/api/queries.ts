@@ -28,11 +28,10 @@ import {
   retryRead,
   supersede,
 } from "@/lib/offline";
-import { serverRebuilt } from "@/lib/buildInfo";
+import { noteServerBuild } from "@/lib/buildInfo";
 import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
 import { useMemo } from "react";
-import { setUpdateReady } from "@/lib/offlineState";
 import { settleToasts, toast } from "@/shell/toasts";
 import { PAGE_SIZE, itemsParams, keys, patchItems, undoKept } from "./queryKeys";
 
@@ -64,7 +63,7 @@ export function useBootstrap(enabled = true) {
       const meta: { cached?: boolean } = {};
       const b = await api<Bootstrap>("/api/bootstrap", { signal, meta });
       // Only an answer from the network says anything about the server: the worker's stored copy is old by design.
-      if (!meta.cached && serverRebuilt(b.web_build)) setUpdateReady();
+      if (!meta.cached) noteServerBuild(b.web_build);
       // While changes wait to be sent, the answer may not have them yet: the badges keep counting them (lib/offline.ts).
       const shown = await countsForAnswer(b, !meta.cached, { shown: qc.getQueryData<Bootstrap>(keys.bootstrap), busy: qc.isMutating() > 0 });
       return meta.cached ? { ...shown, fromCache: true } : shown;

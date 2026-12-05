@@ -1,3 +1,5 @@
+import { createStore } from "./store";
+
 /** What this bundle is, stamped in by vite.config.ts ("dev" outside a production build). */
 export const BUNDLE = { version: __KIPPLE_VERSION__, build: __KIPPLE_BUILD__ };
 
@@ -8,6 +10,18 @@ export const BUNDLE = { version: __KIPPLE_VERSION__, build: __KIPPLE_BUILD__ };
  */
 export function serverRebuilt(serverBuild: string | undefined | null, bundleBuild: string = BUNDLE.build): boolean {
   return !!serverBuild && bundleBuild !== "dev" && serverBuild !== bundleBuild;
+}
+
+/**
+ * What the last live bootstrap said about a newer version: the server's web build id when it is not this bundle's,
+ * else null. Null as a whole before the first answer. Every answer sets a new object, so a listener hears each one.
+ * This is the one sign that a newer version exists: nothing the service worker does says so.
+ */
+export const serverBuildStore = createStore<{ newer: string | null } | null>(null);
+
+/** A live bootstrap named the web build the server runs. */
+export function noteServerBuild(serverBuild: string | undefined | null): void {
+  serverBuildStore.set({ newer: serverRebuilt(serverBuild) ? (serverBuild as string) : null });
 }
 
 /**

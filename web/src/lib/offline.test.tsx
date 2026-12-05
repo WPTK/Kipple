@@ -30,12 +30,14 @@ import {
   resetPrefetchForTests,
   setOfflineBackendForTests,
   supersede,
-  watchForUpdates,
+  watchController,
   wipeOfflineData,
 } from "./offline";
 import { devicePrefsStore } from "./devicePrefs";
+import { BUNDLE, noteServerBuild, serverBuildStore } from "./buildInfo";
+import { RELOADED_FOR } from "./quietUpdate";
 import * as toasts from "@/shell/toasts";
-import { API_VERSION, offlineStore, setBrowserOnline, setOnline, setPending } from "./offlineState";
+import { API_VERSION, controllerChangesStore, offlineStore, setBrowserOnline, setOnline, setPending } from "./offlineState";
 
 /** The browser's own network state: what navigator.onLine says and what the app's store holds (it follows the events). */
 function browser(on: boolean) {
@@ -604,7 +606,7 @@ describe("<OfflineNotice />", () => {
     expect(screen.getByTestId("offline-notice")).not.toHaveClass("sr-only-live");
     act(() => offlineStore.set((s) => ({ ...s, updateReady: true })));
     expect(screen.getByRole("status")).toBe(region);
-    expect(region).toHaveTextContent("A newer version of Kipple is ready.");
+    expect(region).toHaveTextContent("This page is too old for the server. Reload Kipple to update it.");
     expect(within(region).queryByRole("button")).toBeNull();
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
@@ -655,14 +657,15 @@ describe("<OfflineNotice />", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Sending 2 changes");
   });
 
-  it("offers a reload when a newer version is ready", () => {
+  it("offers a reload, and says to reload, when the page is too old for the server", () => {
     offlineStore.set((s) => ({ ...s, updateReady: true }));
     render(<OfflineNotice />);
+    expect(screen.getByRole("status")).toHaveTextContent("This page is too old for the server. Reload Kipple to update it.");
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
 });
 
-describe("new builds", () => {
+describe("the controlling worker", () => {
   function fakeContainer(controller: object | null) {
     const listeners = new Set<() => void>();
     const sw = {
@@ -677,21 +680,95 @@ describe("new builds", () => {
     return sw;
   }
 
-  it("a page that was controlled offers a reload when the controller changes", () => {
-    const sw = fakeContainer({});
-    watchForUpdates(sw as unknown as ServiceWorkerContainer);
+  it.each([
+    ["a page that was already controlled", {}],
+    ["a tab opened before any worker", null],
+  ])("a controller change on %s raises nothing; it is only counted", (_name, controller) => {
+    controllerChangesStore.set(0);
+    const sw = fakeContainer(controller);
+    const stop = watchController(sw as unknown as ServiceWorkerContainer);
+    const before = offlineStore.get();
     sw.change({});
-    expect(offlineStore.get().updateReady).toBe(true);
+    sw.change({});
+    expect(offlineStore.get()).toBe(before);
+    render(<OfflineNotice />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(controllerChangesStore.get()).toBe(2);
+    stop();
+    sw.change({});
+    expect(controllerChangesStore.get()).toBe(2);
   });
 
-  it("a tab opened before any worker: the first controller is the install, the next change is an update", () => {
-    const sw = fakeContainer(null);
-    const stop = watchForUpdates(sw as unknown as ServiceWorkerContainer);
-    sw.change({}); // the first worker claims the page
-    expect(offlineStore.get().updateReady).toBe(false);
-    sw.change({}); // a new build takes over later
-    expect(offlineStore.get().updateReady).toBe(true);
+  it("is registered, and its changes counted, from the app's start in a production build", () => {
+    vi.stubEnv("PROD", true);
+    const register = vi.fn().mockResolvedValue({});
+    const sw = Object.assign(fakeContainer({}), { register });
+    Object.defineProperty(navigator, "serviceWorker", { value: sw, configurable: true });
+    controllerChangesStore.set(0);
+    const stop = initOffline(new QueryClient());
+    try {
+      expect(register).toHaveBeenCalledWith("/sw.js", { scope: "/" });
+      sw.change({});
+      expect(controllerChangesStore.get()).toBe(1);
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, "serviceWorker");
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("is not asked to check for a new script when the tab comes back", async () => {
+    const update = vi.fn();
+    const getRegistration = vi.fn().mockResolvedValue({ update });
+    Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration }, configurable: true });
+    const stop = initOffline(new QueryClient());
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, "serviceWorker");
+    }
+  });
+});
+
+describe("a newer web build, from the app's start", () => {
+  const realBuild = BUNDLE.build;
+  const reload = vi.fn();
+  const unanswered: Array<(e: Error) => void> = [];
+  let stop = () => {};
+  beforeEach(() => {
+    BUNDLE.build = "page000000";
+    serverBuildStore.set(null);
+    localStorage.removeItem(RELOADED_FOR);
+    reload.mockClear();
+    vi.stubGlobal("location", { ...window.location, pathname: "/l/unread", reload });
+    // No answer while the test runs: a queued change stays queued, and the app is not told it is offline.
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((_resolve, reject) => unanswered.push(reject))));
+  });
+  afterEach(async () => {
     stop();
+    // Let the send that is still waiting end, or the next flush would queue up behind it.
+    unanswered.splice(0).forEach((reject) => reject(new TypeError("offline")));
+    await flushQueue();
+    BUNDLE.build = realBuild;
+    vi.unstubAllGlobals();
+  });
+
+  it("is reloaded into", async () => {
+    stop = initOffline(new QueryClient());
+    noteServerBuild("server0001");
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  it("waits while a change left by an earlier session has still to be sent", async () => {
+    await queueStar("1001", true);
+    setPending(0); // as at a launch, before the queue has been counted
+    stop = initOffline(new QueryClient());
+    noteServerBuild("server0001");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 

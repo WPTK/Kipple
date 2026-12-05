@@ -18,7 +18,7 @@ function lead(browserOnline: boolean): string {
 
 function noticeFor({ online, pending, updateReady, sessionExpired }: OfflineState, browserOnline: boolean): Notice | null {
   if (sessionExpired) return { text: "Your sign-in has expired. Reload Kipple to sign in again.", icon: "session", reload: true, changes: false };
-  if (updateReady) return { text: "A newer version of Kipple is ready.", icon: "update", reload: true, changes: false };
+  if (updateReady) return { text: "This page is too old for the server. Reload Kipple to update it.", icon: "update", reload: true, changes: false };
   if (online && pending === 0) return null;
   const changes = pending === 1 ? "1 change" : `${pending} changes`;
   const text = online
@@ -61,8 +61,8 @@ function Changes({ pending }: { pending: number }) {
 
 /**
  * One pill over the app (in the toast region, so it stands above the tab bar and never moves the page) while it is
- * offline, while offline changes are being sent, when a newer build is ready or when the sign-in in front of Kipple
- * expired. While changes wait it can list them. The message sits in a polite live region that is always mounted
+ * offline, while offline changes are being sent, when the page is too old to talk to the server or when the sign-in
+ * in front of Kipple expired. While changes wait it can list them. The message sits in a polite live region that is always mounted
  * (visually hidden while there is nothing to say): a region that appears with its text already inside is often not
  * announced (VoiceOver). The buttons are outside the region, so they are not read out with every change.
  */
