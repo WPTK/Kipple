@@ -285,6 +285,14 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(screen.queryByTestId("new-pill-wrap")).toBeNull();
   });
 
+  it("names where a press on the title goes in an oldest-first list: to the oldest articles", async () => {
+    updateDevicePrefs({ order: "oldest" });
+    open(five);
+    await screen.findByText("Article number 1");
+    expect(title()).toHaveAccessibleDescription(/Go to the oldest articles/);
+    expect(title().title).toBe("Go to the oldest articles");
+  });
+
   it("does not count an article that sorts below the reader, however late it arrived", async () => {
     let items = five();
     open(() => items);
