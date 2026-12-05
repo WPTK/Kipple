@@ -765,7 +765,7 @@ describe("a newer web build, from the app's start", () => {
   it("waits while a change left by an earlier session has still to be sent", async () => {
     // Every read of the queue is kept, so the test can wait until the queue has been read and acted on.
     const mem = memoryBackendForTests();
-    const reads: Promise<unknown>[] = [];
+    const reads: ReturnType<typeof mem.all>[] = [];
     setOfflineBackendForTests({ ...mem, all: () => reads[reads.push(mem.all()) - 1]! });
     const readsSettle = async () => {
       for (let n = -1; n !== reads.length; ) {

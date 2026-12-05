@@ -443,15 +443,15 @@ describe("a switch against what else is going on", () => {
   it("shows the feed's text from the switch's own answer, though a read afterwards brings the copy from before", async () => {
     const held = { 1: onPage(1) };
     // Reads after the switch answer once the switch is on screen.
-    let slow: Promise<void> | undefined;
-    let release!: () => void;
+    const reading = later();
+    let holding = false;
     let answered = 0;
     server(
       held,
       { 1: () => answer(onFeed(1, { mode: 0, feed_mode: "feed", source: "article" }), { chose: true, replaced: { mode: null, feed_mode: "adapt" } }) },
       {
         "GET /api/items/1001": async () => {
-          if (slow) await slow;
+          if (holding) await reading.wait;
           answered++;
           return json(held[1]);
         },
@@ -460,11 +460,11 @@ describe("a switch against what else is going on", () => {
     open(1);
     await shows("web", 1);
     const before = answered;
-    slow = new Promise<void>((r) => (release = r));
+    holding = true;
     await userEvent.setup().click(screen.getByRole("button", { name: "Show feed text" }));
     await shows("feed", 1);
     // The read behind the switch is for the service worker's copy: what it answers (still the page) is not shown.
-    release();
+    reading.release();
     await waitFor(() => expect(answered).toBeGreaterThan(before));
     await settle();
     expect(body()).toHaveTextContent("Feed text of 1");
