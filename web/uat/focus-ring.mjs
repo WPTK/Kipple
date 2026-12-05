@@ -15,13 +15,15 @@
 //   S1  A segment has its own corners, concentric with its group's, the group clips nothing, and the selected ring is
 //       drawn on the segment.
 //   S2  A selected segment reached with Tab shows both rings: neither replaces the other.
+//   F5  The arrow keys move through a row of segments, and through the theme cards, with the ring (WebKit calls none of
+//       the focuses it moves that way visible).
 //   S3  A stepper button's ring is not cut by any box around it.
 // It changes only device settings in its own throwaway browser (the stepper it presses is the "try another number" one,
 // which saves nothing). It only runs against a loopback address with the seed's credentials unless --allow-remote is
 // given. Exit code: 0 clean, 1 findings, 2 setup error. First time on a machine: `npx playwright install webkit`.
 import { start, waitForPageStill } from "./common.mjs";
 
-const t = await start(import.meta.url, 20);
+const t = await start(import.meta.url, 23);
 const { check, step } = t;
 
 /** Whether `loc` draws a ring: an outline on the control, or for a radio inside a drawn choice, on that choice. */
@@ -144,6 +146,26 @@ await t.eachViewport(async (page, vp) => {
     check(back && !!on && on.shadow.includes(s.accent) && on.shadow.split("inset").length === 3 && ring.style === "solid" && -ring.offset - ring.width >= 2 + ring.width - 0.1,
       `${tag} S2`, "selected and focused: both rings, one inside the other", `reached ${back}; shadow ${on?.shadow}; outline ${JSON.stringify(ring)}`);
     await t.shot(page, `${tag}-S2-selected-focused`);
+  });
+
+  await step(`${tag} F5`, async () => {
+    const theme = page.locator('input[name="theme"]:checked, input[name="theme-day"]:checked').first();
+    for (const [what, checked] of [["segment", radio], ["theme card", theme]]) {
+      await checked.scrollIntoViewIfNeeded();
+      await checked.evaluate((el) => el.focus());
+      const back = await tabBack(page, checked);
+      const from = await page.evaluate(() => document.activeElement.value + document.activeElement.closest("label").textContent);
+      const seen = [];
+      // There and back, so the choice ends where it began.
+      for (const key of ["ArrowRight", "ArrowLeft"]) {
+        await page.keyboard.press(key);
+        await waitForPageStill(page);
+        const now = await page.evaluate(() => document.activeElement.value + document.activeElement.closest("label")?.textContent);
+        seen.push({ key, moved: key === "ArrowRight" ? now !== from : now === from, ring: (await activeRing(page)).shown });
+        if (key === "ArrowRight") await t.shot(page, `${tag}-F5-${what.replace(/ /g, "-")}-arrow`);
+      }
+      check(back && seen.every((x) => x.moved && x.ring), `${tag} F5 ${what}`, `the arrow keys move to the next ${what} and back with its ring`, `reached ${back}; ${JSON.stringify(seen)}`);
+    }
   });
 
   await step(`${tag} F4`, async () => {

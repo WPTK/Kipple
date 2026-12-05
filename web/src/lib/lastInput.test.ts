@@ -123,6 +123,45 @@ describe("data-pointer-focus on the page", () => {
   });
 });
 
+describe("arrow keys in a group of radios", () => {
+  /** What the browser says of `el`'s focus. WebKit says "not visible" of a radio the arrow keys moved to. */
+  function browserCallsVisible(el: HTMLElement, visible: boolean) {
+    const real = Element.prototype.matches;
+    vi.spyOn(el, "matches").mockImplementation((sel: string) => (sel === ":focus-visible" ? visible : real.call(el, sel)));
+  }
+  const release = (k: string) => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keyup", { key: k, bubbles: true }));
+
+  it("asks for the ring on a radio the browser moved to without calling it visible, and keeps focus there", () => {
+    const asked = browserTakesFocusVisible();
+    key("ArrowDown");
+    $("#r").focus();
+    browserCallsVisible($("#r"), false);
+    asked.length = 0;
+    release("ArrowDown");
+    expect(asked).toEqual([true]);
+    expect(document.activeElement).toBe($("#r"));
+    expect(flagged()).toBe(false);
+  });
+
+  it("leaves focus alone after a press, on another key, on another control and where the ring is there", () => {
+    const asked = browserTakesFocusVisible();
+    const quiet = (what: string, sel: string, visible: boolean, before: () => void, released = "ArrowDown") => {
+      $(sel).blur();
+      before();
+      $(sel).focus();
+      browserCallsVisible($(sel), visible);
+      asked.length = 0;
+      release(released);
+      expect(asked, what).toEqual([]);
+      vi.mocked($(sel).matches).mockRestore();
+    };
+    quiet("after a press", "#r", false, () => press($("#r")));
+    quiet("on Tab", "#r", false, () => key("Tab"), "Tab");
+    quiet("on a button", "#b", false, () => key("ArrowDown"));
+    quiet("ring there already", "#r", true, () => key("ArrowDown"));
+  });
+});
+
 describe("focus that script puts back", () => {
   it("asks for a ring after a key and for none after a press", () => {
     const asked = browserTakesFocusVisible();
