@@ -128,6 +128,23 @@ describe("how long ago the reader left a place (#965)", () => {
     expect(listPlace("unread")).toBeNull();
   });
 
+  it("does not stamp a list left before a long absence when an article is opened over it from another screen", () => {
+    rememberListTop("all", "500");
+    showingPlaceList("all");
+    vi.setSystemTime(T + MINUTE);
+    showingPlaceList(null);
+    setVisibility("hidden");
+    vi.setSystemTime(T + 15 * MINUTE);
+    setVisibility("visible");
+    window.history.replaceState(null, "", "/i/1009");
+    showingPlaceList("all", "all");
+    vi.setSystemTime(T + 16 * MINUTE);
+    showingPlaceList(null);
+    vi.setSystemTime(T + 19 * MINUTE);
+    newPageLoad();
+    expect(listPlace("all")).toBeNull();
+  });
+
   describe("the list an article covers as the page loads", () => {
     const old = () => stored({ all: { id: "9", at: T - 2 * AWAY_MS, left: T - AWAY_MS } });
 
