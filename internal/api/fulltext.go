@@ -132,10 +132,14 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 		// per-host limit covers this fetch too. A joined run whose save was
 		// refused (the pool's guard: full text turned off, URL changed) or cut off
 		// by shutdown is not usable here, so this request runs its own once.
+		budget := s.opt.ExtractBudget
+		if budget <= 0 {
+			budget = extractBudget
+		}
 		var out ftrun.Outcome
 		var err error
 		for range 2 {
-			out, err = s.runner.Run(ctx, ftrun.Request{Item: it, Now: s.now().Unix(), Timeout: extractBudget})
+			out, err = s.runner.Run(ctx, ftrun.Request{Item: it, Now: s.now().Unix(), Timeout: budget})
 			if out.Joined && (errors.Is(err, ftrun.ErrAborted) || (err == nil && !out.Written)) {
 				continue
 			}
@@ -146,6 +150,14 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 				return // the caller went away while waiting on a shared run
 			}
 			s.serverError(w, "fulltext save", err)
+			return
+		}
+		if out.Save.Error != "" && !out.Written && !chose {
+			// Nothing was stored (the site's slots stayed busy for the whole wait), so the article is as it was:
+			// answered as an error to retry, so the reader is told rather than shown no change. A request that
+			// stored a choice keeps its 200, which carries what the choice now shows.
+			w.Header().Set("Retry-After", "5")
+			writeErrorMsg(w, http.StatusServiceUnavailable, "busy", out.Save.Error)
 			return
 		}
 		if out.Save.Error == "" {
