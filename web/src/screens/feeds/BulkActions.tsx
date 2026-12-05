@@ -361,7 +361,8 @@ export function DeleteDialog({
     <Modal
       open
       onOpenChange={(o) => !o && !busy && onClose()}
-      title={`Delete ${count} ${copy.feeds}?`}
+      // One feed is named, as in the feed editor; several are counted.
+      title={`Delete ${count === 1 ? feedName(feeds[0]!) : `${count} ${copy.feeds}`}?`}
       description={copy.consequence}
       footer={
         <>

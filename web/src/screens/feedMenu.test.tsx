@@ -135,7 +135,7 @@ describe("the feed menu on the Feeds screen", () => {
     const user = userEvent.setup();
     await user.click(await menuButton("Bravo"));
     await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete Bravo?" });
     expect(within(dialog).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Bravo");
     expect(sent(http, "/api/feeds/delete")).toHaveLength(0);
     await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
@@ -323,7 +323,7 @@ describe("the feed menu on the Feeds screen", () => {
     const user = userEvent.setup();
     await user.click(within(favorites).getByRole("button", { name: "More actions for Bravo" }));
     await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete Bravo?" });
     await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
     await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["4"], delete_starred: false }]));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Feed actions" })));
@@ -394,7 +394,7 @@ describe("the feed menu on a feed's own list", () => {
     const http = go("/l/all?feed=1");
     const user = await openActions();
     await user.click(screen.getByRole("menuitem", { name: "Delete feed" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete Alpha?" });
     expect(within(dialog).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Alpha");
     await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
     await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["1"], delete_starred: false }]));

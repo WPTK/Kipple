@@ -1177,8 +1177,8 @@ describe("Feed health", () => {
     await user.click(await screen.findByRole("button", { name: "Keep both" }));
     await waitFor(() => expect(kept).toBe(1));
     await user.click(screen.getByRole("button", { name: "Delete this feed" }));
-    const dlg = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
-    expect(within(dlg).getByText(/Moved Site/)).toBeInTheDocument();
+    const dlg = await screen.findByRole("dialog", { name: "Delete Moved Site?" });
+    expect(within(dlg).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Moved Site");
   });
 
   it("Keep both on a card whose redirect is no longer pending says so and refreshes the list", async () => {
@@ -1207,7 +1207,7 @@ describe("Feed health", () => {
     await user.click(await screen.findByRole("button", { name: "Delete this feed" }));
     // The toast is announced as well as shown, so the text can be on the page more than once.
     expect((await screen.findAllByText("Your feeds are still loading. Try again in a moment.")).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("dialog", { name: "Delete 1 feed?" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /^Delete / })).toBeNull();
   });
 
   it("names a fetch's outcome in words", async () => {
@@ -1330,7 +1330,7 @@ describe("Feed health", () => {
     await user.type(screen.getByRole("searchbox", { name: "Search feeds" }), "zed");
     expect(screen.getByText("1 selected")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete" }));
-    const dlg = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dlg = await screen.findByRole("dialog", { name: "Delete Zed Blog?" });
     await user.click(within(dlg).getByRole("button", { name: "Delete feed" }));
     await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/feeds/delete")).toBe(true));
     expect(calls.filter((c) => c.url.pathname === "/api/feeds/delete").map((c) => JSON.parse(String(c.init?.body)).ids)).toEqual([["1"]]);
@@ -1350,7 +1350,7 @@ describe("Feed health", () => {
     await user.type(screen.getByRole("searchbox", { name: "Search feeds" }), "zed");
     await user.click(screen.getByRole("checkbox", { name: "Select Zed Blog" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
-    const dlg = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dlg = await screen.findByRole("dialog", { name: "Delete Zed Blog?" });
     await user.click(within(dlg).getByRole("button", { name: "Delete feed" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // Same as Turn on/off: Select mode is over, so no selection bar is left for the toast to cover.
