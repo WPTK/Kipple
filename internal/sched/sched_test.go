@@ -485,8 +485,8 @@ func TestManualRunAttachesToInFlightFetches(t *testing.T) {
 	require.Equal(t, fmt.Sprint(info.RunID), r.events("run.done")[0]["run_id"])
 }
 
-// A scheduled fetch a manual refresh joins must not report "scheduled" in its fetch.done: the client's pill and
-// screen-reader announcement key off the trigger, and "scheduled" means silently skip both, which is wrong for
+// A scheduled fetch a manual refresh joins must not report "scheduled" in its fetch.done: the client's
+// announcement keys off the trigger, and "scheduled" means stay silent, which is wrong for
 // new items a person explicitly asked to see (issue found in code review of #56).
 func TestManualJoinReportsManualTrigger(t *testing.T) {
 	t.Parallel()
