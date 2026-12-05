@@ -30,7 +30,7 @@ export function emptyCopy(scope: Scope, pendingNew = 0, feed?: Feed, scopeFeeds?
   if (failure) return { title: failure.title, body: failure.body, health: true };
   if (scope.view === "unread") {
     return pendingNew > 0
-      ? { title: "All caught up", body: `${pendingNew} new article${pendingNew === 1 ? "" : "s"} arrived. Load ${pendingNew === 1 ? "it" : "them"} above to continue reading.` }
+      ? { title: "All caught up", body: `${pendingNew} new article${pendingNew === 1 ? "" : "s"} arrived. Tap the title to load ${pendingNew === 1 ? "it" : "them"}.` }
       : { title: "All caught up", body: "No unread articles.", next: "all" };
   }
   const from = scope.feed ? "this feed" : scope.folder ? "the feeds in this folder" : "your feeds";

@@ -3,13 +3,34 @@
 // page load shows. Searches are not kept. The place is the article at the top of the list, not a pixel offset: after
 // a reload the rows are measured again and new articles may have arrived above it, so only the article itself still
 // points at the right spot. An article that has since left the list (read in Unread, trimmed) means the list starts
-// at the top, and the place is forgotten.
+// at the top, and the place is forgotten. So does a place the reader left AWAY_MS or more before the page loaded
+// (#965). The page stamps the place of the list on screen when it is hidden or left; a browser that throws a hidden
+// tab away has hidden it first.
+
+import { AWAY_MS } from "./away";
 
 export const LIST_PLACE_KEY = "kipple.listPlace.v1";
 /** Lists remembered: the most recently scrolled ones. */
 export const LIST_PLACE_CAP = 30;
 
-type Places = Record<string, { id: string; at: number }>;
+/** `at`: when the article became the top one. `left`: when the page was last hidden or left with this list on it. */
+type Places = Record<string, { id: string; at: number; left?: number }>;
+
+/** When this page loaded: how long ago the reader left is judged from here, not from when a list is first shown. */
+let loadedAt = Date.now();
+/** The list on screen, or the one an article covers on a phone; null for one with no place (a search). */
+let showing: string | null = null;
+
+/** Tests: a new page load. */
+export function newPageLoad(): void {
+  loadedAt = Date.now();
+  showing = null;
+}
+
+/** Say whose place is stamped when the reader leaves the page. */
+export function showingPlaceList(key: string | null): void {
+  showing = key;
+}
 
 function read(): Places {
   try {
@@ -28,10 +49,27 @@ function write(p: Places): void {
   }
 }
 
-/** The article at the top of list `key` when it was last scrolled, if any. */
+function stampLeft(): void {
+  if (showing === null) return;
+  const p = read();
+  const place = p[showing];
+  if (!place) return;
+  place.left = Date.now();
+  write(p);
+}
+
+// Registered as this module loads, ahead of any list's own listener: a list that saves a last position as the page is
+// hidden writes it after this, with that moment as its `at`.
+window.addEventListener("pagehide", stampLeft);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") stampLeft();
+});
+
+/** The article at the top of list `key` when the reader left it, if that was less than AWAY_MS before this page loaded. */
 export function listPlace(key: string): string | null {
   const p = read()[key];
-  return p && typeof p.id === "string" ? p.id : null;
+  if (!p || typeof p.id !== "string") return null;
+  return loadedAt - (p.left ?? p.at) < AWAY_MS ? p.id : null;
 }
 
 /** Record the article at the top of list `key`; null when the list is at its top (nothing to come back to). */

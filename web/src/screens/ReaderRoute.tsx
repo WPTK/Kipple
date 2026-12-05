@@ -106,6 +106,11 @@ export function scopeUnread(scope: Scope, boot: Bootstrap | undefined): number |
 /** Why Mark all as read is off in a list with nothing unread. */
 const NOTHING_UNREAD = "Nothing unread here";
 
+/** What describes the list title's button: how many articles wait above the reader, and where a press goes. */
+const ARRIVALS_ID = "list-arrivals";
+const TOP_HINT_ID = "list-top-hint";
+const TOP_HINT = "Go to the newest articles";
+
 function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: ListControls; beside?: boolean }) {
   const { title, above } = useScopeTitle(scope);
   const refresh = useRefreshAll();
@@ -212,8 +217,8 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   return (
     // A wide screen has the sidebar on its left (which takes the left inset) and the main area on the right (which takes the
     // right one), so this header pads by 1rem there. With a notch on both sides it would otherwise take the inset a second time.
-    // A tap on the header outside its controls goes back to the newest stories, as the status bar does in a native app.
-    // A pointer shortcut only, like the status bar: the header itself is not a control.
+    // The title is the way back to the newest stories (its button fills the title's share of the row), and a tap on the
+    // header's gaps does the same, as the status bar does in a native app.
     <header
       className={cn("pt-safe relative shrink-0 border-b border-line bg-bg", wide ? "px-4" : "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]", compact ? "pb-1" : "pb-2")}
       onClick={(e) => {
@@ -235,6 +240,8 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
           label={above ? `${above}${PATH_SEP}${title}` : undefined}
           className={compact ? "pt-1" : undefined}
           tight={asSelect}
+          press={{ onPress: () => controls?.toTop(), describedBy: `${ARRIVALS_ID} ${TOP_HINT_ID}`, tip: TOP_HINT }}
+          status={{ id: ARRIVALS_ID, text: controls?.arrivals ?? "", short: compact }}
           middle={
             compact ? (
               <>
@@ -322,6 +329,9 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
             </DropdownMenu.Portal>
           </DropdownMenu.Root>}
         </TitleRow>
+        <span id={TOP_HINT_ID} className="sr-only">
+          {TOP_HINT}
+        </span>
         {compact ? null : (
           <div className="mt-1 flex max-w-[25rem] items-center gap-1">
             {pills}

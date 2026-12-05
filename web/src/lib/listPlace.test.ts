@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LIST_PLACE_CAP, LIST_PLACE_KEY, listPlace, rememberListTop } from "./listPlace";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AWAY_MS } from "./away";
+import { LIST_PLACE_CAP, LIST_PLACE_KEY, listPlace, newPageLoad, rememberListTop, showingPlaceList } from "./listPlace";
 
 describe("list place on the device (#481)", () => {
   beforeEach(() => localStorage.clear());
@@ -15,10 +16,11 @@ describe("list place on the device (#481)", () => {
   });
 
   it("keeps only the most recently scrolled lists", () => {
+    const base = Date.now() - 1000;
     vi.useFakeTimers();
     try {
       for (let i = 0; i <= LIST_PLACE_CAP; i++) {
-        vi.setSystemTime(1_000_000 + i);
+        vi.setSystemTime(base + i);
         rememberListTop(`list${i}`, String(i));
       }
     } finally {
@@ -33,6 +35,80 @@ describe("list place on the device (#481)", () => {
     localStorage.setItem(LIST_PLACE_KEY, "not json");
     expect(listPlace("unread")).toBeNull();
     localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: 5 } }));
+    expect(listPlace("unread")).toBeNull();
+  });
+});
+
+describe("how long ago the reader left a place (#965)", () => {
+  const T = new Date(2026, 9, 15, 12, 0, 0).getTime();
+  const MINUTE = 60_000;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers({ toFake: ["Date"], now: T });
+    newPageLoad();
+  });
+  afterEach(() => {
+    showingPlaceList(null);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    vi.useRealTimers();
+  });
+
+  const stored = (places: Record<string, { id: string; at: number; left?: number }>) => localStorage.setItem(LIST_PLACE_KEY, JSON.stringify(places));
+  const setVisibility = (state: "visible" | "hidden") => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+
+  it("ignores a place left 5 minutes ago or more, and restores a newer one", () => {
+    expect(AWAY_MS).toBe(5 * MINUTE);
+    stored({
+      unread: { id: "7", at: T - AWAY_MS, left: T - AWAY_MS },
+      all: { id: "9", at: T - AWAY_MS + 1000, left: T - AWAY_MS + 1000 },
+    });
+    expect(listPlace("unread")).toBeNull();
+    expect(listPlace("all")).toBe("9");
+  });
+
+  it("counts from when the reader left, not from the last scroll", () => {
+    stored({ unread: { id: "7", at: T - 60 * MINUTE, left: T - MINUTE } });
+    expect(listPlace("unread")).toBe("7");
+  });
+
+  it("judges a place with no leaving time by its last scroll", () => {
+    stored({ unread: { id: "7", at: T - AWAY_MS }, all: { id: "9", at: T - MINUTE } });
+    expect(listPlace("unread")).toBeNull();
+    expect(listPlace("all")).toBe("9");
+  });
+
+  it("judges the age as of the page load: time spent in this page before the list is shown is not time away", () => {
+    stored({ unread: { id: "7", at: T - MINUTE, left: T - MINUTE } });
+    vi.setSystemTime(T + 60 * MINUTE);
+    expect(listPlace("unread")).toBe("7");
+  });
+
+  it.each([
+    ["the page being hidden", () => setVisibility("hidden")],
+    ["the page being left", () => void window.dispatchEvent(new Event("pagehide"))],
+  ])("stamps the place of the list on screen on %s, and no other list's", (_, leave) => {
+    rememberListTop("unread", "7");
+    rememberListTop("all", "8");
+    showingPlaceList("unread");
+    vi.setSystemTime(T + 60 * MINUTE);
+    leave();
+    newPageLoad();
+    expect(listPlace("unread")).toBe("7");
+    expect(listPlace("all")).toBeNull();
+  });
+
+  it("stamps nothing when the page is shown again, or while a search is on screen", () => {
+    rememberListTop("unread", "7");
+    showingPlaceList("unread");
+    vi.setSystemTime(T + 60 * MINUTE);
+    setVisibility("visible");
+    showingPlaceList(null);
+    window.dispatchEvent(new Event("pagehide"));
+    newPageLoad();
     expect(listPlace("unread")).toBeNull();
   });
 });

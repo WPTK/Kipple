@@ -1,0 +1,356 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ApiError, failed } from "@/api/client";
+import { arrivalsAmong, idAfter, liveStore, noteArrivals, takesArrivals } from "@/api/events";
+import { keys } from "@/api/queries";
+import { PAGE_SIZE } from "@/api/queryKeys";
+import type { Card, Scope } from "@/api/types";
+import { AWAY_MS } from "@/lib/away";
+import { offlineStore } from "@/lib/offlineState";
+import { useStore, useStoreSelector } from "@/lib/store";
+import { undoStore } from "@/lib/undo";
+import { useLatestRef } from "@/lib/useLatestRef";
+import { announce, toast } from "@/shell/toasts";
+import type { ListSource, ListStart } from "./listSource";
+
+// What happens when articles arrive for the open list (#966), and the one way its start is read again (#965). A reader
+// at the top with nothing in hand gets them at once. One who is anywhere else is not moved: the title bar says how many
+// sort above where they are, and a tap on it loads them. A list is never replaced under a reader who moved it.
+
+/** How long after articles arrive the list looks at them (feeds finish one after another). */
+export const LOOK_DELAY_MS = 300;
+/** The list looks by itself at most this often, however many feeds finish. A tap does not wait for it. */
+export const LOOK_GAP_MS = 3000;
+/** How long after a scroll, a lifted finger or a change of focus the list asks again whether the reader is idle. */
+const SETTLE_MS = 150;
+/** A read of the list's start that takes longer has failed: a tap must come to an answer. */
+const LOAD_DEADLINE_MS = 20_000;
+/** Reads of one load while more articles keep arriving under it. */
+const LOAD_TRIES = 3;
+/** The most articles one request returns (docs/design.md 7.1): as far down as a look can see. */
+const LOOK_MAX = 100;
+
+/** The pending counts and ids a read of the list covers. */
+export interface Taken {
+  counts: Record<string, number>;
+  ids: Record<string, string[]>;
+}
+
+export interface ArrivalsList {
+  /** The list's `scopeKey`. */
+  key: string;
+  scope: Scope;
+  src: ListSource;
+  scroller: RefObject<HTMLElement | null>;
+  loadedIds: ReadonlySet<string>;
+  /** Articles waiting for this list (`pendingFor`). */
+  pending: number;
+  /** Fetches that brought articles to the feeds this list covers: a higher number is a reason to look. */
+  arrived: number;
+  /** No row is shown. */
+  empty: boolean;
+  /** An article is open beside the list. */
+  open: boolean;
+  /** Changes when something that held the list may have let go (the selection, rows on their way out). */
+  hold: string;
+  /** The reader is at the top with nothing in hand. */
+  idle: () => boolean;
+  atTop: () => boolean;
+  /** Where the reader is: an arrival must sort above this article to be counted. Undefined in an empty list. */
+  readerCard: () => Card | undefined;
+  /** The rows are about to give way to a new start of the list: forget what belonged to the old ones. */
+  startFresh: () => void;
+  scrollToStart: (smooth: boolean) => void;
+  /** A new start of the list is in: what it covered is no longer waiting. `held`: the Digest's sections. */
+  covered: (taken: Taken, held: ListSource["digest"]) => void;
+}
+
+export interface Arrivals {
+  /** What the title bar says: "12 new", "50+ new", "Loading…" or nothing. */
+  status: string;
+  /** A tap on the title bar: to the newest article, loading what arrived. */
+  toTop: () => void;
+  /** An empty list that was told of arrivals reads itself again. Resolves whether it did. */
+  fill: () => Promise<boolean>;
+}
+
+/** Why the list's start is read: only to see what arrived, or to replace the list with it. */
+type Why = "look" | "tap" | "away" | "empty";
+interface Run {
+  why: Why;
+  /** Say "List updated" if the list is replaced (after a refresh the reader asked for). */
+  say: boolean;
+  /** The reader's inputs on the list when it was asked to move: any later one is theirs, and wins. */
+  inputs: number;
+  done: Promise<boolean>;
+}
+interface Found {
+  /** Articles that arrived and are not in the list, from the last read that did not replace it. */
+  cards: Card[];
+  /** The last article of that read, when the server had more. */
+  end?: Card;
+}
+const NOTHING: Found = { cards: [] };
+
+/** Whether `a` comes before `b` in a list, newest first. */
+const sortsAbove = (a: Card, b: Card | undefined): boolean => !b || a.sort_at > b.sort_at || (a.sort_at === b.sort_at && idAfter(a.id, b.id));
+
+const online = (): boolean => navigator.onLine !== false && !offlineStore.get().sessionExpired;
+
+export function useNewArrivals(list: ArrivalsList): Arrivals {
+  const qc = useQueryClient();
+  const ref = useLatestRef(list);
+  const refreshes = useStoreSelector(liveStore, (s) => s.refreshes);
+  const [status, setStatus] = useState("");
+  /** Counts the runs that ended with arrivals their last read had not seen: each asks for another look. */
+  const [overtaken, setOvertaken] = useState(0);
+  const found = useRef<Found>(NOTHING);
+  /** What the last read saw: a list that opens with articles already waiting has seen none of them. */
+  const seen = useRef({ arrived: list.pending > 0 ? -1 : list.arrived, refreshes });
+  const running = useRef<Run | null>(null);
+  const inputs = useRef(0);
+  const down = useRef(false);
+  const alive = useRef(true);
+  const lastRead = useRef(-Infinity);
+  const timers = useRef<{ look?: ReturnType<typeof setTimeout>; settle?: ReturnType<typeof setTimeout> }>({});
+
+  /** At the top, nothing in hand, and no finger down or Undo on offer for a row the new list would not have. */
+  const settled = useCallback(() => !down.current && !undoStore.get().toast && ref.current.idle(), [ref]);
+
+  const recount = useCallback(() => {
+    const l = ref.current;
+    let text = "";
+    if (running.current?.why === "tap") text = "Loading…";
+    else if (l.pending > 0 && takesArrivals(l.scope)) {
+      if (l.src.digest) {
+        // shortcut: a Digest counts everything waiting (its sections are lists of their own, with no one place to compare with), count per section if that reads wrong.
+        if (!settled()) text = `${l.pending} new`;
+      } else if (found.current.cards.length > 0) {
+        const at = l.readerCard();
+        const above = found.current.cards.filter((c) => !l.loadedIds.has(c.id) && sortsAbove(c, at)).length;
+        const end = found.current.end;
+        if (above > 0) text = `${above}${end && sortsAbove(end, at) ? "+" : ""} new`;
+      }
+    }
+    setStatus(text);
+  }, [ref, settled]);
+
+  /** Whether the list may be replaced by the start just read, in which `news` had arrived. */
+  const mayReplace = useCallback(
+    (run: Run, news: Card[]): boolean => {
+      if (run.why === "empty") return true;
+      // A tap, or a return after a long absence: unless the reader has moved the list since.
+      if (run.why !== "look") return inputs.current === run.inputs || ref.current.atTop();
+      return (news.length > 0 || !!ref.current.src.digest) && settled();
+    },
+    [ref, settled],
+  );
+
+  const read = useCallback(
+    async (run: Run): Promise<boolean> => {
+      let start: ListStart;
+      let taken: Taken;
+      let arrived: number;
+      for (let attempt = 1; ; attempt++) {
+        const l = ref.current;
+        const live = liveStore.get();
+        arrived = l.arrived;
+        taken = { counts: live.pendingByFeed, ids: live.pendingIds };
+        seen.current = { arrived, refreshes: live.refreshes };
+        lastRead.current = performance.now();
+        let limit = PAGE_SIZE;
+        if (run.why === "look" && !settled()) {
+          // Far enough past the reader to see what sorts above them.
+          const at = l.readerCard();
+          const index = at ? l.src.cards.findIndex((c) => c.id === at.id) : 0;
+          limit = Math.min(LOOK_MAX, Math.max(PAGE_SIZE, index + PAGE_SIZE));
+        }
+        start = await l.src.readStart(limit, AbortSignal.timeout(LOAD_DEADLINE_MS));
+        // The worker's stored copy is old by design.
+        if (start.cached) throw new ApiError(0, "stored_copy");
+        // What arrived while this was on its way belongs in this result, not in a count raised right after it.
+        if (ref.current.arrived === arrived || attempt >= LOAD_TRIES) break;
+      }
+      if (!alive.current) return false;
+      const l = ref.current;
+      const news = takesArrivals(l.scope) ? arrivalsAmong(start.cards, l.loadedIds, l.src.asOf) : [];
+      if (!mayReplace(run, news)) {
+        noteArrivals(news);
+        found.current = { cards: news, end: start.more ? start.cards[start.cards.length - 1] : undefined };
+        // A Digest that stayed as it was is still due: it is brought up to date whole, once the reader is idle.
+        if (l.src.digest) seen.current = { ...seen.current, arrived: -1 };
+        return false;
+      }
+      const held = l.src.digest;
+      // Other cached lists of what arrived are stale now too; they ask again when next opened.
+      void qc.invalidateQueries({ queryKey: keys.itemsAll, refetchType: "none" });
+      l.startFresh();
+      await start.apply();
+      found.current = NOTHING;
+      ref.current.covered(taken, held);
+      liveStore.set((s) => ({ ...s, arrivalsHandled: { ...s.arrivalsHandled, [l.key]: Math.max(s.arrivalsHandled[l.key] ?? 0, arrived) } }));
+      ref.current.scrollToStart(false);
+      if (run.why === "tap" || run.say) announce("List updated");
+      return true;
+    },
+    [qc, ref, settled, mayReplace],
+  );
+
+  const bring = useCallback(
+    (why: Why, say = false): Promise<boolean> => {
+      const going = running.current;
+      if (going) {
+        // A tap (or a return, or an empty list) joins the read already on its way: the list moves to what it brings.
+        if (why === "tap" || (why !== "look" && going.why === "look")) {
+          going.why = why;
+          going.inputs = inputs.current;
+          recount();
+        }
+        return going.done;
+      }
+      const run: Run = { why, say, inputs: inputs.current, done: Promise.resolve(false) };
+      running.current = run;
+      run.done = read(run)
+        .catch((e: unknown) => {
+          // Only a tap is owed an answer: a read the reader did not ask for fails without a word, and what was counted stays.
+          if (run.why === "tap") toast(failed("load new articles", e), "error", undefined, "arrivals");
+          return false;
+        })
+        .finally(() => {
+          running.current = null;
+          if (!alive.current) return;
+          recount();
+          if (ref.current.arrived !== seen.current.arrived) setOvertaken((n) => n + 1);
+        });
+      recount();
+      return run.done;
+    },
+    [ref, read, recount],
+  );
+
+  /** Look at what arrived, or load what an earlier look found now that the reader is idle. */
+  const consider = useCallback(() => {
+    const l = ref.current;
+    if (!alive.current || running.current || l.src.pending || document.visibilityState === "hidden" || !online() || !takesArrivals(l.scope)) return;
+    // An empty list fills itself (`fill`).
+    if (l.empty) return;
+    const live = liveStore.get();
+    const due = l.arrived !== seen.current.arrived || live.refreshes !== seen.current.refreshes;
+    if (!due) {
+      // Nothing new to look at: only load what an earlier look found, now that the reader is idle.
+      if (!found.current.cards.some((c) => !l.loadedIds.has(c.id)) || !settled()) return;
+    } else if (l.src.digest) {
+      // A Digest has no one place to count from: it is read only when it may be replaced, and only for what is waiting.
+      if (l.pending === 0) seen.current = { arrived: l.arrived, refreshes: live.refreshes };
+      if (l.pending === 0 || !settled()) return void recount();
+    }
+    if (due) {
+      const wait = lastRead.current + LOOK_GAP_MS - performance.now();
+      if (wait > 0) {
+        timers.current.look ??= setTimeout(() => {
+          timers.current.look = undefined;
+          consider();
+        }, wait);
+        return;
+      }
+    }
+    void bring("look", live.refreshes !== seen.current.refreshes);
+  }, [ref, settled, recount, bring]);
+
+  const lookSoon = useCallback(() => {
+    timers.current.look ??= setTimeout(() => {
+      timers.current.look = undefined;
+      consider();
+    }, LOOK_DELAY_MS);
+  }, [consider]);
+  const settleSoon = useCallback(() => {
+    clearTimeout(timers.current.settle);
+    timers.current.settle = setTimeout(consider, SETTLE_MS);
+  }, [consider]);
+
+  useEffect(() => {
+    alive.current = true;
+    const t = timers.current;
+    return () => {
+      alive.current = false;
+      clearTimeout(t.look);
+      clearTimeout(t.settle);
+      t.look = t.settle = undefined;
+    };
+  }, []);
+  useEffect(lookSoon, [list.arrived, refreshes, list.src.pending, overtaken, lookSoon]);
+  const undo = useStore(undoStore).toast?.id;
+  useEffect(settleSoon, [list.open, list.hold, undo, settleSoon]);
+  // The count follows the list: what is waiting, what it holds, where the reader is.
+  useEffect(() => recount());
+
+  useEffect(() => {
+    const el = ref.current.scroller.current;
+    if (!el) return;
+    let frame = 0;
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        recount();
+      });
+      settleSoon();
+    };
+    const input = () => void inputs.current++;
+    const press = () => {
+      down.current = true;
+      input();
+    };
+    const release = () => {
+      down.current = false;
+      settleSoon();
+    };
+    const RELEASES = ["pointerup", "pointercancel", "touchend", "touchcancel", "contextmenu"] as const;
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("wheel", input, { passive: true });
+    el.addEventListener("touchstart", press, { passive: true });
+    el.addEventListener("pointerdown", press, { passive: true });
+    for (const type of RELEASES) window.addEventListener(type, release, { passive: true });
+    document.addEventListener("keydown", input, { passive: true });
+    // A row left, a menu or dialog closed: focus moves.
+    document.addEventListener("focusin", settleSoon);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("wheel", input);
+      el.removeEventListener("touchstart", press);
+      el.removeEventListener("pointerdown", press);
+      for (const type of RELEASES) window.removeEventListener(type, release);
+      document.removeEventListener("keydown", input);
+      document.removeEventListener("focusin", settleSoon);
+    };
+  }, [ref, recount, settleSoon]);
+
+  // Hidden for AWAY_MS or more, the tab comes back at the newest articles. An article open stays open, and the list
+  // beside it as it was. A shorter absence changes nothing but what arrived meanwhile.
+  useEffect(() => {
+    let hiddenAt: number | null = null;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      const away = hiddenAt !== null && Date.now() - hiddenAt >= AWAY_MS;
+      hiddenAt = null;
+      down.current = false;
+      if (!away || ref.current.open) return settleSoon();
+      ref.current.scrollToStart(false);
+      if (online()) void bring("away");
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [ref, bring, settleSoon]);
+
+  const toTop = useCallback(() => {
+    const l = ref.current;
+    l.scrollToStart(true);
+    if (running.current || l.pending > 0) void bring("tap");
+  }, [ref, bring]);
+  const fill = useCallback(() => bring("empty"), [bring]);
+
+  return { status, toTop, fill };
+}

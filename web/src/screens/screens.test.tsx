@@ -157,9 +157,9 @@ describe("Unread list (Magazine)", () => {
     expect(emptyCopy({ view: "all", folder: "9" }, 0, undefined, 2).title).toBe("No articles yet");
   });
 
-  it("unread empty copy reflects new articles already waiting, instead of contradicting the pill", () => {
-    expect(emptyCopy({ view: "unread" }, 1).body).toBe("1 new article arrived. Load it above to continue reading.");
-    expect(emptyCopy({ view: "unread" }, 3).body).toBe("3 new articles arrived. Load them above to continue reading.");
+  it("unread empty copy reflects new articles already waiting, instead of contradicting the title bar", () => {
+    expect(emptyCopy({ view: "unread" }, 1).body).toBe("1 new article arrived. Tap the title to load it.");
+    expect(emptyCopy({ view: "unread" }, 3).body).toBe("3 new articles arrived. Tap the title to load them.");
   });
 
   it("shows a retryable error when the list fails", async () => {

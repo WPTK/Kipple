@@ -1,12 +1,25 @@
 import { useCallback, useMemo } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { keys, useItems } from "@/api/queries";
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { keys, readItems, useItems } from "@/api/queries";
+import { PAGE_SIZE } from "@/api/queryKeys";
 import { listCards } from "@/lib/listSnapshot";
-import type { Card, Scope } from "@/api/types";
+import type { Card, ItemsPage, Scope } from "@/api/types";
 import type { DigestView } from "@/layouts/types";
 
 /** Why mark above and below do nothing in a page layout (the Gazette). */
 export const NO_RANGE_IN_PAGES = "Mark above and below are off in the Gazette: its pages are not in date order";
+
+/** A list's start as the server has it now, read beside what is loaded: nothing changes until `apply`. */
+export interface ListStart {
+  /** Its articles, in the server's order (the Digest: those of every section read). */
+  cards: Card[];
+  /** The server has more than was read. */
+  more: boolean;
+  /** The service worker answered with its stored copy: old by design, so not what is there now. */
+  cached: boolean;
+  /** Make it the list. Later pages are dropped, and asked for again as the reader reaches them. */
+  apply: () => Promise<void>;
+}
 
 /**
  * Where a list's articles come from. The list screen drives everything it does with them (restoring the place,
@@ -41,8 +54,10 @@ export interface ListSource {
   fallback: boolean;
   /** Ask again for a list whose first load failed. */
   retry: () => void;
-  /** Drop what is loaded and load the list from its first page. */
+  /** Drop what is loaded and load the list from its first page (a list whose pages can no longer be asked for). */
   startOver: () => Promise<boolean>;
+  /** Read the list's start (`limit` articles of it where it is one list), leaving what is loaded on screen. */
+  readStart: (limit?: number, signal?: AbortSignal) => Promise<ListStart>;
   /**
    * The articles mark above and below may reach from `item`, in the date order the server marks a side by; or, where
    * the list's reading order is not date order, why they reach nothing (what the list announces instead). A list made of
@@ -75,6 +90,23 @@ export function useItemsSource(scope: Scope, paged: boolean, enabled = true): Li
     await qc.resetQueries({ queryKey: keys.items(scope) });
     return !qc.getQueryCache().findAll({ queryKey: keys.items(scope) }).some((x) => x.state.status === "error");
   }, [qc, scope]);
+  const readStart = useCallback(
+    async (limit = PAGE_SIZE, signal?: AbortSignal): Promise<ListStart> => {
+      const { page, cached } = await readItems(scope, "", limit, signal);
+      return {
+        cards: page.items,
+        more: !!page.next_cursor,
+        cached,
+        apply: async () => {
+          const queryKey = keys.items(scope);
+          // A request for the old rows still on its way (the next page) must not land on the new ones.
+          await qc.cancelQueries({ queryKey, exact: true });
+          qc.setQueryData<InfiniteData<ItemsPage, string>>(queryKey, { pages: [page], pageParams: [""] });
+        },
+      };
+    },
+    [qc, scope],
+  );
   const first = q.data?.pages[0];
   return {
     cards,
@@ -90,6 +122,7 @@ export function useItemsSource(scope: Scope, paged: boolean, enabled = true): Li
     fallback: first?.fallback === true,
     retry: () => void q.refetch(),
     startOver,
+    readStart,
     rangeOf: () => (paged ? { why: NO_RANGE_IN_PAGES } : { cards }),
   };
 }

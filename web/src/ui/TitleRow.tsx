@@ -23,6 +23,8 @@ export function TitleRow({
   leading,
   middle,
   tight,
+  press,
+  status,
 }: {
   title: string;
   as?: "h1" | "h2";
@@ -42,6 +44,17 @@ export function TitleRow({
   middle?: ReactNode;
   /** The title may shrink to 3rem (a short, narrow screen whose row also holds a select and the controls). */
   tight?: boolean;
+  /**
+   * The title is a button, and the whole of its share of the row, top to bottom, is its target. `describedBy`: ids of
+   * what says what it does. `tip`: its tooltip, unless the title is cut (then the tooltip is the whole title).
+   */
+  press?: { onPress: () => void; describedBy: string; tip: string };
+  /**
+   * A polite status, there from the start: only its text changes. It stands in the padding above the title, at the end of
+   * the title's share of the row, and takes no room, so a new text covers none of the title, never re-wraps it and moves
+   * nothing under the header. `short`: the row's padding is the short screen's (`pt-1`).
+   */
+  status?: { id: string; text: string; short?: boolean };
 }) {
   const row = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLSpanElement>(null);
@@ -79,20 +92,46 @@ export function TitleRow({
     // A box with no height has not been laid out: nothing to read.
     if (!dropped && el && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1) setMeasured(key);
   }, [dropped, key]);
+  const words = (
+    <>
+      {before}
+      <span ref={text} className="line-clamp-2">
+        {title}
+      </span>
+    </>
+  );
+  const share = (
+    <div className={cn("flex gap-1", press ? "w-full" : "flex-1", !press && (tight ? "min-w-[min(100%,3rem)]" : "min-w-[min(100%,6.5rem)]"), leading ? "items-center" : "items-baseline")}>
+      {leading}
+      <Heading id={id} className="min-w-0 text-xl font-bold [overflow-wrap:anywhere]" tabIndex={-1} data-route-heading title={dropped ? title : undefined} aria-label={label}>
+        {press ? (
+          // Its target is stretched over the title's whole share of the row (the box around this one) and the padding above.
+          <button type="button" className="block w-full cursor-pointer text-left after:absolute after:inset-x-0 after:-top-2 after:bottom-0 after:content-[''] active:opacity-60" aria-describedby={press.describedBy} title={dropped ? title : press.tip} onClick={press.onPress}>
+            {words}
+          </button>
+        ) : (
+          words
+        )}
+        {/* The title on one line, unseen: its width is the title's own size, whatever room the row gives it. */}
+        <span ref={natural} data-t={title} aria-hidden="true" className="pointer-events-none invisible absolute h-0 overflow-hidden whitespace-nowrap before:content-[attr(data-t)]" />
+      </Heading>
+      {after}
+    </div>
+  );
   return (
     <div ref={row} data-title-row className={cn("flex w-full max-w-full flex-wrap items-center gap-x-0.5 pt-2", className)}>
-      <div className={cn("flex flex-1 gap-1", tight ? "min-w-[min(100%,3rem)]" : "min-w-[min(100%,6.5rem)]", leading ? "items-center" : "items-baseline")}>
-        {leading}
-        <Heading id={id} className="min-w-0 text-xl font-bold [overflow-wrap:anywhere]" tabIndex={-1} data-route-heading title={dropped ? title : undefined} aria-label={label}>
-          {before}
-          <span ref={text} className="line-clamp-2">
-            {title}
-          </span>
-          {/* The title on one line, unseen: its width is the title's own size, whatever room the row gives it. */}
-          <span ref={natural} data-t={title} aria-hidden="true" className="pointer-events-none invisible absolute h-0 overflow-hidden whitespace-nowrap before:content-[attr(data-t)]" />
-        </Heading>
-        {after}
-      </div>
+      {press ? (
+        <div data-title-target className={cn("relative flex min-h-11 flex-1 items-center self-stretch", tight ? "min-w-[min(100%,3rem)]" : "min-w-[min(100%,6.5rem)]")}>
+          {share}
+          {status ? (
+            <span id={status.id} role="status" className={cn("pointer-events-none absolute right-0 text-xs leading-4 font-semibold whitespace-nowrap text-accent tabular-nums", status.short ? "-top-1" : "-top-2", status.text && "bg-bg pl-1")}>
+              {status.text}
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        share
+      )}
       {middle}
       {children ? <div className={cn("ml-auto flex max-w-full flex-wrap items-center justify-end gap-0.5", dropped && "w-full")}>{children}</div> : null}
     </div>

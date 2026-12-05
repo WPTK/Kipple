@@ -2,6 +2,7 @@ import type { VirtualItem } from "@tanstack/react-virtual";
 import type { Scope } from "@/api/types";
 import { scopeKey } from "@/api/queries";
 import { onBecameUnread } from "@/lib/itemActions";
+import { newPageLoad } from "@/lib/listPlace";
 
 // Scroll and selection memory per list, so "back" lands where you were
 // (design 3.4: one restore path). Module scope: survives route changes.
@@ -82,8 +83,9 @@ export function rememberListPlace(scope: Scope, id: string): void {
   m.reveal = id;
 }
 
-/** Forget remembered scroll and selection (tests). */
+/** Forget remembered scroll and selection, as a new page load does (tests). */
 export function clearListMemory(): void {
   memory.clear();
   placeState.restored = false;
+  newPageLoad();
 }

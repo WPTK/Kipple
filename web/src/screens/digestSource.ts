@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { InfiniteQueryObserver, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import { itemsQuery, keys, LIST_KEEP_MS, scopeKey, SECTION_SUFFIX, useBootstrap } from "@/api/queries";
+import { itemsQuery, keys, LIST_KEEP_MS, readItems, scopeKey, SECTION_SUFFIX, useBootstrap } from "@/api/queries";
 import type { Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
 import { sectionsFor, useDevicePrefs, type DigestOrder, type DigestSections } from "@/lib/devicePrefs";
 import { chainOf, folderTree } from "@/lib/folderTree";
@@ -12,7 +12,7 @@ import { useLatestRef } from "@/lib/useLatestRef";
 import { NEW_ROWS, visitStore } from "@/lib/catchup";
 import { EXPAND_BATCH, fixedSections, groupFeeds, layoutDigest, orderSections, type LoadedSection } from "@/layouts/digestPlan";
 import type { DigestSectionView, DigestView } from "@/layouts/types";
-import type { ListSource } from "./listSource";
+import type { ListSource, ListStart } from "./listSource";
 
 /**
  * The Digest page's data: every folder (or feed) is a list of its own, asked for lazily. By reading time the sections
@@ -22,8 +22,8 @@ import type { ListSource } from "./listSource";
  *
  * The page is a snapshot, like every list: the sections it lists, and their order, are those of the moment it was
  * opened (or last started over), so a count that moves while the reader reads never adds, drops or moves a section
- * under them. A refresh that ends does not reload it either: its cards belong to its sections, so there is no one list
- * to compare with what arrived.
+ * under them. What arrives loads it anew only while the reader is at its top with nothing in hand, or on their tap of
+ * the title bar (useNewArrivals.ts).
  */
 
 /** Sections asked for when the page opens. */
@@ -405,14 +405,42 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
     return now;
   }, [qc, listKey, snapshot, latest]);
 
+  /** The section lists of this page's view (and of the New page when this is it), in the cache. */
+  const isSection = useCallback(
+    (q: { queryKey: readonly unknown[] }) => String(q.queryKey[1]).startsWith(`${view}|`) && String(q.queryKey[1]).endsWith(SECTION_SUFFIX) && String(q.queryKey[1]).includes("|after:") === !!after,
+    [view, after],
+  );
   const startOver = useCallback(async () => {
     setPlace(listKey, () => FRESH);
     opened.delete(listKey);
-    const sections = (q: { queryKey: readonly unknown[] }) => String(q.queryKey[1]).startsWith(`${view}|`) && String(q.queryKey[1]).endsWith(SECTION_SUFFIX) && String(q.queryKey[1]).includes("|after:") === !!after;
-    await qc.resetQueries({ queryKey: keys.itemsAll, predicate: sections });
+    await qc.resetQueries({ queryKey: keys.itemsAll, predicate: isSection });
     // Whether every section that was asked for came back.
-    return !qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: sections }).some((x) => x.state.status === "error");
-  }, [qc, listKey, view, after]);
+    return !qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: isSection }).some((x) => x.state.status === "error");
+  }, [qc, listKey, isSection]);
+
+  // The sections the page has asked for, each read again from its start. What the reader opened out stays opened out.
+  const readStart = useCallback(
+    async (_limit?: number, signal?: AbortSignal): Promise<ListStart> => {
+      const { input: inp, plan: p } = latest.current;
+      const scopes = inp && p ? p.defs.filter((d) => p.askedFor.has(d.key)).map((d) => sectionScope(inp.scope, d)) : [];
+      const reads = await Promise.all(scopes.map(async (sc) => ({ sc, ...(await readItems(sc, "", SECTION_PAGE, signal)) })));
+      return {
+        cards: reads.flatMap((r) => r.page.items),
+        more: reads.some((r) => !!r.page.next_cursor),
+        cached: reads.some((r) => r.cached),
+        apply: async () => {
+          const read = new Set(reads.map((r) => String(keys.section(r.sc)[1])));
+          await qc.cancelQueries({ queryKey: keys.itemsAll, predicate: isSection });
+          // A new page: which sections there are, their order, counts and bounds are today's. A section not read here
+          // is asked for again when the page gets to it.
+          opened.delete(listKey);
+          qc.removeQueries({ queryKey: keys.itemsAll, predicate: (q) => isSection(q) && !read.has(String(q.queryKey[1])) });
+          for (const r of reads) qc.setQueryData<InfiniteData<ItemsPage, string>>(keys.section(r.sc), { pages: [r.page], pageParams: [""] });
+        },
+      };
+    },
+    [qc, listKey, isSection, latest],
+  );
 
   const results = useMemo(() => (plan ? [...plan.results.values()] : []), [plan]);
   const hasData = results.some((r) => r.data);
@@ -448,6 +476,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
     fallback: false,
     retry: () => results.forEach((r) => (r.error != null && !r.data ? r.refetch?.() : undefined)),
     startOver,
+    readStart,
     rangeOf: (item) => {
       for (const d of plan?.defs ?? []) {
         const r = plan?.results.get(d.key)?.data;

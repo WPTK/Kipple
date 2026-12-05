@@ -88,18 +88,22 @@ describe("live state in the list", () => {
     expect(screen.queryByTestId("refresh-line")).toBeNull();
   });
 
-  it("the n new pill skips articles the list already has", async () => {
+  it("the title bar's count skips articles the list already has", async () => {
+    let items = [card(1), card(2)];
     mockFetch({
       "GET /api/bootstrap": () => json(bootstrap),
-      "GET /api/items": () => json(pageOf([card(1), card(2)])),
+      "GET /api/items": () => json(pageOf(items, null, "1005")),
     });
     go("/l/unread");
     await screen.findByText("Article number 1");
-    // Two arrivals, but one of them is already in the loaded list (id 1001).
+    // Scrolled down, so that nothing loads by itself.
+    const el = screen.getByTestId("list-scroll");
+    Object.defineProperty(el, "scrollTop", { configurable: true, writable: true, value: 900 });
+    // The fetch names two articles, but one of them is already in the loaded list (id 1001).
+    const at = Math.floor(Date.now() / 1000);
+    items = [card(9, { id: "9999", sort_at: at, published_at: at }), ...items];
     act(() => handleServerEvent(client, { type: "fetch.done", data: { feed_id: "1", outcome: "ok", new_items: 2, new_item_ids: ["1001", "9999"], trigger: "feed_manual" } }));
-    expect(await screen.findByRole("button", { name: "1 new article" })).toBeInTheDocument();
-    // Both already present: no pill.
-    act(() => liveStore.set((s) => ({ ...s, pendingByFeed: { "1": 2 }, pendingIds: { "1": ["1001", "1002"] } })));
-    await waitFor(() => expect(screen.queryByRole("button", { name: /new article/ })).toBeNull());
+    await waitFor(() => expect(document.getElementById("list-arrivals")!.textContent).toBe("1 new"));
+    expect(screen.queryByText("Article number 9")).toBeNull();
   });
 });

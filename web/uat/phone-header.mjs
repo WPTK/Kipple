@@ -13,7 +13,7 @@
 //       phone held upright whose height shrinks to 420 px (a keyboard) keeps that layout;
 //   L3  (Large targets on) at 812x375 and 568x320 the layout is the same row, with controls of 44 px;
 //   L4  (text size Largest) at 568x320 and 320x568 no tab name is cut off, and at 320 wide Your year is shown whole;
-//   I1  the list header has four controls or fewer and no Refresh button; the actions menu has Refresh all feeds, and (uat-labels: ignore)
+//   I1  the list header has four controls or fewer besides its title (a button with a 44 px target) and no Refresh button; the actions menu has Refresh all feeds, and (uat-labels: ignore)
 //       choosing it asks the server for a refresh, and while it runs the menu button stays as it is and a line under the header shows it;
 //   B1  Your year, a Settings group and Feed health each go back with a chevron before the title (a control with no (uat-labels: ignore)
 //       text of its own, named Back to ..., at least 44 px) that goes to the parent, and no text link says Back to Stats;
@@ -21,7 +21,7 @@
 //       Stats (off) through its Settings link the chevron lands on the screen its label names, and the system Back (uat-labels: ignore)
 //       does not return to the group;
 //   R1  the Stats ranges are Week, Month, Year, Monthly and All, each on one line, each on one line at 375 wide, and a select with the same five under 360;
-//   D1  (desktop) the list header has five controls or fewer, no Refresh button and no Settings link; the actions menu has (uat-labels: ignore)
+//   D1  (desktop) the list header has five controls or fewer besides its title, no Refresh button and no Settings link; the actions menu has (uat-labels: ignore)
 //       Refresh all feeds. (uat-labels: ignore)
 //
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
@@ -55,11 +55,14 @@ await t.eachViewport(async (page, vp) => {
   if (!feed) return t.fail(`${tag} setup`, "the seeded instance has no feed");
   const list = `/l/unread?feed=${feed.id}`;
 
+  // The header's controls, less the title: it is a button too, but not one of the controls the header is limited to.
+  const controlNames = (bs) => bs.filter((b) => b.getClientRects().length && !b.closest("[data-title-target]")).map((b) => b.getAttribute("aria-label") || b.textContent);
+
   if (!vp.mobile) {
     await step(`${tag} D1`, async () => {
       await open("/l/unread");
       const header = page.locator("main header").first();
-      const names = await header.getByRole("button").evaluateAll((bs) => bs.filter((b) => b.getClientRects().length).map((b) => b.getAttribute("aria-label") || b.textContent));
+      const names = await header.getByRole("button").evaluateAll(controlNames);
       check(names.length <= 5, `${tag} D1 count`, `${names.length} controls: ${names.join(", ")}`, `${names.length} controls: ${names.join(", ")}`);
       check(!names.some((n) => /Refresh/.test(n)), `${tag} D1 button`, "the list header has no Refresh button", "the list header has a Refresh button");
       check((await header.getByRole("link", { name: "Settings" }).count()) === 0, `${tag} D1 settings`, "the list header has no Settings link", "the list header has a Settings link"); // uat-labels: ignore
@@ -107,7 +110,8 @@ await t.eachViewport(async (page, vp) => {
         tabRow: tabs.every((r) => Math.abs(r.top - tabs[0].top) < 1) && getComputedStyle(links[0]).flexDirection === "row",
         tabHeight: Math.round(Math.min(...tabs.map((r) => r.height))),
         cut,
-        smallest: Math.round(Math.min(...[...header.querySelectorAll("button, a, select")].filter(shown).map((e) => e.getBoundingClientRect().height))),
+        // The title's button is hit anywhere in the box around its heading, which is what is measured for it.
+        smallest: Math.round(Math.min(...[...header.querySelectorAll("button, a, select")].filter(shown).map((e) => (e.closest("[data-title-target]") ?? e).getBoundingClientRect().height))),
         title: h1.scrollWidth > h1.clientWidth,
         pastRight: [...header.querySelectorAll("button, a, select")].filter((b) => shown(b) && b.getBoundingClientRect().right > window.innerWidth + 0.5).map((b) => b.getAttribute("aria-label") || b.textContent),
       };
@@ -194,8 +198,11 @@ await t.eachViewport(async (page, vp) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await open("/l/unread");
     const header = page.locator("main header").first();
-    const names = await header.getByRole("button").evaluateAll((bs) => bs.filter((b) => b.getClientRects().length).map((b) => b.getAttribute("aria-label") || b.textContent));
+    const names = await header.getByRole("button").evaluateAll(controlNames);
     check(names.length <= 4, `${tag} I1 count`, `${names.length} controls: ${names.join(", ")}`, `${names.length} controls: ${names.join(", ")}`);
+    // The title is the way to the top: a button whose target is its whole share of the title row.
+    const target = await header.locator("[data-title-target]").evaluate((e) => Math.round(e.getBoundingClientRect().height));
+    check((await header.locator("h1 button").count()) === 1 && target >= 44, `${tag} I1 title`, `the title is a button with a target ${target} px tall`, `the title is not a button with a 44 px target (${target} px)`);
     check(!names.some((n) => /Refresh/.test(n)), `${tag} I1 button`, "there is no Refresh button", "there is a Refresh button");
     await header.getByRole("button", { name: "List actions" }).click();
     const item = page.getByRole("menuitem", { name: "Refresh all feeds" }); // uat-labels: ignore
