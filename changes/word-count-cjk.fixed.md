@@ -1,1 +1,1 @@
-Reader: reading times count each Chinese or Japanese character as a word; stored articles are recounted once at the first start.
+Reader: reading times count each Chinese or Japanese character as a word; stored articles are recounted once at the first start. After going back to an earlier version and updating again within a few minutes, reading times of articles fetched in between can stay counted the old way until they are fetched again.

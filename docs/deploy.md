@@ -490,9 +490,7 @@ repository is the ready file). `latest` is the newest stable release; `X.Y` and 
 `docker compose pull kipple && docker compose up -d kipple` (name the service). To go back across a migration, start the
 previous tag's image only after restoring the pre-migration snapshot (see below).
 
-The first start of 1.8.1 recounts the words of stored articles in the background (Chinese and Japanese text is counted
-per character), and the app is usable meanwhile. After going back to the earlier version, leave it running until its own
-content pass has finished before updating again.
+After going back to an earlier version, let it run for a few minutes before updating again: it re-cleans stored articles in the background and logs nothing when it finds nothing to change.
 
 To check the build provenance and read the software bill of materials (needs the GitHub CLI and Docker):
 
