@@ -201,7 +201,7 @@ export function planDigest(input: DigestInput, read: (sc: Scope) => SectionResul
     }
   }
   const layout = layoutDigest(defs, { view: scope.view, rows: input.rows, expanded: place.presses, activated: askedFor }, loaded);
-  return { defs, askedFor, results, layout, shown: fixed.shown, waiting: defs.length > askedFor.size, drawn: (key: string) => drawnRows(input.rows, place.presses, key) };
+  return { defs, askedFor, results, layout, shown: fixed.shown, waiting: defs.length > askedFor.size };
 }
 export type Plan = ReturnType<typeof planDigest>;
 
@@ -325,9 +325,9 @@ const EMPTY_CARDS: Card[] = [];
 
 /**
  * What a read of the page's sections found that the page does not hold. Each section is a list of its own, with its own
- * bound; an article lands above the reader when its section would draw it and is above theirs, or it sorts above them
- * within their own. A section not asked for yet is below everything on the page. Where the reader is, and how many rows
- * a section draws, are asked of the page as it is: both move on after the read.
+ * bound; an article lands above the reader when its section is above theirs, or it sorts above them within their own.
+ * A section not asked for yet is below everything on the page. Where the reader is is asked of the page as it is: it
+ * moves on after the read.
  */
 function digestNews(page: () => Plan | null, reads: readonly { key: string; page: ItemsPage }[]): News {
   const then = page();
@@ -362,20 +362,16 @@ function digestNews(page: () => Plan | null, reads: readonly { key: string; page
     const here = reader && ofStory.get(reader.id);
     return here === undefined || there < here || (there === here && sortsAbove(card, reader));
   };
-  const drawn = (key: string): number => page()?.drawn(key) ?? 0;
   return {
     cards: found.flatMap((f) => f.fresh),
-    above: (card, reader) => {
-      const at = readAt.get(card.id);
-      return !!at && at.row < drawn(at.key) && sortsOver(card, reader);
-    },
-    // A section whose rows (or whose read) filled up with new ones above the reader, with more of them after.
+    // A press on the title brings every new article the read found into the page, the ones behind a section's
+    // "N more" too: each one counts, as it does in a run of rows.
+    above: (card, reader) => readAt.has(card.id) && sortsOver(card, reader),
+    // A section whose read ended on a new one above the reader, with more of the list after it.
     short: (reader) =>
       found.some((f) => {
-        const edge = Math.min(drawn(f.key), f.items.length);
-        const last = f.items[edge - 1];
-        const next = f.items[edge];
-        return !!last && readAt.has(last.id) && (next ? readAt.has(next.id) : f.more) && sortsOver(last, reader);
+        const last = f.items[f.items.length - 1];
+        return !!last && readAt.has(last.id) && f.more && sortsOver(last, reader);
       }),
   };
 }

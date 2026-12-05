@@ -866,18 +866,15 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     expect(count()).toBe("1 new");
   });
 
-  it("does not count a back-dated story that lands past the rows a section above draws", async () => {
-    const { calls, view, arrive } = readingTheSecond();
+  it("counts a back-dated story that lands past the rows a section above draws: the title brings it into the page", async () => {
+    const { view, arrive } = readingTheSecond();
     go("/l/unread");
     await screen.findByText("Gamma story 1");
     view(true);
     scrollTo(900);
-    const before = itemCalls(calls).length;
     arrive(0, "999990", -90000); // in the section above, older than all three stories it draws
     done("20", "999990");
-    await looked(calls, before);
-    await wait(300);
-    expect(count()).toBe("");
+    await waitFor(() => expect(count()).toBe("1 new"));
   });
 
   it("goes by where the reader is now: a story that came after the look is still in its own section", async () => {
@@ -900,16 +897,33 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     expect(count()).toBe("");
   });
 
-  it("says there may be more when the rows a section above draws are all new", async () => {
+  it("says there may be more when a section above's read ends on a new one with more after it", async () => {
     const { view, arrive } = readingTheSecond();
     go("/l/unread");
     await screen.findByText("Gamma story 1");
     view(true);
     scrollTo(900);
-    const ids = ["999991", "999992", "999993", "999994"];
+    const ids = Array.from({ length: 21 }, (_, i) => String(999970 + i));
     ids.forEach((id, i) => arrive(0, id, 10 + i));
     ids.forEach((id) => done("20", id));
-    await waitFor(() => expect(count()).toBe("3+ new"));
+    await waitFor(() => expect(count()).toBe("20+ new"));
+  });
+
+  it.each([
+    ["newer than everything", [10, 11, 12]],
+    ["published over the past days", [10, -7200, -90000]],
+  ])("counts each of three articles one fetch brings to a section above, %s", async (_, ats) => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    const ids = ["999991", "999992", "999993"];
+    ids.forEach((id, i) => arrive(0, id, ats[i]!));
+    act(() => void liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: "20", run_ids: [], outcome: "ok", new_items: 3, new_item_ids: ids, trigger: "scheduled" } })));
+    await waitFor(() => expect(count()).toBe("3 new"));
+    await wait(500);
+    expect(count()).toBe("3 new");
   });
 
   it("drops what a look in rows found when the page becomes a Digest under the reader", { timeout: 20_000 }, async () => {
