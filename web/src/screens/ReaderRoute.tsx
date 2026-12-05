@@ -335,8 +335,8 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
                   <>
                     <DropdownMenu.Separator className="my-1 h-px bg-line" />
                     <DropdownMenu.Label className="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-fg2 uppercase">This feed</DropdownMenu.Label>
-                    {/* Mark all is above, for the list as it is filtered. */}
-                    <FeedMenuItems feed={feed} actions={feedMenu.actions} markAll={false} />
+                    {/* The list's Mark all is above; the feed's own is repeated here only where the list is narrower than the feed (Starred, Muted, a length, a search, New). */}
+                    <FeedMenuItems feed={feed} actions={feedMenu.actions} markAll={!((scope.view === "unread" || scope.view === "all") && !scope.length && !scope.q && !scope.after)} />
                   </>
                 ) : null}
               </DropdownMenu.Content>

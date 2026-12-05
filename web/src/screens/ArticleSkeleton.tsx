@@ -6,6 +6,7 @@ import { ListImage, useImageFailure } from "@/layouts/parts";
 import type { Card } from "@/api/types";
 import { SourceLineRoom } from "./SourceLine";
 import { FullTextLineRoom } from "./FullTextLine";
+import { TitleMark, useTitleLinked } from "./OriginalLink";
 
 /** The article column's max width for the "Article width" setting; Medium is undefined: the stylesheet gives it the density's own measure (.kp-article). */
 export function columnWidth(w: keyof typeof ARTICLE_WIDTH_REM): string | undefined {
@@ -39,6 +40,7 @@ function byline(c: Card): string {
 export function ArticleSkeleton({ card }: { card?: Card }) {
   const dp = useDevicePrefs();
   const failure = useImageFailure(card?.image);
+  const titleLinked = useTitleLinked(card?.url);
   return (
     <article aria-hidden="true" className={ARTICLE_FRAME} style={{ "--kp-col": columnWidth(dp.articleWidth) } as CSSProperties}>
       <header className={ARTICLE_HEADER}>
@@ -48,6 +50,7 @@ export function ArticleSkeleton({ card }: { card?: Card }) {
         {card ? (
           <div data-testid="loading-card-title" dir="auto" className={`${ARTICLE_TITLE} text-fg`}>
             {card.title || "Untitled"}
+            {titleLinked ? <TitleMark /> : null}
           </div>
         ) : (
           <BoneLines lines={2} className={ARTICLE_TITLE} />

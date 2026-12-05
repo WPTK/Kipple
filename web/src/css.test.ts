@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { contrast } from "@/theme/contrast";
 import { SCHEMES } from "@/theme/schemes";
@@ -118,6 +118,12 @@ describe("a focus ring is the keyboard's (#971)", () => {
 
   it("the shared utilities stand off too", () => {
     for (const name of ["kp-ring", "kp-ring-inset"]) expect(ringUtility(name)).toMatch(/outline:/);
+  });
+
+  it("a link marks keyboard focus with the ring alone: no focus-visible underline, which a press would leave behind", () => {
+    const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f));
+    expect(files.length).toBeGreaterThan(50);
+    for (const f of files) expect(readFileSync(`src/${f}`, "utf8"), f).not.toMatch(/focus-visible:underline/);
   });
 
   it("takes the browser's own ring away after a press", () => {

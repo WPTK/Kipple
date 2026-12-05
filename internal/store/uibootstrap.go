@@ -354,10 +354,16 @@ func (d *DB) uiFeeds(ctx context.Context, env StatusEnv, where string, args ...a
 // 200k items). The feed list query embeds it and its plan test explains it.
 const starredCountSQL = "SELECT feed_id, count(*) AS n FROM items INDEXED BY idx_items_starred_feed WHERE starred = 1 GROUP BY feed_id"
 
+// siteURLSQL is the feed's site address as the web app is given it: none when the channel's link is the feed file
+// itself, so no link to the site opens the raw feed.
+func siteURLSQL(a string) string {
+	return "CASE WHEN " + a + ".site_url = " + a + ".url THEN '' ELSE " + a + ".site_url END"
+}
+
 // uiFeedsURLs is uiFeeds with each feed's address, in the same order.
 func (d *DB) uiFeedsURLs(ctx context.Context, env StatusEnv, where string, args ...any) ([]UIFeed, []string, error) {
 	rows, err := d.reader.QueryContext(ctx, `
-		SELECT f.id, f.folder_id, `+feedTitleSQL("f")+`, f.site_url, f.url, fi.hash,
+		SELECT f.id, f.folder_id, `+feedTitleSQL("f")+`, `+siteURLSQL("f")+`, f.url, fi.hash,
 		       COALESCE(u.n, 0), f.enabled, f.disabled_reason, f.consecutive_failures, `+FeedTextModeSQL("f")+`, f.retention, f.interval_minutes, f.auto_read_days,
 		       f.host, f.redirect_kind, f.redirect_to, COALESCE(f.last_new_items_at, f.created_at),
 		       COALESCE(s.n, 0), f.last_error, f.last_error_class

@@ -6,6 +6,7 @@ import type { Bootstrap } from "@/api/types";
 import { closeRowMenu } from "@/gestures/rowMenu";
 import { closeFeedEditor } from "@/lib/feedEditor";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
+import { setBrowserOnline } from "@/lib/offlineState";
 import { resetUndo } from "@/lib/undo";
 import { clearToasts } from "@/shell/toasts";
 import { clearListMemory } from "./ListPane";
@@ -35,7 +36,7 @@ const library = (over: Partial<Bootstrap> = {}): Bootstrap => ({
 /** The library with Echo, which starts in Quiet, in another folder: what the server answers after the move. */
 const echoIn = (folder: string): Bootstrap => ({ ...library(), feeds: library().feeds.map((f) => (f.id === "3" ? { ...f, folder_id: folder } : f)) });
 
-function go(path: string, boot = library(), afterMove?: Bootstrap) {
+function go(path: string, boot = library(), afterMove?: Bootstrap, routes: Parameters<typeof mockFetch>[0] = {}) {
   let moved = false;
   const http = mockFetch({
     "GET /api/bootstrap": () => json(moved && afterMove ? afterMove : boot),
@@ -51,6 +52,7 @@ function go(path: string, boot = library(), afterMove?: Bootstrap) {
       moved = true;
       return json({ changed_feeds: ["3"], changed_folders: [] });
     },
+    ...routes,
   });
   window.history.replaceState({ idx: 0 }, "", path);
   render(<App client={makeQueryClient({ retry: false })} />);
@@ -108,6 +110,20 @@ describe("the feed menu on the Feeds screen", () => {
     }
   });
 
+  it("leaves Open website out offline, where it could not open, as an article's links are", async () => {
+    go("/feeds");
+    const user = userEvent.setup();
+    await menuButton("Alpha");
+    act(() => setBrowserOnline(false));
+    try {
+      await user.click(await menuButton("Alpha"));
+      await screen.findByRole("menu");
+      expect(items()).toEqual(FEED_MENU.filter((i) => i !== "Open website"));
+    } finally {
+      act(() => setBrowserOnline(true));
+    }
+  });
+
   it("deletes a feed in two taps and a confirmation naming it and its articles, and moves focus to its neighbour", async () => {
     const http = go("/feeds");
     const user = userEvent.setup();
@@ -130,21 +146,24 @@ describe("the feed menu on the Feeds screen", () => {
       await user.click(await screen.findByRole("menuitem", { name: item }));
     };
     await pick("Alpha", "Refresh now");
-    expect(await screen.findByText("2 new articles")).toBeInTheDocument();
+    expect(await within(screen.getByTestId("toast-region")).findByText("2 new articles")).toBeInTheDocument();
 
     await pick("Alpha", "Mark all 3 as read");
     expect(sent(http, "/api/items/mark-read")).toHaveLength(0); // it asks first
-    await user.click(await screen.findByRole("button", { name: "Mark all 3 as read" }));
+    // The count was the feed's when the menu was drawn; the confirmation marks what is unread when it is confirmed, so it names no number.
+    const confirm = await screen.findByRole("dialog", { name: "Mark all as read" });
+    await user.click(within(confirm).getByRole("button", { name: "Mark all as read" }));
     await waitFor(() => expect(sent(http, "/api/items/mark-read")).toHaveLength(1));
     expect(sent(http, "/api/items/mark-read")[0]).toMatchObject({ scope: { feed_id: "1", view: "unread" } });
     expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
 
     const before = await menuButton("Echo");
     await pick("Echo", "Move to folder");
-    const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
+    const move = await screen.findByRole("dialog", { name: "Move Echo" });
     await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "1");
     await user.click(within(move).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(sent(http, "/api/reorder")).toEqual([{ feeds: [{ folder_id: "1", ids: ["1", "4", "3"] }] }]));
+    expect(await within(screen.getByTestId("toast-region")).findByText("Moved Echo to News")).toBeInTheDocument();
     // The row is drawn anew in the other folder, and the focus follows it there: the dialog's own return cannot.
     await waitFor(() => expect(before.isConnected).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Echo" })));
@@ -153,13 +172,27 @@ describe("the feed menu on the Feeds screen", () => {
     expect(await screen.findByRole("dialog", { name: "Edit feed" })).toBeInTheDocument();
   });
 
+  it("shows at once that Refresh now started, and shows a server that is still fetching", async () => {
+    let answer!: (r: Response) => void;
+    go("/feeds", library(), undefined, { "POST /api/feeds/1/refresh": () => new Promise<Response>((r) => (answer = r)) });
+    const user = userEvent.setup();
+    await user.click(await menuButton("Alpha"));
+    await user.click(await screen.findByRole("menuitem", { name: "Refresh now" }));
+    const toasts = within(screen.getByTestId("toast-region"));
+    expect(await toasts.findByText("Refreshing Alpha…")).toBeInTheDocument();
+    await waitFor(() => expect(answer).toBeTypeOf("function"));
+    answer(json({ new_items: 0, pending: true, error: null }));
+    expect(await toasts.findByText("Still fetching. Check Feed health in a moment.")).toBeInTheDocument();
+    expect(toasts.queryByText("Refreshing Alpha…")).toBeNull();
+  });
+
   it("after a move into a closed folder, puts the focus on that folder's actions button", async () => {
     updateDevicePrefs({ collapsedFolders: ["2"] });
     go("/feeds", library(), echoIn("2"));
     const user = userEvent.setup();
     await user.click(await menuButton("Echo"));
     await user.click(await screen.findByRole("menuitem", { name: "Move to folder" }));
-    const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
+    const move = await screen.findByRole("dialog", { name: "Move Echo" });
     await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "2");
     await user.click(within(move).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "More actions for Echo" })).toBeNull());
@@ -191,6 +224,18 @@ describe("the feed menu on the Feeds screen", () => {
     fireEvent.contextMenu(link);
     await screen.findByRole("menu");
     expect(items()).toEqual(FEED_MENU);
+  });
+
+  it("opened with the context-menu key on a focused row, gives focus back to the row's menu button on Escape", async () => {
+    go("/feeds");
+    await menuButton("Alpha");
+    const link = screen.getByRole("link", { name: /^Alpha/ });
+    link.focus();
+    fireEvent.contextMenu(link);
+    await screen.findByRole("menu");
+    await userEvent.setup().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Alpha" })));
   });
 
   it("is on a favorite feed's row and on the feeds under a favorite folder, each opening its own", async () => {
@@ -252,12 +297,18 @@ describe("the feed menu on a feed's own list", () => {
     expect(screen.getAllByRole("menuitem", { name: /^Mark/ })).toHaveLength(1);
   });
 
+  it.each(["/l/starred?feed=1", "/l/muted?feed=1", "/l/unread?feed=1&len=short"])("offers the feed-wide Mark all where the list's own does not cover the feed (%s)", async (path) => {
+    go(path);
+    await openActions();
+    expect(items()?.slice(-6)).toEqual(FEED_MENU);
+  });
+
   it("moves and edits the feed from there, and stays on its list", async () => {
     const http = go("/l/unread?feed=1");
     await screen.findByRole("heading", { level: 1, name: "Alpha" });
     let user = await openActions();
     await user.click(screen.getByRole("menuitem", { name: "Move to folder" }));
-    const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
+    const move = await screen.findByRole("dialog", { name: "Move Alpha" });
     await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "2");
     await user.click(within(move).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(sent(http, "/api/reorder")).toEqual([{ feeds: [{ folder_id: "2", ids: ["2", "1"] }] }]));

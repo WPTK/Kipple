@@ -16,10 +16,11 @@ import { MarkAllIcon, MoreIcon, actionIcon, actionLabel, markAllLabel, markAllRe
 import { useItemActions } from "@/lib/itemActions";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { externalLinkProps, resolveLinkTarget } from "@/lib/links";
+import { browserOnlineStore } from "@/lib/offlineState";
 import { safeHttpUrl } from "@/lib/safeUrl";
-import { useStoreSelector } from "@/lib/store";
+import { useStore, useStoreSelector } from "@/lib/store";
 import { useLatestRef } from "@/lib/useLatestRef";
-import { announce, toast } from "@/shell/toasts";
+import { dismissToast, toast } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/Icon";
 import { DropdownMenu } from "@/ui/menu";
@@ -45,7 +46,7 @@ export async function refreshNow(qc: QueryClient, feed: string): Promise<void> {
   try {
     const r = await refreshFeed(feed);
     invalidateFeeds(qc);
-    if (r.pending) announce("Still fetching. Check Feed health in a moment.");
+    if (r.pending) toast("Still fetching. Check Feed health in a moment.");
     else if (r.error) toast(`Couldn't fetch this feed. ${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`, "error");
     else toast(r.new_items ? `${r.new_items} new article${r.new_items === 1 ? "" : "s"}` : "No new articles");
   } catch (e) {
@@ -56,8 +57,8 @@ export async function refreshNow(qc: QueryClient, feed: string): Promise<void> {
 export interface FeedMenuActions {
   edit: (feed: Feed) => void;
   refresh: (feed: Feed) => void;
-  /** Ask first; the Undo toast follows. `unread` is the count the question names. */
-  markRead: (feed: Feed, unread: number) => void;
+  /** Ask first; the Undo toast follows. */
+  markRead: (feed: Feed) => void;
   /** `from` names the place the menu was opened in, handed back once the dialog has done its work. */
   move: (feed: Feed, from: string) => void;
   remove: (feed: Feed, from: string) => void;
@@ -81,10 +82,17 @@ export function useFeedMenu(place: Place = {}): { actions: FeedMenuActions; dial
   const actions = useMemo<FeedMenuActions>(
     () => ({
       edit: (feed) => openFeedEditor(feed.id),
-      refresh: (feed) => void refreshNow(now.current.qc, feed.id),
-      markRead: (feed, unread) => {
+      // The menu closes at once and the server can take 15 s: say it started. An info answer takes the toast's place;
+      // an error answer shows beside it, so the start is dropped then.
+      refresh: (feed) => {
+        const started = toast(`Refreshing ${feedName(feed)}…`);
+        void refreshNow(now.current.qc, feed.id).then(() => dismissToast(started));
+      },
+      markRead: (feed) => {
         const scope = { view: "unread", feed: feed.id } as const;
-        now.current.ask(markAllLabel(scope, unread), markAllReach(scope, feedName(feed)), () => {
+        // The question names no count: it marks what is unread when confirmed, which a count from the menu could understate.
+        // shortcut: unbounded, as the feed list carries no as_of to send as max_id; bound it once the server gives one.
+        now.current.ask(markAllLabel(scope, null), markAllReach(scope, feedName(feed)), () => {
           void now.current.act.markAll(scope, undefined, []).then(() => {
             invalidateFeeds(now.current.qc);
             void now.current.qc.invalidateQueries({ queryKey: keys.feedsLatest });
@@ -120,12 +128,14 @@ function FeedDialog({ asking: { kind, feed, from }, place, onClose }: { asking: 
 }
 
 /**
- * The items of the feed menu, in order. Open website is left out for a feed with no usable site address. Mark all is
- * offered while there is something unread; a list that has its own Mark all passes `markAll={false}`.
+ * The items of the feed menu, in order. Open website is left out for a feed with no usable site address, and offline,
+ * where it could not open (as an article's links are). Mark all is offered while there is something unread; a list
+ * whose own Mark all covers the whole feed passes `markAll={false}`.
  */
 export function FeedMenuItems({ feed, actions, from = "", unread = feed.unread, markAll = true }: { feed: Feed; actions: FeedMenuActions; from?: string; unread?: number; markAll?: boolean }) {
   const target = resolveLinkTarget(useDevicePrefs().linkTarget);
-  const site = safeHttpUrl(feed.site_url);
+  const online = useStore(browserOnlineStore);
+  const site = online ? safeHttpUrl(feed.site_url) : undefined;
   return (
     <>
       <DropdownMenu.Item onSelect={() => actions.edit(feed)}>
@@ -137,7 +147,7 @@ export function FeedMenuItems({ feed, actions, from = "", unread = feed.unread, 
         Refresh now
       </DropdownMenu.Item>
       {markAll && unread > 0 ? (
-        <DropdownMenu.Item onSelect={() => actions.markRead(feed, unread)}>
+        <DropdownMenu.Item onSelect={() => actions.markRead(feed)}>
           <Icon of={MarkAllIcon} />
           {markAllLabel({ view: "unread", feed: feed.id }, unread)}
         </DropdownMenu.Item>
@@ -180,6 +190,13 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
   const open = useStoreSelector(rowMenuStore, (k) => k === key);
   // As on an article row: a menu opened by a long press, with focus nowhere, gives focus back to nothing.
   const [hadFocus, setHadFocus] = useState(false);
+  // Read in the render that opens the menu, however it opened (its button, a long press, the context-menu key),
+  // before the menu takes focus.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setHadFocus(!!document.activeElement && document.activeElement !== document.body);
+  }
   // A row that leaves with its menu open does not leave it open for the row that comes back.
   useEffect(
     () => () => {
@@ -192,7 +209,6 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
       open={open}
       onOpenChange={(o) => {
         if (!o) return closeRowMenu();
-        setHadFocus(!!document.activeElement && document.activeElement !== document.body);
         rowMenuStore.set(key);
       }}
     >
