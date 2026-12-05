@@ -1235,3 +1235,41 @@ describe("an empty list when feeds finish a fetch", () => {
     expect(loads()).toBeGreaterThan(before);
   });
 });
+
+describe("a list that takes no arrivals, whose read fails", () => {
+  function starred(items: () => Items) {
+    const server = { broken: false };
+    const opened = open(items, "/l/starred", { "GET /api/items": () => (server.broken ? json({ error: "down" }, 500) : json(pageOf(items(), null, AS_OF))) });
+    return { server, ...opened };
+  }
+
+  it("tries an empty list's fill again by itself", { timeout: 15_000 }, async () => {
+    let items: Items = [];
+    const { server, loads } = starred(() => items);
+    await screen.findByText("No starred articles");
+    server.broken = true;
+    items = [card(1)];
+    const before = loads();
+    fetchDone(["1001"]);
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    await settle(200);
+    server.broken = false;
+    await screen.findByText("Article number 1", undefined, { timeout: 8000 });
+  });
+
+  it("reads again after a return from five minutes away that failed, once the connection is back", async () => {
+    let items = five();
+    const { server, loads } = starred(() => items);
+    await screen.findByText("Article number 1");
+    server.broken = true;
+    items = [card(7), ...items];
+    const before = loads();
+    hiddenFor(AWAY_MS);
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    await settle(200);
+    expect(screen.queryByText("Article number 7")).toBeNull();
+    server.broken = false;
+    act(() => void window.dispatchEvent(new Event("online")));
+    await screen.findByText("Article number 7", undefined, { timeout: 2000 });
+  });
+});
