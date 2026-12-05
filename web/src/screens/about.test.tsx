@@ -79,7 +79,7 @@ beforeEach(() => {
   offlineStore.set({ online: true, pending: 0, updateReady: false, sessionExpired: false });
   serverBuildStore.set(null);
   controllerChangesStore.set(0);
-  localStorage.removeItem(RELOADED_FOR);
+  sessionStorage.removeItem(RELOADED_FOR);
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {

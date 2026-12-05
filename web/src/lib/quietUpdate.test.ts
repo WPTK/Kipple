@@ -46,7 +46,7 @@ beforeEach(() => {
   authStore.set("in");
   signingOutStore.set(false);
   offlineStore.set({ online: true, pending: 0, updateReady: false, sessionExpired: false });
-  localStorage.removeItem(RELOADED_FOR);
+  sessionStorage.removeItem(RELOADED_FOR);
   window.history.replaceState(null, "", "/l/unread");
 });
 afterEach(() => {
@@ -107,7 +107,7 @@ describe("at launch", () => {
     found();
     await new Promise((r) => setTimeout(r, 0));
     expect(reload).not.toHaveBeenCalled();
-    expect(localStorage.getItem(RELOADED_FOR)).toBeNull();
+    expect(sessionStorage.getItem(RELOADED_FOR)).toBeNull();
   });
 });
 
@@ -180,7 +180,7 @@ describe("never", () => {
     arrange(qc);
     await answer("server0001");
     expect(reload).not.toHaveBeenCalled();
-    expect(localStorage.getItem(RELOADED_FOR)).toBeNull(); // the build is still to be tried
+    expect(sessionStorage.getItem(RELOADED_FOR)).toBeNull(); // the build is still to be tried
   });
 
   it("over a queue that holds changes, or cannot be read", async () => {
@@ -241,6 +241,17 @@ describe("once for each server build", () => {
     const three = launch();
     await answer("server0001");
     expect(three.reload).not.toHaveBeenCalled();
+  });
+
+  it("is remembered by each tab on its own, so every open tab takes the new build once", async () => {
+    const first = launch();
+    await answer("server0001");
+    expect(first.reload).toHaveBeenCalledOnce();
+    first.stop();
+    sessionStorage.clear(); // another tab of the same browser: same localStorage, its own sessionStorage
+    const second = launch();
+    await answer("server0001");
+    expect(second.reload).toHaveBeenCalledOnce();
   });
 
   it("does not reload at all where it cannot remember having done so", async () => {

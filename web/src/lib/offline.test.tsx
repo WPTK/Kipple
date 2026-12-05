@@ -741,7 +741,7 @@ describe("a newer web build, from the app's start", () => {
   beforeEach(() => {
     BUNDLE.build = "page000000";
     serverBuildStore.set(null);
-    localStorage.removeItem(RELOADED_FOR);
+    sessionStorage.removeItem(RELOADED_FOR);
     reload.mockClear();
     vi.stubGlobal("location", { ...window.location, pathname: "/l/unread", reload });
     // No answer while the test runs: a queued change stays queued, and the app is not told it is offline.
