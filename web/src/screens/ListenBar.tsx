@@ -36,7 +36,25 @@ export function ListenBar({
     }
   }, [prefs.rate, prefs.voice, n]);
 
-  useEffect(() => () => n.stop(), [articleId, body, n]);
+  useEffect(() => () => n.stop(), [articleId, n]);
+  // The same article's text replaced while it is read: reading stops, and is said to, since the controls change under the reader.
+  const lastBody = useRef(body);
+  useEffect(() => {
+    if (lastBody.current === body) return;
+    lastBody.current = body;
+    if (narratorStore.get().status === "idle") return;
+    n.stop();
+    announce("Reading stopped: the article text changed");
+  }, [body, n]);
+
+  // When reading stops (Stop, the end, the text replaced), the controls that had focus are gone: focus goes to Listen.
+  const listenRef = useRef<HTMLButtonElement>(null);
+  const focusInside = useRef(false);
+  useEffect(() => {
+    if (st.status !== "idle" || !focusInside.current) return;
+    const at = document.activeElement;
+    if (!at || at === document.body || !at.isConnected) listenRef.current?.focus();
+  }, [st.status]);
 
   // Turning "Listen to articles" off mid-playback hides the bar: the speech must stop with it.
   useEffect(() => {
@@ -56,10 +74,18 @@ export function ListenBar({
   };
 
   return (
-    <div role="group" aria-label="Listen to this article" className="kp-ui mx-auto mb-4 flex max-w-[min(var(--kp-col),100%)] flex-col gap-2 rounded-xl border border-line bg-surface px-3 py-2">
+    <div
+      role="group"
+      aria-label="Listen to this article"
+      onFocus={() => (focusInside.current = true)}
+      // A control removed while focused may leave without a next target: that is not leaving the bar.
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) focusInside.current = false;
+      }}
+      className="kp-ui mx-auto mb-4 flex max-w-[min(var(--kp-col),100%)] flex-col gap-2 rounded-xl border border-line bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-1">
         {idle ? (
-          <Button onClick={play}>
+          <Button ref={listenRef} onClick={play}>
             <Headphones aria-hidden="true" />
             Listen
           </Button>
