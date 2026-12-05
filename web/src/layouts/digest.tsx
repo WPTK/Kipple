@@ -14,6 +14,7 @@ import { UnreadCount, unreadName } from "@/ui/UnreadCount";
 import { ListImage, PublishedTime, RowMenu, StarButton, UnreadDot, rowLinkProps, titleTone, useImageFailure } from "./parts";
 import { ROW_KEYSHORTCUTS, RowTabStop, stopId } from "./rowTabStop";
 import type { DigestSectionView, ListLayout, PageProps, RowMenuActions } from "./types";
+import { focusFromScript } from "@/lib/lastInput";
 
 // The Digest (docs/maintainers/ui-decisions.md, "The Digest"). A page of sections, one for each folder, feed or reading time: the
 // section's name in the theme's accent, its first few unread articles, and "N more in <name>" to open it out in place.
@@ -162,7 +163,7 @@ function DigestSection({ section: s, rows, images, counts, named, scope, onOpen,
     if (s.cards.length > f.at) {
       const id = s.cards[f.at]!.id;
       from.current = null;
-      box.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"] a`)?.focus({ preventScroll: true });
+      focusFromScript(box.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"] a`), { preventScroll: true });
     } else if (s.busy) f.started = true;
     else if (f.started) from.current = null;
   });

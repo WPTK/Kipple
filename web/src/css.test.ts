@@ -86,17 +86,60 @@ describe("status-bar cover", () => {
   });
 });
 
+/** The condition every rule that draws a ring carries: it stands off after a press (lib/lastInput.ts). */
+const KEYBOARD = ":where(:root:not([data-pointer-focus]))";
+
+/** What `@utility <name>` declares, which is all under that condition. */
+function ringUtility(name: string): string {
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const m = new RegExp(`@utility ${name} \\{\\s*([^{}]*&)\\s*\\{([^{}]*)\\}\\s*\\}`).exec(bare);
+  expect(m?.[1]?.trim(), `${name} is not all under the keyboard condition`).toBe(`${KEYBOARD} &`);
+  return m![2]!;
+}
+
+describe("a focus ring is the keyboard's (#971)", () => {
+  it("every rule that draws one stands off after a press", () => {
+    const draws = rules().filter((r) => last(r.sel).includes(":focus-visible") && /(^|[;\s])outline:(?!\s*none)/.test(r.body));
+    expect(draws.length).toBeGreaterThanOrEqual(4); // the ring, a row link's, a code block's or table's, forced colors
+    for (const r of draws) expect(last(r.sel), last(r.sel)).toContain(KEYBOARD);
+  });
+
+  it("the shared utilities stand off too", () => {
+    for (const name of ["kp-ring", "kp-ring-inset"]) expect(ringUtility(name)).toMatch(/outline:/);
+  });
+
+  it("takes the browser's own ring away after a press", () => {
+    const r = rules().find((x) => last(x.sel) === ":where(:root[data-pointer-focus]) :focus-visible");
+    expect(r?.body.trim()).toBe("outline: none;");
+  });
+});
+
 describe("the focus ring inside a segmented control", () => {
-  const inset = () => {
-    const r = rules().find((x) => last(x.sel) === "@utility kp-ring-inset");
-    expect(r).toBeDefined();
-    return r!.body;
-  };
+  const inset = () => ringUtility("kp-ring-inset");
 
   it("sits one ring width inside a band of the page color, with another band inside it", () => {
-    // outline: 2w..3w from the edge is not allowed to touch the edge (the field boundary): outer band w, ring w, inner band w.
-    expect(inset()).toMatch(/outline-offset:\s*calc\(var\(--kp-ring-w\) \* -2\)/);
-    expect(inset()).toMatch(/box-shadow:\s*inset 0 0 0 calc\(var\(--kp-ring-w\) \* 3\) var\(--kp-bg\)/);
+    // outline: 2w..3w from the edge is not allowed to touch the edge: outer band w, ring w, inner band w.
+    expect(inset()).toMatch(/outline-offset:\s*calc\(var\(--kp-ring-w\) \* -2 - var\(--kp-ring-sel, 0px\)\)/);
+    expect(inset()).toMatch(/inset 0 0 0 calc\(var\(--kp-ring-w\) \* 3 \+ var\(--kp-ring-sel, 0px\)\) var\(--kp-bg\)/);
+  });
+
+  it("starts inside a selected ring and draws that ring itself, so neither replaces the other", () => {
+    // The first shadow in the list is on top: the selected ring over the band that begins at the same edge.
+    expect(inset()).toMatch(/box-shadow:\s*inset 0 0 0 var\(--kp-ring-sel, 0px\) var\(--kp-accent\),/);
+    const src = readFileSync("src/ui/segmented.tsx", "utf8");
+    const selected = /on \? "([^"]*)"/.exec(src)?.[1] ?? "";
+    const width = /shadow-\[inset_0_0_0_(\d+px)_var\(--kp-accent\)\]/.exec(selected)?.[1];
+    expect(width).toBeDefined();
+    expect(selected).toContain(`[--kp-ring-sel:${width}]`);
+  });
+
+  it("each choice has its own corners, concentric with a group that clips nothing", () => {
+    const src = readFileSync("src/ui/segmented.tsx", "utf8");
+    const group = /<div ref=\{box\} className="([^"]*)"/.exec(src)?.[1]?.split(" ") ?? [];
+    // 12 px outside, 4 px of border and padding, 8 px inside.
+    expect(group).toEqual(expect.arrayContaining(["rounded-xl", "border", "p-0.75", "bg-bg"]));
+    expect(group.join(" ")).not.toMatch(/overflow-/);
+    expect(src).toMatch(/min-h-11 min-w-fit flex-1[^"]* rounded-lg /);
   });
 
   it("is the accent against the page color on both sides, 3:1 in every theme, and the page color is 3:1 against the field boundary", () => {

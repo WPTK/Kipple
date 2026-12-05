@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { focusFromScript } from "@/lib/lastInput";
 
 /**
  * Where focus was in each history entry, so Back and Forward can give it back. The router stamps every entry with a
@@ -45,7 +46,7 @@ export function restoreFocusedRow(within: HTMLElement | null): boolean {
   if (id === undefined) return false;
   const link = within?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"] a`);
   if (!link) return false;
-  link.focus({ preventScroll: true });
+  focusFromScript(link, { preventScroll: true });
   return true;
 }
 

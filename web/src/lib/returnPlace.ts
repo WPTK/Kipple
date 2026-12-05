@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useLocation, useNavigationType } from "react-router";
+import { focusFromScript } from "@/lib/lastInput";
 
 // Where a page that is not a list of articles was left, for the way back: how far it was scrolled and which row was the
 // Tab stop. Going back to it (history POP, from an article or the browser's Back) puts both back; opening it afresh
@@ -67,7 +68,7 @@ export function useReturnPlace<T extends HTMLElement>(name: string, ready: boole
       if (row && start.anchor !== undefined) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - start.anchor;
     };
     put();
-    if (start.stop) rowOf(el, start.stop)?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
+    if (start.stop) focusFromScript(rowOf(el, start.stop)?.querySelector<HTMLElement>("a"), { preventScroll: true });
     // The rows may still change under the place (the data is fetched again on the way back): keep the row where it was
     // left until the reader moves the page or the page has settled.
     // Every direct child is watched: a page may put something small (a field) above the blocks.

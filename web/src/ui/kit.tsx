@@ -5,6 +5,7 @@ import { ChevronDown, CircleAlert, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
 import { useLatestRef } from "@/lib/useLatestRef";
+import { focusFromScript } from "@/lib/lastInput";
 import { Icon } from "@/ui/Icon";
 
 /**
@@ -45,7 +46,7 @@ function useReturnFocus(open: boolean, onClosed?: () => void) {
       const back = places.find((p, i) => p.isConnected && (i === 0 || lost));
       if (back) {
         e.preventDefault();
-        back.focus();
+        focusFromScript(back);
       }
       onClosed?.();
     },
@@ -384,7 +385,8 @@ export function RadioCard({
   const radio = useRef<HTMLInputElement>(null);
   const roomy = children != null && children !== false;
   const card = cn(
-    "rounded-xl border p-3 has-[:focus-visible]:kp-ring",
+    // The card rings for its radio alone: a field under it draws its own ring.
+    "rounded-xl border p-3 has-[[type=radio]:focus-visible]:kp-ring",
     checked ? selectedCard : "border-field bg-surface",
     disabled ? "opacity-60" : "hover:bg-selection",
   );
