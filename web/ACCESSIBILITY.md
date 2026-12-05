@@ -54,7 +54,7 @@ Status is what the code does today. Anything not verified on a real device is li
 
 - [x] Plain language: sentence case, no "please", no exclamation points; errors say what happened and what to do.
 - [x] "Titles only in lists" (Accessibility; it switches the device to the Headlines layout) reduces clutter; per-feed and per-folder layout overrides.
-- [x] Predictable navigation; new items load only while you are at the top of a list with nothing in hand. Anywhere else the title bar counts them, no row moves, and a press on the title loads them.
+- [x] Predictable navigation; new items load only while you are at the top of a list with nothing in hand. Anywhere else the title bar counts them, no row moves, and a press on the title loads them. A page hidden for five minutes or more comes back at the top with the newest articles, and a list left for another screen meanwhile opens at its top; an open article stays open, and going back from it finds the list where it was, however long it was open.
 
 ## Read aloud
 
