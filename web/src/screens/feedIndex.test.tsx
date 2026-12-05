@@ -382,6 +382,28 @@ describe("the Feed index on a large library", () => {
     expect(within(block(container, 2)).getByRole("button", { name: "More actions for Byte" }).tabIndex).toBe(-1);
   });
 
+  it("after a delete from a block's menu, gives the next block the page's Tab stop and its menu button the focus", async () => {
+    const { feeds, latest } = grouped();
+    routesIn(feeds, latest, {
+      "POST /api/feeds/delete-preview": () => json({ articles: 1 }),
+      "POST /api/feeds/delete": () => {
+        feeds.splice(1, 1); // Byte
+        return json({ deleted: 1 });
+      },
+    });
+    const { container } = go();
+    await screen.findByText("Feed 1 story 1");
+    const user = userEvent.setup();
+    await user.click(within(block(container, 2)).getByRole("button", { name: "More actions for Byte" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
+    await user.click(await screen.findByRole("button", { name: "Delete feed and 1 article" }));
+    await waitFor(() => expect(block(container, 2)).toBeNull());
+    const next = within(block(container, 3)).getByRole("button", { name: "More actions for Chip" });
+    await waitFor(() => expect(next).toHaveFocus());
+    expect(next.tabIndex).toBe(0);
+    expect(within(block(container, 1)).getByRole("button", { name: "More actions for Wire" }).tabIndex).toBe(-1);
+  });
+
   it("groups the feeds under their folders in the sidebar's order, with a jump list that goes to a folder", async () => {
     const { feeds, latest } = grouped();
     routesIn(feeds, latest);

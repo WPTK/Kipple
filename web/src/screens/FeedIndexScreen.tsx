@@ -193,18 +193,20 @@ export function FeedIndexScreen() {
     setHeld(focusedFeed);
     if (focusedFeed) reveal.ensure(focusedFeed);
   }
-  // The shared feed menu of each block. A moved feed's block changes place; a deleted one goes, and a neighbour's menu
-  // button takes the focus.
+  // The shared feed menu of each block. A moved feed's block changes place, and a deleted one goes and leaves a
+  // neighbour: either way that block gets the page's Tab stop and its menu button the focus.
   const focusActions = useFocusActions();
+  const focusBlock = (feed: string) => {
+    setFocused(stopId("feed", feed));
+    reveal.ensure(feed);
+    focusActions(blockMenuId(feed));
+  };
   const feedMenu = useFeedMenu({
-    onMoved: (feed) => {
-      reveal.ensure(feed.id);
-      focusActions(blockMenuId(feed.id));
-    },
+    onMoved: (feed) => focusBlock(feed.id),
     onDeleted: (feed) => {
       const at = blocks.findIndex((b) => b.feed.id === feed.id);
       const next = blocks[at + 1] ?? blocks[at - 1];
-      if (next) focusActions(blockMenuId(next.feed.id));
+      if (next) focusBlock(next.feed.id);
     },
   });
   const first = blocks[0] ? stopId("feed", blocks[0].feed.id) : undefined;

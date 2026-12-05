@@ -32,9 +32,13 @@ const library = (over: Partial<Bootstrap> = {}): Bootstrap => ({
   ...over,
 });
 
-function go(path: string, boot = library()) {
+/** The library with Echo, which starts in Quiet, in another folder: what the server answers after the move. */
+const echoIn = (folder: string): Bootstrap => ({ ...library(), feeds: library().feeds.map((f) => (f.id === "3" ? { ...f, folder_id: folder } : f)) });
+
+function go(path: string, boot = library(), afterMove?: Bootstrap) {
+  let moved = false;
   const http = mockFetch({
-    "GET /api/bootstrap": () => json(boot),
+    "GET /api/bootstrap": () => json(moved && afterMove ? afterMove : boot),
     "GET /api/settings": () => json({ settings: [], values: {} }),
     "GET /api/devices": () => json({ devices: [] }),
     "GET /api/items": () => json(pageOf([])),
@@ -43,7 +47,10 @@ function go(path: string, boot = library()) {
     "POST /api/feeds/delete": () => json({ deleted: 1 }),
     "POST /api/feeds/1/refresh": () => json({ new_items: 2, pending: false, error: null }),
     "POST /api/items/mark-read": () => json({ changed: ["100"], restored: [] }),
-    "POST /api/reorder": () => json({ changed_feeds: ["3"], changed_folders: [] }),
+    "POST /api/reorder": () => {
+      moved = true;
+      return json({ changed_feeds: ["3"], changed_folders: [] });
+    },
   });
   window.history.replaceState({ idx: 0 }, "", path);
   render(<App client={makeQueryClient({ retry: false })} />);
@@ -116,7 +123,7 @@ describe("the feed menu on the Feeds screen", () => {
   });
 
   it("edits, refreshes, marks read and moves from the menu", async () => {
-    const http = go("/feeds");
+    const http = go("/feeds", library(), echoIn("1"));
     const user = userEvent.setup();
     const pick = async (name: string, item: string) => {
       await user.click(await menuButton(name));
@@ -132,15 +139,31 @@ describe("the feed menu on the Feeds screen", () => {
     expect(sent(http, "/api/items/mark-read")[0]).toMatchObject({ scope: { feed_id: "1", view: "unread" } });
     expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
 
+    const before = await menuButton("Echo");
     await pick("Echo", "Move to folder");
     const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
     await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "1");
     await user.click(within(move).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(sent(http, "/api/reorder")).toEqual([{ feeds: [{ folder_id: "1", ids: ["1", "4", "3"] }] }]));
+    // The row is drawn anew in the other folder, and the focus follows it there: the dialog's own return cannot.
+    await waitFor(() => expect(before.isConnected).toBe(false));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Echo" })));
 
     await pick("Alpha", "Edit feed");
     expect(await screen.findByRole("dialog", { name: "Edit feed" })).toBeInTheDocument();
+  });
+
+  it("after a move into a closed folder, puts the focus on that folder's actions button", async () => {
+    updateDevicePrefs({ collapsedFolders: ["2"] });
+    go("/feeds", library(), echoIn("2"));
+    const user = userEvent.setup();
+    await user.click(await menuButton("Echo"));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to folder" }));
+    const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
+    await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "2");
+    await user.click(within(move).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "More actions for Echo" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Folder actions for Tech" })));
   });
 
   it("opens the same menu on a long press, and with a mouse on the context menu, without opening the feed", async () => {
