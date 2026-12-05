@@ -283,3 +283,12 @@ func (r *Runner) release(host string) {
 	r.wake = make(chan struct{})
 	r.mu.Unlock()
 }
+
+// InFlight reports whether a run for the item is registered, so a caller (and a
+// test) can tell that a later Run for it would join rather than lead.
+func (r *Runner) InFlight(id int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.calls[id]
+	return ok
+}
