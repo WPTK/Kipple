@@ -453,6 +453,34 @@ func TestQueuedWorkSurvivesEditsAndDeletes(t *testing.T) {
 	require.EqualValues(t, 1, r.num("SELECT count(*) FROM item_fulltext WHERE item_id = ?", i1))
 }
 
+// Pages queued because the global switch was on are not fetched once it goes
+// off, even for entries that look cut short; an article that chose the web page
+// itself is still fetched.
+func TestQueuedWorkStopsWhenTheSwitchGoesOff(t *testing.T) {
+	t.Parallel()
+	gate := make(chan struct{})
+	fx := &fakeExt{gate: gate}
+	r := newRig(t, Options{Extractor: fx, FulltextGlobal: 1})
+	require.NoError(t, r.db.SetSettings(context.Background(), map[string]any{"fetch.fulltext_all": true}))
+	srv := newFTServer(t, nil)
+	srv.body.Store(ftFeed(srv.URL, 1, 2, 3)) // links on the feed's own host, no entry text: cut short
+	id := r.add(srv.URL+"/f", nil)           // Automatic
+	r.s.Wake()
+	r.waitEvents("fetch.done", 1)
+	fx.waitCalls(t, 1) // item 3 (newest) is running; 2 and 1 wait
+
+	i1 := r.num("SELECT id FROM items WHERE feed_id = ? AND url = ?", id, srv.URL+"/a/1")
+	require.NoError(t, r.db.SetSettings(context.Background(), map[string]any{"fetch.fulltext_all": false}))
+	r.sql("UPDATE items SET fulltext_mode = 1 WHERE id = ?", i1) // the article's own choice
+	close(gate)
+	waitFor(t, "the queue to drain", func() bool { return r.db.HoldPending() == "[]" })
+
+	calls, _, _ := fx.snapshot()
+	require.NotContains(t, calls, srv.URL+"/a/2", "the feed no longer queues pages")
+	require.EqualValues(t, 0, r.num("SELECT count(*) FROM item_fulltext WHERE item_id = (SELECT id FROM items WHERE feed_id = ? AND url = ?)", id, srv.URL+"/a/2"))
+	require.Contains(t, calls, srv.URL+"/a/1", "the article chose the web page")
+}
+
 func TestResultForChangedURLIsDropped(t *testing.T) {
 	t.Parallel()
 	gate := make(chan struct{})

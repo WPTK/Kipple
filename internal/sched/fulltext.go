@@ -416,6 +416,13 @@ func (s *Scheduler) runFulltext(ctx context.Context, j ftJob) {
 		if !ok || it.URL != j.url || it.Effective != 1 || it.HasRow {
 			return
 		}
+		// Work the feed no longer queues (full text turned off, or the global switch
+		// off) is left to on-demand, unless the article itself chose the web page.
+		if it.Mode == nil {
+			if on, err := s.db.FeedFulltextNow(ctx, it.FeedID); err != nil || !on {
+				return
+			}
+		}
 		out, err = s.runner.Run(ctx, ftrun.Request{Item: it, Now: s.clk.Now().Unix(), Timeout: s.opt.FulltextItemTimeout, Background: true})
 		if out.Joined && ctx.Err() == nil && (errors.Is(err, ftrun.ErrAborted) || (err == nil && !out.Written)) {
 			continue
