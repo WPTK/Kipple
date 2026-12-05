@@ -208,8 +208,16 @@ export interface OpenResponse {
 
 export interface FulltextResponse extends Pick<Fulltext, "mode" | "effective" | "error" | "showing" | "feed_mode" | "source"> {
   status: "ok" | "error" | "skipped";
+  /**
+   * The article's text as it now reads, with the fields up to `fulltext`: sent when that is the web page, and whenever
+   * the request stored a choice.
+   */
   content_html: string | null;
   word_count: number;
+  reading_minutes: number | null;
+  fulltext?: Fulltext;
+  /** Set when the request changed the feed's choice: what the article and the feed had before. */
+  replaced?: { mode: 0 | 1 | null; feed_mode: FeedTextMode };
 }
 
 export interface MarkReadResponse {

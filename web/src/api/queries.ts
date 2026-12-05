@@ -1,6 +1,7 @@
 import {
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   type InfiniteData,
@@ -267,11 +268,12 @@ export function useOpenItem() {
       }
     },
     onMutate: ({ id }) => {
+      const text = qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext;
       const cached = findCached(qc, id);
-      if (!cached || cached.read) return { bumped: null as string | null };
+      if (!cached || cached.read) return { bumped: null as string | null, text };
       patchItems(qc, [id], { read: true });
       bumpUnread(qc, cached.feed_id, -1);
-      return { bumped: cached.feed_id as string | null };
+      return { bumped: cached.feed_id as string | null, text };
     },
     onError: (e, { id }, ctx) => {
       // The article itself is still on screen (it is held on the device); only the read could not be kept.
@@ -280,8 +282,12 @@ export function useOpenItem() {
       patchItems(qc, [id], { read: false });
       bumpUnread(qc, ctx.bumped, 1);
     },
-    onSuccess: (res, { id }) => {
-      qc.setQueryData(keys.item(id), (old: ItemDetail | undefined) => ({ ...(old ?? res.item), ...res.item }));
+    onSuccess: (res, { id }, ctx) => {
+      qc.setQueryData(keys.item(id), (old: ItemDetail | undefined) => {
+        // The text changed while the read was being recorded (a switch, or the web page arriving): what is held is newer.
+        if (old && ctx.text && old.fulltext !== ctx.text) return { ...old, read: res.item.read };
+        return { ...(old ?? res.item), ...res.item };
+      });
       patchItems(qc, [id], { read: true });
     },
   });
@@ -316,12 +322,8 @@ export function useToggleStar() {
 /** Whether an article's `content_html` is its web page. A server older than 1.8.1 does not say; it sent the page when it had one. */
 export const showsWebPage = (t: Fulltext): boolean => (t.showing ? t.showing === "web" : t.effective === 1 && t.available);
 
-/** The choices a switch made by hand replaces. */
-interface TextChoices {
-  feedId: string;
-  mode: 0 | 1 | null;
-  feed_mode: FeedTextMode;
-}
+/** The key of every request about an article's text, so that each article knows its own. */
+const TEXT_REQUEST = ["fulltext"] as const;
 
 /** One request about an article's text. */
 export interface TextRequest {
@@ -332,8 +334,8 @@ export interface TextRequest {
   feed_mode?: FeedTextMode;
   /** Fetch the page again, after a failure. */
   refresh?: boolean;
-  /** Set on a switch made by hand when the server takes a feed choice. */
-  was?: TextChoices;
+  /** The article's feed, on a switch made by hand: a change of the feed's choice is then said, with the ways back. */
+  feedId?: string;
   /** A fetch nobody asked for: its failure says nothing. */
   quiet?: boolean;
 }
@@ -341,18 +343,24 @@ export interface TextRequest {
 const postText = ({ id, mode, feed_mode, refresh }: TextRequest) =>
   api<FulltextResponse>(`/api/items/${id}/fulltext`, { method: "POST", body: { mode, feed_mode }, params: refresh ? { refresh: 1 } : undefined });
 
-/** Puts an answer on screen. A web page comes with it; any other text is read again, and the promise waits for that. */
-function showText(qc: QueryClient, id: string, res: FulltextResponse): Promise<void> {
-  const page = res.showing ? res.showing === "web" : res.status === "ok" && res.effective === 1;
-  const html = res.content_html;
-  if (!page || html == null) {
+/**
+ * Puts an answer on screen. One that carries the article's text (the web page, or whatever a stored choice shows) is
+ * shown from the answer itself: asked for again, a slow link could be answered with the copy the service worker kept
+ * from before. Any other is read again, and the promise waits for that.
+ */
+async function showText(qc: QueryClient, id: string, res: FulltextResponse): Promise<void> {
+  const key = keys.item(id);
+  // A read that started before this answer must not land on top of it.
+  await qc.cancelQueries({ queryKey: key });
+  const { content_html, word_count, reading_minutes, fulltext } = res;
+  if (content_html == null || !fulltext || !qc.getQueryData(key)) {
     // One left meanwhile is dropped, so coming back never shows the text it was switched from.
-    qc.removeQueries({ queryKey: keys.item(id), type: "inactive" });
-    return qc.invalidateQueries({ queryKey: keys.item(id) });
+    qc.removeQueries({ queryKey: key, type: "inactive" });
+    return qc.invalidateQueries({ queryKey: key });
   }
-  const fulltext: Fulltext = { mode: res.mode, effective: res.effective, available: true, error: null, showing: res.showing, feed_mode: res.feed_mode, source: res.source };
-  qc.setQueryData<ItemDetail>(keys.item(id), (old) => (old ? { ...old, content_html: html, fulltext } : old));
-  return Promise.resolve();
+  qc.setQueryData<ItemDetail>(key, (old) => (old ? { ...old, content_html, word_count, reading_minutes, fulltext } : old));
+  // The copy kept for a slow or missing network follows: this read is only for the service worker to store.
+  void api(`/api/items/${id}`).catch(() => {});
 }
 
 /**
@@ -367,32 +375,41 @@ export function forgetFeedText(qc: QueryClient, feedId: string, keep?: string): 
 }
 
 /** Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. */
-function sayFeedSwitched(qc: QueryClient, id: string, now: FeedTextMode, was: TextChoices): void {
+function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedTextMode, before: NonNullable<FulltextResponse["replaced"]>): void {
   const back = (r: TextRequest) => () => {
-    postText(r)
-      .then((res) => {
-        forgetFeedText(qc, was.feedId, id);
-        return showText(qc, id, res);
+    // Through the mutation cache, so the article counts it among its requests while it runs.
+    void qc
+      .getMutationCache()
+      .build(qc, {
+        mutationKey: TEXT_REQUEST,
+        mutationFn: postText,
+        onSuccess: (res: FulltextResponse) => {
+          forgetFeedText(qc, feedId, id);
+          return showText(qc, id, res);
+        },
+        onError: (e: Error) => toast(failed("change that back", e), "error"),
       })
-      .catch((e: unknown) => toast(failed("change that back", e), "error"));
+      .execute(r)
+      .catch(() => {}); // said above
   };
   toast(
     now === "web" ? "This feed now opens on the web page." : "This feed now opens on its feed text.",
     "info",
-    { label: "Undo", run: back({ id, mode: was.mode, feed_mode: was.feed_mode }) },
+    { label: "Undo", run: back({ id, mode: before.mode, feed_mode: before.feed_mode }) },
     undefined,
-    { label: "Just this article", run: back({ id, feed_mode: was.feed_mode }) },
+    { label: "Just this article", run: back({ id, feed_mode: before.feed_mode }) },
   );
 }
 
 export function useFulltext() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: TEXT_REQUEST,
     mutationFn: postText,
-    onSuccess: (res, { id, was }) => {
-      if (was && res.feed_mode && res.feed_mode !== was.feed_mode) {
-        forgetFeedText(qc, was.feedId, id);
-        sayFeedSwitched(qc, id, res.feed_mode, was);
+    onSuccess: (res, { id, feedId }) => {
+      if (feedId && res.replaced && res.feed_mode) {
+        forgetFeedText(qc, feedId, id);
+        sayFeedSwitched(qc, id, feedId, res.feed_mode, res.replaced);
       }
       // Pending until the text it asked for is on screen.
       return showText(qc, id, res);
@@ -401,6 +418,12 @@ export function useFulltext() {
       if (!quiet) toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error");
     },
   });
+}
+
+/** The request about this article's text that is on its way, if one is, whoever made it. */
+export function useTextRequest(id: string): TextRequest | undefined {
+  const pending = useMutationState({ filters: { mutationKey: TEXT_REQUEST, status: "pending" }, select: (m) => m.state.variables as TextRequest });
+  return pending.find((r) => r.id === id);
 }
 
 /**

@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { initialLive, liveStore } from "@/api/events";
-import type { Fulltext, ItemDetail } from "@/api/types";
+import type { Fulltext, FulltextResponse, ItemDetail } from "@/api/types";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
 import { resetUndo } from "@/lib/undo";
 import { WIDE_QUERY } from "@/lib/useMedia";
@@ -24,12 +24,17 @@ class NoES {
 const text = (over: Partial<Fulltext> = {}): Fulltext => ({ mode: null, effective: 0, available: false, error: null, showing: "feed", feed_mode: "adapt", source: "adapt", ...over });
 const onFeed = (n: number, over: Partial<Fulltext> = {}) => detail(n, { content_html: `<p>Feed text of ${n}</p>`, fulltext: text(over) });
 const onPage = (n: number, over: Partial<Fulltext> = {}) => detail(n, { content_html: `<p>Web page of ${n}</p>`, fulltext: text({ effective: 1, available: true, showing: "web", ...over }) });
-/** POST /api/items/{id}/fulltext for an article that now reads as `d`. */
-const answer = (d: ItemDetail, status: "ok" | "error" | "skipped" = "ok") =>
-  json({ ...d.fulltext, status, content_html: d.fulltext.showing === "web" ? d.content_html : null, word_count: 100 });
+/**
+ * POST /api/items/{id}/fulltext for an article that now reads as `d`. The server sends the article itself when that is
+ * its web page, and whenever the request stored a choice (`chose`).
+ */
+function answer(d: ItemDetail, { status = "ok", chose = false, replaced }: { status?: "ok" | "error" | "skipped"; chose?: boolean; replaced?: FulltextResponse["replaced"] } = {}) {
+  const sent = chose || d.fulltext.showing === "web";
+  return json({ ...d.fulltext, status, content_html: sent ? d.content_html : null, word_count: sent ? 100 : 0, reading_minutes: null, ...(sent ? { fulltext: d.fulltext } : {}), ...(replaced ? { replaced } : {}) });
+}
 
 /** Articles as the server holds them: reading and opening one answers with what is in `held` at that moment. */
-function server(held: Record<number, ItemDetail>, switched: Record<number, (u: URL, body: unknown) => Response | Promise<Response>> = {}) {
+function server(held: Record<number, ItemDetail>, switched: Record<number, (u: URL, body: unknown) => Response | Promise<Response>> = {}, over: Parameters<typeof mockFetch>[0] = {}) {
   const extra: Parameters<typeof mockFetch>[0] = {};
   for (const n of [1, 2, 3]) {
     held[n] ??= onFeed(n);
@@ -44,6 +49,7 @@ function server(held: Record<number, ItemDetail>, switched: Record<number, (u: U
     "GET /api/status": () => json({ runs: [], inflight: 0, unread_total: 3 }),
     "GET /api/saved-searches": () => json({ saved_searches: [] }),
     ...extra,
+    ...over,
   });
 }
 type Calls = ReturnType<typeof server>["calls"];
@@ -118,10 +124,10 @@ describe("a cut-short entry", () => {
       1: (u) => {
         if (u.searchParams.get("refresh") !== "1") {
           held[1] = onFeed(1, { effective: 1, error: "timeout" });
-          return answer(held[1], "error");
+          return answer(held[1], { status: "error" });
         }
         held[1] = onPage(1, { mode: 1, feed_mode: "web", source: "article" });
-        return answer(held[1]);
+        return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
       },
     });
     open(1);
@@ -180,11 +186,12 @@ describe("switching by hand", () => {
     const calls = server(held, {
       1: (_u, sent) => {
         const s = sent as { mode?: 0 | 1 | null; feed_mode: "adapt" | "web" | "feed" };
-        const mode = s.mode === undefined ? held[1]!.fulltext.mode : s.mode;
+        const was = held[1]!.fulltext;
+        const mode = s.mode === undefined ? was.mode : s.mode;
         const page = mode === 0 ? false : true;
         held[1] = page ? onPage(1, { mode, feed_mode: s.feed_mode }) : onFeed(1, { mode, feed_mode: s.feed_mode, source: "article" });
         held[2] = s.feed_mode === "feed" ? onFeed(2, { feed_mode: "feed", source: "feed" }) : onPage(2, { feed_mode: s.feed_mode });
-        return answer(held[1]);
+        return answer(held[1], { chose: true, replaced: was.feed_mode === s.feed_mode ? undefined : { mode: was.mode, feed_mode: was.feed_mode! } });
       },
     }).calls;
     return { held, calls };
@@ -245,7 +252,7 @@ describe("switching by hand", () => {
     const { calls } = server(held, {
       1: () => {
         held[1] = onPage(1, { mode: 1, feed_mode: "web", source: "article" });
-        return answer(held[1]);
+        return answer(held[1], { chose: true });
       },
     });
     open(1);
@@ -256,15 +263,168 @@ describe("switching by hand", () => {
     expect(screen.queryByText(/This feed now/)).toBeNull();
   });
 
-  it("sends no feed choice to a server that names none", async () => {
+  it("sends no feed choice to a server that names none, and reads the article again for its text", async () => {
     const old = (n: number): ItemDetail => detail(n, { content_html: `<p>Feed text of ${n}</p>`, fulltext: { mode: null, effective: 0, available: false, error: null } });
-    const { calls } = server({ 1: old(1) }, { 1: () => json({ mode: 1, effective: 1, status: "ok", content_html: "<p>Web page of 1</p>", word_count: 9, error: null }) });
+    const held = { 1: old(1) };
+    const { calls } = server(held, {
+      1: () => {
+        held[1] = detail(1, { content_html: "<p>Web page of 1</p>", fulltext: { mode: 1, effective: 1, available: true, error: null } });
+        return json({ mode: 1, effective: 1, status: "ok", content_html: "<p>Web page of 1</p>", word_count: 9, error: null });
+      },
+    });
     open(1);
     await shows("feed", 1);
     await userEvent.setup().click(screen.getByRole("button", { name: "Show web page" }));
     await shows("web", 1);
     expect(bodies(calls)).toEqual([{ mode: 1 }]);
     expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+});
+
+/** What the answers and the cache must hold up to: slow links, other devices and requests that overlap. */
+describe("a switch against what else is going on", () => {
+  const later = () => {
+    let release!: () => void;
+    const wait = new Promise<void>((r) => (release = r));
+    return { wait, release: () => release() };
+  };
+
+  it("shows the feed's text from the switch's own answer, though a read afterwards brings the copy from before", async () => {
+    const held = { 1: onPage(1) };
+    const { calls } = server(held, { 1: () => answer(onFeed(1, { mode: 0, feed_mode: "feed", source: "article" }), { chose: true, replaced: { mode: null, feed_mode: "adapt" } }) });
+    open(1);
+    await shows("web", 1);
+    const before = reads(calls, 1);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show feed text" }));
+    await shows("feed", 1);
+    // The read behind the switch is for the service worker's copy: what it answers (still the page) is not shown.
+    await waitFor(() => expect(reads(calls, 1)).toBeGreaterThan(before));
+    await new Promise((r) => setTimeout(r, 30));
+    await shows("feed", 1);
+  });
+
+  it("shows an article read before under the choice its feed was given on another device, once it is opened again", async () => {
+    const held: Record<number, ItemDetail> = { 1: onPage(1), 2: onPage(2) };
+    server(held);
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next article" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await shows("web", 2);
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await shows("web", 1);
+
+    held[1] = onFeed(1, { feed_mode: "feed", source: "feed" });
+    held[2] = onFeed(2, { feed_mode: "feed", source: "feed" });
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await shows("feed", 2);
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await shows("feed", 1);
+  });
+
+  it("undoes to what the server found, though the page held an older choice of the feed", async () => {
+    const held = { 1: onPage(1) };
+    const { calls } = server(held, {
+      1: () => {
+        held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
+        return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "web" } });
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(bodies(calls)).toEqual([{ mode: 0, feed_mode: "feed" }, { mode: null, feed_mode: "web" }]));
+  });
+
+  it("keeps an article busy while its own request runs, after another article asked for its page", async () => {
+    const first = later();
+    const second = later();
+    const held: Record<number, ItemDetail> = { 1: onFeed(1), 2: onFeed(2, { effective: 1 }) };
+    const { calls } = server(held, {
+      1: async () => {
+        await first.wait;
+        held[1] = onPage(1, { mode: 1, feed_mode: "web", source: "article" });
+        return answer(held[1], { chose: true });
+      },
+      2: async () => {
+        await second.wait;
+        return answer(onPage(2));
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    await user.click(lineButton());
+    await waitFor(() => expect(line()).toHaveTextContent("Getting the web page…"));
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(asked(calls)).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("Feed text of 1"));
+    expect(line()).toHaveTextContent("Getting the web page…");
+    expect(toolbarButton()).toHaveAttribute("aria-disabled", "true");
+    await user.click(toolbarButton());
+    await user.click(lineButton());
+    expect(asked(calls)).toHaveLength(2);
+    first.release();
+    second.release();
+    await shows("web", 1);
+  });
+
+  it("is busy while Undo is on its way", async () => {
+    const undo = later();
+    const held = { 1: onPage(1) };
+    server(held, {
+      1: async (_u, sent) => {
+        if ((sent as { mode?: 0 | null }).mode === 0) {
+          held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
+          return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+        }
+        await undo.wait;
+        held[1] = onPage(1);
+        return answer(held[1], { chose: true, replaced: { mode: 0, feed_mode: "feed" } });
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    await shows("feed", 1);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(toolbarButton()).toHaveAttribute("aria-disabled", "true"));
+    expect(line()).toHaveTextContent("Getting the web page…");
+    undo.release();
+    await shows("web", 1);
+    expect(toolbarButton()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("keeps the web page when the record of opening the article answers after it", async () => {
+    const opening = later();
+    const before = onFeed(1, { effective: 1 });
+    const held = { 1: before };
+    server(
+      held,
+      {
+        1: () => {
+          held[1] = onPage(1);
+          return answer(held[1]);
+        },
+      },
+      {
+        // Recorded before the page arrived, answered after it.
+        "POST /api/items/1001/open": async () => {
+          await opening.wait;
+          return json({ session_key: "k", item: { ...before, read: true } });
+        },
+      },
+    );
+    open(1);
+    await shows("web", 1);
+    opening.release();
+    await new Promise((r) => setTimeout(r, 30));
+    await shows("web", 1);
   });
 });
 

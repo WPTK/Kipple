@@ -7,7 +7,7 @@ import { actionIcon, actionLabel, MoreIcon } from "@/lib/itemActionTable";
 import { Icon } from "@/ui/Icon";
 import { ChevronDown, ChevronLeft, ChevronUp, FileCheck, FileText, Share2, Star } from "lucide-react";
 import { ApiError, failed as failedToast } from "@/api/client";
-import { showsWebPage, useFulltext, useItem, useOpenItem, useToggleStar } from "@/api/queries";
+import { showsWebPage, useFulltext, useItem, useOpenItem, useTextRequest, useToggleStar } from "@/api/queries";
 import { useSwipeBack } from "@/gestures/useSwipeBack";
 import { prefersReducedMotion } from "@/gestures/tracking";
 import { enhanceEmbeds, enhanceImages, enhanceTables, handleArticleClick, hasNothingToRead, watchImages, watchScrollRegions } from "@/lib/articleDom";
@@ -125,9 +125,10 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, ft?.effective, ft?.available, ft?.error]);
-  // The wide pane is not remounted per article (that would drop focus from the toolbar on Next), so the
-  // mutation outlives the article it was started for: busy only means busy for this one.
-  const ftBusy = fulltext.isPending && fulltext.variables?.id === id;
+  // Busy means a request about this article is on its way. The wide pane is not remounted per article (that would drop
+  // focus from the toolbar on Next), and this one may have been asked before the reader moved on and came back.
+  const asking = useTextRequest(id);
+  const ftBusy = !!asking;
 
   // Keyed on the markup alone: a read or star patch must not re-run the sanitizer over the whole body.
   const content = item.data?.content_html;
@@ -202,7 +203,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     const t = d.fulltext;
     const web = !showsWebPage(t);
     // A server older than 1.8.1 names no feed choice and takes none.
-    const feed = t.feed_mode ? { feed_mode: web ? ("web" as const) : ("feed" as const), was: { feedId: d.feed_id, mode: t.mode, feed_mode: t.feed_mode } } : {};
+    const feed = t.feed_mode ? { feed_mode: web ? ("web" as const) : ("feed" as const), feedId: d.feed_id } : {};
     asked.current = id;
     fulltext.mutate({ id, mode: web ? 1 : 0, refresh: web && !!t.error, ...feed });
   };
@@ -448,7 +449,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               ) : null}
               {[fullDate(a.published_at), a.reading_minutes ? `${a.reading_minutes} min read` : null].filter(Boolean).join(" · ")}
             </p>
-            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine page={ftOn} busy={ftBusy && fulltext.variables?.mode !== 0} onSwitch={toggleFulltext} />}
+            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine page={ftOn} busy={!!asking && asking.mode !== 0} onSwitch={toggleFulltext} />}
           </header>
           {/* Not a live region: whatever muted the open article (a filter saved from it) says so in its own toast. */}
           {a.muted_by !== null && a.muted_by !== undefined ? (

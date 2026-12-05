@@ -234,7 +234,10 @@ describe("Article view", () => {
 
   it("full text toggle posts the choice for the article and its feed, and swaps the content", async () => {
     const { calls } = routes({
-      "POST /api/items/1001/fulltext": () => json({ mode: 1, effective: 1, status: "ok", showing: "web", feed_mode: "web", source: "article", content_html: "<p>The whole article</p>", word_count: 900, error: null }),
+      "POST /api/items/1001/fulltext": () => {
+        const fulltext = { mode: 1, effective: 1, available: true, error: null, showing: "web", feed_mode: "web", source: "article" };
+        return json({ ...fulltext, status: "ok", content_html: "<p>The whole article</p>", word_count: 900, reading_minutes: 4, fulltext });
+      },
     });
     go("/i/1001?from=unread");
     await screen.findByTestId("article-body");
