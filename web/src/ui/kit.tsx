@@ -349,7 +349,7 @@ export function Checkbox({
 /** A chosen card (a radio card, a theme card): the selection fill and a 2 px accent ring, so the choice is not colour alone. */
 export const selectedCard = "border-accent bg-selection ring-1 ring-accent";
 
-const radioBox = "size-5 shrink-0 accent-[var(--kp-accent)]";
+const radioBox = "size-5 shrink-0 rounded-full accent-[var(--kp-accent)]";
 
 /**
  * One option of a group of radios that each want a sentence: a bordered card with a title, an optional line of help
