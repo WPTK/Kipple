@@ -533,7 +533,7 @@ describe("turning mark-read-on-scroll off", () => {
 
 describe("the remembered place when a list is left (#578)", () => {
   it("a list that is gone from the page when its place timer fires does not forget the place", async () => {
-    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: "1007", at: 1 } }));
+    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: "1007", at: Date.now() } }));
     const cards = Array.from({ length: 30 }, (_, i) => card(i + 1));
     mockFetch({
       "GET /api/bootstrap": () => json(bootstrap),

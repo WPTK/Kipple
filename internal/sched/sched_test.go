@@ -544,8 +544,8 @@ func TestSingleFeedJoinReportsFeedManualTrigger(t *testing.T) {
 }
 
 // Only a person's own refresh counts as manual. An OPML import run or a subscribe-time fetch that joins a scheduled
-// fetch already in flight must stay "scheduled", or the new feed's first items would raise the "N new articles" pill
-// (found in an independent review of the fix above).
+// fetch already in flight must stay "scheduled", or a client would take the new feed's first items for the result of the
+// reader's refresh (found in an independent review of the fix above).
 func TestImportAndSubscribeJoinsStayScheduled(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

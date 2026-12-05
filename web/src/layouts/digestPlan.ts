@@ -144,6 +144,9 @@ export interface DigestLayout {
   more: boolean;
 }
 
+/** How many stories a section draws: its first `rows`, and EXPAND_BATCH more for each press of "N more". */
+export const drawnRows = (rows: number, expanded: ReadonlyMap<string, number>, key: string): number => rows + EXPAND_BATCH * (expanded.get(key) ?? 0);
+
 /**
  * The page. A section shows its first `rows` cards, and EXPAND_BATCH more for each press of "N more". In Unread a
  * section with nothing unread is dropped, unless it holds cards already loaded (reading must not remove a section
@@ -155,7 +158,7 @@ export function layoutDigest(defs: readonly SectionDef[], opts: DigestOptions, l
   for (const d of defs) {
     const got = loaded.get(d.key);
     if (opts.view === "unread" && d.count === 0 && !got?.cards.length) continue;
-    const limit = opts.rows + EXPAND_BATCH * (opts.expanded.get(d.key) ?? 0);
+    const limit = drawnRows(opts.rows, opts.expanded, d.key);
     const cards = (got?.cards ?? []).slice(0, limit);
     const state: SectionState = got ? "ready" : opts.activated.has(d.key) ? "loading" : "waiting";
     // Exact once the whole section has loaded; before that, the count the page opened with, where there is one.

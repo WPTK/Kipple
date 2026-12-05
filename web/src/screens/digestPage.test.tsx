@@ -15,6 +15,7 @@ import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi
 import { fingerOnly } from "@/test/media";
 import { clearListMemory, resetScrollReadForTests } from "./ListPane";
 import { clearDigestPlaces, FIRST_SECTIONS, STEP_SECTIONS } from "./digestSource";
+import { AWAY_MS } from "@/lib/away";
 import { rememberListTop } from "@/lib/listPlace";
 import { updatePrefs } from "@/lib/prefs";
 
@@ -742,51 +743,306 @@ describe("mark as read while scrolling in the Digest", () => {
   });
 });
 
-describe("a scheduled poll that brings articles while the Digest is open", () => {
-  it("offers them in the pill without a word aloud, and leaves every card where it is until the pill is pressed", async () => {
-    const say = vi.spyOn(toasts, "announce");
-    const counts = [3, 3];
-    const { calls } = routes({ boot: library(counts), counts });
-    const { container } = go("/l/unread");
-    await screen.findByText("Alpha story 1");
-    const shown = storyIds(container);
-    const before = itemCalls(calls).length;
-    act(() => void liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: "20", run_ids: [], outcome: "ok", new_items: 1, new_item_ids: ["999999"], trigger: "scheduled" } })));
-    const pill = await screen.findByRole("button", { name: "1 new article" });
-    expect(pill).toHaveAttribute("data-open", "true");
-    await new Promise((r) => setTimeout(r, 100));
-    expect(storyIds(container)).toEqual(shown);
-    expect(itemCalls(calls)).toHaveLength(before);
-    expect(say).not.toHaveBeenCalled();
-    counts[0] = 4;
-    await userEvent.setup().click(pill);
-    await waitFor(() => expect(itemCalls(calls).length).toBeGreaterThan(before));
-    await waitFor(() => expect(pill).toHaveAttribute("data-open", "false"));
-  });
+/** The tab is hidden, and shown again `ms` later. */
+const clockNow = Date.now.bind(Date);
+function hiddenFor(ms: number) {
+  const show = (state: "visible" | "hidden") => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  };
+  show("hidden");
+  const later = Date.now() - clockNow() + ms; // on top of any earlier absence in this test
+  vi.spyOn(Date, "now").mockImplementation(() => clockNow() + later);
+  show("visible");
+}
 
-  it("takes from the pill only what the sections it holds cover", async () => {
-    // The last folder has nothing unread, so the page draws no section for its feed.
-    const counts = [3, 3, 3, 0];
-    routes({ boot: library(counts), counts });
+describe("articles that arrive while the Digest is open (#966)", () => {
+  const done = (feed: string, id: string, trigger = "scheduled") =>
+    act(() => void liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: feed, run_ids: [], outcome: "ok", new_items: 1, new_item_ids: [id], trigger } })));
+  const title = () => document.querySelector<HTMLButtonElement>("[data-title-target] button")!;
+  const count = () => document.getElementById("list-arrivals")!.textContent;
+  const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+  const scrollTo = (top: number) => {
+    const el = screen.getByTestId("list-scroll");
+    Object.defineProperty(el, "scrollTop", { configurable: true, writable: true, value: top });
+    act(() => void el.dispatchEvent(new Event("scroll")));
+  };
+  /** Two folders; `arrive()` puts a new article at the head of the first. */
+  function twoFolders() {
+    let arrived = false;
+    const fetched = routes({ boot: library([3, 3]), counts: [3, 3], over: (n, k) => (arrived && n === 0 && k === 0 ? { id: "999999", title: "Alpha newest" } : {}) });
+    return { ...fetched, arrive: () => void (arrived = true) };
+  }
+
+  it.each(["scheduled", "import"])("at its top and idle, loads them with no prompt and not a word aloud (%s)", async (trigger) => {
+    const say = vi.spyOn(toasts, "announce");
+    const { arrive } = twoFolders();
     go("/l/unread");
     await screen.findByText("Alpha story 1");
-    const done = (feed: string, id: string) => liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: feed, run_ids: [], outcome: "ok", new_items: 1, new_item_ids: [id], trigger: "scheduled" } }));
+    arrive();
+    done("20", "999999", trigger);
+    await screen.findByText("Alpha newest");
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
+    expect(count()).toBe("");
+    expect(say).not.toHaveBeenCalledWith("List updated");
+  });
+
+  it("scrolled down, says how many wait on the title bar and leaves every card where it is until the title is pressed", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { calls, arrive } = twoFolders();
+    const { container } = go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    scrollTo(900);
+    const shown = storyIds(container);
+    const before = itemCalls(calls).length;
+    arrive();
+    done("20", "999999");
+    await waitFor(() => expect(count()).toBe("1 new"));
+    await wait(500);
+    expect(storyIds(container)).toEqual(shown);
+    // One look at each section it had asked for, and no more.
+    expect(itemCalls(calls)).toHaveLength(before * 2);
+    expect(say).not.toHaveBeenCalled();
+    await userEvent.setup().click(title());
+    await screen.findByText("Alpha newest");
+    await waitFor(() => expect(count()).toBe(""));
+    expect(say).toHaveBeenCalledWith("List updated");
+  });
+
+  /**
+   * Three folders, the reader on the second: the first section is above the view, the third below it. `arrive` adds
+   * articles, each to a folder and published `at` seconds after the newest the page began with.
+   */
+  function readingTheSecond(counts = [3, 3, 3]) {
+    const added: { n: number; id: string; at: number }[] = [];
+    const fetched = routes({
+      boot: library(counts),
+      counts,
+      extra: {
+        "GET /api/items": (u) => {
+          const folder = u.searchParams.get("folder");
+          const asked = folder ? [Number(folder) - 10] : [0, 1, 2]; // no folder: the list as a run of rows
+          if (asked.some((n) => n < 0 || n > 2)) return json(pageOf([]));
+          const extra = added.filter((a) => asked.includes(a.n)).map((a) => ({ ...articlesOf(a.n, 1)[0]!, id: a.id, title: `Arrival ${a.id}`, published_at: BASE + a.at, sort_at: BASE + a.at }));
+          const all = [...extra, ...asked.flatMap((n) => articlesOf(n, counts[n]!))].sort((a, b) => b.sort_at - a.sort_at);
+          const limit = Number(u.searchParams.get("limit") ?? 50);
+          const from = Number(u.searchParams.get("cursor")?.slice(1) ?? 0);
+          return json(pageOf(all.slice(from, from + limit), from + limit < all.length ? `c${from + limit}` : null, "900000"));
+        },
+      },
+    });
+    const real = Element.prototype.getBoundingClientRect;
+    const box = (top: number) => ({ x: 0, y: top, left: 0, right: 400, width: 400, height: 100, top, bottom: top + 100, toJSON: () => ({}) }) as DOMRect;
+    /** Lays the page out with story `first` of the second section at the top of the view (or its first one). */
+    const view = (on: boolean, first = "2000") =>
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        if (!on) return real.call(this);
+        if ((this as HTMLElement).dataset.testid === "list-scroll") return { ...box(0), height: 800, bottom: 800 };
+        const id = (this as HTMLElement).dataset.itemId;
+        if (!id) return real.call(this);
+        if (id.length !== 4) return box(2000);
+        return box(Number(id) < Number(first) ? -500 : id.startsWith("2") ? 10 : 2000);
+      });
+    return { ...fetched, view, arrive: (n: number, id: string, at: number) => void added.push({ n, id, at }) };
+  }
+
+  it("counts only what would land above the section and story the reader is on", async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    arrive(0, "999990", 10); // above the reader's section
+    arrive(1, "999991", -5400); // in their section, published before the story they are on
+    arrive(2, "999992", 10); // newer than anything, in a section below
+    done("20", "999990");
+    done("21", "999991");
+    done("22", "999992");
+    await waitFor(() => expect(count()).toBe("1 new"));
+    await wait(500);
+    expect(count()).toBe("1 new");
+  });
+
+  it("does not count a back-dated story that lands past the rows a section above draws", async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    arrive(0, "999990", -90000); // in the section above, older than all three stories it draws
+    done("20", "999990");
+    await wait(800);
+    expect(count()).toBe("");
+  });
+
+  it("goes by where the reader is now: a story that came after the look is still in its own section", async () => {
+    const { view, arrive } = readingTheSecond([3, 25, 3]);
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    arrive(2, "999992", 10); // below the reader
+    done("22", "999992");
+    await wait(800);
+    expect(count()).toBe("");
+    await userEvent.setup().click(screen.getByRole("button", { name: "22 more in Beta" }));
+    await screen.findByText("Beta story 23");
+    view(true, "2022"); // the reader is on a story that was not on the page at the look
+    scrollTo(901);
+    await wait(400);
+    expect(count()).toBe("");
+  });
+
+  it("says there may be more when the rows a section above draws are all new", async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    const ids = ["999991", "999992", "999993", "999994"];
+    ids.forEach((id, i) => arrive(0, id, 10 + i));
+    ids.forEach((id) => done("20", id));
+    await waitFor(() => expect(count()).toBe("3+ new"));
+  });
+
+  it("drops what a look in rows found when the page becomes a Digest under the reader", { timeout: 20_000 }, async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    act(() => updateDevicePrefs({ layout: "magazine" })); // Editorial, a run of rows
+    await screen.findByTestId("list-scroll");
+    await wait(300);
+    view(true);
+    scrollTo(900);
+    arrive(2, "999992", 10); // newer than everything by date; in the Digest, below the second section
+    done("22", "999992");
+    await waitFor(() => expect(count()).toBe("1 new"), { timeout: 5000 });
+    act(() => updateDevicePrefs({ layout: "digest" }));
+    await screen.findByText("Gamma story 1");
+    scrollTo(900);
+    await wait(500);
+    expect(count()).toBe("");
+  });
+
+  it("counts nothing for what lands below the reader, and still loads it once they are back at the top", async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    const spy = view(true);
+    scrollTo(900);
+    arrive(2, "999992", 10);
+    done("22", "999992");
+    await wait(800);
+    expect(count()).toBe("");
+    expect(screen.queryByText("Arrival 999992")).toBeNull();
+    spy.mockRestore();
+    scrollTo(0);
+    await screen.findByText("Arrival 999992", undefined, { timeout: 5000 });
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
+  });
+
+  it("keeps its place after a short absence, and returns to the top with what arrived after five minutes or more (#965)", async () => {
+    const { arrive } = twoFolders();
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    scrollTo(900);
+    const scroll = vi.spyOn(screen.getByTestId("list-scroll"), "scrollTo");
+    arrive();
+    hiddenFor(AWAY_MS - 1000);
+    await wait(500);
+    expect(scroll).not.toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(screen.queryByText("Alpha newest")).toBeNull();
+    hiddenFor(AWAY_MS);
+    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+  });
+
+  it("goes to the top at once on each press of the title during a read", async () => {
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    let arrived = false;
+    mockFetch({
+      "GET /api/bootstrap": () => json(library([3, 3])),
+      "GET /api/items": async (u) => {
+        const folder = u.searchParams.get("folder");
+        if (!folder) return json(pageOf([]));
+        const n = Number(folder) - 10;
+        const body = pageOf(articlesOf(n, 3, (k) => (arrived && n === 0 && k === 0 ? { id: "999999", title: "Alpha newest" } : {})), null, "900000");
+        if (hold) await hold;
+        return json(body);
+      },
+      "GET /api/settings": () => json({ settings: [], values: {} }),
+    });
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    scrollTo(900);
+    hold = new Promise<void>((r) => (release = r));
+    arrived = true;
+    done("20", "999999");
+    await wait(700);
+    const scroll = vi.spyOn(screen.getByTestId("list-scroll"), "scrollTo");
+    const user = userEvent.setup();
+    await user.click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(count()).toBe("Loading…");
+    scroll.mockClear();
+    await user.click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    hold = null;
+    release();
+    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+  });
+
+  it("scrolled back to its top, loads what waited without a press", async () => {
+    const { arrive } = twoFolders();
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    scrollTo(900);
+    arrive();
+    done("20", "999999");
+    await waitFor(() => expect(count()).toBe("1 new"));
+    scrollTo(0);
+    await screen.findByText("Alpha newest");
+    await waitFor(() => expect(count()).toBe(""));
+  });
+
+  it("leaves nothing counted for a section it has not asked for yet: that one is read fresh when reached", async () => {
+    // The page's end is never in sight here, so only the first sections are asked for.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const counts = Array.from({ length: FIRST_SECTIONS + 2 }, () => 3);
+    const { calls } = routes({ boot: library(counts), counts });
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    await wait(500);
+    expect(itemCalls(calls)).toHaveLength(FIRST_SECTIONS);
+    done(String(20 + FIRST_SECTIONS + 1), "999993");
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
+    expect(count()).toBe("");
+  });
+
+  it("takes only what the page's sections cover, and does not read again for the rest", async () => {
+    // The last folder has nothing unread, so the page draws no section for its feed.
+    const counts = [3, 3, 3, 0];
+    const { calls } = routes({ boot: library(counts), counts });
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
     act(() => {
       done("20", "999991");
       done("23", "999992");
     });
-    const pill = await screen.findByRole("button", { name: "2 new articles" });
-    await userEvent.setup().click(pill);
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({ "23": 1 }));
-  });
-
-  it("raises no pill for an import's first fetch", async () => {
-    routes({ boot: library([3, 3]), counts: [3, 3] });
-    go("/l/unread");
-    await screen.findByText("Alpha story 1");
-    act(() => void liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: "20", run_ids: [], outcome: "ok", new_items: 1, new_item_ids: ["999999"], trigger: "import" } })));
-    await new Promise((r) => setTimeout(r, 100));
-    expect(screen.queryByRole("button", { name: /new article/ })?.getAttribute("data-open")).not.toBe("true");
+    await wait(500);
+    const after = itemCalls(calls).length;
+    scrollTo(0);
+    await wait(500);
+    expect(itemCalls(calls)).toHaveLength(after);
   });
 });
 

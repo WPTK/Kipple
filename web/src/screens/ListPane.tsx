@@ -9,8 +9,8 @@ import { ApiError, SESSION_EXPIRED, errorMessage } from "@/api/client";
 import { offlineStore } from "@/lib/offlineState";
 import { feedsInFolder } from "@/lib/folderTree";
 import { listTo } from "@/lib/routes";
-import { applyRead, changeError, keys, scopeKey, useBootstrap } from "@/api/queries";
-import { clearPending, liveStore, noteArrivals, pendingFor } from "@/api/events";
+import { applyRead, changeError, scopeKey, useBootstrap } from "@/api/queries";
+import { clearPending, liveStore, pendingFor } from "@/api/events";
 import { CANT_REFRESH_OFFLINE, useRefreshAll, useRefreshing } from "@/api/refresh";
 import type { Card, Feed, Scope } from "@/api/types";
 import { SwipeRow } from "@/gestures/SwipeRow";
@@ -46,15 +46,15 @@ import { visibleFeeds } from "@/lib/visibleFeeds";
 import { failureNoteFeeds } from "@/lib/feedStatus";
 import { FeedFailureNote } from "./FeedFailureNote";
 import { FeedRepair } from "./FeedRepair";
-import { listPlace, rememberListTop } from "@/lib/listPlace";
+import { listPlace, rememberListTop, showingPlaceList } from "@/lib/listPlace";
 import { emptyCopy, endCopy, tooBroadMessage } from "./listCopy";
 import { memory, memoryFor, placeState, topItemId } from "./listMemory";
 import { MutedStrip } from "./MutedStrip";
-import { NewArticlesPill } from "./NewArticlesPill";
 import { useListSelection, type VRow } from "./useListSelection";
 import { useListKeyboard } from "./useListKeyboard";
 import { useItemsSource, type ListSource } from "./listSource";
 import { useDigestSource } from "./digestSource";
+import { useNewArrivals } from "./useNewArrivals";
 import { firstLook, keepStill, keptStory, lookAgain, measurePage, readerScrolling, SCROLLING_MS, storyInView, type PageLook, type ReaderInput } from "./pageSeen";
 import { Icon } from "@/ui/Icon";
 import { TOUCH_QUERY } from "@/ui/menu";
@@ -114,7 +114,6 @@ const LEAVE_MS = 1500;
 export { emptyCopy, endCopy } from "./listCopy";
 export { clearListMemory, rememberListPlace } from "./listMemory";
 export { MutedStrip } from "./MutedStrip";
-export { NewArticlesPill } from "./NewArticlesPill";
 export { keepMounted } from "./useListSelection";
 
 /** What the header can ask the list to do (mark all needs the list's own loaded ids). */
@@ -137,12 +136,12 @@ export interface ListControls {
   error: string | null;
   /** Focus the list's Tab stop row; false when there is none. */
   focusStop: () => boolean;
-  /** Back to the newest stories: loads what arrived since the list loaded, else scrolls to the top. */
+  /** Back to the newest stories: scrolls to the top, and loads what arrived since the list loaded. */
   toTop: () => void;
+  /** What the title bar says about articles waiting above the reader: "12 new", "Loading…" or nothing. */
+  arrivals: string;
 }
 
-/** Away this long (the app in the background, the tab hidden), the list comes back at the newest stories. */
-export const AWAY_MS = 30 * 60 * 1000;
 /** Arrivals (see `LiveState.arrivals`) in the feeds a list covers. */
 function arrivedIn(
   arrived: Record<string, number>,
@@ -191,6 +190,19 @@ function chunkRows(rows: Row<Card>[], cols: number): VRow[] {
   }
   flush();
   return out;
+}
+
+/** Where the reader of a page layout is: the newest story in view. `cards` are newest first. */
+function newestInView(el: HTMLElement, cards: readonly Card[]): Card | undefined {
+  // shortcut: a page's reading order is not date order, so one story stands for the whole view; judge each column if the title bar's count ever reads wrong there.
+  const box = el.getBoundingClientRect();
+  const shown = new Set(
+    [...el.querySelectorAll<HTMLElement>("[data-item-id]")].flatMap((n) => {
+      const r = n.getBoundingClientRect();
+      return r.bottom > box.top && r.top < box.bottom ? [n.dataset.itemId] : [];
+    }),
+  );
+  return cards.find((c) => shown.has(c.id)) ?? cards[0];
 }
 
 /** Card columns from the list's own width: 1 under 600 px, 2 under 900, else 3. */
@@ -271,20 +283,27 @@ export function ListPane({ scope, activeId, onControls }: Props) {
 
   const saved = memory.get(key);
   // The first list a page load shows (a reload, the app reopened, Back from an article opened by a reload) goes back to
-  // the article that was at its top (lib/listPlace); a list opened later in the visit starts at its top as before.
-  // Not a search (its results are not a place to come back to). With an article open beside it, that article is the
-  // place: its row is paged in and brought to the top. `id`: the article still to come back to, null once there, given
-  // up on, or the reader moved first. `index`: the row scrolled to, until the visible range has reached it. `moved`:
-  // the reader has moved the list, so its top is theirs to remember (the list's own scrolling on the way never is).
+  // the article that was at its top, if the reader left it a short while ago (lib/listPlace); a list opened later in the
+  // visit starts at its top as before. Not a search (its results are not a place to come back to). With an article open
+  // beside it, that article is the place: its row is paged in and brought to the top. `id`: the article still to come
+  // back to, null once there, given up on, or the reader moved first. `index`: the row scrolled to, until the visible
+  // range has reached it. `moved`: the reader has moved the list, so its top is theirs to remember (the list's own
+  // scrolling on the way never is). `keep`: what the device is to hold for the list as it opens: the article it comes
+  // back to, nothing for one that starts at its top, and (undefined) what it held for one returned to part-way down.
   const placeable = !scope.q;
-  const [place] = useState(() => ({
-    id: placeable && !saved && !placeState.restored ? (activeId ?? listPlace(key)) : null,
-    index: null as number | null,
-    moved: false,
-  }));
+  const [place] = useState(() => {
+    const id = placeable && !saved && !placeState.restored ? (activeId ?? listPlace(key)) : null;
+    return { id, index: null as number | null, moved: false, keep: (saved?.offset ?? 0) >= 8 ? undefined : id };
+  });
   useEffect(() => {
     placeState.restored = true;
   }, []);
+  // The list whose place the page stamps when the reader leaves it. A place the list did not come back to is forgotten
+  // at once: left in place, leaving again would stamp it as a fresh one.
+  useEffect(() => {
+    showingPlaceList(placeable ? key : null);
+    if (placeable && place.keep !== undefined) rememberListTop(key, place.keep);
+  }, [key, placeable, place]);
   const { selectedId, setSelectedId, selected, setFocusId, shown, focusId, tabStopId, rangeExtractor } = useListSelection(activeId, saved?.selectedId, items, rows);
 
   // The list's measured width and root font size, for layouts whose rows change shape with width (Editorial).
@@ -410,6 +429,19 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     const el = parentRef.current;
     if (!el) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // A list opening an article on a phone leaves the page before this effect's cleanup clears the timer: a detached
+    // list reads as scrolled to its top, which would forget the place the reader is leaving.
+    const save = () => {
+      if (el.isConnected && place.moved && placeable) rememberListTop(key, el.scrollTop < 8 ? null : topItemId(el));
+    };
+    // A position still waiting to be saved is saved as the reader leaves. Nothing after that: what moves in a hidden
+    // page is not the reader, and must not make an old place look new.
+    const leave = (e: Event) => {
+      if (!timer || (e.type === "visibilitychange" && document.visibilityState !== "hidden")) return;
+      clearTimeout(timer);
+      timer = undefined;
+      save();
+    };
     const onScroll = () => {
       const m = memoryFor(key);
       m.offset = el.scrollTop;
@@ -420,10 +452,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       // reader has moved the list (a restore landing on estimated row heights must not save a neighbour instead).
       timer ??= setTimeout(() => {
         timer = undefined;
-        // A list opening an article on a phone leaves the page before this effect's cleanup clears the timer: a detached
-        // list reads as scrolled to its top, which would forget the place the reader is leaving.
-        if (!el.isConnected) return;
-        if (place.moved && placeable) rememberListTop(key, el.scrollTop < 8 ? null : topItemId(el));
+        if (document.visibilityState !== "hidden") save();
       }, 400);
     };
     // The reader moving the list (or the selection, from the keyboard anywhere) before the place came back wins. Only
@@ -437,7 +466,11 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     el.addEventListener("scroll", onScroll, { passive: true });
     for (const t of INPUT) el.addEventListener(t, byReader, { passive: true });
     document.addEventListener("keydown", byReader, { passive: true });
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", leave);
     return () => {
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", leave);
       if (timer) clearTimeout(timer);
       el.removeEventListener("scroll", onScroll);
       for (const t of INPUT) el.removeEventListener(t, byReader);
@@ -1233,14 +1266,14 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const pendingNew = pendingFor(pendingByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? [], { ids: loadedIdSet, pendingIds });
   /**
    * The arrivals a reload of this list covers are no longer pending: what `taken` (the pending counts and ids when the
-   * reload began) held for them. Arrivals that came in during the reload keep counting. A Digest covers only the
-   * sections it holds (`held`).
+   * reload began) held for the lists `lists` (the list itself, or a Digest's sections). Arrivals that came in during
+   * the reload keep counting.
    */
-  const clearPendingFor = (held: readonly { scope: Pick<Scope, "feed" | "folder"> }[] | undefined, taken: { counts: Record<string, number>; ids: Record<string, string[]> }) =>
+  const clearPendingFor = (lists: readonly Pick<Scope, "feed" | "folder">[], taken: { counts: Record<string, number>; ids: Record<string, string[]> }) =>
     liveStore.set((s) => {
       const feeds = boot.data?.feeds ?? [];
       const folders = boot.data?.folders ?? [];
-      const covered = held ? held.map((h) => ({ view: scope.view, ...(h.scope.feed ? { feed: h.scope.feed } : {}), ...(h.scope.folder ? { folder: h.scope.folder } : {}) })) : [scope];
+      const covered = lists.map((l) => ({ view: scope.view, ...(l.feed ? { feed: l.feed } : {}), ...(l.folder ? { folder: l.folder } : {}) }));
       const left = covered.reduce((acc, sc) => clearPending(acc, sc, feeds, folders), taken.counts);
       const feedsCleared = Object.keys(taken.counts).filter((k) => !(k in left));
       if (feedsCleared.length === 0) return s;
@@ -1257,140 +1290,92 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       }
       return { ...s, pendingByFeed, pendingIds };
     });
-  /**
-   * Start the list over to take in what has arrived. The arrivals it began with leave the pill only once the list has
-   * come back: a failed reload keeps the pill, so pressing it again tries again. Resolves whether it came back.
-   */
-  const reloading = useRef(false);
-  const reloadHere = async (): Promise<boolean> => {
-    // One reload at a time: a second press (or an empty list's own reload) while one is on its way would take its arrivals twice.
-    if (reloading.current) return false;
-    reloading.current = true;
-    const held = src.digest?.sections;
-    const taken = { counts: liveStore.get().pendingByFeed, ids: liveStore.get().pendingIds };
-    // Other cached lists for the cleared feeds are now stale too; they refetch when next opened.
-    void qc.invalidateQueries({ queryKey: keys.itemsAll, refetchType: "none" });
-    try {
-      const ok = await startOver();
-      if (ok) clearPendingFor(held, taken);
-      return ok;
-    } finally {
-      reloading.current = false;
-    }
-  };
-  const loadNew = () => {
-    if (reloading.current) return;
-    memory.delete(key);
-    sentByScroll.current = memoryFor(key).sentByScroll;
-    seenIds.current = memoryFor(key).seenByScroll;
-    asOf.current = undefined;
-    setHidden(new Set());
-    setLeaving(new Set());
-    void reloadHere().then((ok) => {
-      if (!ok) return;
-      virtualizer.scrollToOffset(0);
-      announce("List updated");
-    });
-  };
-  // iOS's status-bar tap scrolls only the document, never this pane's scroller (#root is the app frame), so the
-  // header tap and coming back after a while (below) are the ways back to the top.
-  const toTop = () => {
-    if (pendingNew > 0) return loadNew();
-    // Rows: through the virtualizer, which corrects the offset as unmeasured rows above come into view (a smooth
-    // scroll around it can be cut short by those corrections). A page layout has no virtual rows.
-    if (Page) parentRef.current?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
-    else virtualizer.scrollToOffset(0);
-  };
-  const toTopRef = useLatestRef(toTop);
-  const callToTop = useCallback(() => toTopRef.current(), [toTopRef]);
-  // A manual refresh that ended asks whether it brought articles this list does not hold. They raise the "n new" pill;
-  // the list loads them by itself only when the reader is at the top with no article open, so nobody part-way down
-  // a list is moved. The question waits while the tab is hidden (it is asked once the tab is shown again).
-  const refreshes = useStoreSelector(liveStore, (s) => s.refreshes);
-  const seenRefreshes = useRef(refreshes);
-  const probeDue = useRef(false);
-  const loadNewRef = useLatestRef(loadNew);
-  const probeRef = useLatestRef({ scope, loadedIds: loadedIdSet, asOf: currentAsOf, loading: src.pending, digestOn, selected, holding, boot: boot.data });
-  /** Resolves true when it loaded the new articles (the list went to the top), false when it only counted them or did nothing. */
-  const askArrivals = useCallback(async (): Promise<boolean> => {
-    const p = probeRef.current;
-    // Not while the tab is hidden, or while the list is still loading (what it will hold is not known yet).
-    if (!probeDue.current || document.visibilityState === "hidden" || p.loading) return false;
-    probeDue.current = false;
-    if (p.digestOn) return false; // its cards are per section: there is no one list to compare
-    try {
-      await noteArrivals(p.scope, p.loadedIds, p.asOf);
-    } catch {
-      return false; // The pill is a convenience: a failed or slow look changes nothing.
-    }
-    const q = probeRef.current;
-    const waiting = pendingFor(liveStore.get().pendingByFeed, q.scope, q.boot?.feeds ?? [], q.boot?.folders ?? [], { ids: q.loadedIds, pendingIds: liveStore.get().pendingIds });
-    if (waiting <= 0) return false;
-    // Loading drops the selection and starts the list over: a reader who is at the top but has a row focused or
-    // selected, an article open, or a menu or dialog up, keeps the list and gets the pill.
-    const root = parentRef.current;
-    const calm = (root?.scrollTop ?? 0) <= 0 && !activeRef.current && !q.selected && !q.holding && !root?.contains(document.activeElement) && !document.querySelector('[role="dialog"],[role="menu"]');
-    if (!calm) return false;
-    loadNewRef.current();
-    return true;
-  }, [probeRef, loadNewRef, activeRef]);
-  useEffect(() => {
-    if (refreshes === seenRefreshes.current) return;
-    seenRefreshes.current = refreshes;
-    probeDue.current = true;
-    void askArrivals();
-  }, [refreshes, askArrivals]);
-  // An empty list has nothing to hold in place: the first fetches of new feeds (a poll, an import, the starter feeds) end
-  // without a pill for it, so it reloads by itself when feeds it covers bring in articles. A burst of feeds finishing is one
-  // reload. What was seen is kept in the live state, so a pane that was away and comes back still reloads.
+  // What arrives while the list is open (useNewArrivals.ts). Where the reader is, and what they hold, is the list's to say.
   const arrivedByFeed = useStoreSelector(liveStore, (s) => s.arrivals);
   const arrivedHere = arrivedIn(arrivedByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? []);
+  const atTop = () => (parentRef.current?.scrollTop ?? 0) < 8 && (memory.get(key)?.offset ?? 0) < 8;
+  const arrivals = useNewArrivals({
+    key,
+    scope,
+    src,
+    scroller: parentRef,
+    loadedIds: loadedIdSet,
+    pending: pendingNew,
+    arrived: arrivedHere,
+    empty: items.length === 0,
+    open: !!activeId,
+    hold: `${selected ?? ""}|${leaving.size}`,
+    // Not while a place is still coming back. A phone with only a finger keeps the focus and the selection of the row
+    // it last opened: nobody is holding those. Focus on the list itself holds no row.
+    idle: () => {
+      const el = parentRef.current;
+      // (Only a page layout puts its offset back late; rows are made at theirs.)
+      if (!el || !atTop() || activeId || place.id || place.index !== null || (Page && !pageRestored.current) || leaving.size > 0) return false;
+      if (!fingerOnly && (selected || (document.activeElement !== el && el.contains(document.activeElement)))) return false;
+      return !document.querySelector('[role="dialog"],[role="menu"]');
+    },
+    atTop,
+    readerCard: () => {
+      const el = parentRef.current;
+      if (!el) return undefined;
+      if (Page) return newestInView(el, src.cards);
+      const from = el.scrollTop < 8 ? 0 : (virtualizer.getVirtualItemForOffset(el.scrollTop + 1)?.index ?? 0);
+      for (const r of rows.slice(from)) {
+        if (r.kind === "item") return r.item;
+        if (r.kind === "group") return r.items[0];
+      }
+      return undefined;
+    },
+    startFresh: () => {
+      const el = parentRef.current;
+      // Focus on a row that is about to give way stays with the list.
+      if (el && el !== document.activeElement && el.contains(document.activeElement)) el.focus({ preventScroll: true });
+      memory.delete(key);
+      sentByScroll.current = memoryFor(key).sentByScroll;
+      seenIds.current = memoryFor(key).seenByScroll;
+      asOf.current = undefined;
+      restoredAsOf.current = undefined;
+      // A page's stories are judged afresh: nothing of the old ones is kept still under the reader, or counted as passed.
+      pageLook.current = null;
+      pagePassed.current.clear();
+      pageOwed.current = 0;
+      pageOwedFor.current = undefined;
+      setHidden(new Set());
+      setLeaving(new Set());
+    },
+    scrollToStart: (smooth) => {
+      place.id = null;
+      place.index = null;
+      if (placeable) rememberListTop(key, null);
+      memoryFor(key).offset = 0;
+      restoredAsOf.current = undefined;
+      pageRestored.current = true;
+      // Rows: through the virtualizer, which corrects the offset as unmeasured rows above come into view (a smooth
+      // scroll around it can be cut short by those corrections). A page layout has no virtual rows.
+      if (Page) parentRef.current?.scrollTo({ top: 0, behavior: smooth && !prefersReducedMotion() ? "smooth" : "auto" });
+      else virtualizer.scrollToOffset(0);
+    },
+    covered: (taken, lists) => clearPendingFor(lists, taken),
+  });
+  // An empty list has nothing to hold in place, wherever its reader is: it reads itself again when feeds it covers bring
+  // in articles. A burst of feeds finishing is one read. What was seen is kept in the live state, so a pane that was away
+  // and comes back still reads.
   const settledEmpty = items.length === 0 && !src.pending && !src.error;
   const emptyNow = useRef(false);
   emptyNow.current = settledEmpty;
-  const reloadHereRef = useLatestRef(reloadHere);
+  const { fill } = arrivals;
   useEffect(() => {
     if (!settledEmpty) {
-      // Loaded with articles (or still loading): what has arrived so far is not owed a reload.
+      // Loaded with articles (or still loading): what has arrived so far is not owed a read.
       if (!src.pending && !src.error) liveStore.set((s) => ((s.arrivalsHandled[key] ?? 0) >= arrivedHere ? s : { ...s, arrivalsHandled: { ...s.arrivalsHandled, [key]: arrivedHere } }));
       return;
     }
     if (arrivedHere <= (liveStore.get().arrivalsHandled[key] ?? 0)) return;
     const h = setTimeout(() => {
-      if (!emptyNow.current) return;
-      // The reload holds what arrived: a pill for it would offer the same articles again. Both marks are made only once
-      // it has come back, so a failed reload is tried again (the list's retry) and keeps its pill.
-      void reloadHereRef.current().then((ok) => {
-        if (ok) liveStore.set((s) => ({ ...s, arrivalsHandled: { ...s.arrivalsHandled, [key]: Math.max(s.arrivalsHandled[key] ?? 0, arrivedHere) } }));
-      });
+      if (emptyNow.current) void fill();
     }, EMPTY_RELOAD_MS);
     return () => clearTimeout(h);
-  }, [arrivedHere, key, settledEmpty, src.pending, src.error, reloadHereRef]);
-  // A refresh that ended while the list was loading is asked about once it has.
-  useEffect(() => {
-    if (!src.pending) void askArrivals();
-  }, [src.pending, askArrivals]);
-  useEffect(() => {
-    let hiddenAt: number | null = null;
-    const onVisible = () => {
-      if (document.visibilityState === "hidden") {
-        hiddenAt = Date.now();
-        return;
-      }
-      const away = hiddenAt !== null && Date.now() - hiddenAt >= AWAY_MS;
-      hiddenAt = null;
-      // A refresh that ended while the tab was hidden is looked at first, so coming back shows its articles too.
-      const goTop = () => {
-        // An open article keeps the reader where they were: Back returns to the list as it was left.
-        if (away && !activeRef.current) toTopRef.current();
-      };
-      // Going to the top is not repeated when the look has already loaded the list.
-      if (probeDue.current) void askArrivals().then((loaded) => !loaded && goTop());
-      else goTop();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [toTopRef, activeRef, askArrivals]);
+  }, [arrivedHere, key, settledEmpty, src.pending, src.error, fill]);
 
   // Row callbacks take the item as an argument, so they stay the same function between renders and the
   // memoized rows below skip renders that did not change them.
@@ -1591,7 +1576,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // Known to have nothing (not merely still loading): a search with no results has nothing to save or mark.
   const empty = !src.pending && nothingShown && !(src.error != null && !src.hasData);
   const failedText = !src.pending && src.error != null && !src.hasData ? (tooBroadMessage(src.error) ?? errorMessage(src.error)) : null;
-  // Each feed is judged by the new articles waiting from it, the way the pill counts them (one rule with the feed's empty list).
+  // Each feed is judged by the new articles waiting from it, the way the list counts them (one rule with the feed's empty list).
   const feeds = boot.data?.feeds;
   const folders = boot.data?.folders;
   const loaded = !src.pending && !(src.error != null && !src.hasData);
@@ -1641,8 +1626,8 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
     return !!id && !!parentRef.current?.contains(document.activeElement);
   }, [stopRef]);
   useEffect(() => {
-    controlsRef.current?.({ markAllRead, count: items.length, unread: items.filter((i) => !i.read).length, more: src.more, fallback, empty, error: failedText, focusStop, toTop: callToTop });
-  }, [markAllRead, items, src.more, fallback, empty, failedText, focusStop, callToTop]);
+    controlsRef.current?.({ markAllRead, count: items.length, unread: items.filter((i) => !i.read).length, more: src.more, fallback, empty, error: failedText, focusStop, toTop: arrivals.toTop, arrivals: arrivals.status });
+  }, [markAllRead, items, src.more, fallback, empty, failedText, focusStop, arrivals.toTop, arrivals.status]);
   // A header outside the list must not keep acting on a list that is gone (a list remounted under the same scope).
   useEffect(() => () => controlsRef.current?.(null), [controlsRef]);
 
@@ -1678,7 +1663,6 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
             </button>
           </div>
         ) : null}
-        <NewArticlesPill count={pendingNew} onClick={loadNew} />
         <div
           aria-hidden={!showPull}
           data-testid="pull-indicator"

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
-import { FINISHED_KEEP_MAX, FINISHED_KEEP_MS, isRefreshKind, announcementFor, applyCounts, clearPending, pendingFor, handleServerEvent, initialLive, liveStore, noteArrivals, parseServerEvent, pollInterval, pollStatus, reduceEvent, resetCountsGuard, seedRun, seedRuns } from "./events";
+import { FINISHED_KEEP_MAX, FINISHED_KEEP_MS, isRefreshKind, announcementFor, applyCounts, arrivalsAmong, clearPending, pendingFor, handleServerEvent, initialLive, liveStore, noteArrivals, takesArrivals, parseServerEvent, pollInterval, pollStatus, reduceEvent, resetCountsGuard, seedRun, seedRuns } from "./events";
 import { keys, scopeKey } from "./queries";
 import { savedSearchesKey } from "./savedSearches";
 import { noteFilterTouched, resetFilterTouched } from "./filterEdits";
@@ -266,28 +266,25 @@ describe("reduceEvent", () => {
     expect(s).toMatchObject({ pendingByFeed: {}, pendingIds: {} });
   });
 
-  it("counts new items from a scheduled poll and a subscribe fetch for the pill, but not an import, a retention trim or an unnamed trigger", () => {
+  it("counts the new items of a fetch whatever started it, and nothing for a trim", () => {
     let s = reduceEvent(initialLive, { type: "fetch.done", data: { feed_id: "1", outcome: "ok", new_items: 3, new_item_ids: ["7", "8", "9"], trigger: "scheduled" } });
     s = reduceEvent(s, { type: "fetch.done", data: { feed_id: "2", outcome: "ok", new_items: 2, trigger: "subscribe" } });
-    expect(s.pendingByFeed).toEqual({ "1": 3, "2": 2 });
-    expect(s.pendingIds).toEqual({ "1": ["7", "8", "9"] });
     s = reduceEvent(s, { type: "fetch.done", data: { feed_id: "3", outcome: "ok", new_items: 5, trigger: "import" } });
-    s = reduceEvent(s, { type: "fetch.done", data: { feed_id: "5", outcome: "ok", new_items: 1, trigger: "retention" } });
     s = reduceEvent(s, { type: "fetch.done", data: { feed_id: "4", outcome: "ok", new_items: 1 } });
-    expect(s.pendingByFeed).toEqual({ "1": 3, "2": 2 });
+    s = reduceEvent(s, { type: "fetch.done", data: { feed_id: "5", outcome: "trim_only", new_items: 0, trimmed_items: 9, trigger: "retention" } });
+    expect(s.pendingByFeed).toEqual({ "1": 3, "2": 2, "3": 5, "4": 1 });
+    expect(s.pendingIds).toEqual({ "1": ["7", "8", "9"] });
   });
 
-  it("a scheduled poll raises the pill count and says nothing aloud; an import or a retention trim does neither", async () => {
+  it("a scheduled poll or an import is counted and says nothing aloud", async () => {
     const toasts = await import("@/shell/toasts");
     const spy = vi.spyOn(toasts, "announce");
     liveStore.set(() => initialLive);
     const qc = new QueryClient();
     handleServerEvent(qc, { type: "fetch.done", data: { feed_id: "1", run_ids: [], outcome: "ok", new_items: 2, new_item_ids: ["7", "8"], trigger: "scheduled" } });
-    expect(liveStore.get().pendingByFeed).toEqual({ "1": 2 });
     expect(pendingFor(liveStore.get().pendingByFeed, { view: "unread" }, [{ id: "1", folder_id: "a" }], [])).toBe(2);
     handleServerEvent(qc, { type: "fetch.done", data: { feed_id: "2", run_ids: [], outcome: "ok", new_items: 4, trigger: "import" } });
-    handleServerEvent(qc, { type: "fetch.done", data: { feed_id: "3", run_ids: [], outcome: "trim_only", new_items: 0, trimmed_items: 9, trigger: "retention" } });
-    expect(liveStore.get().pendingByFeed).toEqual({ "1": 2 });
+    expect(liveStore.get().pendingByFeed).toEqual({ "1": 2, "2": 4 });
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -310,7 +307,7 @@ describe("reduceEvent", () => {
     vi.useRealTimers();
   });
 
-  it("counts only the articles a list can show: muted ones are left out of the pill", () => {
+  it("counts only the articles a list can show: muted ones are left out", () => {
     const done = (over: Record<string, unknown>) => ({ type: "fetch.done", data: { feed_id: "1", outcome: "ok", trigger: "scheduled", ...over } }) as ServerEvent;
     expect(reduceEvent(initialLive, done({ new_items: 5, muted_items: 2, new_item_ids: ["7", "8", "9"] })).pendingByFeed).toEqual({ "1": 3 });
     const allMuted = reduceEvent(initialLive, done({ new_items: 4, muted_items: 4, new_item_ids: [] }));
@@ -319,20 +316,6 @@ describe("reduceEvent", () => {
     // More new articles than the event lists ids for (it names the first 50): the count is the server's, not the ids'.
     const ids = Array.from({ length: 50 }, (_, i) => String(1000 + i));
     expect(reduceEvent(initialLive, done({ new_items: 120, muted_items: 20, new_item_ids: ids })).pendingByFeed).toEqual({ "1": 100 });
-  });
-
-  it("raises no pill for a scheduled fetch that an import run joined, and still does for one a manual run joined", () => {
-    let s = reduceEvent(initialLive, { type: "run.start", data: { run_id: "9", kind: "import", total: 3 } });
-    s = reduceEvent(s, { type: "run.start", data: { run_id: "10", kind: "manual", total: 3 } });
-    const done = (run: string, trigger: string) => ({ type: "fetch.done", data: { feed_id: "1", run_ids: [run], outcome: "ok", new_items: 2, new_item_ids: ["7", "8"], trigger } }) as ServerEvent;
-    const joined = reduceEvent(s, done("9", "scheduled"));
-    expect(joined.pendingByFeed).toEqual({});
-    expect(joined.arrivals).toEqual({ "1": 1 }); // an empty list still fills itself
-    // Once the import has ended its kind is still known.
-    const over = reduceEvent(reduceEvent(s, { type: "run.done", data: { run_id: "9", new_items: 2, errors: 0 } }), done("9", "scheduled"));
-    expect(over.pendingByFeed).toEqual({});
-    expect(reduceEvent(s, done("10", "manual")).pendingByFeed).toEqual({ "1": 2 });
-    expect(reduceEvent(s, { type: "fetch.done", data: { feed_id: "1", run_ids: [], outcome: "ok", new_items: 2, trigger: "scheduled" } }).pendingByFeed).toEqual({ "1": 2 });
   });
 
   it("waits for the end of a burst of fetches: each one moves the request on, up to a limit", () => {
@@ -384,7 +367,7 @@ describe("reduceEvent", () => {
     vi.useRealTimers();
   });
 
-  it("tracks the new item ids so the pill can skip ones the list already has", () => {
+  it("tracks the new item ids, so a count can skip ones the list already has", () => {
     const s = reduceEvent(initialLive, { type: "fetch.done", data: { feed_id: "1", outcome: "ok", new_items: 2, new_item_ids: ["7", "8"], trigger: "feed_manual" } });
     expect(s.pendingIds).toEqual({ "1": ["7", "8"] });
     expect(s.pendingByFeed).toEqual({ "1": 2 });
@@ -433,7 +416,7 @@ describe("announcementFor", () => {
     expect(announcementFor({ type: "run.done", data: { run_id: "1", kind: "import", new_items: 20, errors: 0 } })).toBeNull();
   });
 
-  it("an import run's events raise no pill and no announcement, end to end", async () => {
+  it("an import run's events are counted and not announced, end to end", async () => {
     const toasts = await import("@/shell/toasts");
     const spy = vi.spyOn(toasts, "announce");
     liveStore.set(() => initialLive);
@@ -441,7 +424,7 @@ describe("announcementFor", () => {
     handleServerEvent(qc, { type: "run.start", data: { run_id: "77", kind: "import", total: 1 } });
     handleServerEvent(qc, { type: "fetch.done", data: { feed_id: "9", run_ids: ["77"], outcome: "ok", new_items: 20, trigger: "import" } });
     handleServerEvent(qc, { type: "run.done", data: { run_id: "77", new_items: 20, errors: 0 } });
-    expect(liveStore.get().pendingByFeed).toEqual({});
+    expect(liveStore.get().pendingByFeed).toEqual({ "9": 20 });
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -558,50 +541,33 @@ describe("cache reconciliation", () => {
     expect(qc.getQueryState(keys.items({ view: "unread" }))?.isInvalidated).toBe(true);
   });
 
-  it("noteArrivals counts the articles above the list's own newest id that it does not hold, once", async () => {
-    mockFetch({ "GET /api/items": () => json(pageOf([card(9), card(8), card(2), card(1)])) });
+  it("arrivals are the articles above the list's own newest id that it does not hold, counted once", () => {
     const held = new Set([card(1).id, card(2).id]);
-    expect(await noteArrivals({ view: "unread" }, held, "1005")).toBe(2);
+    const fresh = arrivalsAmong([card(9), card(8), card(2), card(1)], held, "1005");
+    expect(fresh.map((c) => c.id)).toEqual(["1009", "1008"]);
+    noteArrivals(fresh);
+    noteArrivals(fresh); // read again: they are not counted twice
     expect(liveStore.get().pendingByFeed).toEqual({ "1": 2 });
-    expect(await noteArrivals({ view: "unread" }, held, "1005")).toBe(2); // asked again: the pill does not count them twice
-    expect(liveStore.get().pendingByFeed).toEqual({ "1": 2 });
   });
 
-  it("noteArrivals does not count an older article that only entered the list (an unread one after the loaded ones were read)", async () => {
-    mockFetch({ "GET /api/items": () => json(pageOf([card(4), card(3)])) });
-    expect(await noteArrivals({ view: "unread" }, new Set([card(1).id]), "1005")).toBe(0);
-    expect(liveStore.get().pendingByFeed).toEqual({});
+  it("an older article that only entered the list is no arrival (an unread one after the loaded ones were read)", () => {
+    expect(arrivalsAmong([card(4), card(3)], new Set([card(1).id]), "1005")).toEqual([]);
   });
 
-  it("noteArrivals compares ids as numbers, not as text", async () => {
-    mockFetch({ "GET /api/items": () => json(pageOf([{ ...card(1), id: "10000" }, { ...card(2), id: "999" }])) });
-    expect(await noteArrivals({ view: "unread" }, new Set(), "9999")).toBe(1);
+  it("arrivals compare ids as numbers, not as text", () => {
+    expect(arrivalsAmong([{ ...card(1), id: "10000" }, { ...card(2), id: "999" }], new Set(), "9999")).toHaveLength(1);
   });
 
-  it("noteArrivals does not add to a count that came without ids: a fetch.done count, then the same articles found", async () => {
+  it("noting arrivals does not add to a count that came without ids: a fetch.done count, then the same articles found", () => {
     liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: "1", outcome: "ok", new_items: 3, trigger: "feed_manual" } }));
-    expect(pendingFor(liveStore.get().pendingByFeed, { view: "unread" }, [{ id: "1", folder_id: "a" }], [])).toBe(3);
-    mockFetch({ "GET /api/items": () => json(pageOf([card(9), card(8), card(7)])) });
-    expect(await noteArrivals({ view: "unread" }, new Set(), "1005")).toBe(3);
+    noteArrivals(arrivalsAmong([card(9), card(8), card(7)], new Set(), "1005"));
     expect(liveStore.get().pendingByFeed).toEqual({ "1": 3 });
     expect(pendingFor(liveStore.get().pendingByFeed, { view: "unread" }, [{ id: "1", folder_id: "a" }], [])).toBe(3);
   });
 
-  it("noteArrivals asks nothing for a list that shows no pill", async () => {
-    const { calls } = mockFetch({ "GET /api/items": () => json(pageOf([card(1)])) });
-    expect(await noteArrivals({ view: "starred" }, new Set(), undefined)).toBe(0);
-    expect(await noteArrivals({ view: "unread", order: "oldest" }, new Set(), undefined)).toBe(0);
-    expect(calls.length).toBe(0);
-  });
-
-  it("noteArrivals puts a time limit on its request, so a slow server is not waited on", async () => {
-    const limit = new AbortController().signal;
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit);
-    const { calls } = mockFetch({ "GET /api/items": () => json(pageOf([])) });
-    await noteArrivals({ view: "unread" }, new Set(), "1005");
-    expect(timeout).toHaveBeenCalledWith(3000);
-    expect(calls[0]?.init?.signal).toBe(limit);
-    timeout.mockRestore();
+  it("nothing is new to Starred, Muted, a search, a length filter or an oldest-first list", () => {
+    for (const scope of [{ view: "starred" }, { view: "muted" }, { view: "unread", q: "x" }, { view: "unread", length: "short" }, { view: "unread", order: "oldest" }]) expect(takesArrivals(scope)).toBe(false);
+    expect(takesArrivals({ view: "unread" })).toBe(true);
   });
 
   it("a manual run seen only in run.done (its start missed) makes the lists stale by the kind it carries", () => {
@@ -674,7 +640,7 @@ describe("transport helpers", () => {
   });
 });
 
-describe('pendingFor (the "n new" pill)', () => {
+describe("pendingFor (what is waiting for a list)", () => {
   const feeds = [
     { id: "1", folder_id: "a" },
     { id: "2", folder_id: "a" },
@@ -697,7 +663,7 @@ describe('pendingFor (the "n new" pill)', () => {
     expect(pendingFor(pending, { view: "unread", order: "oldest" }, feeds, folders)).toBe(0);
   });
   it("ignores a feed the bootstrap does not list, and counts it again when it is listed", () => {
-    // Feed 9 was deleted: what the pill holds for it is not counted, with nothing cleaned up. A feed subscribed again counts.
+    // Feed 9 was deleted: what is held for it is not counted, with nothing cleaned up. A feed subscribed again counts.
     const held = { ...pending, "9": 7 };
     expect(pendingFor(held, { view: "unread" }, feeds, folders)).toBe(9);
     expect(pendingFor(held, { view: "unread" }, [...feeds, { id: "9", folder_id: "b" }], folders)).toBe(16);

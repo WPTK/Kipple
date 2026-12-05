@@ -88,6 +88,16 @@ export function useFolderTree(): FolderTree {
 export const LIST_KEEP_MS = 30 * 60_000;
 
 /**
+ * One page of a list (`cursor` "" for its first), and whether the service worker answered with its stored copy: such a
+ * page has the changes still waiting on this device shown over it.
+ */
+export async function readItems(scope: Scope, cursor: string, limit: number, signal?: AbortSignal): Promise<{ page: ItemsPage; cached: boolean }> {
+  const meta: { cached?: boolean } = {};
+  const page = await api<ItemsPage>("/api/items", { params: itemsParams(scope, cursor || undefined, limit), signal, meta });
+  return meta.cached ? { page: { ...page, items: await overlayPending(page.items) }, cached: true } : { page, cached: false };
+}
+
+/**
  * The options of a cursor-paged item list (design 7.1: keyset cursor, limit at most 100): the list `scope` names, kept
  * under `queryKey` and read `limit` articles at a time. The one place a list's request and caching are decided, for
  * the list itself (useItems) and for a Digest section (keys.section), which is a list of its own.
@@ -95,11 +105,7 @@ export const LIST_KEEP_MS = 30 * 60_000;
 export function itemsQuery(scope: Scope, queryKey: readonly unknown[], limit = PAGE_SIZE) {
   return {
     queryKey,
-    queryFn: async ({ pageParam, signal }: { pageParam: string; signal: AbortSignal }) => {
-      const meta: { cached?: boolean } = {};
-      const page = await api<ItemsPage>("/api/items", { params: itemsParams(scope, pageParam || undefined, limit), signal, meta });
-      return meta.cached ? { ...page, items: await overlayPending(page.items) } : page;
-    },
+    queryFn: async ({ pageParam, signal }: { pageParam: string; signal: AbortSignal }) => (await readItems(scope, pageParam, limit, signal)).page,
     initialPageParam: "",
     getNextPageParam: (last: ItemsPage) => last.next_cursor ?? undefined,
     // A search the server refuses (422 too broad) or a cursor it no longer takes (400) will not get better by asking again.
@@ -107,7 +113,7 @@ export function itemsQuery(scope: Scope, queryKey: readonly unknown[], limit = P
     // A list is a snapshot: rows read in place stay visible (dimmed) until the
     // user refreshes or leaves. SSE does not refetch it behind the user's back (except when the server says it cannot
     // replay what was missed); a refresh the user asked for only makes the lists nothing shows stale, and the open list
-    // offers what arrived in its pill (events.ts).
+    // loads or counts what arrived (screens/useNewArrivals.ts).
     staleTime: Infinity,
     gcTime: LIST_KEEP_MS,
   };
