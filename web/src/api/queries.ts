@@ -36,7 +36,7 @@ import { noteServerBuild } from "@/lib/buildInfo";
 import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
 import { useMemo } from "react";
-import { settleToasts, toast } from "@/shell/toasts";
+import { dismissToast, settleToasts, toast } from "@/shell/toasts";
 import { PAGE_SIZE, itemsParams, keys, patchItems, undoKept } from "./queryKeys";
 
 export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, undoKept, type ItemPatch } from "./queryKeys";
@@ -331,7 +331,7 @@ export const showsWebPage = (t: Fulltext): boolean => (t.showing ? t.showing ===
 const TEXT_REQUEST = ["fulltext"] as const;
 
 /** One request about an article's text. */
-export interface TextRequest {
+interface TextRequest {
   id: string;
   /** The article's own choice to store: absent stores nothing, null clears it. */
   mode?: 0 | 1 | null;
@@ -379,8 +379,14 @@ export function forgetFeedText(qc: QueryClient, feedId: string, keep?: string): 
   void qc.invalidateQueries({ queryKey: keys.bootstrap });
 }
 
-/** Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. */
+/**
+ * Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. Said
+ * only while the article is open, and taken away when it is left: the ways back act on that article.
+ */
 function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedTextMode, before: NonNullable<FulltextResponse["replaced"]>): void {
+  const cache = qc.getQueryCache();
+  const article = cache.find({ queryKey: keys.item(id), exact: true });
+  if (!article?.isActive()) return;
   const back = (r: TextRequest) => () => {
     // Through the mutation cache, so the article counts it among its requests while it runs.
     void qc
@@ -392,18 +398,27 @@ function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedT
           forgetFeedText(qc, feedId, id);
           return showText(qc, id, res);
         },
-        onError: (e: Error) => toast(failed("change that back", e), "error"),
+        onError: (e: Error) => {
+          toast(failed("change that back", e), "error");
+          // Both ways back stay on offer, to be tried again.
+          sayFeedSwitched(qc, id, feedId, now, before);
+        },
       })
       .execute(r)
       .catch(() => {}); // said above
   };
-  toast(
+  const said = toast(
     now === "web" ? "This feed now opens on the web page." : "This feed now opens on its feed text.",
     "info",
     { label: "Undo", run: back({ id, mode: before.mode, feed_mode: before.feed_mode }) },
     undefined,
     { label: "Just this article", run: back({ id, feed_mode: before.feed_mode }) },
   );
+  const off = cache.subscribe((e) => {
+    if (e.query !== article || e.type !== "observerRemoved" || article.isActive()) return;
+    off();
+    dismissToast(said);
+  });
 }
 
 export function useFulltext() {
@@ -411,6 +426,8 @@ export function useFulltext() {
   return useMutation({
     mutationKey: TEXT_REQUEST,
     mutationFn: postText,
+    // The choices as they were, for the ways back when the answer is lost.
+    onMutate: ({ id }) => ({ was: qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext }),
     onSuccess: (res, { id, feedId }) => {
       if (feedId && res.replaced && res.feed_mode) {
         forgetFeedText(qc, feedId, id);
@@ -419,8 +436,16 @@ export function useFulltext() {
       // Pending until the text it asked for is on screen.
       return showText(qc, id, res);
     },
-    onError: (e, { mode, quiet }) => {
+    onError: async (e, { id, mode, feed_mode, feedId, quiet }, ctx) => {
       if (!quiet) toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error");
+      if (!feedId || !feed_mode) return;
+      // The server may have stored the switch before its answer was lost: show what it holds, and when the feed's
+      // choice did change, say so with the ways back.
+      forgetFeedText(qc, feedId, id);
+      await qc.invalidateQueries({ queryKey: keys.item(id) });
+      const was = ctx?.was;
+      const now = qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext.feed_mode;
+      if (was?.feed_mode && now && now !== was.feed_mode) sayFeedSwitched(qc, id, feedId, now, { mode: was.mode, feed_mode: was.feed_mode });
     },
   });
 }

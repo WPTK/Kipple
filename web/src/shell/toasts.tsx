@@ -34,11 +34,19 @@ export function toast(message: string, kind: ToastItem["kind"] = "info", action?
   const id = ++seq;
   // The visible toast is not itself a live region: a freshly mounted role=status/alert node is
   // often not announced on iOS VoiceOver. The persistent regions in <LiveRegion> speak instead.
-  if (kind === "error") alertAnnouncement.set((a) => ({ n: a.n + 1, message }));
-  else announce(message);
+  // The actions are named after the message, so a listener knows what the toast offers.
+  const offers = [action?.label, second?.label].filter((l): l is string => !!l);
+  const said = offers.length ? [message, ...offers].map((s) => (/[.!?…]$/.test(s) ? s : `${s}.`)).join(" ") : message;
+  if (kind === "error") alertAnnouncement.set((a) => ({ n: a.n + 1, message: said }));
+  else announce(said);
   // One toast per kind at a time: a newer info or error replaces the older one instead of stacking under it.
   toasts.set((t) => [...t.filter((x) => x.kind !== kind), { id, message, kind, action, second, topic }]);
   return id;
+}
+
+/** Whether a message on screen still offers an action (Undo, Just this article): the reader may yet take it. */
+export function toastOffersAction(): boolean {
+  return !!undoStore.get().toast || toasts.get().some((t) => t.action || t.second);
 }
 
 export function dismissToast(id: number): void {

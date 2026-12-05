@@ -55,7 +55,8 @@ const fromDetail = (d: FeedDetail): Form => ({
   interval: d.interval_minutes == null ? "" : String(d.interval_minutes),
   retention: d.retention == null ? "" : String(d.retention),
   autoRead: d.auto_read_days == null ? "" : String(d.auto_read_days),
-  text: d.fulltext_mode ?? (d.fulltext ? "web" : "adapt"),
+  // A server older than 1.8.1 names no choice: its on and off are the web page and the feed's text.
+  text: d.fulltext_mode ?? (d.fulltext ? "web" : "feed"),
   // A gone feed (the site answered 410) is off for its address, not paused by choice: its form does not show it paused.
   enabled: d.enabled || d.disabled_reason === "gone",
   dedup: d.dedup_mode,
@@ -342,12 +343,15 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
             <Segmented
               legend="Full text"
               hint={
-                fulltextAll
-                  ? 'Automatic follows "Fetch the full article for every feed" in Settings > Sync & Feeds, which is on.'
-                  : "Automatic opens an article on its web page when the feed sends only the start of it."
+                !q.data.fulltext_mode
+                  ? undefined
+                  : fulltextAll
+                    ? 'Automatic follows "Fetch the full article for every feed" in Settings > Sync & Feeds, which is on.'
+                    : "Automatic opens an article on its web page when the feed sends only the start of it."
               }
               value={f.text}
-              options={TEXT_CHOICES}
+              // A server older than 1.8.1 stores only on and off.
+              options={q.data.fulltext_mode ? TEXT_CHOICES : TEXT_CHOICES.filter((c) => c.value !== "adapt")}
               onChange={(v) => set("text", v)}
             />
             <Checkbox label="Pause this feed" help="Stops checking until you resume it. Its articles stay." checked={!f.enabled} onChange={(v) => set("enabled", !v)} />

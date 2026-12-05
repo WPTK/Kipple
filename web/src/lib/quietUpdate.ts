@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { authStore, signingOutStore } from "@/api/client";
 import { keys } from "@/api/queryKeys";
+import { toastOffersAction } from "@/shell/toasts";
 import { reloadForUpdate, serverBuildStore } from "./buildInfo";
 import { AWAY_MS } from "./away";
 import { offlineStore } from "./offlineState";
@@ -38,6 +39,7 @@ function canStartOver(qc: QueryClient): boolean {
     navigator.onLine !== false &&
     s.pending === 0 &&
     qc.isMutating() === 0 &&
+    !toastOffersAction() &&
     !window.location.pathname.startsWith("/i/") &&
     !(document.activeElement && takesText(document.activeElement)) &&
     !document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]')

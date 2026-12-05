@@ -588,6 +588,18 @@ describe("Feed editor", () => {
     expect(diffForm(d, { title: "", url: "https://example.com/feed.xml", folder: "1", interval: "", retention: "", autoRead: "", text: "web", enabled: true, dedup: "auto", userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: false, privateNet: false, keepGrants: false })).toEqual({ fulltext: true });
   });
 
+  it("offers a server that names no full text choice only the two it can store, its off shown as Feed text", async () => {
+    base({ "GET /api/feeds/1": () => json(feedDetail({ fulltext: false, fulltext_mode: undefined })) });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Edit Example Feed" }));
+    const group = await screen.findByRole("group", { name: "Full text" });
+    expect(within(group).getByRole("radio", { name: "Feed text" })).toBeChecked();
+    expect(within(group).queryByRole("radio", { name: "Automatic" })).toBeNull();
+    expect(within(group).queryByText(/Automatic/)).toBeNull();
+  });
+
   it("a new address keeps the unsafe options only when asked to, and says when the server turned them off", () => {
     const d = feedDetail({ allow_private_net: true, allow_insecure_tls: true }) as never;
     const base = { title: "", folder: "1", interval: "", retention: "", autoRead: "", text: "adapt" as const, enabled: true, dedup: "auto" as const, userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: true, privateNet: true };

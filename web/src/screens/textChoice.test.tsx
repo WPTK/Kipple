@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { initialLive, liveStore } from "@/api/events";
@@ -313,6 +313,89 @@ describe("switching by hand", () => {
     expect(screen.queryByText(/This feed now/)).toBeNull();
   });
 
+  it("shows what the server stored when a switch's answer is lost, and still offers the ways back", async () => {
+    const held = { 1: onFeed(1) };
+    const { calls } = server(held, {
+      1: (_u, sent) => {
+        if ((sent as { mode?: 1 | null }).mode === 1) {
+          // Stored, then the answer never arrives.
+          held[1] = onFeed(1, { mode: 1, effective: 1, error: "timeout", feed_mode: "web", source: "article" });
+          return json({ error: "server_error", message: "boom" }, 500);
+        }
+        held[1] = onFeed(1);
+        return answer(held[1], { chose: true });
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    await user.click(screen.getByRole("button", { name: "Show web page" }));
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    expect(await screen.findByText("This feed now opens on the web page.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(bodies(calls)).toEqual([{ mode: 1, feed_mode: "web" }, { mode: null, feed_mode: "adapt" }]));
+  });
+
+  it("offers the ways back again when Undo fails", async () => {
+    const held = { 1: onPage(1) };
+    const { calls } = server(held, {
+      1: (_u, sent) => {
+        if ((sent as { mode?: 0 | null }).mode === 0) {
+          held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
+          return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+        }
+        return json({ error: "server_error", message: "boom" }, 500);
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect((await screen.findAllByText(/Couldn't change that back/)).length).toBeGreaterThan(0);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(asked(calls)).toHaveLength(3));
+  });
+
+  it("says nothing about the feed over another article, and the message leaves with its article", async () => {
+    let release!: () => void;
+    const answering = new Promise<void>((r) => (release = r));
+    let slow = false;
+    const held: Record<number, ItemDetail> = { 1: onPage(1), 2: onPage(2) };
+    const { calls } = server(held, {
+      1: async () => {
+        held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
+        held[2] = onFeed(2, { feed_mode: "feed", source: "feed" });
+        if (slow) await answering;
+        return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    // Shown over its own article, it goes once the reader moves on.
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    expect(await screen.findByText("This feed now opens on its feed text.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await shows("feed", 2);
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+
+    // Answered after the reader moved on, it says nothing.
+    held[1] = onPage(1);
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await shows("web", 1);
+    slow = true;
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    const before = reads(calls, 2);
+    release();
+    // The answer has landed once the article on screen, of the same feed, is read again.
+    await waitFor(() => expect(reads(calls, 2)).toBeGreaterThan(before));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+
   it("says nothing about the feed when the feed already had that choice", async () => {
     const held = { 1: onFeed(1, { mode: 0, feed_mode: "web", source: "article" }) };
     const { calls } = server(held, {
@@ -349,6 +432,8 @@ describe("switching by hand", () => {
 
 /** What the answers and the cache must hold up to: slow links, other devices and requests that overlap. */
 describe("a switch against what else is going on", () => {
+  /** Lets an answer that has been sent land: the cache's notice and the render it sets off. */
+  const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
   const later = () => {
     let release!: () => void;
     const wait = new Promise<void>((r) => (release = r));
@@ -357,16 +442,32 @@ describe("a switch against what else is going on", () => {
 
   it("shows the feed's text from the switch's own answer, though a read afterwards brings the copy from before", async () => {
     const held = { 1: onPage(1) };
-    const { calls } = server(held, { 1: () => answer(onFeed(1, { mode: 0, feed_mode: "feed", source: "article" }), { chose: true, replaced: { mode: null, feed_mode: "adapt" } }) });
+    // Reads after the switch answer once the switch is on screen.
+    const reading = later();
+    let holding = false;
+    let answered = 0;
+    server(
+      held,
+      { 1: () => answer(onFeed(1, { mode: 0, feed_mode: "feed", source: "article" }), { chose: true, replaced: { mode: null, feed_mode: "adapt" } }) },
+      {
+        "GET /api/items/1001": async () => {
+          if (holding) await reading.wait;
+          answered++;
+          return json(held[1]);
+        },
+      },
+    );
     open(1);
     await shows("web", 1);
-    const before = reads(calls, 1);
+    const before = answered;
+    holding = true;
     await userEvent.setup().click(screen.getByRole("button", { name: "Show feed text" }));
     await shows("feed", 1);
     // The read behind the switch is for the service worker's copy: what it answers (still the page) is not shown.
-    await waitFor(() => expect(reads(calls, 1)).toBeGreaterThan(before));
-    await new Promise((r) => setTimeout(r, 30));
-    await shows("feed", 1);
+    reading.release();
+    await waitFor(() => expect(answered).toBeGreaterThan(before));
+    await settle();
+    expect(body()).toHaveTextContent("Feed text of 1");
   });
 
   it("shows an article read before under the choice its feed was given on another device, once it is opened again", async () => {
@@ -460,17 +561,20 @@ describe("a switch against what else is going on", () => {
     await shows("feed", 1);
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(toolbarButton()).toHaveAttribute("aria-disabled", "true"));
-    // This Undo stores no mode, so nothing says a page is coming: the line keeps naming what is on screen.
+    // This Undo stores no mode, so nothing says a page is coming: the line keeps naming what is on screen, switched off.
     expect(line()).toHaveTextContent("Feed text·Show web page");
+    expect(lineButton()).toHaveAttribute("aria-disabled", "true");
     await user.click(lineButton());
     expect(asked(calls)).toHaveLength(2);
     undo.release();
     await shows("web", 1);
     expect(toolbarButton()).not.toHaveAttribute("aria-disabled");
+    expect(lineButton()).not.toHaveAttribute("aria-disabled");
   });
 
   it("keeps the web page when the record of opening the article answers after it", async () => {
     const opening = later();
+    let recorded = false;
     const before = onFeed(1, { effective: 1 });
     const held = { 1: before };
     server(
@@ -485,6 +589,7 @@ describe("a switch against what else is going on", () => {
         // Recorded before the page arrived, answered after it.
         "POST /api/items/1001/open": async () => {
           await opening.wait;
+          recorded = true;
           return json({ session_key: "k", item: { ...before, read: true } });
         },
       },
@@ -492,8 +597,9 @@ describe("a switch against what else is going on", () => {
     open(1);
     await shows("web", 1);
     opening.release();
-    await new Promise((r) => setTimeout(r, 30));
-    await shows("web", 1);
+    await waitFor(() => expect(recorded).toBe(true));
+    await settle();
+    expect(body()).toHaveTextContent("Web page of 1");
   });
 });
 

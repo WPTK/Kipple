@@ -777,11 +777,25 @@ describe("a newer web build, from the app's start", () => {
   });
 
   it("waits while a change left by an earlier session has still to be sent", async () => {
+    // Every read of the queue is kept, so the test can wait until the queue has been read and acted on.
+    const mem = memoryBackendForTests();
+    const reads: ReturnType<typeof mem.all>[] = [];
+    setOfflineBackendForTests({ ...mem, all: () => reads[reads.push(mem.all()) - 1]! });
+    const readsSettle = async () => {
+      for (let n = -1; n !== reads.length; ) {
+        n = reads.length;
+        await Promise.all(reads);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    };
     await queueStar("1001", true);
-    setPending(0); // as at a launch, before the queue has been counted
     stop = initOffline(new QueryClient());
+    await readsSettle();
+    setPending(0); // as at a launch, before the queue has been counted
+    const before = reads.length;
     noteServerBuild("server0001");
-    await new Promise((r) => setTimeout(r, 20));
+    await readsSettle();
+    expect(reads.length).toBeGreaterThan(before);
     expect(reload).not.toHaveBeenCalled();
   });
 });
