@@ -25,7 +25,7 @@ export function SourceLine({ siteUrl, articleUrl }: { siteUrl: string | undefine
   if (!site) return null;
   return (
     <p className="flex text-sm text-fg2">
-      <a href={site.href} {...externalLinkProps(target)} aria-label={`${site.host}, opens the website`} className="inline-flex min-h-11 min-w-0 items-center gap-1 underline-offset-4 hover:underline focus-visible:underline">
+      <a href={site.href} {...externalLinkProps(target)} aria-label={`${site.host}, opens the website`} className="inline-flex min-h-11 min-w-0 items-center gap-1 underline-offset-4 hover:underline">
         <span className="min-w-0 wrap-anywhere">{site.host}</span>
         <ArrowUpRight aria-hidden="true" className="size-4 shrink-0" />
       </a>

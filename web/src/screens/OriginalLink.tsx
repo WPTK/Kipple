@@ -46,7 +46,7 @@ export function TitleLink({ itemId, url, title, children }: { itemId: string; ur
       aria-label={`${title}, opens the original`}
       // On a touch screen one line of title is made 44 px tall downwards only, into the gap under it: above it is the
       // feed name's own target. The negative margin keeps the layout where it was.
-      className="relative block w-fit max-w-full underline-offset-4 hover:underline focus-visible:underline any-pointer-coarse:-mb-3 any-pointer-coarse:min-w-11 any-pointer-coarse:pb-3"
+      className="relative block w-fit max-w-full underline-offset-4 hover:underline any-pointer-coarse:-mb-3 any-pointer-coarse:min-w-11 any-pointer-coarse:pb-3"
     >
       {children}
       <TitleMark />

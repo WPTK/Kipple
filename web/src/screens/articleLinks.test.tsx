@@ -83,9 +83,9 @@ describe("an article's links to the original and to its site", () => {
     expect(link).toHaveAttribute("href", "https://example.com/a/1");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    // Marked as a link: an arrow after the title, and an underline on hover and focus.
+    // Marked as a link: an arrow after the title, and an underline on hover; keyboard focus gets the ring (#971).
     expect(link.querySelector("svg[aria-hidden='true']")).not.toBeNull();
-    expect(link).toHaveClass("hover:underline", "focus-visible:underline", "any-pointer-coarse:pb-3");
+    expect(link).toHaveClass("hover:underline", "any-pointer-coarse:pb-3");
     // The feed name above it still goes to the feed's list inside the app.
     expect(screen.getByText("Example Feed", { selector: "header a" })).toHaveAttribute("href", "/l?feed=1");
   });
