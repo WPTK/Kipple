@@ -73,13 +73,22 @@ export function AboutSection() {
   const area = useRef<HTMLTextAreaElement>(null);
 
   const sameBuildReinstalls = useStore(sameBuildReinstallsStore);
+  // A new controller (another build taking over, or the same one installed again) changes the worker row: read it again.
+  const [controllerChanges, setControllerChanges] = useState(0);
+  useEffect(() => {
+    const sw = navigator.serviceWorker;
+    if (!sw) return;
+    const changed = () => setControllerChanges((n) => n + 1);
+    sw.addEventListener("controllerchange", changed);
+    return () => sw.removeEventListener("controllerchange", changed);
+  }, []);
   useEffect(() => {
     let live = true;
     void readClientFacts(BUNDLE, sameBuildReinstalls).then((c) => live && setClient(c));
     return () => {
       live = false;
     };
-  }, [sameBuildReinstalls]);
+  }, [sameBuildReinstalls, controllerChanges]);
 
   if (about.isPending || !client) return <Skeleton rows={6} label="Loading" />;
   if (about.isError) {
