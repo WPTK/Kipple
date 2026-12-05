@@ -114,7 +114,10 @@ await t.eachViewport(async (page, vp) => {
       const glyphOk = (pressed, cls) => (pressed ? /lucide-file-check/.test(cls) : /lucide-file-text/.test(cls));
       const before = await glyph();
       const named = async (pressed, what) => {
-        const words = await page.getByTestId("full-text-line").innerText();
+        // The visible words only: the line opens with a screen-reader-only status ("Showing the web page text").
+        const words = await page.getByTestId("full-text-line").evaluate((el) =>
+          [...el.children].filter((c) => c.getAttribute("role") !== "status").map((c) => c.textContent.trim()).filter(Boolean).join(" "),
+        );
         check(words.startsWith(pressed ? "Web page text" : "Feed text"), `${tag} R2 ${what}`, "the line names the text on screen", `aria-pressed=${pressed} but the line says "${words}"`);
       };
       await named(on, "line");
