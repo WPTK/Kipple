@@ -2,10 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { authStore, signingOutStore } from "@/api/client";
 import { keys } from "@/api/queryKeys";
 import { reloadForUpdate, serverBuildStore } from "./buildInfo";
+import { AWAY_MS } from "./away";
 import { offlineStore } from "./offlineState";
-
-// shortcut: copy of AWAY_MS in lib/away.ts, replaced by the import when the 1.8.1 branches are joined
-const AWAY_MS = 5 * 60_000;
 
 /**
  * The server builds this device has reloaded for, newest last, so that no reload is repeated: not onto the same old

@@ -1,3 +1,5 @@
+import type { Card } from "@/api/types";
+import { safeHttpUrl } from "@/lib/safeUrl";
 import { Button } from "@/ui/button";
 
 const GETTING = "Getting the web page…";
@@ -25,4 +27,12 @@ export function FullTextLine({ page, busy, onSwitch }: { /** The web page's text
       </Button>
     </div>
   );
+}
+
+/**
+ * The line's room in the loading article, by the line's own rule as far as the list knows it: any article with a web
+ * address (only a restore stub, which the list cannot tell, goes without), and when no list says what is loading.
+ */
+export function FullTextLineRoom({ card }: { card?: Card }) {
+  return !card || safeHttpUrl(card.url) ? <div data-testid="loading-full-text-room" className="mt-1 min-h-11" /> : null;
 }

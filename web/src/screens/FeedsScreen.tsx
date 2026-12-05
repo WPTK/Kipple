@@ -1,5 +1,6 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { useFocusActions } from "./focusActions";
+import { focusFromScript } from "@/lib/lastInput";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -492,7 +493,7 @@ export function FeedsScreen() {
     const scope = row?.closest("li") ?? row;
     const btn = r.want === "grip" ? null : scope?.querySelector<HTMLButtonElement>(`[data-move="${r.want}"]`);
     const target = btn && !btn.disabled ? btn : scope?.querySelector<HTMLElement>("[data-drag-handle]");
-    if (target && document.activeElement !== target) target.focus();
+    if (target && document.activeElement !== target) focusFromScript(target);
   });
   useEffect(() => () => clearTimeout(refocusTimer.current), []);
 

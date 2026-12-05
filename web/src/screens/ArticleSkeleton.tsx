@@ -5,6 +5,7 @@ import { Bone, BoneLines } from "@/ui/kit";
 import { ListImage, useImageFailure } from "@/layouts/parts";
 import type { Card } from "@/api/types";
 import { SourceLineRoom } from "./SourceLine";
+import { FullTextLineRoom } from "./FullTextLine";
 
 /** The article column's max width for the "Article width" setting; Medium is undefined: the stylesheet gives it the density's own measure (.kp-article). */
 export function columnWidth(w: keyof typeof ARTICLE_WIDTH_REM): string | undefined {
@@ -56,6 +57,7 @@ export function ArticleSkeleton({ card }: { card?: Card }) {
           {card ? byline(card) : <Bone className="h-[1lh] w-2/5" />}
         </div>
         <SourceLineRoom card={card} />
+        <FullTextLineRoom card={card} />
       </header>
       <div className="article-body">
         {card?.image ? <ListImage src={card.image} failure={failure} className="mb-[var(--kp-pgap)] aspect-video max-h-[min(70dvh,40rem)] w-full rounded-lg bg-surface" /> : null}

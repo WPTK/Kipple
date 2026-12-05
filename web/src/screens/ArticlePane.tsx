@@ -1,5 +1,6 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { focusFromScript } from "@/lib/lastInput";
 import { browserOnlineStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -245,7 +246,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   );
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (item.data && !pane) headingRef.current?.focus({ preventScroll: true });
+    if (item.data && !pane) focusFromScript(headingRef.current, { preventScroll: true });
   }, [item.data?.id, pane]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The scroller and the pane frame are kept as elements too (callback refs into state): the error screen has
@@ -268,7 +269,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
 
   // Beside the list the footer goes away while the next article loads: focus moves to the toolbar's Next, which stays.
   const footerNext = () => {
-    if (pane) frameEl?.querySelector<HTMLElement>('[role="toolbar"] [aria-label="Next article"]')?.focus();
+    if (pane) focusFromScript(frameEl?.querySelector<HTMLElement>('[role="toolbar"] [aria-label="Next article"]'));
     next();
   };
 

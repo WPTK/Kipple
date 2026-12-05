@@ -1,5 +1,6 @@
 import { memo, useCallback, type ComponentType, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLatestRef } from "@/lib/useLatestRef";
+import { focusFromScript } from "@/lib/lastInput";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { remeasureMounted } from "@/lib/remeasure";
@@ -1015,7 +1016,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     if (next) {
       setFocusId(next);
       requestAnimationFrame(() => requestAnimationFrame(() => focusRow(parentRef.current, next)));
-    } else requestAnimationFrame(() => parentRef.current?.focus({ preventScroll: true }));
+    } else requestAnimationFrame(() => focusFromScript(parentRef.current, { preventScroll: true }));
   }, [shownIds, held, setFocusId]);
 
   // After rows are removed, put the first visible row back where it was on screen.
@@ -1329,7 +1330,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     startFresh: () => {
       const el = parentRef.current;
       // Focus on a row that is about to give way stays with the list.
-      if (el && el !== document.activeElement && el.contains(document.activeElement)) el.focus({ preventScroll: true });
+      if (el && el !== document.activeElement && el.contains(document.activeElement)) focusFromScript(el, { preventScroll: true });
       memory.delete(key);
       sentByScroll.current = memoryFor(key).sentByScroll;
       seenIds.current = memoryFor(key).seenByScroll;
@@ -1783,6 +1784,6 @@ export function windowReach(range: { endIndex: number } | null | undefined, coun
 export function focusListRow(id: string): void {
   const list = document.querySelector<HTMLElement>('[data-testid="list-scroll"]');
   const link = list?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"] a`);
-  (link ?? list)?.focus({ preventScroll: true });
+  focusFromScript(link ?? list, { preventScroll: true });
 }
 

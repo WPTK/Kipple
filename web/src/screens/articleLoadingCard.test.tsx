@@ -73,10 +73,14 @@ describe("article skeleton takes the open article's place", () => {
     expect(bylineText).toMatch(/^Ada · .+ · 3 min read$/);
     // The source line under it has its room held.
     expect(screen.getByTestId("loading-source-room")).toHaveClass("min-h-11");
+    // So has the full text line under that, which an article with a web address always shows.
+    expect(screen.getByTestId("loading-full-text-room")).toHaveClass("mt-1", "min-h-11");
     await waitFor(() => expect(answer).toBeTypeOf("function"));
     answer(json(detail(1)));
     const real = frame(await screen.findByRole("heading", { level: 1, name: "Article number 1" }));
     expect(screen.getByRole("link", { name: "example.com, opens the website" })).toHaveClass("min-h-11");
+    expect(screen.getByTestId("full-text-line")).toHaveClass("mt-1");
+    expect(screen.getByRole("button", { name: "Show web page" })).toHaveClass("min-h-11");
     expect(loading.article).toBe(real.article);
     // The same reading column (the Article width setting), so a title wraps at the same width.
     expect(loading.col).toBe("62rem");
@@ -98,6 +102,8 @@ describe("article skeleton takes the open article's place", () => {
     await screen.findByTestId("loading-card-title");
     // The article has no address of its own; its feed has a site.
     expect(await screen.findByTestId("loading-source-room")).toBeInTheDocument();
+    // Without an address of its own the article gets no full text line, so none is held.
+    expect(screen.queryByTestId("loading-full-text-room")).toBeNull();
     act(() => browserOnlineStore.set(false));
     expect(screen.queryByTestId("loading-source-room")).toBeNull();
     act(() => browserOnlineStore.set(true));
