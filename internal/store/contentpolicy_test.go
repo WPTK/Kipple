@@ -128,3 +128,47 @@ func TestStoredRowsAreRecountedUnderANewPolicyVersion(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, n, "counted rows are not written again")
 }
+
+// A pass that has recounted only the first table (still running, or stopped there) keeps a stored page
+// shown: the page's count rises before the entry's, so it is never read as shorter than its teaser.
+func TestRecountStoppedAfterTheFirstTableKeepsTheStoredPageShown(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, _ := openTest(t)
+	seedStoredHTML(t, db, `<p>日本語の文章</p>`)
+	require.NoError(t, db.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		// Counted by the earlier counter, which saw each run without spaces as one word.
+		for _, q := range []string{
+			`UPDATE item_content SET content_text = '日本語' WHERE item_id = 7`,
+			`UPDATE item_fulltext SET content_text = '日本語の文章', word_count = 1 WHERE item_id = 7`,
+			`UPDATE items SET word_count = 1 WHERE id = 7`,
+		} {
+			if _, err := tx.ExecContext(ctx, q); err != nil {
+				return err
+			}
+		}
+		_, err := SetFeedTextMode(ctx, tx, scalar[int64](t, db.Reader(), "SELECT feed_id FROM items WHERE id = 7"), TextWeb)
+		return err
+	}))
+	showing := func() string {
+		det, ok, err := db.GetItem(ctx, 7, 1)
+		require.NoError(t, err)
+		require.True(t, ok)
+		return det.Fulltext.Showing
+	}
+	require.Equal(t, ShowingWeb, showing())
+
+	first := contentTables[0]
+	for after := int64(0); ; {
+		_, last, done, err := db.cleanBatch(ctx, first.table, first.idCol, first.extra, first.count, first.words, after)
+		require.NoError(t, err)
+		if after = last; done {
+			break
+		}
+	}
+	require.Equal(t, ShowingWeb, showing(), "after recounting %s only", first.table)
+
+	_, err := db.EnsureContentPolicy(ctx)
+	require.NoError(t, err)
+	require.Equal(t, ShowingWeb, showing())
+}
