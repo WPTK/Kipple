@@ -4,11 +4,15 @@ import { createStore, useStore } from "@/lib/store";
 import { dismissUndoToast, holdUndoToast, undoStore, undoToast } from "@/lib/undo";
 import { Icon } from "@/ui/Icon";
 
+type ToastAction = { label: string; run: () => void };
+
 export interface ToastItem {
   id: number;
   message: string;
   kind: "info" | "error";
-  action?: { label: string; run: () => void };
+  action?: ToastAction;
+  /** A second answer beside `action`, for a message that offers two ways back. */
+  second?: ToastAction;
   /** What the toast is about ("star", "read"): a later success on the same topic clears its error. */
   topic?: string;
 }
@@ -26,14 +30,14 @@ export function announce(message: string): void {
 /** Errors are announced assertively, through their own persistent region. */
 const alertAnnouncement = createStore<{ n: number; message: string }>({ n: 0, message: "" });
 
-export function toast(message: string, kind: ToastItem["kind"] = "info", action?: ToastItem["action"], topic?: string): number {
+export function toast(message: string, kind: ToastItem["kind"] = "info", action?: ToastItem["action"], topic?: string, second?: ToastItem["second"]): number {
   const id = ++seq;
   // The visible toast is not itself a live region: a freshly mounted role=status/alert node is
   // often not announced on iOS VoiceOver. The persistent regions in <LiveRegion> speak instead.
   if (kind === "error") alertAnnouncement.set((a) => ({ n: a.n + 1, message }));
   else announce(message);
   // One toast per kind at a time: a newer info or error replaces the older one instead of stacking under it.
-  toasts.set((t) => [...t.filter((x) => x.kind !== kind), { id, message, kind, action, topic }]);
+  toasts.set((t) => [...t.filter((x) => x.kind !== kind), { id, message, kind, action, second, topic }]);
   return id;
 }
 
@@ -104,20 +108,21 @@ function ToastView({ t }: { t: ToastItem }) {
     const h = setTimeout(() => dismissToast(t.id), ms);
     return () => clearTimeout(h);
   }, [t.id, ms, held]);
+  // Running either action closes the toast.
+  const closing = (a: ToastAction | undefined) =>
+    a && {
+      label: a.label,
+      run: () => {
+        a.run();
+        dismissToast(t.id);
+      },
+    };
   return (
     <ToastCard
       kind={t.kind}
       message={t.message}
-      action={
-        t.action && {
-          label: t.action.label,
-          // Running the action closes the toast.
-          run: () => {
-            t.action?.run();
-            dismissToast(t.id);
-          },
-        }
-      }
+      action={closing(t.action)}
+      second={closing(t.second)}
       onDismiss={() => dismissToast(t.id)}
       onHold={setHeld}
     />
@@ -132,26 +137,29 @@ function ToastCard({
   kind,
   message,
   action,
+  second,
   onDismiss,
   onHold,
 }: {
   kind: ToastItem["kind"];
   message: string;
   action?: { label: string; run: () => void; disabled?: boolean };
+  second?: { label: string; run: () => void };
   onDismiss: () => void;
   onHold: (hold: boolean) => void;
 }) {
   return (
     <div
       data-kind={kind}
-      className={`pointer-events-auto flex min-h-11 w-full max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))] items-center gap-3 rounded-xl px-4 py-2 text-sm ${TOAST_SURFACE}`}
+      // Two actions do not fit beside the message on a narrow phone: they wrap under it.
+      className={`pointer-events-auto flex min-h-11 w-full max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))] items-center gap-3 rounded-xl px-4 py-2 text-sm ${second ? "flex-wrap justify-end " : ""}${TOAST_SURFACE}`}
       onPointerEnter={() => onHold(true)}
       onPointerLeave={() => onHold(false)}
       onFocus={() => onHold(true)}
       onBlur={() => onHold(false)}
     >
       {kind === "error" ? <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" /> : null}
-      <span className="flex-1 font-medium">{message}</span>
+      <span className={`flex-1 font-medium ${second ? "basis-48" : ""}`}>{message}</span>
       {action && (
         <button
           type="button"
@@ -163,6 +171,11 @@ function ToastCard({
           }}
         >
           {action.label}
+        </button>
+      )}
+      {second && (
+        <button type="button" className="hit rounded-md px-2 font-bold underline underline-offset-2" onClick={second.run}>
+          {second.label}
         </button>
       )}
       <button type="button" aria-label="Dismiss" className="hit -mr-2 inline-flex items-center justify-center rounded-md" onClick={onDismiss}>

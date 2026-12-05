@@ -232,9 +232,9 @@ describe("Article view", () => {
     expect(window.history.length).toBe(before);
   });
 
-  it("full text toggle posts mode 1 and swaps the content", async () => {
+  it("full text toggle posts the choice for the article and its feed, and swaps the content", async () => {
     const { calls } = routes({
-      "POST /api/items/1001/fulltext": () => json({ mode: 1, effective: 1, status: "ok", content_html: "<p>The whole article</p>", word_count: 900, error: null }),
+      "POST /api/items/1001/fulltext": () => json({ mode: 1, effective: 1, status: "ok", showing: "web", feed_mode: "web", source: "article", content_html: "<p>The whole article</p>", word_count: 900, error: null }),
     });
     go("/i/1001?from=unread");
     await screen.findByTestId("article-body");
@@ -247,7 +247,7 @@ describe("Article view", () => {
     // On and off differ in more than color: the glyph changes with aria-pressed (#563).
     await waitFor(() => expect(screen.getByRole("button", { name: "Full text" })).toHaveAttribute("aria-pressed", "true"));
     expect(glyph()).toContain("lucide-file-check");
-    expect(JSON.parse(String(calls.find((c) => c.url.pathname.endsWith("/fulltext"))?.init?.body))).toEqual({ mode: 1 });
+    expect(JSON.parse(String(calls.find((c) => c.url.pathname.endsWith("/fulltext"))?.init?.body))).toEqual({ mode: 1, feed_mode: "web" });
   });
 
   it("letter and symbol keys do nothing: there are no single-key shortcuts", async () => {

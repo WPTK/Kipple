@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type Query,
   type QueryClient,
 } from "@tanstack/react-query";
 import { api, ApiError, failed, signingOutStore } from "./client";
@@ -11,6 +12,8 @@ import type {
   Bootstrap,
   Card,
   FeedLatest,
+  FeedTextMode,
+  Fulltext,
   FulltextResponse,
   ItemDetail,
   ItemsPage,
@@ -310,32 +313,93 @@ export function useToggleStar() {
   });
 }
 
+/** Whether an article's `content_html` is its web page. A server older than 1.8.1 does not say; it sent the page when it had one. */
+export const showsWebPage = (t: Fulltext): boolean => (t.showing ? t.showing === "web" : t.effective === 1 && t.available);
+
+/** The choices a switch made by hand replaces. */
+interface TextChoices {
+  feedId: string;
+  mode: 0 | 1 | null;
+  feed_mode: FeedTextMode;
+}
+
+/** One request about an article's text. */
+export interface TextRequest {
+  id: string;
+  /** The article's own choice to store: absent stores nothing, null clears it. */
+  mode?: 0 | 1 | null;
+  /** The feed's choice to store with it. */
+  feed_mode?: FeedTextMode;
+  /** Fetch the page again, after a failure. */
+  refresh?: boolean;
+  /** Set on a switch made by hand when the server takes a feed choice. */
+  was?: TextChoices;
+  /** A fetch nobody asked for: its failure says nothing. */
+  quiet?: boolean;
+}
+
+const postText = ({ id, mode, feed_mode, refresh }: TextRequest) =>
+  api<FulltextResponse>(`/api/items/${id}/fulltext`, { method: "POST", body: { mode, feed_mode }, params: refresh ? { refresh: 1 } : undefined });
+
+/** Puts an answer on screen. A web page comes with it; any other text is read again, and the promise waits for that. */
+function showText(qc: QueryClient, id: string, res: FulltextResponse): Promise<void> {
+  const page = res.showing ? res.showing === "web" : res.status === "ok" && res.effective === 1;
+  const html = res.content_html;
+  if (!page || html == null) {
+    // One left meanwhile is dropped, so coming back never shows the text it was switched from.
+    qc.removeQueries({ queryKey: keys.item(id), type: "inactive" });
+    return qc.invalidateQueries({ queryKey: keys.item(id) });
+  }
+  const fulltext: Fulltext = { mode: res.mode, effective: res.effective, available: true, error: null, showing: res.showing, feed_mode: res.feed_mode, source: res.source };
+  qc.setQueryData<ItemDetail>(keys.item(id), (old) => (old ? { ...old, content_html: html, fulltext } : old));
+  return Promise.resolve();
+}
+
+/**
+ * Every article held for a feed was read under the feed's earlier full text choice: those off screen are dropped, so
+ * opening one reads it again, and those on screen are asked for again. `keep` is an article already brought up to date.
+ */
+export function forgetFeedText(qc: QueryClient, feedId: string, keep?: string): void {
+  const held = { queryKey: ["item"], predicate: (q: Query) => q.queryKey[1] !== keep && (q.state.data as ItemDetail | undefined)?.feed_id === feedId };
+  qc.removeQueries({ ...held, type: "inactive" });
+  void qc.invalidateQueries({ ...held, type: "active" });
+  void qc.invalidateQueries({ queryKey: keys.bootstrap });
+}
+
+/** Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. */
+function sayFeedSwitched(qc: QueryClient, id: string, now: FeedTextMode, was: TextChoices): void {
+  const back = (r: TextRequest) => () => {
+    postText(r)
+      .then((res) => {
+        forgetFeedText(qc, was.feedId, id);
+        return showText(qc, id, res);
+      })
+      .catch((e: unknown) => toast(failed("change that back", e), "error"));
+  };
+  toast(
+    now === "web" ? "This feed now opens on the web page." : "This feed now opens on its feed text.",
+    "info",
+    { label: "Undo", run: back({ id, mode: was.mode, feed_mode: was.feed_mode }) },
+    undefined,
+    { label: "Just this article", run: back({ id, feed_mode: was.feed_mode }) },
+  );
+}
+
 export function useFulltext() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, mode, refresh }: { id: string; mode?: 0 | 1 | null; refresh?: boolean }) =>
-      api<FulltextResponse>(`/api/items/${id}/fulltext`, {
-        method: "POST",
-        body: mode === undefined ? {} : { mode },
-        params: refresh ? { refresh: 1 } : undefined,
-      }),
-    onSuccess: (res, { id }) => {
-      if (res.status === "ok" && res.effective === 1 && res.content_html != null) {
-        qc.setQueryData<ItemDetail>(keys.item(id), (old) =>
-          old
-            ? {
-                ...old,
-                content_html: res.content_html as string,
-                fulltext: { mode: res.mode, effective: 1, available: true, error: null },
-              }
-            : old,
-        );
-      } else {
-        // Feed version (mode 0), skipped or failed: let the server say what to show.
-        void qc.invalidateQueries({ queryKey: keys.item(id) });
+    mutationFn: postText,
+    onSuccess: (res, { id, was }) => {
+      if (was && res.feed_mode && res.feed_mode !== was.feed_mode) {
+        forgetFeedText(qc, was.feedId, id);
+        sayFeedSwitched(qc, id, res.feed_mode, was);
       }
+      // Pending until the text it asked for is on screen.
+      return showText(qc, id, res);
     },
-    onError: (e) => toast(failed("load the full article", e), "error"),
+    onError: (e, { mode, quiet }) => {
+      if (!quiet) toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error");
+    },
   });
 }
 

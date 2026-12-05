@@ -1,0 +1,276 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import App, { makeQueryClient } from "@/App";
+import { initialLive, liveStore } from "@/api/events";
+import type { Fulltext, ItemDetail } from "@/api/types";
+import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
+import { resetUndo } from "@/lib/undo";
+import { WIDE_QUERY } from "@/lib/useMedia";
+import { clearToasts } from "@/shell/toasts";
+import { clearListMemory } from "./ListPane";
+import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
+
+/** The line under the byline, the switch behind it and the message about the feed (docs/design.md section 7.5). */
+
+/** The banner under the header, and the message a failed request leaves. */
+const failure = /Couldn't load (full text|the full article)/;
+
+class NoES {
+  addEventListener() {}
+  close() {}
+}
+
+const text = (over: Partial<Fulltext> = {}): Fulltext => ({ mode: null, effective: 0, available: false, error: null, showing: "feed", feed_mode: "adapt", source: "adapt", ...over });
+const onFeed = (n: number, over: Partial<Fulltext> = {}) => detail(n, { content_html: `<p>Feed text of ${n}</p>`, fulltext: text(over) });
+const onPage = (n: number, over: Partial<Fulltext> = {}) => detail(n, { content_html: `<p>Web page of ${n}</p>`, fulltext: text({ effective: 1, available: true, showing: "web", ...over }) });
+/** POST /api/items/{id}/fulltext for an article that now reads as `d`. */
+const answer = (d: ItemDetail, status: "ok" | "error" | "skipped" = "ok") =>
+  json({ ...d.fulltext, status, content_html: d.fulltext.showing === "web" ? d.content_html : null, word_count: 100 });
+
+/** Articles as the server holds them: reading and opening one answers with what is in `held` at that moment. */
+function server(held: Record<number, ItemDetail>, switched: Record<number, (u: URL, body: unknown) => Response | Promise<Response>> = {}) {
+  const extra: Parameters<typeof mockFetch>[0] = {};
+  for (const n of [1, 2, 3]) {
+    held[n] ??= onFeed(n);
+    extra[`GET /api/items/${1000 + n}`] = () => json(held[n]);
+    extra[`POST /api/items/${1000 + n}/open`] = () => json({ session_key: "k", item: { ...held[n], read: true } });
+    const on = switched[n];
+    if (on) extra[`POST /api/items/${1000 + n}/fulltext`] = (u, init) => on(u, JSON.parse(String(init?.body)));
+  }
+  return mockFetch({
+    "GET /api/bootstrap": () => json(bootstrap),
+    "GET /api/items": () => json(pageOf([1, 2, 3].map((n) => card(n)), null, "2000")),
+    "GET /api/status": () => json({ runs: [], inflight: 0, unread_total: 3 }),
+    "GET /api/saved-searches": () => json({ saved_searches: [] }),
+    ...extra,
+  });
+}
+type Calls = ReturnType<typeof server>["calls"];
+const asked = (calls: Calls) => calls.filter((c) => c.url.pathname.endsWith("/fulltext"));
+const bodies = (calls: Calls) => asked(calls).map((c) => JSON.parse(String(c.init?.body)) as unknown);
+const reads = (calls: Calls, n: number) => calls.filter((c) => c.method === "GET" && c.url.pathname === `/api/items/${1000 + n}`).length;
+
+function open(n: number) {
+  window.history.replaceState({ idx: 0 }, "", `/i/${1000 + n}?from=unread`);
+  return render(<App client={makeQueryClient({ retry: false })} />);
+}
+const line = () => screen.getByTestId("full-text-line");
+const lineButton = () => within(line()).getByRole("button");
+const toolbarButton = () => screen.getByRole("button", { name: "Full text" });
+const body = () => screen.getByTestId("article-body");
+/** The words under the byline, the toolbar button and the article all say the same text. */
+async function shows(which: "feed" | "web", n: number) {
+  await waitFor(() => expect(body()).toHaveTextContent(which === "web" ? `Web page of ${n}` : `Feed text of ${n}`));
+  await waitFor(() => expect(line()).toHaveTextContent(which === "web" ? "Web page text·Show feed text" : "Feed text·Show web page"));
+  expect(toolbarButton()).toHaveAttribute("aria-pressed", String(which === "web"));
+}
+
+beforeEach(() => {
+  vi.stubGlobal("EventSource", NoES);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes(WIDE_QUERY),
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  }));
+  clearToasts();
+  clearListMemory();
+  liveStore.set(initialLive);
+  resetDevicePrefs();
+  resetUndo();
+  updateDevicePrefs({ peekSeen: true, layout: "inbox" });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+describe("a cut-short entry", () => {
+  it("opens on its web page with nothing chosen, saying so while the page comes", async () => {
+    const held = { 1: onFeed(1, { effective: 1 }) };
+    let release!: () => void;
+    const wait = new Promise<void>((r) => (release = r));
+    const { calls } = server(held, {
+      1: async () => {
+        await wait;
+        held[1] = onPage(1);
+        return answer(held[1]);
+      },
+    });
+    open(1);
+    await waitFor(() => expect(line()).toHaveTextContent("Getting the web page…"));
+    expect(body()).toHaveTextContent("Feed text of 1");
+    expect(toolbarButton()).toHaveAttribute("aria-pressed", "false");
+    release();
+    await shows("web", 1);
+    expect(bodies(calls)).toEqual([{}]);
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+
+  it("keeps the feed's text without a banner when the page cannot be fetched, and a tap tries again", async () => {
+    const held = { 1: onFeed(1, { effective: 1 }) };
+    const { calls } = server(held, {
+      1: (u) => {
+        if (u.searchParams.get("refresh") !== "1") {
+          held[1] = onFeed(1, { effective: 1, error: "timeout" });
+          return answer(held[1], "error");
+        }
+        held[1] = onPage(1, { mode: 1, feed_mode: "web", source: "article" });
+        return answer(held[1]);
+      },
+    });
+    open(1);
+    await waitFor(() => expect(reads(calls, 1)).toBeGreaterThan(1));
+    await shows("feed", 1);
+    expect(screen.queryByText(failure)).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show web page" }));
+    await shows("web", 1);
+    expect(bodies(calls)).toEqual([{}, { mode: 1, feed_mode: "web" }]);
+    expect(asked(calls).map((c) => c.url.searchParams.get("refresh"))).toEqual([null, "1"]);
+  });
+
+  it("says nothing when the request nobody asked for fails altogether", async () => {
+    const { calls } = server({ 1: onFeed(1, { effective: 1 }) }, { 1: () => json({ error: "server_error", message: "boom" }, 500) });
+    open(1);
+    await waitFor(() => expect(asked(calls)).toHaveLength(1));
+    await shows("feed", 1);
+    expect(screen.queryByText(failure)).toBeNull();
+  });
+});
+
+describe("a complete entry", () => {
+  it("opens on the feed's text and asks for nothing, though a shorter page is stored", async () => {
+    const { calls } = server({ 1: onFeed(1, { available: true }) });
+    open(1);
+    await shows("feed", 1);
+    expect(asked(calls)).toEqual([]);
+  });
+
+  it("keeps the feed's text when the page that arrives is shorter", async () => {
+    const held = { 1: onFeed(1, { effective: 1, source: "setting" }) };
+    const { calls } = server(held, {
+      1: () => {
+        held[1] = onFeed(1, { effective: 1, available: true, source: "setting" });
+        return answer(held[1]);
+      },
+    });
+    open(1);
+    await waitFor(() => expect(reads(calls, 1)).toBeGreaterThan(1));
+    await shows("feed", 1);
+    expect(screen.queryByText(failure)).toBeNull();
+  });
+
+  it("says a chosen page could not be loaded, and shows the feed's text under that name", async () => {
+    server({ 1: onFeed(1, { effective: 1, error: "timeout", feed_mode: "web", source: "feed" }) });
+    open(1);
+    expect(await screen.findByText("Couldn't load full text. Showing the version from the feed instead.")).toBeInTheDocument();
+    await shows("feed", 1);
+  });
+});
+
+describe("switching by hand", () => {
+  /** Article 1 reads as its page; a switch to the feed's text stores both choices, and article 2 follows the feed. */
+  function switching() {
+    const held: Record<number, ItemDetail> = { 1: onPage(1), 2: onPage(2) };
+    const calls = server(held, {
+      1: (_u, sent) => {
+        const s = sent as { mode?: 0 | 1 | null; feed_mode: "adapt" | "web" | "feed" };
+        const mode = s.mode === undefined ? held[1]!.fulltext.mode : s.mode;
+        const page = mode === 0 ? false : true;
+        held[1] = page ? onPage(1, { mode, feed_mode: s.feed_mode }) : onFeed(1, { mode, feed_mode: s.feed_mode, source: "article" });
+        held[2] = s.feed_mode === "feed" ? onFeed(2, { feed_mode: "feed", source: "feed" }) : onPage(2, { feed_mode: s.feed_mode });
+        return answer(held[1]);
+      },
+    }).calls;
+    return { held, calls };
+  }
+
+  it("stores the choice on the article and the feed, which the next article of that feed reads under", async () => {
+    const { calls } = switching();
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    // Article 2 has been read once, so it is held in the app under the feed's old choice.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next article" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await shows("web", 2);
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await shows("web", 1);
+    const before = reads(calls, 2);
+
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    await shows("feed", 1);
+    // The same button, still focused: switching never moves focus.
+    expect(lineButton()).toHaveFocus();
+    expect(bodies(calls)).toEqual([{ mode: 0, feed_mode: "feed" }]);
+    expect(await screen.findByText("This feed now opens on its feed text.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await shows("feed", 2);
+    expect(reads(calls, 2)).toBeGreaterThan(before);
+  });
+
+  it("offers Undo, which puts the article and the feed back", async () => {
+    const { calls } = switching();
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await user.click(toolbarButton());
+    await shows("feed", 1);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await shows("web", 1);
+    expect(bodies(calls)).toEqual([{ mode: 0, feed_mode: "feed" }, { mode: null, feed_mode: "adapt" }]);
+    expect(screen.queryByText("This feed now opens on its feed text.")).toBeNull();
+  });
+
+  it("offers Just this article, which puts only the feed back", async () => {
+    const { calls } = switching();
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    await shows("feed", 1);
+    await user.click(await screen.findByRole("button", { name: "Just this article" }));
+    await waitFor(() => expect(bodies(calls)).toEqual([{ mode: 0, feed_mode: "feed" }, { feed_mode: "adapt" }]));
+    await shows("feed", 1);
+  });
+
+  it("says nothing about the feed when the feed already had that choice", async () => {
+    const held = { 1: onFeed(1, { mode: 0, feed_mode: "web", source: "article" }) };
+    const { calls } = server(held, {
+      1: () => {
+        held[1] = onPage(1, { mode: 1, feed_mode: "web", source: "article" });
+        return answer(held[1]);
+      },
+    });
+    open(1);
+    await shows("feed", 1);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show web page" }));
+    await shows("web", 1);
+    expect(bodies(calls)).toEqual([{ mode: 1, feed_mode: "web" }]);
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+
+  it("sends no feed choice to a server that names none", async () => {
+    const old = (n: number): ItemDetail => detail(n, { content_html: `<p>Feed text of ${n}</p>`, fulltext: { mode: null, effective: 0, available: false, error: null } });
+    const { calls } = server({ 1: old(1) }, { 1: () => json({ mode: 1, effective: 1, status: "ok", content_html: "<p>Web page of 1</p>", word_count: 9, error: null }) });
+    open(1);
+    await shows("feed", 1);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show web page" }));
+    await shows("web", 1);
+    expect(bodies(calls)).toEqual([{ mode: 1 }]);
+    expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+});
+
+it("draws no line for an article with no web address", async () => {
+  server({ 1: { ...onFeed(1), url: "" } });
+  open(1);
+  await waitFor(() => expect(body()).toHaveTextContent("Feed text of 1"));
+  expect(screen.queryByTestId("full-text-line")).toBeNull();
+});

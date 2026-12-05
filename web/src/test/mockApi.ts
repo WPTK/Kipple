@@ -30,7 +30,7 @@ export function detail(n: number, over: Partial<ItemDetail> = {}): ItemDetail {
   return {
     ...card(n),
     content_html: `<p>Body of article ${n}</p><p><a href="https://example.com">a link</a></p>`,
-    fulltext: { mode: null, effective: 0, available: false, error: null },
+    fulltext: { mode: null, effective: 0, available: false, error: null, showing: "feed", feed_mode: "adapt", source: "adapt" },
     enclosures: [],
     feed: { id: "1", title: "Example Feed", site_url: "https://example.com" },
     trimmed: false,
@@ -52,6 +52,7 @@ export const bootstrap: Bootstrap = {
       unread: 3,
       status: "ok",
       fulltext: false,
+      fulltext_mode: "adapt",
       retention: null,
       interval_minutes: null,
       is_archive: false,

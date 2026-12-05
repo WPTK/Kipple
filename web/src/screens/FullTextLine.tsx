@@ -1,0 +1,27 @@
+import { Button } from "@/ui/button";
+
+const GETTING = "Getting the web page…";
+
+/**
+ * The line under an article's byline: which text is on screen, and a button that shows the other. The button is one
+ * element through every state, so a press never moves focus; while the web page is on its way it says so and is
+ * switched off (aria-disabled), and the same words are announced politely.
+ */
+export function FullTextLine({ page, busy, onSwitch }: { /** The web page's text is what is on screen. */ page: boolean; /** The web page is being fetched. */ busy: boolean; onSwitch: () => void }) {
+  return (
+    <div data-testid="full-text-line" className="kp-ui flex flex-wrap items-center gap-x-1.5 text-sm text-fg2">
+      <span role="status" className="sr-only-live">
+        {busy ? GETTING : ""}
+      </span>
+      {busy ? null : (
+        <>
+          <span>{page ? "Web page text" : "Feed text"}</span>
+          <span aria-hidden="true">·</span>
+        </>
+      )}
+      <Button variant="link" onClick={onSwitch} aria-disabled={busy || undefined} className="min-h-11 min-w-11 justify-start rounded-md px-0 aria-disabled:text-fg2 aria-disabled:no-underline aria-disabled:opacity-100">
+        {busy ? GETTING : page ? "Show feed text" : "Show web page"}
+      </Button>
+    </div>
+  );
+}

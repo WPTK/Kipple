@@ -565,13 +565,13 @@ describe("Feed editor", () => {
 
   it("diffForm produces a minimal PATCH", () => {
     const d = feedDetail() as never;
-    expect(diffForm(d, { title: "", url: "https://example.com/feed.xml", folder: "1", interval: "", retention: "", autoRead: "", fulltext: false, enabled: true, dedup: "auto", userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: false, privateNet: false, keepGrants: false })).toEqual({});
-    expect(diffForm(d, { title: "Mine", url: "https://example.com/feed.xml", folder: "1", interval: "60", retention: "0", autoRead: "90", fulltext: true, enabled: false, dedup: "link", userAgent: "x", auth: "u:p", clearAuth: false, ignoreCache: true, noHttp2: true, insecureTls: true, privateNet: true, keepGrants: false })).toEqual({
+    expect(diffForm(d, { title: "", url: "https://example.com/feed.xml", folder: "1", interval: "", retention: "", autoRead: "", text: "adapt", enabled: true, dedup: "auto", userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: false, privateNet: false, keepGrants: false })).toEqual({});
+    expect(diffForm(d, { title: "Mine", url: "https://example.com/feed.xml", folder: "1", interval: "60", retention: "0", autoRead: "90", text: "web", enabled: false, dedup: "link", userAgent: "x", auth: "u:p", clearAuth: false, ignoreCache: true, noHttp2: true, insecureTls: true, privateNet: true, keepGrants: false })).toEqual({
       custom_title: "Mine",
       interval_minutes: 60,
       retention: 0,
       auto_read_days: 90,
-      fulltext: true,
+      fulltext_mode: "web",
       enabled: false,
       dedup_mode: "link",
       user_agent: "x",
@@ -583,9 +583,14 @@ describe("Feed editor", () => {
     });
   });
 
+  it("diffForm sends the on/off flag to a server that names no full text choice", () => {
+    const d = feedDetail({ fulltext_mode: undefined }) as never;
+    expect(diffForm(d, { title: "", url: "https://example.com/feed.xml", folder: "1", interval: "", retention: "", autoRead: "", text: "web", enabled: true, dedup: "auto", userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: false, privateNet: false, keepGrants: false })).toEqual({ fulltext: true });
+  });
+
   it("a new address keeps the unsafe options only when asked to, and says when the server turned them off", () => {
     const d = feedDetail({ allow_private_net: true, allow_insecure_tls: true }) as never;
-    const base = { title: "", folder: "1", interval: "", retention: "", autoRead: "", fulltext: false, enabled: true, dedup: "auto" as const, userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: true, privateNet: true };
+    const base = { title: "", folder: "1", interval: "", retention: "", autoRead: "", text: "adapt" as const, enabled: true, dedup: "auto" as const, userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: true, privateNet: true };
     // Left to the server: kept on a move within the feed's site, cleared on a move to another site.
     expect(diffForm(d, { ...base, url: "http://nas.lan/feed", keepGrants: false })).toEqual({ url: "http://nas.lan/feed" });
     // Kept: both are sent as shown, so a URL-only edit of a LAN feed keeps its grant wherever it points.
