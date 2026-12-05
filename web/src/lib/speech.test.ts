@@ -178,6 +178,30 @@ describe("ListenBar", () => {
     expect(screen.getByRole("button", { name: "Listen" })).toHaveFocus();
   });
 
+  it("keeps focus on the one first control from Listen to the end, and moves focus back without scrolling", async () => {
+    const ref = createRef<HTMLDivElement>();
+    const host = document.createElement("div");
+    host.innerHTML = "<p>One.</p><p>Two.</p>";
+    ref.current = host;
+    render(createElement(ListenBar, { bodyRef: ref, articleId: "1" }));
+    const user = userEvent.setup();
+    const first = screen.getByRole("button", { name: "Listen" });
+    await user.click(first);
+    expect(screen.getByRole("button", { name: "Pause" })).toBe(first);
+    expect(first).toHaveFocus();
+    // Reading ends on its own: focus stays where it was, so the page does not move to the bar.
+    while (narratorStore.get().status !== "idle") act(() => env.spoken.at(-1)!.onend!());
+    expect(screen.getByRole("button", { name: "Listen" })).toBe(first);
+    expect(first).toHaveFocus();
+    // A focused control taken away: focus goes back to the first control, and the page stays where it is.
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await user.click(first);
+    screen.getByRole("button", { name: "Stop" }).focus();
+    await user.keyboard("{Enter}");
+    expect(first).toHaveFocus();
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+  });
+
   it("says nothing about the text when the reader moves to another article", async () => {
     const ref = createRef<HTMLDivElement>();
     const host = document.createElement("div");
