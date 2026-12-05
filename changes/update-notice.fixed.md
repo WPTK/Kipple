@@ -1,1 +1,1 @@
-Updates: the notice that a newer version is ready is gone, and Kipple loads a new version by itself when it is opened or looked at again after five minutes. A sign-in page met while the app updates is no longer kept as part of the copy on the device. (#967)
+Updates: Kipple loads a new version by itself when it is opened, or looked at again after five minutes, in place of a notice. A sign-in page met during an update is not kept on the device. (#967)
