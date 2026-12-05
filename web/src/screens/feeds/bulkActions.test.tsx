@@ -89,7 +89,7 @@ describe("deleteCopy", () => {
         <DeleteDialog feeds={[{ ...feed("1"), starred_count: 2 } as Feed]} onClose={() => undefined} onDone={() => undefined} />
       </QueryClientProvider>,
     );
-    expect(screen.getByRole("dialog", { name: "Delete 1 feed?" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Delete Feed 1?" })).toBeInTheDocument();
     expect(screen.getByText(/Removes its articles, apart from starred ones kept in the Archive. This can't be undone./)).toBeInTheDocument();
     expect(screen.getByText(/This feed holds 2 starred articles\./)).toBeInTheDocument();
   });

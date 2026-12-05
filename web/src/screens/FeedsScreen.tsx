@@ -427,14 +427,19 @@ export function FeedsScreen() {
   const favKey = (f: Favorite) => `${f.t}:${f.id}`;
 
   // The shared feed menu on each feed row. A row's menu is named by where the row is: the feed's id in the tree, else a
-  // favorite's. A favorite's row stays put when its feed moves; the tree's goes, so the focus follows or finds a neighbour.
+  // favorite's. A favorite feed's row stays put when its feed moves, and so does its row under a favorite folder that still
+  // holds the new folder; any other row goes, so the focus follows the feed to its row in the tree, or finds a neighbour.
   const feedMenu = useFeedMenu({
     onMoved: (feed, folder, from) => {
-      if (from !== feed.id) return;
-      reveal.ensure(`feed:${feed.id}`);
+      if (from === `fav-${feed.id}`) return;
+      // A row under a favorite folder is named fav-<folder>-<feed>.
+      const favFolder = from !== feed.id ? from.slice("fav-".length, -`-${feed.id}`.length) : null;
+      if (favFolder && subtreeOf(ftree, favFolder).has(folder)) return;
       // Under closed folders the row is not drawn: the outermost closed one is still on screen.
       let closed: string | undefined;
       for (let id: string | null = folder; id; id = parentOf(ftree, id)) if (!rules.open(id)) closed = id;
+      // The row that takes the focus is kept drawn, even past the rows drawn so far.
+      reveal.ensure(closed ? `folder:${closed}` : `feed:${feed.id}`);
       focusActions(closed ? folderActionsId(closed) : feedRowMenuId(feed.id));
     },
     onDeleted: (feed, from) => {
@@ -442,9 +447,14 @@ export function FeedsScreen() {
       const beside = byFolder[feed.folder_id] ?? [];
       const at = beside.findIndex((f) => f.id === feed.id);
       const next = beside[at + 1] ?? beside[at - 1];
-      // An emptied default folder is not drawn, so it can't take the focus.
-      if (next) focusActions(feedRowMenuId(next.id));
-      else focusActions(ftree.byId.get(feed.folder_id)?.is_default ? FEED_ACTIONS_ID : folderActionsId(feed.folder_id));
+      if (next) return focusActions(feedRowMenuId(next.id));
+      // The nearest folder still drawn once the feed is gone, by the rule topLevel and rules.subfolders draw by: with the
+      // list narrowed, one that still shows a feed in its subtree; else any but an emptied default folder.
+      const stays = (id: string) =>
+        narrowed ? (subtreeIds.get(id) ?? []).some((f) => f !== feed.id) : !ftree.byId.get(id)?.is_default || (byFolder[id] ?? []).some((f) => f.id !== feed.id);
+      let to: string | null = feed.folder_id;
+      while (to && !stays(to)) to = parentOf(ftree, to);
+      focusActions(to ? folderActionsId(to) : FEED_ACTIONS_ID);
     },
   });
 

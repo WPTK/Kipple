@@ -8,6 +8,7 @@ import { authStore } from "@/api/client";
 import { liveStore, initialLive } from "@/api/events";
 import type { Bootstrap, Feed, Folder } from "@/api/types";
 import { REVEAL_STEP, useReveal } from "@/lib/reveal";
+import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
 import { bootstrap, json, mockFetch, pageOf } from "@/test/mockApi";
 import { wide } from "@/test/media";
 
@@ -103,6 +104,42 @@ describe("a long library", () => {
     await waitFor(() => expect(row(main, 700)).not.toBeNull());
     expect(rows(main)).toHaveLength(700);
     expect(within(main).queryByRole("button", { name: /^Show more feeds/ })).toBeNull();
+  });
+
+  it("after a move into a closed folder past the drawn rows, draws that folder and puts the focus on its actions button", { timeout: 40000 }, async () => {
+    vi.stubGlobal("IntersectionObserver", HeldIO);
+    updateDevicePrefs({ collapsedFolders: ["3"] });
+    try {
+      const later: Folder = { id: "3", name: "Later", position: 2, is_default: false, unread: 0 };
+      const folders = [folder, news, later];
+      const boot = (feeds: Feed[]): Bootstrap => ({ ...bootstrap, folders, feeds, counts: { unread: 0, starred: 0 }, settings: { ...bootstrap.settings, "library.favorites": [] } });
+      // Past one step of rows, so Later's row is not drawn at first.
+      const some = many.slice(0, REVEAL_STEP + 10);
+      let moved = false;
+      mockFetch({
+        "GET /api/bootstrap": () => json(boot(moved ? some.map((f) => (f.id === "1" ? { ...f, folder_id: "3" } : f)) : some)),
+        "GET /api/items": () => json(pageOf([])),
+        "POST /api/reorder": () => {
+          moved = true;
+          return json({ changed_feeds: ["1"], changed_folders: [] });
+        },
+      });
+      window.history.replaceState({ idx: 0 }, "", "/feeds");
+      render(<App client={makeQueryClient({ retry: false })} />);
+      const main = await screen.findByRole("main");
+      await waitFor(() => expect(row(main, 1)).not.toBeNull());
+      expect(main.querySelector('[data-reveal-key="folder:3"]')).toBeNull();
+      const user = userEvent.setup();
+      await user.click(document.getElementById("feed-row-menu-1")!);
+      await user.click(await screen.findByRole("menuitem", { name: "Move to folder" }));
+      const move = await screen.findByRole("dialog", { name: "Move Feed 1" });
+      await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "3");
+      await user.click(within(move).getByRole("button", { name: "Move" }));
+      await waitFor(() => expect(row(main, 1)).toBeNull());
+      await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Folder actions for Later"));
+    } finally {
+      resetDevicePrefs();
+    }
   });
 
   it("selects every feed, drawn or not, with Select all", async () => {

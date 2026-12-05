@@ -215,15 +215,20 @@ export function RowMenu({
   // Whether something had focus when the menu opened (a key or a click on the button) as opposed to a long press or a
   // swipe, which open it from the row with focus nowhere. Only the first gets focus back on close.
   const [hadFocus, setHadFocus] = useState(false);
+  // Read in the render that opens the menu, however it opened (its button, a long press, the context-menu key), before
+  // the menu takes focus.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setHadFocus(!!document.activeElement && document.activeElement !== document.body);
+  }
   const canShare = canNativeShare();
   const muted = item.muted_by !== null && item.muted_by !== undefined;
   const tabIndex = useRowTabIndex();
   return (
     <DropdownMenu.Root open={open} onOpenChange={(o) => {
-        if (o) {
-          setHadFocus(!!document.activeElement && document.activeElement !== document.body);
-          rowMenuStore.set(item.id);
-        } else closeRowMenu();
+        if (o) rowMenuStore.set(item.id);
+        else closeRowMenu();
       }} modal={false}>
       <DropdownMenu.Trigger asChild>
         <button

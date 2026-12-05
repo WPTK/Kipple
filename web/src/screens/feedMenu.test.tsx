@@ -38,14 +38,20 @@ const echoIn = (folder: string): Bootstrap => ({ ...library(), feeds: library().
 
 function go(path: string, boot = library(), afterMove?: Bootstrap, routes: Parameters<typeof mockFetch>[0] = {}) {
   let moved = false;
+  // The server drops a deleted feed from the bootstrap that follows.
+  const gone = new Set<string>();
+  const drop = (b: Bootstrap): Bootstrap => ({ ...b, feeds: b.feeds.filter((f) => !gone.has(f.id)) });
   const http = mockFetch({
-    "GET /api/bootstrap": () => json(moved && afterMove ? afterMove : boot),
+    "GET /api/bootstrap": () => json(drop(moved && afterMove ? afterMove : boot)),
     "GET /api/settings": () => json({ settings: [], values: {} }),
     "GET /api/devices": () => json({ devices: [] }),
     "GET /api/items": () => json(pageOf([])),
     "GET /api/status": () => json({ runs: [], inflight: 0, unread_total: 7 }),
     "POST /api/feeds/delete-preview": () => json({ articles: 312 }),
-    "POST /api/feeds/delete": () => json({ deleted: 1 }),
+    "POST /api/feeds/delete": (_url, init) => {
+      for (const id of (JSON.parse(String(init?.body)) as { ids: string[] }).ids) gone.add(id);
+      return json({ deleted: 1 });
+    },
     "POST /api/feeds/1/refresh": () => json({ new_items: 2, pending: false, error: null }),
     "POST /api/items/mark-read": () => json({ changed: ["100"], restored: [] }),
     "POST /api/reorder": () => {
@@ -85,8 +91,10 @@ describe("the feed menu on the Feeds screen", () => {
     go("/feeds");
     for (const name of ["Alpha", "Bravo", "Delta", "Echo"]) await menuButton(name);
     await userEvent.setup().click(await menuButton("Alpha"));
-    await screen.findByRole("menu");
+    const menu = await screen.findByRole("menu");
     expect(items()).toEqual(FEED_MENU);
+    // A bottom sheet covers the row, so the menu names its feed.
+    expect(menu.firstElementChild).toHaveTextContent("Alpha");
     const remove = screen.getByRole("menuitem", { name: "Delete feed" });
     expect(remove).toHaveClass("text-danger");
     expect(remove.previousElementSibling).toHaveAttribute("role", "separator");
@@ -129,13 +137,33 @@ describe("the feed menu on the Feeds screen", () => {
     const user = userEvent.setup();
     await user.click(await menuButton("Bravo"));
     await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete Bravo?" });
     expect(within(dialog).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Bravo");
     expect(sent(http, "/api/feeds/delete")).toHaveLength(0);
     await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
     await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["4"], delete_starred: false }]));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Alpha" })));
     expect(window.location.pathname).toBe("/feeds");
+  });
+
+  it("after deleting the last feed a narrowed folder shows, puts the focus on the nearest folder still shown", async () => {
+    // Under Unread only, Gadgets (in Tech) shows Delta alone: Golf is read. Tech keeps Foxtrot.
+    const boot = library({
+      folders: [...library().folders, { id: "5", name: "Gadgets", position: 3, is_default: false, unread: 4, parent_id: "2" }],
+      feeds: [...library().feeds.filter((f) => f.id !== "2"), feed("6", "2", "Foxtrot", 2), feed("2", "5", "Delta", 4), feed("7", "5", "Golf", 0)],
+    });
+    const http = go("/feeds", boot);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Feed actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Show only unread feeds" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "More actions for Golf" })).toBeNull());
+    await user.click(await menuButton("Delta"));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
+    await waitFor(() => expect(sent(http, "/api/feeds/delete")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Folder actions for Gadgets" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Folder actions for Tech" })));
   });
 
   it("edits, refreshes, marks read and moves from the menu", async () => {
@@ -184,6 +212,27 @@ describe("the feed menu on the Feeds screen", () => {
     answer(json({ new_items: 0, pending: true, error: null }));
     expect(await toasts.findByText("Still fetching. Check Feed health in a moment.")).toBeInTheDocument();
     expect(toasts.queryByText("Refreshing Alpha…")).toBeNull();
+  });
+
+  it("after a move, puts the focus on the feed's new row however long the list takes to come back", async () => {
+    let moved = false;
+    go("/feeds", library(), undefined, {
+      // The list after the move comes back slowly, well past how long the focus waits for a row.
+      "GET /api/bootstrap": () => (moved ? new Promise((r) => setTimeout(() => r(json(echoIn("1"))), 1600)) : json(library())),
+      "POST /api/reorder": () => {
+        moved = true;
+        return json({ changed_feeds: ["3"], changed_folders: [] });
+      },
+    });
+    const user = userEvent.setup();
+    const before = await menuButton("Echo");
+    await user.click(before);
+    await user.click(await screen.findByRole("menuitem", { name: "Move to folder" }));
+    const move = await screen.findByRole("dialog", { name: "Move Echo" });
+    await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "1");
+    await user.click(within(move).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(before.isConnected).toBe(false), { timeout: 3000 });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Echo" })));
   });
 
   it("after a move into a closed folder, puts the focus on that folder's actions button", async () => {
@@ -254,13 +303,29 @@ describe("the feed menu on the Feeds screen", () => {
     expect(screen.getAllByRole("button", { name: "More actions for Alpha" })).toHaveLength(2);
   });
 
+  it("after a move out of a favorite folder from the row under it, puts the focus on the feed's row in the tree", async () => {
+    const favs = { settings: { "library.favorites": [{ t: "folder", id: "2" }] } };
+    const deltaIn = (folder: string) => library({ ...favs, feeds: library().feeds.map((f) => (f.id === "2" ? { ...f, folder_id: folder } : f)) });
+    go("/feeds", library(favs), deltaIn("1"));
+    const favorites = await screen.findByRole("region", { name: "Favorites" });
+    const user = userEvent.setup();
+    const before = within(favorites).getByRole("button", { name: "More actions for Delta" });
+    await user.click(before);
+    await user.click(await screen.findByRole("menuitem", { name: "Move to folder" }));
+    const move = await screen.findByRole("dialog", { name: "Move Delta" });
+    await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "1");
+    await user.click(within(move).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(before.isConnected).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("feed-row-menu-2")));
+  });
+
   it("after a delete from a favorite's row, puts the focus on the screen's actions button", async () => {
     const http = go("/feeds", library({ settings: { "library.favorites": [{ t: "feed", id: "4" }] } }));
     const favorites = await screen.findByRole("region", { name: "Favorites" });
     const user = userEvent.setup();
     await user.click(within(favorites).getByRole("button", { name: "More actions for Bravo" }));
     await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete Bravo?" });
     await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
     await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["4"], delete_starred: false }]));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Feed actions" })));
@@ -331,7 +396,7 @@ describe("the feed menu on a feed's own list", () => {
     const http = go("/l/all?feed=1");
     const user = await openActions();
     await user.click(screen.getByRole("menuitem", { name: "Delete feed" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete Alpha?" });
     expect(within(dialog).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Alpha");
     await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
     await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["1"], delete_starred: false }]));
