@@ -1221,6 +1221,26 @@ describe("an empty list when feeds finish a fetch", () => {
     expect(liveStore.get().pendingByFeed).toEqual({});
   });
 
+  it("does not offer articles a look found none of while Mark all's Undo is up", async () => {
+    const MARK = "Mark everything unread as read";
+    let items = five();
+    open(() => items, "/l/unread", { "POST /api/items/mark-read": () => json({ changed: ["1001", "1002", "1003", "1004", "1005"], restored: [] }) });
+    await screen.findByText("Article number 1");
+    // Arrived, and read at once (on another device, or by a filter): the list's start does not have it.
+    fetchDone(["1009"]);
+    await settle(LOOK_DELAY_MS + 500);
+    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
+    items = [];
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "List actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: MARK }));
+    await user.click(await screen.findByRole("button", { name: MARK }));
+    await screen.findByRole("button", { name: "Undo" });
+    await screen.findByText("All caught up", undefined, { timeout: 3000 });
+    expect(screen.queryByText(/new article arrived/)).toBeNull();
+    expect(screen.getByText("No unread articles.")).toBeTruthy();
+  });
+
   it("loads an arrival its rows were gone before it looked at", async () => {
     let items = five();
     open(() => items);
