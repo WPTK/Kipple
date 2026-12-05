@@ -267,6 +267,12 @@ describe("the feed menu on a feed's own list", () => {
     expect(screen.getAllByRole("menuitem", { name: /^Mark/ })).toHaveLength(1);
   });
 
+  it.each(["/l/starred?feed=1", "/l/muted?feed=1", "/l/unread?feed=1&len=short"])("offers the feed-wide Mark all where the list's own does not cover the feed (%s)", async (path) => {
+    go(path);
+    await openActions();
+    expect(items()?.slice(-6)).toEqual(FEED_MENU);
+  });
+
   it("moves and edits the feed from there, and stays on its list", async () => {
     const http = go("/l/unread?feed=1");
     await screen.findByRole("heading", { level: 1, name: "Alpha" });
