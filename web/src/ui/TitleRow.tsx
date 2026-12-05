@@ -52,7 +52,8 @@ export function TitleRow({
   /**
    * A polite status, there from the start: only its text changes. It stands in the padding above the title, at the end of
    * the title's share of the row, and takes no room, so a new text covers none of the title, never re-wraps it and moves
-   * nothing under the header. `short`: the row's padding is the short screen's (`pt-1`).
+   * nothing under the header. `short`: the row's padding is the short screen's (`pt-1`), so the title leaves the rest of
+   * the status's room itself (it shows once a title takes two lines).
    */
   status?: { id: string; text: string; short?: boolean };
 }) {
@@ -121,7 +122,7 @@ export function TitleRow({
   return (
     <div ref={row} data-title-row className={cn("flex w-full max-w-full flex-wrap items-center gap-x-0.5 pt-2", className)}>
       {press ? (
-        <div data-title-target className={cn("relative flex min-h-11 flex-1 items-center self-stretch", tight ? "min-w-[min(100%,3rem)]" : "min-w-[min(100%,6.5rem)]")}>
+        <div data-title-target className={cn("relative flex min-h-11 flex-1 items-center self-stretch", status?.short && "pt-1", tight ? "min-w-[min(100%,3rem)]" : "min-w-[min(100%,6.5rem)]")}>
           {share}
           {status ? (
             <span id={status.id} role="status" className={cn("pointer-events-none absolute right-0 text-xs leading-3 font-semibold whitespace-nowrap text-accent tabular-nums", status.short ? "-top-1" : "-top-2", status.text && "bg-bg pl-1")}>

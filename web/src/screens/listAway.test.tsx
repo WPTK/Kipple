@@ -280,7 +280,7 @@ describe("an article read inside the app", () => {
     const tops = scrolls();
     act(() => window.history.back());
     await screen.findByTestId("list-scroll");
-    await waitFor(() => expect(tops().some((t) => (t ?? 0) > 0)).toBe(true));
+    await waitFor(() => expect(tops()).toContain(900));
     clock.mockRestore();
     expect(tops()).not.toContain(0);
   });

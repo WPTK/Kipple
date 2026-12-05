@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { idAfter } from "@/api/events";
 import { keys, readItems, useItems } from "@/api/queries";
 import { PAGE_SIZE } from "@/api/queryKeys";
 import { listCards } from "@/lib/listSnapshot";
@@ -9,6 +10,19 @@ import type { DigestView } from "@/layouts/types";
 /** Why mark above and below do nothing in a page layout (the Gazette). */
 export const NO_RANGE_IN_PAGES = "Mark above and below are off in the Gazette: its pages are not in date order";
 
+/** Whether `a` comes before `b` in a list, newest first (nothing comes before everything). */
+export const sortsAbove = (a: Card, b: Card | undefined): boolean => !b || a.sort_at > b.sort_at || (a.sort_at === b.sort_at && idAfter(a.id, b.id));
+
+/** What a read of a list's start found that the list does not hold, and where in the list that would land. */
+export interface News {
+  /** The articles that arrived since the list loaded and that it does not hold. */
+  cards: readonly Card[];
+  /** Whether `card`, one of those, would land above `at`, the article the reader is on. */
+  above: (card: Card, at: Card | undefined) => boolean;
+  /** The read ended above `at`: there may be more above the reader than these. */
+  short: (at: Card | undefined) => boolean;
+}
+
 /** A list's start as the server has it now, read beside what is loaded: nothing changes until `apply`. */
 export interface ListStart {
   /** Its articles, in the server's order (the Digest: those of every section read). */
@@ -17,6 +31,8 @@ export interface ListStart {
   more: boolean;
   /** The service worker answered with its stored copy: old by design, so not what is there now. */
   cached: boolean;
+  /** For a list that is not one run of dates (the Digest): its own account of what arrived. */
+  news?: () => News;
   /**
    * Make it the list. Later pages are dropped, and asked for again as the reader reaches them. Resolves to the lists
    * whose waiting arrivals the new start covers: the list itself, or the sections of the Digest's new page.

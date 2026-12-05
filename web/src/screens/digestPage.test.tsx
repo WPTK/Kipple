@@ -786,12 +786,91 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     await waitFor(() => expect(count()).toBe("1 new"));
     await wait(500);
     expect(storyIds(container)).toEqual(shown);
-    expect(itemCalls(calls)).toHaveLength(before);
+    // One look at each section it had asked for, and no more.
+    expect(itemCalls(calls)).toHaveLength(before * 2);
     expect(say).not.toHaveBeenCalled();
     await userEvent.setup().click(title());
     await screen.findByText("Alpha newest");
     await waitFor(() => expect(count()).toBe(""));
     expect(say).toHaveBeenCalledWith("List updated");
+  });
+
+  /**
+   * Three folders, the reader on the second: the first section is above the view, the third below it. `arrive` adds
+   * articles, each to a folder and published `at` seconds after the newest the page began with.
+   */
+  function readingTheSecond() {
+    const added: { n: number; id: string; at: number }[] = [];
+    const counts = [3, 3, 3];
+    const fetched = routes({
+      boot: library(counts),
+      counts,
+      extra: {
+        "GET /api/items": (u) => {
+          const n = Number(u.searchParams.get("folder") ?? 0) - 10;
+          if (n < 0 || n > 2) return json(pageOf([]));
+          const extra = added.filter((a) => a.n === n).map((a) => ({ ...articlesOf(n, 1)[0]!, id: a.id, title: `Arrival ${a.id}`, published_at: BASE + a.at, sort_at: BASE + a.at }));
+          return json(pageOf([...extra, ...articlesOf(n, 3)].sort((a, b) => b.sort_at - a.sort_at), null, "900000"));
+        },
+      },
+    });
+    const real = Element.prototype.getBoundingClientRect;
+    const box = (top: number) => ({ x: 0, y: top, left: 0, right: 400, width: 400, height: 100, top, bottom: top + 100, toJSON: () => ({}) }) as DOMRect;
+    const view = (on: boolean) =>
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        if (!on) return real.call(this);
+        if ((this as HTMLElement).dataset.testid === "list-scroll") return { ...box(0), height: 800, bottom: 800 };
+        const id = (this as HTMLElement).dataset.itemId;
+        if (!id) return real.call(this);
+        return box(id.startsWith("1") && id.length === 4 ? -500 : id.startsWith("2") && id.length === 4 ? 10 : 2000);
+      });
+    return { ...fetched, view, arrive: (n: number, id: string, at: number) => void added.push({ n, id, at }) };
+  }
+
+  it("counts only what would land above the section and story the reader is on", async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    arrive(0, "999990", 10); // above the reader's section
+    arrive(1, "999991", -5400); // in their section, published before the story they are on
+    arrive(2, "999992", 10); // newer than anything, in a section below
+    done("20", "999990");
+    done("21", "999991");
+    done("22", "999992");
+    await waitFor(() => expect(count()).toBe("1 new"));
+    await wait(500);
+    expect(count()).toBe("1 new");
+  });
+
+  it("does not count a back-dated story that lands past the rows a section above draws", async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    arrive(0, "999990", -90000); // in the section above, older than all three stories it draws
+    done("20", "999990");
+    await wait(800);
+    expect(count()).toBe("");
+  });
+
+  it("counts nothing for what lands below the reader, and still loads it once they are back at the top", async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    const spy = view(true);
+    scrollTo(900);
+    arrive(2, "999992", 10);
+    done("22", "999992");
+    await wait(800);
+    expect(count()).toBe("");
+    expect(screen.queryByText("Arrival 999992")).toBeNull();
+    spy.mockRestore();
+    scrollTo(0);
+    await screen.findByText("Arrival 999992", undefined, { timeout: 5000 });
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 
   it("scrolled back to its top, loads what waited without a press", async () => {

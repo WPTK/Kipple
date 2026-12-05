@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, failed } from "@/api/client";
-import { arrivalsAmong, idAfter, liveStore, noteArrivals, takesArrivals } from "@/api/events";
+import { arrivalsAmong, liveStore, noteArrivals, takesArrivals } from "@/api/events";
 import { keys } from "@/api/queries";
 import { PAGE_SIZE } from "@/api/queryKeys";
 import type { Card, Scope } from "@/api/types";
@@ -11,7 +11,7 @@ import { useStore, useStoreSelector } from "@/lib/store";
 import { undoStore } from "@/lib/undo";
 import { useLatestRef } from "@/lib/useLatestRef";
 import { announce, toast } from "@/shell/toasts";
-import type { ListSource, ListStart } from "./listSource";
+import { sortsAbove, type ListSource, type ListStart, type News } from "./listSource";
 
 // What happens when articles arrive for the open list (#966), and the one way its start is read again (#965). A reader
 // at the top with nothing in hand gets them at once. One who is anywhere else is not moved: the title bar says how many
@@ -87,16 +87,18 @@ interface Run {
   inputs: number;
   done: Promise<boolean>;
 }
-interface Found {
-  /** Articles that arrived and are not in the list, from the last read that did not replace it. */
-  cards: Card[];
-  /** The last article of that read, when the server had more. */
-  end?: Card;
+/** What the last read that did not replace the list left behind. */
+interface Found extends News {
+  /** A Digest stayed as it was: it is read again once the reader is idle, whether or not any of this is above them. */
+  unplaced: boolean;
 }
-const NOTHING: Found = { cards: [] };
+const NOTHING: Found = { cards: [], above: () => false, short: () => false, unplaced: false };
 
-/** Whether `a` comes before `b` in a list, newest first. */
-const sortsAbove = (a: Card, b: Card | undefined): boolean => !b || a.sort_at > b.sort_at || (a.sort_at === b.sort_at && idAfter(a.id, b.id));
+/** What arrived in a list that is one run of dates: above the reader is what sorts above the article they are on. */
+function inDateOrder(start: ListStart, held: ReadonlySet<string>, asOf: string | undefined): News {
+  const end = start.more ? start.cards[start.cards.length - 1] : undefined;
+  return { cards: arrivalsAmong(start.cards, held, asOf), above: sortsAbove, short: (at) => !!end && sortsAbove(end, at) };
+}
 
 const online = (): boolean => navigator.onLine !== false && !offlineStore.get().sessionExpired;
 
@@ -134,23 +136,18 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     const l = ref.current;
     let text = "";
     if (running.current?.why === "tap") text = "Loading…";
-    else if (l.pending > 0 && takesArrivals(l.scope)) {
-      if (l.src.digest) {
-        // shortcut: a Digest counts everything waiting (its sections are lists of their own, with no one place to compare with), count per section if that reads wrong.
-        if (!settled()) text = `${l.pending} new`;
-      } else if (found.current.cards.length > 0) {
-        const at = l.readerCard();
-        const above = found.current.cards.filter((c) => !l.loadedIds.has(c.id) && sortsAbove(c, at)).length;
-        const end = found.current.end;
-        if (above > 0) text = `${above}${end && sortsAbove(end, at) ? "+" : ""} new`;
-      }
+    else if (l.pending > 0 && takesArrivals(l.scope) && found.current.cards.length > 0) {
+      const { cards, above, short } = found.current;
+      const at = l.readerCard();
+      const count = cards.filter((c) => !l.loadedIds.has(c.id) && above(c, at)).length;
+      if (count > 0) text = `${count}${short(at) ? "+" : ""} new`;
     }
     setStatus(text);
-  }, [ref, settled]);
+  }, [ref]);
 
   /** Whether the list may be replaced by the start just read, in which `news` had arrived. */
   const mayReplace = useCallback(
-    (run: Run, news: Card[]): boolean => {
+    (run: Run, news: readonly Card[]): boolean => {
       if (run.why === "empty") return true;
       if (run.why === "look") return (news.length > 0 || !!ref.current.src.digest) && settled();
       // A tap, or a return after a long absence. An article opened since the return keeps its list as it is.
@@ -202,12 +199,10 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         seen.current = { ...seen.current, arrived: -1 };
         return false;
       }
-      const news = takesArrivals(l.scope) ? arrivalsAmong(start.cards, l.loadedIds, l.src.asOf) : [];
-      if (!mayReplace(run, news)) {
-        noteArrivals(news);
-        found.current = { cards: news, end: start.more ? start.cards[start.cards.length - 1] : undefined };
-        // A Digest that stayed as it was is still due: it is brought up to date whole, once the reader is idle.
-        if (l.src.digest) seen.current = { ...seen.current, arrived: -1 };
+      const news = takesArrivals(l.scope) ? (start.news?.() ?? inDateOrder(start, l.loadedIds, l.src.asOf)) : NOTHING;
+      if (!mayReplace(run, news.cards)) {
+        noteArrivals(news.cards);
+        found.current = { cards: news.cards, above: news.above, short: news.short, unplaced: sectioned };
         return false;
       }
       // Other cached lists of what arrived are stale now too; they ask again when next opened.
@@ -270,14 +265,13 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     const live = liveStore.get();
     const due = l.arrived !== seen.current.arrived || live.refreshes !== seen.current.refreshes;
     if (!due) {
-      // Nothing new to look at: only load what an earlier look found, now that the reader is idle.
-      if (!found.current.cards.some((c) => !l.loadedIds.has(c.id)) || !settled()) return;
-    } else if (l.src.digest) {
-      // A Digest has no one place to count from: it is read only when it may be replaced, and only for what is waiting
-      // (or for what a failed read was to bring).
-      const owed = l.pending > 0 || failures.current > 0;
-      if (!owed) seen.current = { arrived: l.arrived, refreshes: live.refreshes };
-      if (!owed || !settled()) return void recount();
+      // Nothing new to look at: only load what an earlier look left behind, now that the reader is idle.
+      const left = found.current.unplaced || found.current.cards.some((c) => !l.loadedIds.has(c.id));
+      if (!left || !settled()) return;
+    } else if (l.src.digest && l.pending === 0 && failures.current === 0) {
+      // A Digest reads all its sections: only for what is waiting (or for what a failed read was to bring).
+      seen.current = { arrived: l.arrived, refreshes: live.refreshes };
+      return void recount();
     }
     if (due) {
       const wait = Math.max(lastRead.current + LOOK_GAP_MS, retryAt.current) - performance.now();

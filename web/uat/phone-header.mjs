@@ -15,6 +15,8 @@
 //   L4  (text size Largest) at 568x320 and 320x568 no tab name is cut off, and at 320 wide Your year is shown whole;
 //   I1  the list header has four controls or fewer besides its title (a button with a 44 px target) and no Refresh button; the actions menu has Refresh all feeds, and (uat-labels: ignore)
 //       choosing it asks the server for a refresh, and while it runs the menu button stays as it is and a line under the header shows it;
+//   A1  the title bar's count of new articles (written in by hand: the layout is what is checked) stays inside the header, so
+//       over no row, covers none of a one-line or two-line title's letters, and neither moves the title nor grows the header;
 //   B1  Your year, a Settings group and Feed health each go back with a chevron before the title (a control with no (uat-labels: ignore)
 //       text of its own, named Back to ..., at least 44 px) that goes to the parent, and no text link says Back to Stats;
 //   B2  from the Settings list into a group the chevron goes back to the list with focus on the row just left; from (uat-labels: ignore)
@@ -234,6 +236,57 @@ await t.eachViewport(async (page, vp) => {
     } finally {
       release(); // a throwing step must not leave the held request hanging
       await page.unroute("**/api/refresh").catch(() => {});
+    }
+  });
+
+  await step(`${tag} A1`, async () => {
+    const measure = () =>
+      page.evaluate(() => {
+        const header = document.querySelector("main header");
+        const heading = header.querySelector("h1");
+        const words = heading.querySelector("button span");
+        const range = document.createRange();
+        range.selectNodeContents(words);
+        const size = parseFloat(getComputedStyle(words).fontSize);
+        const box = (r) => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right });
+        return {
+          header: box(header.getBoundingClientRect()),
+          title: box(heading.getBoundingClientRect()),
+          status: box(header.querySelector("#list-arrivals").getBoundingClientRect()),
+          // The room above a capital letter in each line's box holds no ink.
+          lines: [...range.getClientRects()].map((r) => ({ ...box(r), top: r.top + size * 0.2 })),
+        };
+      });
+    const write = () =>
+      page.locator("#list-arrivals").evaluate((e) => {
+        e.textContent = "100+ new";
+        e.classList.add("bg-bg", "pl-1");
+      });
+    const hits = (a, b) => a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+    const same = (a, b) => ["top", "bottom", "left", "right"].every((k) => Math.abs(a[k] - b[k]) < 0.5);
+    for (const [w, h] of [[375, 812], [320, 568], [568, 320]]) {
+      await page.setViewportSize({ width: w, height: h });
+      for (const [name, path] of scopes.slice(0, 2)) {
+        for (const long of [false, true]) {
+          await open(path);
+          if (long) {
+            await page.locator("main header h1 button span").evaluate((e) => (e.textContent = "Weekly Notes from the Allotment and the Workshop"));
+            await laidOut();
+          }
+          const before = await measure();
+          await write();
+          await laidOut();
+          const after = await measure();
+          const where = `${tag} A1 ${w}x${h} ${name}${long ? ", a long title" : ""}`;
+          const s = after.status;
+          check(s.right > s.left && s.top >= after.header.top - 0.5 && s.bottom <= after.header.bottom + 0.5 && s.left >= -0.5 && s.right <= w + 0.5, `${where} inside`, "the count stays inside the header", `the count is not inside the header: ${JSON.stringify({ count: s, header: after.header })}`);
+          const over = after.lines.filter((l) => hits(s, l));
+          check(over.length === 0, `${where} title`, "the count covers none of the title", `the count covers the title: ${JSON.stringify({ count: s, lines: over })}`);
+          check(same(before.title, after.title) && Math.abs(before.header.bottom - after.header.bottom) < 0.5, `${where} still`, "a count appearing moves nothing", `a count appearing moved the header or the title: ${JSON.stringify({ before: [before.title, before.header.bottom], after: [after.title, after.header.bottom] })}`);
+          if (long && w === 375 && name === "feed") await t.shot(page, `${tag}-count-long-title`);
+          if (!long && w === 375 && name === "unread") await t.shot(page, `${tag}-count`);
+        }
+      }
     }
   });
 

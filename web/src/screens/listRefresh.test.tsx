@@ -446,6 +446,34 @@ describe("arrivals while the reader is elsewhere", () => {
   });
 });
 
+describe("arrivals in a page layout (the Gazette)", () => {
+  beforeEach(() => updateDevicePrefs({ layout: "gazette", pageTipSeen: true }));
+
+  it("loads them with no prompt while the page is at its top and idle", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    expect(count()).toBe("");
+  });
+
+  it("keeps the page while the reader is down it, counts, and loads on a press of the title", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    await userEvent.setup().click(title());
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+  });
+});
+
 describe("arrivals that keep coming while a load reads", () => {
   it("what overtook the last of a load's reads is looked at after it", { timeout: 15_000 }, async () => {
     let items = five();
@@ -623,7 +651,9 @@ describe("a press on the title while a read is on its way, or fails", () => {
     const before = loads();
     const user = userEvent.setup();
     await user.click(title());
-    await user.click(title());
+    const scroll = vi.spyOn(list(), "scrollTo");
+    await user.click(title()); // during the read the first press began
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
     server.items = [arrival(10), ...server.items];
     fetchDone(["1010"]);
     go();
