@@ -807,7 +807,28 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     await waitFor(() => expect(count()).toBe(""));
   });
 
-  it("takes only what the sections it holds cover, and does not read again for the rest", async () => {
+  it("leaves nothing counted for a section it has not asked for yet: that one is read fresh when reached", async () => {
+    // The page's end is never in sight here, so only the first sections are asked for.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const counts = Array.from({ length: FIRST_SECTIONS + 2 }, () => 3);
+    const { calls } = routes({ boot: library(counts), counts });
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    await wait(500);
+    expect(itemCalls(calls)).toHaveLength(FIRST_SECTIONS);
+    done(String(20 + FIRST_SECTIONS + 1), "999993");
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
+    expect(count()).toBe("");
+  });
+
+  it("takes only what the page's sections cover, and does not read again for the rest", async () => {
     // The last folder has nothing unread, so the page draws no section for its feed.
     const counts = [3, 3, 3, 0];
     const { calls } = routes({ boot: library(counts), counts });

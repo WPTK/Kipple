@@ -46,6 +46,7 @@ beforeEach(() => {
 afterEach(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
   vi.useRealTimers();
+  delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -102,6 +103,30 @@ const setVisibility = (state: "visible" | "hidden") => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
   act(() => void document.dispatchEvent(new Event("visibilitychange")));
 };
+/** The reader scrolls the list to `top`, as a browser reports it. */
+const readerScrollsTo = (top: number) => {
+  place(top);
+  fireEvent.wheel(list());
+  fireEvent.scroll(list());
+};
+/** A list whose reads can be held back, or made to fail. */
+function gated() {
+  const server = { items: five(), broken: false, hold: null as Promise<void> | null, release: () => undefined as void };
+  const opened = open(() => server.items, "/l/unread", {
+    "GET /api/items": async () => {
+      if (server.hold) await server.hold;
+      return server.broken ? json({ error: "down" }, 500) : json(pageOf(server.items, null, AS_OF));
+    },
+  });
+  const stop = () => {
+    server.hold = new Promise<void>((r) => (server.release = r));
+  };
+  const go = () => {
+    server.hold = null;
+    server.release();
+  };
+  return { server, stop, go, ...opened };
+}
 
 describe("arrivals while the list is at its top and idle", () => {
   it.each([["a scheduled poll", "scheduled"], ["a new feed's first fetch", "subscribe"], ["an import", "import"], ["a feed's own refresh", "feed_manual"]])(
@@ -355,6 +380,28 @@ describe("arrivals while the reader is elsewhere", () => {
     await screen.findByText("Article number 9", undefined, { timeout: 5000 });
   });
 
+  it("a list come back to part-way down loads again once the reader is back at its top", async () => {
+    fingerOnly();
+    // jsdom lays nothing out: without a height to scroll over, the virtualizer clamps every scroll to the top.
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 100_000 });
+    let items = five();
+    open(() => items, "/l/unread", Object.fromEntries([2, 3, 4, 5].map((n) => [`GET /api/items/100${n}`, () => json(detail(n))])));
+    await screen.findByText("Article number 1");
+    readerScrollsTo(DOWN);
+    await settle(500);
+    await userEvent.setup().click(list().querySelector<HTMLElement>("[data-item-id] a")!);
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/i\//));
+    act(() => window.history.back());
+    await screen.findByTestId("list-scroll");
+    readerScrollsTo(DOWN);
+    await settle(500);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    readerScrollsTo(0);
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+  });
+
   it("waits for the tab to be shown before looking, then looks once", async () => {
     let items = five();
     const { loads } = open(() => items);
@@ -429,25 +476,73 @@ describe("arrivals that keep coming while a load reads", () => {
   });
 });
 
-describe("a press on the title while a read is on its way, or fails", () => {
-  /** A list whose reads can be held back, or made to fail. */
-  function gated() {
-    const server = { items: five(), broken: false, hold: null as Promise<void> | null, release: () => undefined as void };
-    const opened = open(() => server.items, "/l/unread", {
-      "GET /api/items": async () => {
-        if (server.hold) await server.hold;
-        return server.broken ? json({ error: "down" }, 500) : json(pageOf(server.items, null, AS_OF));
-      },
-    });
-    const stop = () => {
-      server.hold = new Promise<void>((r) => (server.release = r));
-    };
-    const go = () => {
-      server.hold = null;
-      server.release();
-    };
-    return { server, stop, go, ...opened };
+describe("a read nobody asked for that fails", () => {
+  async function failedOnce() {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    g.server.broken = true;
+    g.server.items = [arrival(9), ...g.server.items];
+    const before = g.loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(g.loads()).toBe(before + 1));
+    await settle(100);
+    return { ...g, before };
   }
+
+  it("is tried again by itself a few seconds later, not each time the list stirs", { timeout: 20_000 }, async () => {
+    const { server, loads, before } = await failedOnce();
+    fireEvent.scroll(list());
+    fireEvent.focusIn(list());
+    await settle(1500);
+    expect(loads()).toBe(before + 1);
+    server.broken = false;
+    await screen.findByText("Article number 9", undefined, { timeout: 8000 });
+    expect(loads()).toBe(before + 2);
+  });
+
+  it("is tried at once when the connection comes back", async () => {
+    const { server } = await failedOnce();
+    server.broken = false;
+    act(() => void window.dispatchEvent(new Event("online")));
+    await screen.findByText("Article number 9", undefined, { timeout: 2000 });
+  });
+});
+
+describe("a refresh that ends while the list is being read", () => {
+  it("is still said aloud once the list has been replaced", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, stop, go, loads } = gated();
+    await screen.findByText("Article number 1");
+    stop();
+    server.items = [arrival(9), ...server.items];
+    const before = loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    refreshEnds();
+    go();
+    await screen.findByText("Article number 9");
+    await waitFor(() => expect(say).toHaveBeenCalledWith("List updated"));
+  });
+});
+
+describe("a layout changed while the list is being read", () => {
+  it("drops what was read for the old layout", async () => {
+    const { server, stop, go, loads } = gated();
+    await screen.findByText("Article number 1");
+    stop();
+    server.items = [arrival(9), ...server.items];
+    const before = loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    act(() => updateDevicePrefs({ layout: "digest" }));
+    go();
+    await settle();
+    const rows = client.getQueryData<{ pages: { items: { id: string }[] }[] }>(keys.items({ view: "unread" }));
+    expect(rows?.pages[0]?.items.map((i) => i.id) ?? []).not.toContain("1009");
+  });
+});
+
+describe("a press on the title while a read is on its way, or fails", () => {
   /** The reader is part-way down with one new article counted. */
   async function counted() {
     const g = gated();
@@ -522,6 +617,18 @@ describe("a press on the title while a read is on its way, or fails", () => {
     await settle();
     expect(screen.queryByText(/Couldn't load/)).toBeNull();
     expect(screen.getByText("Article number 1")).toBeInTheDocument();
+  });
+
+  it("does not replace the list under a reader who took a row in hand at the top before the answer came", async () => {
+    const { stop, go } = await counted();
+    stop();
+    await userEvent.setup().click(title());
+    place(0);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    act(() => list().querySelector<HTMLElement>("[data-item-id] a")!.focus());
+    go();
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
   });
 
   it("does not move a reader who moved the list again before the answer came", async () => {

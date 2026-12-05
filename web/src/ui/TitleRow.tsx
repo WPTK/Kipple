@@ -124,7 +124,7 @@ export function TitleRow({
         <div data-title-target className={cn("relative flex min-h-11 flex-1 items-center self-stretch", tight ? "min-w-[min(100%,3rem)]" : "min-w-[min(100%,6.5rem)]")}>
           {share}
           {status ? (
-            <span id={status.id} role="status" className={cn("pointer-events-none absolute right-0 text-xs leading-4 font-semibold whitespace-nowrap text-accent tabular-nums", status.short ? "-top-1" : "-top-2", status.text && "bg-bg pl-1")}>
+            <span id={status.id} role="status" className={cn("pointer-events-none absolute right-0 text-xs leading-3 font-semibold whitespace-nowrap text-accent tabular-nums", status.short ? "-top-1" : "-top-2", status.text && "bg-bg pl-1")}>
               {status.text}
             </span>
           ) : null}

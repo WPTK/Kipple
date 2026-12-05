@@ -436,6 +436,9 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           opened.delete(listKey);
           qc.removeQueries({ queryKey: keys.itemsAll, predicate: (q) => isSection(q) && !read.has(String(q.queryKey[1])) });
           for (const r of reads) qc.setQueryData<InfiniteData<ItemsPage, string>>(keys.section(r.sc), { pages: [r.page], pageParams: [""] });
+          // Every section of the new page is covered: read here, or read fresh when the page gets to it.
+          const now = latest.current.input;
+          return now ? planDigest({ ...now, place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
         },
       };
     },

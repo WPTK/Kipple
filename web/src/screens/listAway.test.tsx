@@ -83,6 +83,12 @@ function readerScrollsTo(top: number) {
   fireEvent.wheel(list());
   fireEvent.scroll(list());
 }
+/** Go to another address inside the app, as a link does. */
+const goTo = (path: string) =>
+  act(() => {
+    window.history.pushState({ idx: 1 }, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: { idx: 1 } }));
+  });
 const setVisibility = (state: "visible" | "hidden") => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
   act(() => void document.dispatchEvent(new Event("visibilitychange")));
@@ -187,6 +193,30 @@ describe("a tab that stayed alive", () => {
     expect(screen.queryByText(/Couldn't load/)).toBeNull();
   });
 
+  it("leaves the list alone when an article was opened before the return's read answered", async () => {
+    wide();
+    let items = thirty();
+    let hold: Promise<void> | undefined;
+    let release = () => undefined as void;
+    open(() => items, "/l/unread", {
+      "GET /api/items": async () => {
+        await hold;
+        return json(pageOf(items, null, AS_OF));
+      },
+    });
+    await screen.findByText("Article number 1");
+    away(AWAY_MS, () => {
+      hold = new Promise<void>((r) => (release = r));
+      items = [arrival(31), ...items];
+    });
+    // Opened with no touch or key on the list (history, a link elsewhere on the page).
+    goTo("/i/1001?from=unread");
+    await settle();
+    release();
+    await settle();
+    expect(screen.queryByText("Article number 31")).toBeNull();
+  });
+
   it("only goes to the top while offline", async () => {
     const items = thirty();
     const { loads } = open(() => items);
@@ -214,6 +244,25 @@ describe("a tab that stayed alive", () => {
     fireEvent.scroll(list());
     await settle(900);
     expect(marked()).toEqual([]);
+  });
+});
+
+describe("a list left for another screen", () => {
+  it("is stamped as it is left, not when the app is hidden later", async () => {
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    open(thirty);
+    await screen.findByText("Article number 1");
+    readerScrollsTo(900);
+    await settle(500);
+    expect(storedPlace()).toBeDefined();
+    now += 20 * MINUTE;
+    goTo("/settings");
+    await waitFor(() => expect(screen.queryByTestId("list-scroll")).toBeNull());
+    const leftList = now;
+    now += 20 * MINUTE;
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+    expect(storedPlace()).toMatchObject({ left: leftList });
   });
 });
 

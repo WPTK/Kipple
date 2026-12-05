@@ -17,8 +17,11 @@ export interface ListStart {
   more: boolean;
   /** The service worker answered with its stored copy: old by design, so not what is there now. */
   cached: boolean;
-  /** Make it the list. Later pages are dropped, and asked for again as the reader reaches them. */
-  apply: () => Promise<void>;
+  /**
+   * Make it the list. Later pages are dropped, and asked for again as the reader reaches them. Resolves to the lists
+   * whose waiting arrivals the new start covers: the list itself, or the sections of the Digest's new page.
+   */
+  apply: () => Promise<readonly Pick<Scope, "feed" | "folder">[]>;
 }
 
 /**
@@ -102,6 +105,7 @@ export function useItemsSource(scope: Scope, paged: boolean, enabled = true): Li
           // A request for the old rows still on its way (the next page) must not land on the new ones.
           await qc.cancelQueries({ queryKey, exact: true });
           qc.setQueryData<InfiniteData<ItemsPage, string>>(queryKey, { pages: [page], pageParams: [""] });
+          return [scope];
         },
       };
     },

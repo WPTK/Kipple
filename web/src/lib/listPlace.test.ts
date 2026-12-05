@@ -101,14 +101,24 @@ describe("how long ago the reader left a place (#965)", () => {
     expect(listPlace("all")).toBeNull();
   });
 
-  it("stamps nothing when the page is shown again, or while a search is on screen", () => {
+  it("stamps nothing when the page is shown again", () => {
     rememberListTop("unread", "7");
     showingPlaceList("unread");
     vi.setSystemTime(T + 60 * MINUTE);
     setVisibility("visible");
+    newPageLoad();
+    expect(listPlace("unread")).toBeNull();
+  });
+
+  it("stamps a list as it is left for another screen or a search, and not again when the page is left from there", () => {
+    rememberListTop("unread", "7");
+    showingPlaceList("unread");
+    vi.setSystemTime(T + 60 * MINUTE);
     showingPlaceList(null);
+    vi.setSystemTime(T + 120 * MINUTE);
     window.dispatchEvent(new Event("pagehide"));
     newPageLoad();
+    expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY)!).unread.left).toBe(T + 60 * MINUTE);
     expect(listPlace("unread")).toBeNull();
   });
 });

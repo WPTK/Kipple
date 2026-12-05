@@ -34,6 +34,7 @@ import { listLimit, useColumnNeeds, useRemPx, useViewportWidth, useWidth, wanted
 import { DESTINATIONS, LISTS } from "@/lib/destinations";
 import { NEW_VIEW, listTo, newTo, scopeFromList, scopeFromSearch } from "@/lib/routes";
 import { useCatchupVisit, visitStore } from "@/lib/catchup";
+import { showingPlaceList } from "@/lib/listPlace";
 import { useStore } from "@/lib/store";
 import { NOTHING_TO_UNDO, undoLast, undoStore } from "@/lib/undo";
 import { Button, buttonVariants } from "@/ui/button";
@@ -511,6 +512,8 @@ function readerScope(base: Scope, order: OrderPref): Scope {
  * list, so hidden rows, ticks, scroll and focus survive on a wide screen.
  */
 export function ReaderRoute() {
+  // Leaving the list and its articles for another screen is leaving the list (lib/listPlace).
+  useEffect(() => () => showingPlaceList(null), []);
   const item = useMatch("/i/:id");
   const list = useMatch("/l/:view");
   const [sp] = useSearchParams();

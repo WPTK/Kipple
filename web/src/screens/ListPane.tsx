@@ -1266,14 +1266,14 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const pendingNew = pendingFor(pendingByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? [], { ids: loadedIdSet, pendingIds });
   /**
    * The arrivals a reload of this list covers are no longer pending: what `taken` (the pending counts and ids when the
-   * reload began) held for them. Arrivals that came in during the reload keep counting. A Digest covers only the
-   * sections it holds (`held`).
+   * reload began) held for the lists `lists` (the list itself, or a Digest's sections). Arrivals that came in during
+   * the reload keep counting.
    */
-  const clearPendingFor = (held: readonly { scope: Pick<Scope, "feed" | "folder"> }[] | undefined, taken: { counts: Record<string, number>; ids: Record<string, string[]> }) =>
+  const clearPendingFor = (lists: readonly Pick<Scope, "feed" | "folder">[], taken: { counts: Record<string, number>; ids: Record<string, string[]> }) =>
     liveStore.set((s) => {
       const feeds = boot.data?.feeds ?? [];
       const folders = boot.data?.folders ?? [];
-      const covered = held ? held.map((h) => ({ view: scope.view, ...(h.scope.feed ? { feed: h.scope.feed } : {}), ...(h.scope.folder ? { folder: h.scope.folder } : {}) })) : [scope];
+      const covered = lists.map((l) => ({ view: scope.view, ...(l.feed ? { feed: l.feed } : {}), ...(l.folder ? { folder: l.folder } : {}) }));
       const left = covered.reduce((acc, sc) => clearPending(acc, sc, feeds, folders), taken.counts);
       const feedsCleared = Object.keys(taken.counts).filter((k) => !(k in left));
       if (feedsCleared.length === 0) return s;
@@ -1309,7 +1309,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     // it last opened: nobody is holding those. Focus on the list itself holds no row.
     idle: () => {
       const el = parentRef.current;
-      if (!el || !atTop() || activeId || place.id || place.index !== null || !pageRestored.current || leaving.size > 0) return false;
+      // (Only a page layout puts its offset back late; rows are made at theirs.)
+      if (!el || !atTop() || activeId || place.id || place.index !== null || (Page && !pageRestored.current) || leaving.size > 0) return false;
       if (!fingerOnly && (selected || (document.activeElement !== el && el.contains(document.activeElement)))) return false;
       return !document.querySelector('[role="dialog"],[role="menu"]');
     },
@@ -1354,7 +1355,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       if (Page) parentRef.current?.scrollTo({ top: 0, behavior: smooth && !prefersReducedMotion() ? "smooth" : "auto" });
       else virtualizer.scrollToOffset(0);
     },
-    covered: (taken, held) => clearPendingFor(held?.sections, taken),
+    covered: (taken, lists) => clearPendingFor(lists, taken),
   });
   // An empty list has nothing to hold in place, wherever its reader is: it reads itself again when feeds it covers bring
   // in articles. A burst of feeds finishing is one read. What was seen is kept in the live state, so a pane that was away

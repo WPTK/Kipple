@@ -4,8 +4,8 @@
 // a reload the rows are measured again and new articles may have arrived above it, so only the article itself still
 // points at the right spot. An article that has since left the list (read in Unread, trimmed) means the list starts
 // at the top, and the place is forgotten. So does a place the reader left AWAY_MS or more before the page loaded
-// (#965). The page stamps the place of the list on screen when it is hidden or left; a browser that throws a hidden
-// tab away has hidden it first.
+// (#965). The place of the list on screen is stamped when the reader leaves it: for another screen, or by hiding or
+// leaving the page. A browser that throws a hidden tab away has hidden it first.
 
 import { AWAY_MS } from "./away";
 
@@ -27,8 +27,9 @@ export function newPageLoad(): void {
   showing = null;
 }
 
-/** Say whose place is stamped when the reader leaves the page. */
+/** Say whose place is stamped when the reader leaves the page. The list shown before is left now. */
 export function showingPlaceList(key: string | null): void {
+  if (key !== showing) stampLeft();
   showing = key;
 }
 
