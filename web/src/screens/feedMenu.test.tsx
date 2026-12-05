@@ -135,7 +135,9 @@ describe("the feed menu on the Feeds screen", () => {
 
     await pick("Alpha", "Mark all 3 as read");
     expect(sent(http, "/api/items/mark-read")).toHaveLength(0); // it asks first
-    await user.click(await screen.findByRole("button", { name: "Mark all 3 as read" }));
+    // The count was the feed's when the menu was drawn; the confirmation marks what is unread when it is confirmed, so it names no number.
+    const confirm = await screen.findByRole("dialog", { name: "Mark all as read" });
+    await user.click(within(confirm).getByRole("button", { name: "Mark all as read" }));
     await waitFor(() => expect(sent(http, "/api/items/mark-read")).toHaveLength(1));
     expect(sent(http, "/api/items/mark-read")[0]).toMatchObject({ scope: { feed_id: "1", view: "unread" } });
     expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();

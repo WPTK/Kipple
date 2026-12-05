@@ -56,8 +56,8 @@ export async function refreshNow(qc: QueryClient, feed: string): Promise<void> {
 export interface FeedMenuActions {
   edit: (feed: Feed) => void;
   refresh: (feed: Feed) => void;
-  /** Ask first; the Undo toast follows. `unread` is the count the question names. */
-  markRead: (feed: Feed, unread: number) => void;
+  /** Ask first; the Undo toast follows. */
+  markRead: (feed: Feed) => void;
   /** `from` names the place the menu was opened in, handed back once the dialog has done its work. */
   move: (feed: Feed, from: string) => void;
   remove: (feed: Feed, from: string) => void;
@@ -87,9 +87,11 @@ export function useFeedMenu(place: Place = {}): { actions: FeedMenuActions; dial
         const started = toast(`Refreshing ${feedName(feed)}…`);
         void refreshNow(now.current.qc, feed.id).then(() => dismissToast(started));
       },
-      markRead: (feed, unread) => {
+      markRead: (feed) => {
         const scope = { view: "unread", feed: feed.id } as const;
-        now.current.ask(markAllLabel(scope, unread), markAllReach(scope, feedName(feed)), () => {
+        // The question names no count: it marks what is unread when confirmed, which a count from the menu could understate.
+        // shortcut: unbounded, as the feed list carries no as_of to send as max_id; bound it once the server gives one.
+        now.current.ask(markAllLabel(scope, null), markAllReach(scope, feedName(feed)), () => {
           void now.current.act.markAll(scope, undefined, []).then(() => {
             invalidateFeeds(now.current.qc);
             void now.current.qc.invalidateQueries({ queryKey: keys.feedsLatest });
@@ -142,7 +144,7 @@ export function FeedMenuItems({ feed, actions, from = "", unread = feed.unread, 
         Refresh now
       </DropdownMenu.Item>
       {markAll && unread > 0 ? (
-        <DropdownMenu.Item onSelect={() => actions.markRead(feed, unread)}>
+        <DropdownMenu.Item onSelect={() => actions.markRead(feed)}>
           <Icon of={MarkAllIcon} />
           {markAllLabel({ view: "unread", feed: feed.id }, unread)}
         </DropdownMenu.Item>

@@ -362,7 +362,7 @@ describe("the Feed index on a large library", () => {
     expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent?.trim())).toEqual(["Edit feed", "Refresh now", "Mark all 6 as read", "Open website", "Move to folder", "Delete feed"]);
     await user.click(screen.getByRole("menuitem", { name: "Mark all 6 as read" }));
     expect(calls.filter((c) => c.url.pathname === "/api/items/mark-read")).toHaveLength(0); // it asks first
-    await user.click(await screen.findByRole("button", { name: "Mark all 6 as read" }));
+    await user.click(await screen.findByRole("button", { name: "Mark all as read" }));
     await waitFor(() => expect(calls.filter((c) => c.url.pathname === "/api/items/mark-read")).toHaveLength(1));
     const body = JSON.parse(String(calls.find((c) => c.url.pathname === "/api/items/mark-read")!.init?.body));
     expect(body.scope).toMatchObject({ feed_id: "1", view: "unread" });
