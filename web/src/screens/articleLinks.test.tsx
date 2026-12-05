@@ -165,8 +165,8 @@ describe("an article's links to the original and to its site", () => {
     expect(endLink()).toBeNull();
   });
 
-  it("an article with no address keeps the source line for a feed that has a site", async () => {
-    const heading = await openArticle({ url: "javascript:alert(1)" });
+  it.each(["", "javascript:alert(1)"])("an article with no usable address (%o) keeps the source line for a feed that has a site", async (url) => {
+    const heading = await openArticle({ url });
     expect(within(heading).queryByRole("link")).toBeNull();
     expect(endLink()).toBeNull();
     expect(siteLink()).toHaveAttribute("href", "https://example.com/");
