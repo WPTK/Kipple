@@ -45,8 +45,9 @@ function Demo({ onPick = () => {}, onPickSecond = () => {}, onClickCapture }: { 
   );
 }
 
-// The event sequences below are the ones measured in Chromium and WebKit with real touch input (web/uat/touch-menus.mjs):
-// the menu opens on the press, so the sheet is already under the finger when it lifts.
+// The event sequences below are the ones measured in Chromium and WebKit with real touch input (web/uat/touch-menus.mjs)
+// for a menu that opens while the finger is still down, so the sheet is already under the finger when it lifts. A row's
+// long press opens one that way; a mouse opens a trigger's menu on its press.
 function at(el: Element, box = { left: 50, right: 150, top: 680, bottom: 720 }) {
   el.getBoundingClientRect = () => ({ ...box, x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top, toJSON() {} });
 }
@@ -54,6 +55,9 @@ function at(el: Element, box = { left: 50, right: 150, top: 680, bottom: 720 }) 
 async function openWith(type: "touch" | "mouse") {
   const trigger = screen.getByRole("button", { name: "Show and sort" });
   pointer("pointerdown", trigger, type);
+  // A finger's press on the trigger opens nothing (see the Trigger tests); the click stands in for a long press
+  // opening the menu while that finger is still down.
+  if (type === "touch") fireEvent.click(trigger);
   const first = await screen.findByRole("menuitem", { name: "First" });
   at(first);
   return { trigger, first };
@@ -474,5 +478,63 @@ describe("MenuContent", () => {
     await user.click(screen.getByRole("button", { name: "Show and sort" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "First" }));
     expect(pick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Trigger", () => {
+  it("opens on the click with a finger: the press alone opens nothing", async () => {
+    touch(true);
+    render(<Demo />);
+    const trigger = screen.getByRole("button", { name: "Show and sort" });
+    pointer("pointerdown", trigger, "touch");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("menu")).toBeNull();
+    pointer("pointerup", trigger, "touch");
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu");
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+  });
+
+  it("opens nothing when the finger's press becomes a scroll", async () => {
+    touch(true);
+    render(<Demo />);
+    const trigger = screen.getByRole("button", { name: "Show and sort" });
+    pointer("pointerdown", trigger, "touch");
+    pointer("pointercancel", trigger, "touch");
+    // A click from elsewhere (assistive technology) is not that press's click.
+    fireEvent.click(trigger);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("opens on the press with a mouse", async () => {
+    touch(false);
+    render(<Demo />);
+    pointer("pointerdown", screen.getByRole("button", { name: "Show and sort" }), "mouse");
+    expect(await screen.findByRole("menu")).not.toBeNull();
+  });
+
+  it.each(["{Enter}", " "])("opens on %s", async (key) => {
+    touch(false);
+    const user = userEvent.setup();
+    render(<Demo />);
+    act(() => screen.getByRole("button", { name: "Show and sort" }).focus());
+    await user.keyboard(key);
+    expect(await screen.findByRole("menu")).not.toBeNull();
+  });
+
+  it("closes the open menu on a second tap on its trigger", async () => {
+    touch(false); // a pen on a fine-pointer screen: the popover leaves the trigger reachable
+    render(<Demo />);
+    const trigger = screen.getByRole("button", { name: "Show and sort" });
+    pointer("pointerdown", trigger, "touch");
+    pointer("pointerup", trigger, "touch");
+    fireEvent.click(trigger);
+    await screen.findByRole("menu");
+    await new Promise((r) => setTimeout(r, 20)); // Radix listens for a press outside only after a tick
+    pointer("pointerdown", trigger, "touch", { id: 2 });
+    pointer("pointerup", trigger, "touch", { id: 2 });
+    fireEvent.click(trigger);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 });

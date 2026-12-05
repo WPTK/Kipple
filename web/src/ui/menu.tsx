@@ -19,6 +19,8 @@ const menuItemClass = "flex min-h-11 cursor-default items-center gap-3 rounded-l
 
 /** Closes the menu of the Root around it. */
 const CloseMenu = createContext<() => void>(() => {});
+/** The open state of the Root around it and the way to change it, for the Trigger. */
+const MenuOpen = createContext<{ open: boolean; change: (open: boolean) => void }>({ open: false, change: () => {} });
 
 /**
  * Radix's Root, with the open state where the sheet's dimmed page can reach it (a tap on it closes the menu). Menus are
@@ -34,8 +36,47 @@ function Root({ open, defaultOpen = false, onOpenChange, ...rest }: ComponentPro
   };
   return (
     <CloseMenu.Provider value={() => change(false)}>
-      <Radix.Root {...rest} modal={false} open={open ?? own} onOpenChange={change} />
+      <MenuOpen.Provider value={{ open: open ?? own, change }}>
+        <Radix.Root {...rest} modal={false} open={open ?? own} onOpenChange={change} />
+      </MenuOpen.Provider>
     </CloseMenu.Provider>
+  );
+}
+
+/**
+ * Radix's Trigger, opening on the click with a finger or a pen. Radix opens a menu on the press, and a press that becomes
+ * a scroll is still a press: a drag that began on a row's More button opened its menu instead of scrolling the list. The
+ * browser ends a press that turns into a scroll with pointercancel and sends no click, so opening on the click opens
+ * nothing then. A mouse still opens on its press and the keyboard on Enter, Space and the down arrow, as Radix does.
+ */
+function Trigger({ onPointerDown, onPointerCancel, onClick, ...rest }: ComponentProps<typeof Radix.Trigger>) {
+  const menu = useContext(MenuOpen);
+  // Whether the menu was open when the finger or pen went down, until that press's click; null when no such press is
+  // pending. Radix's own handler is skipped for that press, while a press outside an open menu (this button is outside
+  // it) closes the menu before the click, so the click goes by the state at the press: a second tap closes the menu.
+  const press = useRef<boolean | null>(null);
+  return (
+    <Radix.Trigger
+      {...rest}
+      onPointerDown={(e) => {
+        onPointerDown?.(e);
+        press.current = null;
+        if (e.defaultPrevented || e.pointerType === "mouse") return;
+        e.preventDefault();
+        press.current = menu.open;
+      }}
+      onPointerCancel={(e) => {
+        onPointerCancel?.(e);
+        press.current = null;
+      }}
+      onClick={(e) => {
+        onClick?.(e);
+        const wasOpen = press.current;
+        press.current = null;
+        if (wasOpen === null || e.defaultPrevented) return;
+        menu.change(!wasOpen);
+      }}
+    />
   );
 }
 
@@ -148,7 +189,7 @@ function RadioItem({ className, ...rest }: ComponentProps<typeof Radix.RadioItem
  */
 export const DropdownMenu = {
   Root,
-  Trigger: Radix.Trigger,
+  Trigger,
   Portal,
   Content: MenuContent,
   Item,
@@ -161,8 +202,8 @@ export const DropdownMenu = {
 };
 
 /**
- * The press that opens a sheet. A menu opens on the press, so the sheet is already under the finger (or the mouse) when
- * it lifts, and the browser then delivers that press's click to whatever the sheet put at that spot: Chromium sends a
+ * The press that opens a sheet. A row's long press, and a mouse on a trigger, open a menu while the press is still down,
+ * so the sheet is already under the finger (or the mouse) when it lifts, and the browser then delivers that press's click to whatever the sheet put at that spot: Chromium sends a
  * tap's click to the element under the lifted finger, WebKit sends the lift to it, and Radix's item turns a lift or a
  * mouse button's release it never saw start into a click. Either way "Mute similar" (say) is chosen by the press that
  * only opened the menu. Measured in Chromium and WebKit with real touch events and with a mouse in a touch-screen
