@@ -48,12 +48,12 @@ export function ListenBar({
   }, [body, n]);
 
   // When reading stops (Stop, the end, the text replaced), the controls that had focus are gone: focus goes to Listen.
-  const listenRef = useRef<HTMLButtonElement>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
   const focusInside = useRef(false);
   useEffect(() => {
     if (st.status !== "idle" || !focusInside.current) return;
     const at = document.activeElement;
-    if (!at || at === document.body || !at.isConnected) listenRef.current?.focus();
+    if (!at || at === document.body || !at.isConnected) groupRef.current?.querySelector("button")?.focus(); // Listen, the first control when idle
   }, [st.status]);
 
   // Turning "Listen to articles" off mid-playback hides the bar: the speech must stop with it.
@@ -75,6 +75,7 @@ export function ListenBar({
 
   return (
     <div
+      ref={groupRef}
       role="group"
       aria-label="Listen to this article"
       onFocus={() => (focusInside.current = true)}
@@ -85,7 +86,7 @@ export function ListenBar({
       className="kp-ui mx-auto mb-4 flex max-w-[min(var(--kp-col),100%)] flex-col gap-2 rounded-xl border border-line bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-1">
         {idle ? (
-          <Button ref={listenRef} onClick={play}>
+          <Button onClick={play}>
             <Headphones aria-hidden="true" />
             Listen
           </Button>
