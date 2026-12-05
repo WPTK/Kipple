@@ -404,6 +404,57 @@ describe("the Feed index on a large library", () => {
     expect(within(block(container, 1)).getByRole("button", { name: "More actions for Wire" }).tabIndex).toBe(-1);
   });
 
+  it("after a delete retry that finds the feed already gone, does not send the focus to the first block", async () => {
+    const { feeds, latest } = grouped();
+    let tries = 0;
+    routesIn(feeds, latest, {
+      "POST /api/feeds/delete-preview": () => json({ articles: 1 }),
+      "POST /api/feeds/delete": () => {
+        // The first answer is lost, though the server deleted Chip; the retry finds it gone.
+        if (++tries === 1) {
+          feeds.splice(2, 1);
+          return json({ error: "unavailable" }, 503);
+        }
+        return json({ deleted: 0 });
+      },
+    });
+    const { container } = go();
+    await screen.findByText("Feed 1 story 1");
+    const user = userEvent.setup();
+    await user.click(within(block(container, 3)).getByRole("button", { name: "More actions for Chip" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
+    await user.click(await screen.findByRole("button", { name: "Delete feed and 1 article" }));
+    await waitFor(() => expect(block(container, 3)).toBeNull());
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((r) => setTimeout(r, 200));
+    const first = within(block(container, 1)).getByRole("button", { name: "More actions for Wire" });
+    expect(first).not.toHaveFocus();
+  });
+
+  it("names the feed at the head of a block's menu, as the Feeds screen's rows do", async () => {
+    const { feeds, latest } = grouped();
+    routesIn(feeds, latest);
+    const { container } = go();
+    await screen.findByText("Feed 1 story 1");
+    await userEvent.setup().click(within(block(container, 2)).getByRole("button", { name: "More actions for Byte" }));
+    expect(within(await screen.findByRole("menu")).getByText("Byte")).toBeInTheDocument();
+  });
+
+  it("asks for a block's headlines again after Refresh now brings in new articles", async () => {
+    const { feeds, latest } = grouped();
+    const { calls } = routesIn(feeds, latest, { "POST /api/feeds/2/refresh": () => json({ new_items: 2, pending: false, error: null }) });
+    const { container } = go();
+    await screen.findByText("Feed 1 story 1");
+    const asked = () => calls.filter((c) => c.url.pathname === "/api/feeds/latest").length;
+    const before = asked();
+    const user = userEvent.setup();
+    await user.click(within(block(container, 2)).getByRole("button", { name: "More actions for Byte" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Refresh now" }));
+    expect(await within(screen.getByTestId("toast-region")).findByText("Byte: 2 new articles")).toBeInTheDocument();
+    await waitFor(() => expect(asked()).toBeGreaterThan(before));
+  });
+
   it("groups the feeds under their folders in the sidebar's order, with a jump list that goes to a folder", async () => {
     const { feeds, latest } = grouped();
     routesIn(feeds, latest);

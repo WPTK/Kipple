@@ -138,7 +138,8 @@ describe("the feed menu on the Feeds screen", () => {
     await user.click(await menuButton("Bravo"));
     await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Bravo?" });
-    expect(within(dialog).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Bravo");
+    // The title names the one feed: no list repeats it.
+    expect(within(dialog).queryByRole("list", { name: "Feeds to delete" })).toBeNull();
     expect(sent(http, "/api/feeds/delete")).toHaveLength(0);
     await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
     await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["4"], delete_starred: false }]));
@@ -174,7 +175,7 @@ describe("the feed menu on the Feeds screen", () => {
       await user.click(await screen.findByRole("menuitem", { name: item }));
     };
     await pick("Alpha", "Refresh now");
-    expect(await within(screen.getByTestId("toast-region")).findByText("2 new articles")).toBeInTheDocument();
+    expect(await within(screen.getByTestId("toast-region")).findByText("Alpha: 2 new articles")).toBeInTheDocument();
 
     await pick("Alpha", "Mark all 3 as read");
     expect(sent(http, "/api/items/mark-read")).toHaveLength(0); // it asks first
@@ -210,8 +211,28 @@ describe("the feed menu on the Feeds screen", () => {
     expect(await toasts.findByText("Refreshing Alpha…")).toBeInTheDocument();
     await waitFor(() => expect(answer).toBeTypeOf("function"));
     answer(json({ new_items: 0, pending: true, error: null }));
-    expect(await toasts.findByText("Still fetching. Check Feed health in a moment.")).toBeInTheDocument();
+    expect(await toasts.findByText("Still fetching Alpha. Check Feed health in a moment.")).toBeInTheDocument();
     expect(toasts.queryByText("Refreshing Alpha…")).toBeNull();
+  });
+
+  it("after a delete retry that finds the feed already gone, does not send the focus to another row", async () => {
+    let tries = 0;
+    const boot = library({ feeds: [...library().feeds, feed("5", "1", "Charlie", 0)] });
+    go("/feeds", boot, undefined, {
+      // The first answer is lost, though the server deleted Charlie; the retry finds it gone.
+      "GET /api/bootstrap": () => json(tries ? library() : boot),
+      "POST /api/feeds/delete": () => (++tries === 1 ? json({ error: "unavailable" }, 503) : json({ deleted: 0 })),
+    });
+    const user = userEvent.setup();
+    await user.click(await menuButton("Charlie"));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Charlie?" });
+    await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "More actions for Charlie" })).toBeNull());
+    await user.click(await within(dialog).findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((r) => setTimeout(r, 200));
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "More actions for Alpha" }));
   });
 
   it("after a move, puts the focus on the feed's new row however long the list takes to come back", async () => {
@@ -397,7 +418,7 @@ describe("the feed menu on a feed's own list", () => {
     const user = await openActions();
     await user.click(screen.getByRole("menuitem", { name: "Delete feed" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Alpha?" });
-    expect(within(dialog).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Alpha");
+    expect(within(dialog).queryByRole("list", { name: "Feeds to delete" })).toBeNull();
     await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
     await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["1"], delete_starred: false }]));
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/l/unread"));

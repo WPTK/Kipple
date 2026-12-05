@@ -28,7 +28,7 @@ import { UnreadCount, countText } from "@/ui/UnreadCount";
 import { DropdownMenu } from "@/ui/menu";
 import { SectionOrderChoice } from "./LayoutMenu";
 import { useFeedTimes } from "./FeedRepair";
-import { FeedMenuItems, useFeedMenu, type FeedMenuActions } from "./feeds/feedMenu";
+import { FeedMenuItems, FeedMenuLabel, useFeedMenu, type FeedMenuActions } from "./feeds/feedMenu";
 import { useFocusActions } from "./focusActions";
 import { focusFromScript } from "@/lib/lastInput";
 
@@ -97,6 +97,7 @@ const FeedBlock = memo(function FeedBlock({ feed, unread, cards, tabStopId, acti
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={4} popoverWidth="min-w-56">
+            <FeedMenuLabel feed={feed} />
             <FeedMenuItems feed={feed} unread={unread} actions={actions} />
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -206,6 +207,8 @@ export function FeedIndexScreen() {
     onMoved: (feed) => focusBlock(feed.id),
     onDeleted: (feed) => {
       const at = blocks.findIndex((b) => b.feed.id === feed.id);
+      // A retry that found the feed already gone: its block has left, and nothing beside it is known.
+      if (at < 0) return;
       const next = blocks[at + 1] ?? blocks[at - 1];
       if (next) focusBlock(next.feed.id);
     },
