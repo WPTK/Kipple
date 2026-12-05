@@ -198,7 +198,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
 
   const refresh = async () => {
     setBusy(true);
-    await refreshNow(qc, feed.id);
+    await refreshNow(qc, feed);
     setBusy(false);
   };
 

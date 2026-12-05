@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetUndo } from "@/lib/undo";
-import { LiveRegion, Toasts, clearToasts, toast } from "./toasts";
+import { INFO_MS, LiveRegion, Toasts, clearToasts, dismissToast, progressToast, toast } from "./toasts";
 
 beforeEach(() => {
   clearToasts();
@@ -39,7 +39,7 @@ describe("how a toast lays out its actions", () => {
     // jsdom lays nothing out: the grid's classes are the layout. Row 1: the message and Dismiss; row 2: both actions.
     expect(just.parentElement).toBe(actions);
     expect(actions.className).toMatch(/(^| )row-start-2( |$)/);
-    expect(actions.className).toMatch(/(^| )col-span-full( |$)/);
+    expect(actions.className).toMatch(/(^| )col-start-1( |$)/);
     expect(actions.className).toMatch(/(^| )justify-start( |$)/);
     // At least 8 px between them, and each 44 px tall (`hit`).
     expect(actions.className).toMatch(/(^| )gap-2( |$)/);
@@ -47,6 +47,10 @@ describe("how a toast lays out its actions", () => {
     expect(just.className).toMatch(/(^| )hit( |$)/);
     expect(dismiss.parentElement).not.toBe(actions);
     expect(dismiss.className).toMatch(/(^| )row-start-1( |$)/);
+    // Dismiss spans both rows, so its 44 px do not make the message's row taller than its text: the actions follow the
+    // text by the card's small row gap.
+    expect(dismiss.className).toMatch(/(^| )row-span-2( |$)/);
+    expect(actions.parentElement!.className).toMatch(/(^| )gap-y-1( |$)/);
     const message = screen.getByText("This feed now opens on the web page.");
     expect(message.closest(".row-start-1")).not.toBeNull();
     // The tab order is unchanged: the actions, then Dismiss.
@@ -61,5 +65,20 @@ describe("how a toast lays out its actions", () => {
     expect(card).toBe(screen.getByRole("button", { name: "Dismiss" }).parentElement);
     expect(card.className).toMatch(/(^| )flex( |$)/);
     expect(card.className).not.toMatch(/(^| )flex-wrap( |$)/);
+  });
+});
+
+describe("a toast for work under way", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("stays past the info toast's time until its caller dismisses it", () => {
+    vi.useFakeTimers();
+    render(<Toasts />);
+    let id = 0;
+    act(() => void (id = progressToast("Refreshing Alpha…")));
+    act(() => void vi.advanceTimersByTime(INFO_MS * 3));
+    expect(screen.getByText("Refreshing Alpha…")).toBeInTheDocument();
+    act(() => dismissToast(id));
+    expect(screen.queryByText("Refreshing Alpha…")).toBeNull();
   });
 });

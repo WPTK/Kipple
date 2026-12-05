@@ -426,6 +426,16 @@ export function FeedsScreen() {
   };
   const favKey = (f: Favorite) => `${f.t}:${f.id}`;
 
+  /** The focus once `feed` has left its folder's rows: the nearest folder still drawn, by the rule topLevel and
+   * rules.subfolders draw by (with the list narrowed, one that still shows a feed in its subtree; else any but an
+   * emptied default folder), or the screen's actions. */
+  const focusNearestFolder = (feed: Feed) => {
+    const stays = (id: string) =>
+      narrowed ? (subtreeIds.get(id) ?? []).some((f) => f !== feed.id) : !ftree.byId.get(id)?.is_default || (byFolder[id] ?? []).some((f) => f.id !== feed.id);
+    let to: string | null = feed.folder_id;
+    while (to && !stays(to)) to = parentOf(ftree, to);
+    focusActions(to ? folderActionsId(to) : FEED_ACTIONS_ID);
+  };
   // The shared feed menu on each feed row. A row's menu is named by where the row is: the feed's id in the tree, else a
   // favorite's. A favorite feed's row stays put when its feed moves, and so does its row under a favorite folder that still
   // holds the new folder; any other row goes, so the focus follows the feed to its row in the tree, or finds a neighbour.
@@ -435,6 +445,8 @@ export function FeedsScreen() {
       // A row under a favorite folder is named fav-<folder>-<feed>.
       const favFolder = from !== feed.id ? from.slice("fav-".length, -`-${feed.id}`.length) : null;
       if (favFolder && subtreeOf(ftree, favFolder).has(folder)) return;
+      // A name search that showed the feed by its old folder's name may not show it in the new one: it has no row.
+      if (match && !feedMatch(ftree, [{ ...feed, folder_id: folder }], query)?.has(feed.id)) return focusNearestFolder(feed);
       // Under closed folders the row is not drawn: the outermost closed one is still on screen.
       let closed: string | undefined;
       for (let id: string | null = folder; id; id = parentOf(ftree, id)) if (!rules.open(id)) closed = id;
@@ -446,15 +458,11 @@ export function FeedsScreen() {
       if (from !== feed.id) return focusActions(FEED_ACTIONS_ID);
       const beside = byFolder[feed.folder_id] ?? [];
       const at = beside.findIndex((f) => f.id === feed.id);
+      // A retry that found the feed already gone: its row has left, and nothing beside it is known.
+      if (at < 0) return;
       const next = beside[at + 1] ?? beside[at - 1];
       if (next) return focusActions(feedRowMenuId(next.id));
-      // The nearest folder still drawn once the feed is gone, by the rule topLevel and rules.subfolders draw by: with the
-      // list narrowed, one that still shows a feed in its subtree; else any but an emptied default folder.
-      const stays = (id: string) =>
-        narrowed ? (subtreeIds.get(id) ?? []).some((f) => f !== feed.id) : !ftree.byId.get(id)?.is_default || (byFolder[id] ?? []).some((f) => f.id !== feed.id);
-      let to: string | null = feed.folder_id;
-      while (to && !stays(to)) to = parentOf(ftree, to);
-      focusActions(to ? folderActionsId(to) : FEED_ACTIONS_ID);
+      focusNearestFolder(feed);
     },
   });
 

@@ -168,6 +168,37 @@ describe("Find a feed on the Feeds screen", () => {
     expect(cached).toBe(20);
   });
 
+  it("after a move takes a feed out of what the search shows, puts the focus on the nearest folder still drawn", async () => {
+    let moved = false;
+    const boot = (): Bootstrap => ({
+      ...bootstrap,
+      folders: [uncategorized, news, tech],
+      feeds: moved ? library.map((f) => (f.id === "101" ? { ...f, folder_id: "2" } : f)) : library,
+      counts: { unread: 0, starred: 0 },
+    });
+    mockFetch({
+      "GET /api/bootstrap": () => json(boot()),
+      "GET /api/items": () => json(pageOf([])),
+      "POST /api/reorder": () => {
+        moved = true;
+        return json({ changed_feeds: ["101"], changed_folders: [] });
+      },
+    });
+    window.history.replaceState({ idx: 0 }, "", "/feeds");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    const main = await screen.findByRole("main");
+    const user = userEvent.setup();
+    // "tech" matches the folder's name, so it shows Byte 1, whose own name does not hold it.
+    await user.type(await within(main).findByRole("searchbox", { name: "Find a feed" }), "tech");
+    await user.click(await within(main).findByRole("button", { name: "More actions for Byte 1" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to folder" }));
+    const move = await screen.findByRole("dialog", { name: "Move Byte 1" });
+    await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "2");
+    await user.click(within(move).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(within(main).queryByRole("button", { name: "More actions for Byte 1" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(main).getByRole("button", { name: "Folder actions for Tech" })));
+  });
+
   it("does not ask the server again for each keystroke", async () => {
     const calls = { current: 0 };
     const many = Array.from({ length: 500 }, (_, i) => feed(i + 1, `Feed number ${i}`, i % 2 ? "2" : "3"));

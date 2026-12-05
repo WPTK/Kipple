@@ -20,7 +20,7 @@ import { browserOnlineStore } from "@/lib/offlineState";
 import { safeHttpUrl } from "@/lib/safeUrl";
 import { useStore, useStoreSelector } from "@/lib/store";
 import { useLatestRef } from "@/lib/useLatestRef";
-import { dismissToast, toast } from "@/shell/toasts";
+import { dismissToast, progressToast, toast } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/Icon";
 import { DropdownMenu } from "@/ui/menu";
@@ -41,16 +41,23 @@ const DeleteDialog = lazyScreen(() => import("./BulkActions").then((m) => ({ def
  */
 export const MENU_DANGER = "font-semibold text-danger data-[highlighted]:bg-transparent data-[highlighted]:underline";
 
-/** Fetch one feed now and say how it went: Refresh now, in the feed menu and in the feed editor. */
-export async function refreshNow(qc: QueryClient, feed: string): Promise<void> {
+/**
+ * Fetch one feed now and say how it went: Refresh now, in the feed menu and in the feed editor. Each answer names the
+ * feed, so one that replaces another feed's message still says which feed it is about.
+ */
+export async function refreshNow(qc: QueryClient, feed: Feed): Promise<void> {
+  const name = feedName(feed);
   try {
-    const r = await refreshFeed(feed);
+    const r = await refreshFeed(feed.id);
     invalidateFeeds(qc);
-    if (r.pending) toast("Still fetching. Check Feed health in a moment.");
-    else if (r.error) toast(`Couldn't fetch this feed. ${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`, "error");
-    else toast(r.new_items ? `${r.new_items} new article${r.new_items === 1 ? "" : "s"}` : "No new articles");
+    // The Feed index shows the feed's newest headlines: a fetch that changed them asks for them again, as the event
+    // stream's fetch.done does (it may not be open).
+    if (!r.pending && !r.error && r.new_items) void qc.invalidateQueries({ queryKey: keys.feedsLatest });
+    if (r.pending) toast(`Still fetching ${name}. Check Feed health in a moment.`);
+    else if (r.error) toast(`Couldn't fetch ${name}. ${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`, "error");
+    else toast(r.new_items ? `${name}: ${r.new_items} new article${r.new_items === 1 ? "" : "s"}` : `${name}: no new articles`);
   } catch (e) {
-    toast(failed("fetch this feed", e), "error");
+    toast(failed(`fetch ${name}`, e), "error");
   }
 }
 
@@ -82,11 +89,11 @@ export function useFeedMenu(place: Place = {}): { actions: FeedMenuActions; dial
   const actions = useMemo<FeedMenuActions>(
     () => ({
       edit: (feed) => openFeedEditor(feed.id),
-      // The menu closes at once and the server can take 15 s: say it started. An info answer takes the toast's place;
-      // an error answer shows beside it, so the start is dropped then.
+      // The menu closes at once and the server can take 15 s: say it started, until the answer comes. An info answer
+      // takes the toast's place; an error answer shows beside it, so the start is dropped then.
       refresh: (feed) => {
-        const started = toast(`Refreshing ${feedName(feed)}…`);
-        void refreshNow(now.current.qc, feed.id).then(() => dismissToast(started));
+        const started = progressToast(`Refreshing ${feedName(feed)}…`);
+        void refreshNow(now.current.qc, feed).then(() => dismissToast(started));
       },
       markRead: (feed) => {
         const scope = { view: "unread", feed: feed.id } as const;
@@ -173,6 +180,11 @@ export function FeedMenuItems({ feed, actions, from = "", unread = feed.unread, 
   );
 }
 
+/** The head of a feed's menu: a bottom sheet covers the row or block it came from, so the menu says which feed it is for. */
+export function FeedMenuLabel({ feed }: { feed: Feed }) {
+  return <DropdownMenu.Label className="truncate px-3 pt-2 pb-1 text-xs font-semibold text-fg2">{feedLabel(feed)}</DropdownMenu.Label>;
+}
+
 /** The name of a row's menu in rowMenuStore, which article rows use too (by article id). */
 const rowKey = (from: string) => `feed-row:${from}`;
 /** The id of a row's menu button, for focus to be put back on it. */
@@ -228,8 +240,7 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
             setHadFocus(false);
           }}
         >
-          {/* A bottom sheet covers the row it came from, so the menu says which feed it is for. */}
-          <DropdownMenu.Label className="truncate px-3 pt-2 pb-1 text-xs font-semibold text-fg2">{feedLabel(feed)}</DropdownMenu.Label>
+          <FeedMenuLabel feed={feed} />
           <FeedMenuItems feed={feed} actions={actions} from={from} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

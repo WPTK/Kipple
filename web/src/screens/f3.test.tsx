@@ -1178,7 +1178,8 @@ describe("Feed health", () => {
     await waitFor(() => expect(kept).toBe(1));
     await user.click(screen.getByRole("button", { name: "Delete this feed" }));
     const dlg = await screen.findByRole("dialog", { name: "Delete Moved Site?" });
-    expect(within(dlg).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Moved Site");
+    // The title names the one feed: no list repeats it.
+    expect(within(dlg).queryByRole("list", { name: "Feeds to delete" })).toBeNull();
   });
 
   it("Keep both on a card whose redirect is no longer pending says so and refreshes the list", async () => {
