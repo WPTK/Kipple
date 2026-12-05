@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
 import { applyCounts } from "@/api/events";
+import { keys } from "@/api/queries";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore, reduceEvent } from "@/api/events";
 import type { Bootstrap, Card, Feed } from "@/api/types";
@@ -1117,6 +1118,81 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     arrived = true;
     done("20", "999999");
     await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
+  });
+
+  it.each([
+    ["were read in their own feed's list", ["999991", "999992"]],
+    ["were marked read on arrival by a filter", ["999991"]],
+  ])("clears what waited for a feed with nothing unread when the articles that arrived %s", async (_how, ids) => {
+    // The articles arrived while the Digest was not open; none of them is unread now.
+    const counts = [0, 0];
+    const { calls } = routes({ boot: library(counts), counts });
+    for (const id of ids) done("21", id);
+    go("/l/unread");
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}), { timeout: 3000 });
+    expect(await screen.findByText("No unread articles.")).toBeTruthy();
+    await wait(500);
+    const after = itemCalls(calls).length;
+    title().click();
+    await wait(500);
+    expect(itemCalls(calls)).toHaveLength(after);
+  });
+
+  it("clears what waited for a feed with no section once the reader read it elsewhere and came back, and a tap then reads nothing more", async () => {
+    const counts = [3, 0];
+    const { calls } = routes({ boot: library(counts), counts });
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    scrollTo(900);
+    done("21", "999991");
+    done("21", "999992");
+    await wait(600);
+    // The reader opens the feed, reads both and comes straight back: the page is the one they left.
+    const goTo = (path: string) =>
+      act(() => {
+        window.history.pushState({ idx: 1 }, "", path);
+        window.dispatchEvent(new PopStateEvent("popstate", { state: { idx: 1 } }));
+      });
+    goTo("/settings");
+    await wait(100);
+    goTo("/l/unread");
+    await screen.findByText("Alpha story 1");
+    scrollTo(0);
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}), { timeout: 3000 });
+    await wait(500);
+    const after = itemCalls(calls).length;
+    title().click();
+    await wait(500);
+    expect(itemCalls(calls)).toHaveLength(after);
+  });
+
+  it("takes in an article for a feed the bootstrap did not have yet, once the counts say so", async () => {
+    // The feed was added after the bootstrap was read: its first articles count once the bootstrap is asked for again,
+    // as it is a moment after a fetch.
+    const counts = [3, 3, 1];
+    let boot = library([3, 3]);
+    routes({ boot: library(counts), counts, extra: { "GET /api/bootstrap": () => json(boot) } });
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    const qc = makeQueryClient({ retry: false });
+    render(<App client={qc} />);
+    await screen.findByText("Alpha story 1");
+    boot = library(counts);
+    done("22", "999993");
+    await act(() => qc.invalidateQueries({ queryKey: keys.bootstrap }));
+    await screen.findByText("Gamma story 1", undefined, { timeout: 5000 });
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
+  });
+
+  it("clears what waited for a section whose articles were all read since the page was planned", async () => {
+    const counts = [3, 3];
+    let gone = false;
+    routes({ boot: library(counts), counts, extra: { "GET /api/items": (u) => json(pageOf(u.searchParams.get("folder") === "11" && gone ? [] : u.searchParams.has("folder") ? articlesOf(Number(u.searchParams.get("folder")) - 10, 3) : [], null, "900000")) } });
+    go("/l/unread");
+    await screen.findByText("Beta story 1");
+    gone = true;
+    done("21", "999991");
+    await waitFor(() => expect(screen.queryByText("Beta story 1")).toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 });
