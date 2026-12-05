@@ -845,6 +845,8 @@ describe("articles that arrive while the Digest is open (#966)", () => {
       });
     return { ...fetched, view, arrive: (n: number, id: string, at: number) => void added.push({ n, id, at }) };
   }
+  /** A look has read each of the three sections again since `before` requests: the count after it is the look's. */
+  const looked = (calls: { method: string; url: URL }[], before: number) => waitFor(() => expect(itemCalls(calls).length).toBeGreaterThanOrEqual(before + 3), { timeout: 3000 });
 
   it("counts only what would land above the section and story the reader is on", async () => {
     const { view, arrive } = readingTheSecond();
@@ -864,26 +866,30 @@ describe("articles that arrive while the Digest is open (#966)", () => {
   });
 
   it("does not count a back-dated story that lands past the rows a section above draws", async () => {
-    const { view, arrive } = readingTheSecond();
+    const { calls, view, arrive } = readingTheSecond();
     go("/l/unread");
     await screen.findByText("Gamma story 1");
     view(true);
     scrollTo(900);
+    const before = itemCalls(calls).length;
     arrive(0, "999990", -90000); // in the section above, older than all three stories it draws
     done("20", "999990");
-    await wait(800);
+    await looked(calls, before);
+    await wait(300);
     expect(count()).toBe("");
   });
 
   it("goes by where the reader is now: a story that came after the look is still in its own section", async () => {
-    const { view, arrive } = readingTheSecond([3, 25, 3]);
+    const { calls, view, arrive } = readingTheSecond([3, 25, 3]);
     go("/l/unread");
     await screen.findByText("Gamma story 1");
     view(true);
     scrollTo(900);
+    const before = itemCalls(calls).length;
     arrive(2, "999992", 10); // below the reader
     done("22", "999992");
-    await wait(800);
+    await looked(calls, before);
+    await wait(300);
     expect(count()).toBe("");
     await userEvent.setup().click(screen.getByRole("button", { name: "22 more in Beta" }));
     await screen.findByText("Beta story 23");
@@ -925,14 +931,16 @@ describe("articles that arrive while the Digest is open (#966)", () => {
   });
 
   it("counts nothing for what lands below the reader, and still loads it once they are back at the top", async () => {
-    const { view, arrive } = readingTheSecond();
+    const { calls, view, arrive } = readingTheSecond();
     go("/l/unread");
     await screen.findByText("Gamma story 1");
     const spy = view(true);
     scrollTo(900);
+    const before = itemCalls(calls).length;
     arrive(2, "999992", 10);
     done("22", "999992");
-    await wait(800);
+    await looked(calls, before);
+    await wait(300);
     expect(count()).toBe("");
     expect(screen.queryByText("Arrival 999992")).toBeNull();
     spy.mockRestore();
