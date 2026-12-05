@@ -42,8 +42,10 @@ type EntryShape struct {
 // or is very short and has a title (a post without a title is short because it is a short post).
 //
 // It never is when there is no page to fetch, when the link goes to another site than the feed's
-// own (a link blog: the page is not the entry) or to a video, when the entry carries a file that is
-// not a picture (a podcast: the entry is the file), or when it is pictures with no words.
+// own (a link blog: the page is not the entry) or to a video, when neither the feed's site nor its
+// address names a web host (the archive feed of starred articles kept after unsubscribing: whether
+// the link leaves the site cannot be told), when the entry carries a file that is not a picture (a
+// podcast: the entry is the file), or when it is pictures with no words.
 //
 // The words of the link are read in English only.
 func LooksCutShort(e EntryShape) bool {
@@ -59,7 +61,10 @@ func LooksCutShort(e EntryShape) bool {
 	if u := webURL(e.FeedURL); u != nil {
 		feed = u.Hostname()
 	}
-	if (site != "" || feed != "") && !fetch.SameSite(link.Hostname(), site) && !fetch.SameSite(link.Hostname(), feed) {
+	if site == "" && feed == "" {
+		return false
+	}
+	if !fetch.SameSite(link.Hostname(), site) && !fetch.SameSite(link.Hostname(), feed) {
 		return false
 	}
 	if carriesFile(e.Enclosures) {
@@ -185,11 +190,13 @@ type markupRead struct {
 	readsOn bool
 }
 
-// readEnd reads an entry's markup, or only the end of a long one when that end alone already holds
-// too many words for the entry to be very short.
+// readEnd reads only the end of an entry's markup when that end alone already holds too many words
+// for the entry to be very short: the last tailBytes, then twice as much each time (an entry that
+// ends in pictures has no words there), up to the whole markup. The windows before the whole read
+// add less than the markup's length again.
 func readEnd(markup string) markupRead {
-	if len(markup) > tailBytes {
-		from := len(markup) - tailBytes
+	for size := tailBytes; size < len(markup); size *= 2 {
+		from := len(markup) - size
 		// Start at a tag: stored markup escapes "<" everywhere else.
 		if i := strings.IndexByte(markup[from:], '<'); i >= 0 {
 			if r := scanMarkup(markup[from+i:], nil); !isShort(r.text) {

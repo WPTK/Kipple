@@ -1,8 +1,12 @@
 package api
 
 import (
+	"bytes"
+	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,4 +94,45 @@ func TestFulltextPermanentAndUnclassifiedFailuresStaySticky(t *testing.T) {
 	// refresh=1 always retries, whatever the class or age.
 	h.api(c, "POST", url+"?refresh=1", "")
 	require.EqualValues(t, 2, hits.Load())
+}
+
+// lockedBuffer is a log sink safe for the server's goroutines.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// A reader who leaves while the page is fetched does not make the server log an error: the run goes on
+// detached and is stored, and nobody is waiting for the answer.
+func TestFulltextCallerLeavingDuringTheFetchLogsNoError(t *testing.T) {
+	t.Parallel()
+	var logs lockedBuffer
+	h := newHarness(t, func(o *Options) { o.Logger = slog.New(slog.NewTextHandler(&logs, nil)) })
+	c := h.login()
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	site := &ftSite{}
+	site.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leave() // the reader goes away while the page is being fetched
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(ftArticle("")))
+	}))
+	t.Cleanup(site.Close)
+	_, id := h.ftItem(site, true, true)
+
+	h.api(c, "POST", "/api/items/"+sid(id)+"/fulltext", "", func(r *http.Request) { *r = *r.WithContext(ctx) })
+	require.Equal(t, 1, h.count("SELECT count(*) FROM item_fulltext WHERE item_id = ? AND content_html IS NOT NULL", id), "the run was stored")
+	require.NotContains(t, logs.String(), "level=ERROR")
 }

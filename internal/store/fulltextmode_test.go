@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 // wholeEntry is long enough, and ends plainly enough, to be taken as a whole article.
@@ -145,6 +147,115 @@ func TestShorterPageIsNotShown(t *testing.T) {
 	agree(teaser, ShowingWeb, 400, "adapt: a teaser shows its page")
 	e.setFeedText(feed, TextFeed)
 	agree(teaser, ShowingFeed, 3, "a feed on its own text")
+}
+
+// The shorter-page guard compares the counts the real counter gives text without spaces between words:
+// a Japanese teaser with links after it is shorter than its page, and a whole entry is longer than a
+// sign-in stub of three short chunks.
+func TestShorterPageGuardCountsJapanese(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	feed := e.addFeed("https://ex.com/feed")
+	para := "<p>" + strings.Repeat("今日は新しい版を出しました。変わったところを順に説明します。", 4) + "</p>"
+	e.fetchBody(feed, rss(
+		spec{guid: "teaser", body: `<p>新しい版を出しました。詳しくは記事で… <a href="https://ex.com/teaser">続き</a> <a href="https://x.example/s">共有</a> <a href="https://y.example/s">保存</a> <a href="https://z.example/s">印刷</a></p>`, age: 2 * time.Minute},
+		spec{guid: "whole", body: para + para, age: time.Minute}))
+	e.setFeedText(feed, TextWeb)
+	page := func(guid, html string) (id int64) {
+		id = scalar[int64](t, e.db.Reader(), "SELECT id FROM items WHERE url = ?", "https://ex.com/"+guid)
+		text := sanitize.PlainText(html)
+		require.NoError(t, e.db.SaveFulltext(e.ctx, id, 10, FulltextSave{HTML: html, Text: text, WordCount: sanitize.WordCount(text)}))
+		return id
+	}
+	showing := func(id int64) string {
+		det, _, err := e.db.GetItem(e.ctx, id, e.clk.Now().Unix())
+		require.NoError(t, err)
+		return det.Fulltext.Showing
+	}
+	require.Equal(t, ShowingWeb, showing(page("teaser", para+para+para+para)), "the whole page of a teaser is shown")
+	require.Equal(t, ShowingFeed, showing(page("whole", "<p>ログイン して ください</p>")), "a stub shorter than the entry is not")
+}
+
+// A transient failure older than the retry window is not reported on the article, so opening it asks for
+// the page again; a recent one, or a permanent one, still is.
+func TestStaleTransientFailureIsNotReported(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, whole, teaser := textFeed(t, e)
+	const at = 1000
+	window := int64(TransientRetryAfter / time.Second)
+	require.NoError(t, e.db.SaveFulltext(e.ctx, teaser, at, FulltextSave{Error: "503", ErrorTransient: true}))
+	require.NoError(t, e.db.SaveFulltext(e.ctx, whole, at, FulltextSave{Error: "404"}))
+	reported := func(id, now int64) bool {
+		det, _, err := e.db.GetItem(e.ctx, id, now)
+		require.NoError(t, err)
+		return det.Fulltext.Error != nil
+	}
+	require.True(t, reported(teaser, at+window), "a transient failure within the window")
+	require.False(t, reported(teaser, at+window+1), "a transient failure past the window")
+	require.True(t, reported(whole, at+window+1), "a permanent failure")
+}
+
+// The reading-length filter counts the words of the text the article shows, in every case: the article's
+// own choice, the feed's, the global switch, no stored page or a shorter or longer one, and an entry cut
+// short or whole.
+func TestReadingLengthFilterCountsTheTextShown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	feed, whole, teaser := textFeed(t, e)
+	const entryWords, shorter, longer = 1000, 500, 2000 // 5, 3 and 9 minutes
+	e.exec("UPDATE items SET word_count = ? WHERE feed_id = ?", entryWords, feed)
+	listed := func(id int64, minutes int64) bool {
+		cards, _, err := e.db.ListCards(e.ctx, CardQuery{View: "all", FeedID: feed, MinMinutes: int(minutes), MaxMinutes: int(minutes)})
+		require.NoError(t, err)
+		for _, c := range cards {
+			if c.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	shown := map[string]int{}
+	for _, all := range []bool{false, true} {
+		for _, item := range []*int{nil, new(0), new(1)} {
+			for _, fm := range []string{TextAdapt, TextWeb, TextFeed} {
+				for _, pageWords := range []int{0, shorter, longer} {
+					for _, id := range []int64{whole, teaser} {
+						art := "none"
+						if item != nil {
+							art = strconv.Itoa(*item)
+						}
+						name := fmt.Sprint("all=", all, " article=", art, " feed=", fm, " page=", pageWords, " teaser=", id == teaser)
+						e.setAll(all)
+						e.setFeedText(feed, fm)
+						_, err := e.db.SetTextChoice(e.ctx, id, TextChoice{SetMode: true, Mode: item})
+						require.NoError(t, err)
+						e.exec("DELETE FROM item_fulltext WHERE item_id = ?", id)
+						if pageWords > 0 {
+							e.extraction(id, pageWords)
+						}
+						det, _, err := e.db.GetItem(e.ctx, id, e.clk.Now().Unix())
+						require.NoError(t, err)
+						want := int64(entryWords)
+						if det.Fulltext.Showing == ShowingWeb {
+							want = int64(pageWords)
+						}
+						require.Equal(t, want, det.WordCount, name)
+						shown[det.Fulltext.Showing]++
+						m := (want + wordsPerMinute - 1) / wordsPerMinute
+						require.True(t, listed(id, m), name)
+						for _, other := range []int64{entryWords, shorter, longer} {
+							if om := (other + wordsPerMinute - 1) / wordsPerMinute; om != m {
+								require.False(t, listed(id, om), "%s: listed at %d minutes", name, om)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	require.NotZero(t, shown[ShowingWeb])
+	require.NotZero(t, shown[ShowingFeed])
 }
 
 // A choice made on one article reaches the next one of the feed, and the two are stored in one write.

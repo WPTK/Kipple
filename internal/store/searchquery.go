@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 // Search query builder v2 (design §2.4). User text is parsed into terms and rendered as an FTS5
@@ -66,9 +68,7 @@ type SearchQuery struct {
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // isCJK reports a Han, Kana or Hangul character.
-func isCJK(r rune) bool {
-	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
-}
+func isCJK(r rune) bool { return sanitize.IsCJK(r) }
 
 // hasCJK reports Han, Kana or Hangul: one such character carries about a word, so two are enough
 // for the search-as-you-type prefix.

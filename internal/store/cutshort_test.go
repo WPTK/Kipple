@@ -18,12 +18,23 @@ func TestLooksCutShort(t *testing.T) {
 		{"complete entry", EntryShape{HTML: p(long)}, false},
 		{"title only", EntryShape{HTML: ""}, true},
 		{"one line teaser", EntryShape{HTML: p("The council voted on Tuesday.")}, true},
+		{"just under the limit", EntryShape{HTML: p(strings.Repeat("a", 299))}, true},
+		{"at the limit", EntryShape{HTML: p(strings.Repeat("a", 300))}, false},
+		{"just under the limit in Japanese", EntryShape{HTML: p(strings.Repeat("語", 149))}, true},
+		{"at the limit in Japanese", EntryShape{HTML: p(strings.Repeat("語", 150))}, false},
+		{"long summary ending in a full stop", EntryShape{HTML: p(long)}, false},
+		{"long entry in Thai", EntryShape{HTML: p(strings.Repeat("วันนี้อากาศดีมาก", 25))}, false},
 		{"very short with one thumbnail", EntryShape{HTML: `<img src="https://site.example/t.jpg">` + p("A short teaser.")}, true},
 
 		{"ellipsis character", EntryShape{HTML: p(long + "And then…")}, true},
 		{"three dots", EntryShape{HTML: p(long + "And then...")}, true},
 		{"bracketed ellipsis", EntryShape{HTML: p(long + "And then [&#8230;]")}, true},
 		{"bracketed dots", EntryShape{HTML: p(long + "And then [...]")}, true},
+		{"ellipsis entity", EntryShape{HTML: p(long + "And then&hellip;")}, true},
+		{"to be continued", EntryShape{HTML: p(long + "To be continued...")}, true},
+		// The words of a link are read in English only: the link's words end the text, not the ellipsis.
+		{"ellipsis before a link in another language", EntryShape{HTML: p(long + `Und dann… <a href="https://site.example/a">Weiterlesen</a>`)}, false},
+		{"picture with a caption after a long entry", EntryShape{HTML: p(long) + `<figure><img src="https://site.example/1.jpg"><figcaption>The view.</figcaption></figure>`}, false},
 		{"ellipsis before a closing quote", EntryShape{HTML: p(long + "“And then…”")}, true},
 		{"ellipsis in the middle only", EntryShape{HTML: p(long + "Wait… it ends here.")}, false},
 		{"ellipsis before a footer in another language", EntryShape{HTML: p(long+"Und dann [&#8230;]") + p(`Der Beitrag <a href="https://site.example/a?utm_source=rss">X</a> erschien zuerst auf <a href="https://site.example">Seite</a>.`)}, true},
@@ -50,9 +61,9 @@ func TestLooksCutShort(t *testing.T) {
 		{"nothing at all and no title", EntryShape{HTML: "", Title: "-"}, true},
 
 		{"video page", EntryShape{HTML: "", Link: "https://www.youtube.com/watch?v=abc", SiteURL: "https://www.youtube.com/channel/x", FeedURL: "https://www.youtube.com/feeds/videos.xml"}, false},
-		{"short video page", EntryShape{HTML: p("A clip."), Link: "https://youtu.be/abc", SiteURL: "-", FeedURL: "-"}, false},
-		{"numbered video page", EntryShape{HTML: p("A clip."), Link: "https://vimeo.com/123456", SiteURL: "-", FeedURL: "-"}, false},
-		{"a written page on a video host", EntryShape{HTML: p("A teaser."), Link: "https://vimeo.com/blog/post/news", SiteURL: "-", FeedURL: "-"}, true},
+		{"short video page", EntryShape{HTML: p("A clip."), Link: "https://youtu.be/abc", SiteURL: "https://youtu.be/", FeedURL: "-"}, false},
+		{"numbered video page", EntryShape{HTML: p("A clip."), Link: "https://vimeo.com/123456", SiteURL: "https://vimeo.com/", FeedURL: "-"}, false},
+		{"a written page on a video host", EntryShape{HTML: p("A teaser."), Link: "https://vimeo.com/blog/post/news", SiteURL: "https://vimeo.com/", FeedURL: "-"}, true},
 
 		{"whole post in Japanese", EntryShape{HTML: p(strings.Repeat("今日は良い天気でした。", 25))}, false},
 		{"teaser in Japanese", EntryShape{HTML: p(strings.Repeat("今日は良い天気でした。", 6))}, true},
@@ -66,7 +77,8 @@ func TestLooksCutShort(t *testing.T) {
 		{"link blog even with an ellipsis", EntryShape{HTML: p("They wrote that…"), Link: "https://elsewhere.test/story"}, false},
 		{"another host of the same site", EntryShape{HTML: p("A teaser."), Link: "https://blog.site.example/a"}, true},
 		{"the feed's address names the site", EntryShape{HTML: p("A teaser."), SiteURL: "https://hosting.test/", FeedURL: "https://site.example/feed"}, true},
-		{"no site address known", EntryShape{HTML: p("A teaser."), SiteURL: "-", FeedURL: "-"}, true},
+		{"no site address known", EntryShape{HTML: p("A teaser."), SiteURL: "-", FeedURL: "-"}, false},
+		{"kept from a link blog after unsubscribing", EntryShape{HTML: p("They wrote that…"), Link: "https://elsewhere.test/story", SiteURL: "-", FeedURL: "kipple:archive"}, false},
 		{"no link to fetch", EntryShape{HTML: p("A teaser."), Link: "-"}, false},
 		{"not a web link", EntryShape{HTML: p("A teaser."), Link: "mailto:someone@site.example"}, false},
 
@@ -94,5 +106,26 @@ func TestLooksCutShort(t *testing.T) {
 			}
 			require.Equal(t, tc.want, LooksCutShort(e))
 		})
+	}
+}
+
+// A long entry whose last 2 KB hold no words is read a growing window at a time from its end, not whole,
+// and the answer is the one the whole entry gives.
+func TestReadEndWidensFromTheEnd(t *testing.T) {
+	markup := strings.Repeat("<p>"+strings.Repeat("A sentence of an article that goes on for a while. ", 8)+"</p>", 50) +
+		strings.Repeat(`<figure><img src="https://site.example/a-rather-long-picture-name.jpg" alt=""></figure>`, 30)
+	require.Greater(t, len(markup), 20_000)
+	whole := scanMarkup(markup, nil)
+	r := readEnd(markup)
+	require.False(t, isShort(r.text))
+	require.Less(t, len(r.text), len(whole.text)/2, "only the end was read")
+	require.False(t, LooksCutShort(EntryShape{HTML: markup, Link: "https://site.example/a", SiteURL: "https://site.example/", FeedURL: "https://site.example/feed", Title: "A title"}))
+}
+
+func BenchmarkReadEndWordlessTail(b *testing.B) {
+	markup := strings.Repeat("<p>"+strings.Repeat("A sentence of an article that goes on for a while. ", 8)+"</p>", 50) +
+		strings.Repeat(`<figure><img src="https://site.example/a-rather-long-picture-name.jpg" alt=""></figure>`, 30)
+	for b.Loop() {
+		readEnd(markup)
 	}
 }

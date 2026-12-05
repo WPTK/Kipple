@@ -260,7 +260,7 @@ func (d *DB) StreamItems(ctx context.Context, ids []int64, asc bool, holdCut int
 SELECT i.id, i.feed_id, i.url, i.title, i.author, c.content_html, i.published_at, i.updated_at,
        i.read, i.starred, c.enclosures_json, i.origin_title,
        ` + feedTitleSQL("f") + `, f.site_url, CASE WHEN f.disabled_reason IS 'archive' THEN '' ELSE COALESCE(fo.path, '') END,
-       ` + showsWebSQL("i.", "ft", all) + `, ft.content_html
+       ` + showsWebSQL("i.", all) + `, ft.content_html
 FROM items i JOIN item_content c ON c.item_id = i.id
 JOIN feeds f ON f.id = i.feed_id LEFT JOIN folder_paths fo ON fo.id = f.folder_id
 LEFT JOIN item_fulltext ft ON ft.item_id = i.id

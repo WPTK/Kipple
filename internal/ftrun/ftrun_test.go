@@ -284,6 +284,51 @@ func TestOnDemandRunIsDetachedFromItsCaller(t *testing.T) {
 	require.Equal(t, 1, ok, "the result is stored even though the caller's context ended")
 }
 
+// A run for a reader waits for the site's slot on the reader's request, for at most its timeout: one whose
+// reader left drops out, and one that waited too long answers without fetching or storing anything.
+func TestOnDemandWaitForASlotIsTheCallers(t *testing.T) {
+	e := newEnv(t)
+	fx := &fakeExt{gate: make(chan struct{}), started: make(chan struct{}, 1)}
+	r := New(Options{DB: e.db, Extractor: fx, PerHost: 1, Log: quiet()})
+	holder := e.item("https://busy.test/1")
+	held := make(chan struct{})
+	go func() {
+		defer close(held)
+		_, _ = r.Run(context.Background(), Request{Item: holder, Now: 1, Timeout: 5 * time.Second})
+	}()
+	<-fx.started
+
+	left := e.item("https://busy.test/2")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.Run(ctx, Request{Item: left, Now: 1, Timeout: time.Minute})
+		done <- err
+	}()
+	cancel()
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, ErrAborted)
+	case <-time.After(5 * time.Second):
+		t.Fatal("a run whose caller left still waits for the slot")
+	}
+
+	late := e.item("https://busy.test/3")
+	out, err := r.Run(context.Background(), Request{Item: late, Now: 1, Timeout: 50 * time.Millisecond})
+	require.NoError(t, err)
+	require.False(t, out.Written)
+	require.True(t, out.Save.ErrorTransient)
+	require.NotEmpty(t, out.Save.Error)
+
+	close(fx.gate)
+	<-held
+	require.EqualValues(t, 1, fx.calls.Load(), "only the run that held the slot fetched")
+	for _, it := range []store.FulltextItem{left, late} {
+		ok, failed := e.rows(it.ID)
+		require.Zero(t, ok+failed, "nothing is stored for a run that never got the slot")
+	}
+}
+
 func TestHostKey(t *testing.T) {
 	require.Equal(t, "ex.com", HostKey("https://ex.com:8080/a/b?c=d"), "the port is not part of the key")
 	require.Equal(t, "ex.com", HostKey("https://a1.news.EX.com/a"), "nor is a sub-domain")
