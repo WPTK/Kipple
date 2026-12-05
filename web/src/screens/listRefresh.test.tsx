@@ -504,6 +504,25 @@ describe("arrivals in a page layout (the Gazette)", () => {
 });
 
 describe("arrivals that keep coming while a load reads", () => {
+  it("reads a look once while the reader is down the list: what overtook it has a look of its own", { timeout: 15_000 }, async () => {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    readerScrollsTo(DOWN);
+    g.stop();
+    g.server.items = [arrival(9), ...g.server.items];
+    const before = g.loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(g.loads()).toBe(before + 1));
+    g.server.items = [arrival(10), ...g.server.items];
+    fetchDone(["1010"]);
+    await settle(LOOK_DELAY_MS + 150);
+    g.go();
+    await countIs("2 new");
+    await settle(500);
+    expect(g.loads()).toBe(before + 1);
+    await waitFor(() => expect(g.loads()).toBe(before + 2), { timeout: 6000 });
+  });
+
   it("what overtook the last of a load's reads is looked at after it", { timeout: 15_000 }, async () => {
     let items = five();
     let hold = false;

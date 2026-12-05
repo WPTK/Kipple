@@ -89,10 +89,15 @@ interface Run {
 }
 /** What the last read that did not replace the list left behind. */
 interface Found extends News {
-  /** A Digest stayed as it was: it is read again once the reader is idle, whether or not any of this is above them. */
-  unplaced: boolean;
+  /**
+   * A Digest's read left this: the page is read again once the reader is idle, whether or not any of it is above them.
+   * What one kind of page found says nothing about the other.
+   */
+  sectioned: boolean;
 }
-const NOTHING: Found = { cards: [], above: () => false, short: () => false, unplaced: false };
+const NOTHING: Found = { cards: [], above: () => false, short: () => false, sectioned: false };
+/** Whether `f` is what a read of the other kind of page left: the layout has changed since. */
+const outdated = (f: Found, sectioned: boolean): boolean => f !== NOTHING && f.sectioned !== sectioned;
 
 /** What arrived in a list that is one run of dates: above the reader is what sorts above the article they are on. */
 function inDateOrder(start: ListStart, held: ReadonlySet<string>, asOf: string | undefined): News {
@@ -136,7 +141,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     const l = ref.current;
     let text = "";
     if (running.current?.why === "tap") text = "Loading…";
-    else if (l.pending > 0 && takesArrivals(l.scope) && found.current.cards.length > 0) {
+    else if (l.pending > 0 && takesArrivals(l.scope) && found.current.cards.length > 0 && !outdated(found.current, !!l.src.digest)) {
       const { cards, above, short } = found.current;
       const at = l.readerCard();
       const count = cards.filter((c) => !l.loadedIds.has(c.id) && above(c, at)).length;
@@ -186,7 +191,8 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         // What arrived (or a refresh that ended) while this was on its way belongs in this result, not after it.
         const refreshed = liveStore.get().refreshes !== live.refreshes;
         if (refreshed && run.why === "look") run.say = true;
-        if ((ref.current.arrived === arrived && !refreshed) || attempt >= LOAD_TRIES) break;
+        // A look that cannot replace the list is not read again: what overtook it has a look of its own coming.
+        if ((ref.current.arrived === arrived && !refreshed) || attempt >= LOAD_TRIES || (run.why === "look" && !settled())) break;
       }
       if (!alive.current) return false;
       // A read that came back ends any wait set before it: the next look is timed afresh.
@@ -202,7 +208,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       const news = takesArrivals(l.scope) ? (start.news?.() ?? inDateOrder(start, l.loadedIds, l.src.asOf)) : NOTHING;
       if (!mayReplace(run, news.cards)) {
         noteArrivals(news.cards);
-        found.current = { cards: news.cards, above: news.above, short: news.short, unplaced: sectioned };
+        found.current = { cards: news.cards, above: news.above, short: news.short, sectioned };
         return false;
       }
       // Other cached lists of what arrived are stale now too; they ask again when next opened.
@@ -262,11 +268,15 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     if (!alive.current || running.current || l.src.pending || document.visibilityState === "hidden" || !online() || !takesArrivals(l.scope)) return;
     // An empty list fills itself (`fill`).
     if (l.empty) return;
+    if (outdated(found.current, !!l.src.digest)) {
+      found.current = NOTHING;
+      seen.current = { ...seen.current, arrived: -1 };
+    }
     const live = liveStore.get();
     const due = l.arrived !== seen.current.arrived || live.refreshes !== seen.current.refreshes;
     if (!due) {
       // Nothing new to look at: only load what an earlier look left behind, now that the reader is idle.
-      const left = found.current.unplaced || found.current.cards.some((c) => !l.loadedIds.has(c.id));
+      const left = found.current.sectioned || found.current.cards.some((c) => !l.loadedIds.has(c.id));
       if (!left || !settled()) return;
     } else if (l.src.digest && l.pending === 0 && failures.current === 0) {
       // A Digest reads all its sections: only for what is waiting (or for what a failed read was to bring).
@@ -309,7 +319,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     };
   }, []);
   const signedOut = useStoreSelector(offlineStore, (s) => s.sessionExpired);
-  useEffect(lookSoon, [list.arrived, refreshes, list.src.pending, signedOut, again, lookSoon]);
+  useEffect(lookSoon, [list.arrived, refreshes, list.src.pending, !!list.src.digest, signedOut, again, lookSoon]);
   // The connection is back: what waited for it is read now, not when its wait is up.
   useEffect(() => {
     const back = () => {

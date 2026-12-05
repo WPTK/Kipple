@@ -322,34 +322,52 @@ const EMPTY_CARDS: Card[] = [];
 /**
  * What a read of the page's sections found that the page does not hold. Each section is a list of its own, with its own
  * bound; an article lands above the reader when its section would draw it and is above theirs, or it sorts above them
- * within their own. A section not asked for yet is below everything on the page.
+ * within their own. A section not asked for yet is below everything on the page. Where the reader is, and how many rows
+ * a section draws, are asked of the page as it is: both move on after the read.
  */
-function digestNews(plan: Plan | null, reads: readonly { key: string; page: ItemsPage }[]): News {
-  if (!plan) return { cards: [], above: () => false, short: () => false };
-  /** The place on the page of the section each article is in. */
-  const sectionOf = new Map<string, number>();
-  plan.defs.forEach((d, i) => plan.results.get(d.key)?.data?.cards.forEach((c) => sectionOf.set(c.id, i)));
-  /** What was read and lies past the rows its section draws: not on the page, so above nobody. */
-  const undrawn = new Set(reads.flatMap((r) => r.page.items.slice(plan.drawn(r.key)).map((c) => c.id)));
+function digestNews(page: () => Plan | null, reads: readonly { key: string; page: ItemsPage }[]): News {
+  const then = page();
   const found = reads.flatMap((r) => {
-    const had = plan.results.get(r.key)?.data;
+    const had = then?.results.get(r.key)?.data;
     if (!had) return [];
     const fresh = arrivalsAmong(r.page.items, new Set(had.cards.map((c) => c.id)), had.asOf);
-    const place = plan.defs.findIndex((d) => d.key === r.key);
-    fresh.forEach((c) => sectionOf.set(c.id, place));
-    return [{ fresh, last: r.page.items[r.page.items.length - 1], more: !!r.page.next_cursor }];
+    return [{ key: r.key, items: r.page.items, more: !!r.page.next_cursor, fresh }];
   });
-  const above = (card: Card, at: Card | undefined): boolean => {
-    if (undrawn.has(card.id)) return false;
-    const here = at && sectionOf.get(at.id);
-    const there = sectionOf.get(card.id) ?? 0;
-    return here === undefined || there < here || (there === here && sortsAbove(card, at));
+  /** Where each new article was read: its section, and how far down it. */
+  const readAt = new Map(found.flatMap((f) => f.fresh.map((c) => [c.id, { key: f.key, row: f.items.indexOf(c) }] as const)));
+  /** The section each story of the page is in, by its place on the page; worked out once for each state of the page. */
+  let mapped: { plan: Plan; sectionOf: Map<string, number> } | undefined;
+  const sectionOf = (plan: Plan): Map<string, number> => {
+    if (mapped?.plan !== plan) {
+      mapped = { plan, sectionOf: new Map() };
+      for (const [i, d] of plan.defs.entries()) for (const c of plan.results.get(d.key)?.data?.cards ?? []) mapped.sectionOf.set(c.id, i);
+    }
+    return mapped.sectionOf;
   };
+  /** Whether `card` sorts above `reader` on the page, drawn or not. */
+  const sortsOver = (card: Card, reader: Card | undefined): boolean => {
+    const plan = page();
+    const key = readAt.get(card.id)?.key;
+    const there = plan?.defs.findIndex((d) => d.key === key) ?? -1;
+    if (!plan || there < 0) return false;
+    const here = reader && sectionOf(plan).get(reader.id);
+    return here === undefined || there < here || (there === here && sortsAbove(card, reader));
+  };
+  const drawn = (key: string): number => page()?.drawn(key) ?? 0;
   return {
     cards: found.flatMap((f) => f.fresh),
-    above,
-    // A section's read that was new to its very end, with the server holding more: those are there to be counted too.
-    short: (at) => found.some((f) => f.more && !!f.last && f.fresh.includes(f.last) && above(f.last, at)),
+    above: (card, reader) => {
+      const at = readAt.get(card.id);
+      return !!at && at.row < drawn(at.key) && sortsOver(card, reader);
+    },
+    // A section whose rows (or whose read) filled up with new ones above the reader, with more of them after.
+    short: (reader) =>
+      found.some((f) => {
+        const edge = Math.min(drawn(f.key), f.items.length);
+        const last = f.items[edge - 1];
+        const next = f.items[edge];
+        return !!last && readAt.has(last.id) && (next ? readAt.has(next.id) : f.more) && sortsOver(last, reader);
+      }),
   };
 }
 
@@ -463,7 +481,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
         cards: reads.flatMap((r) => r.page.items),
         more: reads.some((r) => !!r.page.next_cursor),
         cached: reads.some((r) => r.cached),
-        news: () => digestNews(latest.current.plan, reads),
+        news: () => digestNews(() => latest.current.plan, reads),
         apply: async () => {
           const read = new Set(reads.map((r) => String(keys.section(r.sc)[1])));
           await qc.cancelQueries({ queryKey: keys.itemsAll, predicate: isSection });

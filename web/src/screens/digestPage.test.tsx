@@ -813,30 +813,35 @@ describe("articles that arrive while the Digest is open (#966)", () => {
    * Three folders, the reader on the second: the first section is above the view, the third below it. `arrive` adds
    * articles, each to a folder and published `at` seconds after the newest the page began with.
    */
-  function readingTheSecond() {
+  function readingTheSecond(counts = [3, 3, 3]) {
     const added: { n: number; id: string; at: number }[] = [];
-    const counts = [3, 3, 3];
     const fetched = routes({
       boot: library(counts),
       counts,
       extra: {
         "GET /api/items": (u) => {
-          const n = Number(u.searchParams.get("folder") ?? 0) - 10;
-          if (n < 0 || n > 2) return json(pageOf([]));
-          const extra = added.filter((a) => a.n === n).map((a) => ({ ...articlesOf(n, 1)[0]!, id: a.id, title: `Arrival ${a.id}`, published_at: BASE + a.at, sort_at: BASE + a.at }));
-          return json(pageOf([...extra, ...articlesOf(n, 3)].sort((a, b) => b.sort_at - a.sort_at), null, "900000"));
+          const folder = u.searchParams.get("folder");
+          const asked = folder ? [Number(folder) - 10] : [0, 1, 2]; // no folder: the list as a run of rows
+          if (asked.some((n) => n < 0 || n > 2)) return json(pageOf([]));
+          const extra = added.filter((a) => asked.includes(a.n)).map((a) => ({ ...articlesOf(a.n, 1)[0]!, id: a.id, title: `Arrival ${a.id}`, published_at: BASE + a.at, sort_at: BASE + a.at }));
+          const all = [...extra, ...asked.flatMap((n) => articlesOf(n, counts[n]!))].sort((a, b) => b.sort_at - a.sort_at);
+          const limit = Number(u.searchParams.get("limit") ?? 50);
+          const from = Number(u.searchParams.get("cursor")?.slice(1) ?? 0);
+          return json(pageOf(all.slice(from, from + limit), from + limit < all.length ? `c${from + limit}` : null, "900000"));
         },
       },
     });
     const real = Element.prototype.getBoundingClientRect;
     const box = (top: number) => ({ x: 0, y: top, left: 0, right: 400, width: 400, height: 100, top, bottom: top + 100, toJSON: () => ({}) }) as DOMRect;
-    const view = (on: boolean) =>
+    /** Lays the page out with story `first` of the second section at the top of the view (or its first one). */
+    const view = (on: boolean, first = "2000") =>
       vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
         if (!on) return real.call(this);
         if ((this as HTMLElement).dataset.testid === "list-scroll") return { ...box(0), height: 800, bottom: 800 };
         const id = (this as HTMLElement).dataset.itemId;
         if (!id) return real.call(this);
-        return box(id.startsWith("1") && id.length === 4 ? -500 : id.startsWith("2") && id.length === 4 ? 10 : 2000);
+        if (id.length !== 4) return box(2000);
+        return box(Number(id) < Number(first) ? -500 : id.startsWith("2") ? 10 : 2000);
       });
     return { ...fetched, view, arrive: (n: number, id: string, at: number) => void added.push({ n, id, at }) };
   }
@@ -867,6 +872,55 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     arrive(0, "999990", -90000); // in the section above, older than all three stories it draws
     done("20", "999990");
     await wait(800);
+    expect(count()).toBe("");
+  });
+
+  it("goes by where the reader is now: a story that came after the look is still in its own section", async () => {
+    const { view, arrive } = readingTheSecond([3, 25, 3]);
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    arrive(2, "999992", 10); // below the reader
+    done("22", "999992");
+    await wait(800);
+    expect(count()).toBe("");
+    await userEvent.setup().click(screen.getByRole("button", { name: "22 more in Beta" }));
+    await screen.findByText("Beta story 23");
+    view(true, "2022"); // the reader is on a story that was not on the page at the look
+    scrollTo(901);
+    await wait(400);
+    expect(count()).toBe("");
+  });
+
+  it("says there may be more when the rows a section above draws are all new", async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    view(true);
+    scrollTo(900);
+    const ids = ["999991", "999992", "999993", "999994"];
+    ids.forEach((id, i) => arrive(0, id, 10 + i));
+    ids.forEach((id) => done("20", id));
+    await waitFor(() => expect(count()).toBe("3+ new"));
+  });
+
+  it("drops what a look in rows found when the page becomes a Digest under the reader", { timeout: 20_000 }, async () => {
+    const { view, arrive } = readingTheSecond();
+    go("/l/unread");
+    await screen.findByText("Gamma story 1");
+    act(() => updateDevicePrefs({ layout: "magazine" })); // Editorial, a run of rows
+    await screen.findByTestId("list-scroll");
+    await wait(300);
+    view(true);
+    scrollTo(900);
+    arrive(2, "999992", 10); // newer than everything by date; in the Digest, below the second section
+    done("22", "999992");
+    await waitFor(() => expect(count()).toBe("1 new"), { timeout: 5000 });
+    act(() => updateDevicePrefs({ layout: "digest" }));
+    await screen.findByText("Gamma story 1");
+    scrollTo(900);
+    await wait(500);
     expect(count()).toBe("");
   });
 
