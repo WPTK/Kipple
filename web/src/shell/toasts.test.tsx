@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetUndo } from "@/lib/undo";
-import { LiveRegion, clearToasts, toast } from "./toasts";
+import { LiveRegion, Toasts, clearToasts, toast } from "./toasts";
 
 beforeEach(() => {
   clearToasts();
@@ -25,5 +25,41 @@ describe("what a toast says aloud", () => {
     render(<LiveRegion />);
     act(() => void toast("Saved"));
     expect(screen.getByTestId("live-region").textContent?.replace("​", "")).toBe("Saved");
+  });
+});
+
+describe("how a toast lays out its actions", () => {
+  it("puts two actions together on a row of their own under the message, the Dismiss button beside the message", () => {
+    render(<Toasts />);
+    act(() => void toast("This feed now opens on the web page.", "info", { label: "Undo", run: () => {} }, undefined, { label: "Just this article", run: () => {} }));
+    const undo = screen.getByRole("button", { name: "Undo" });
+    const just = screen.getByRole("button", { name: "Just this article" });
+    const dismiss = screen.getByRole("button", { name: "Dismiss" });
+    const actions = undo.parentElement!;
+    // jsdom lays nothing out: the grid's classes are the layout. Row 1: the message and Dismiss; row 2: both actions.
+    expect(just.parentElement).toBe(actions);
+    expect(actions.className).toMatch(/(^| )row-start-2( |$)/);
+    expect(actions.className).toMatch(/(^| )col-span-full( |$)/);
+    expect(actions.className).toMatch(/(^| )justify-start( |$)/);
+    // At least 8 px between them, and each 44 px tall (`hit`).
+    expect(actions.className).toMatch(/(^| )gap-2( |$)/);
+    expect(undo.className).toMatch(/(^| )hit( |$)/);
+    expect(just.className).toMatch(/(^| )hit( |$)/);
+    expect(dismiss.parentElement).not.toBe(actions);
+    expect(dismiss.className).toMatch(/(^| )row-start-1( |$)/);
+    const message = screen.getByText("This feed now opens on the web page.");
+    expect(message.closest(".row-start-1")).not.toBeNull();
+    // The tab order is unchanged: the actions, then Dismiss.
+    expect(undo.compareDocumentPosition(dismiss) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps one action beside the message", () => {
+    render(<Toasts />);
+    act(() => void toast("4 articles marked read", "info", { label: "Undo", run: () => {} }));
+    const undo = screen.getByRole("button", { name: "Undo" });
+    const card = undo.parentElement!;
+    expect(card).toBe(screen.getByRole("button", { name: "Dismiss" }).parentElement);
+    expect(card.className).toMatch(/(^| )flex( |$)/);
+    expect(card.className).not.toMatch(/(^| )flex-wrap( |$)/);
   });
 });
