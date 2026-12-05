@@ -39,6 +39,7 @@ import { DESTINATIONS } from "@/lib/destinations";
 import { visibleFeeds } from "@/lib/visibleFeeds";
 import { feedLabel } from "./feeds/FeedRowName";
 import { FeedLine, FolderLine } from "./feeds/RowLine";
+import { FeedRowLink, FeedRowMenu, MENU_DANGER, feedRowMenuId, useFeedMenu } from "./feeds/feedMenu";
 import { markAllLabel, markAllReach, MarkAllIcon, MoreIcon } from "@/lib/itemActionTable";
 import { useMarkAllConfirm } from "./MarkAllConfirm";
 import { useItemActions } from "@/lib/itemActions";
@@ -424,6 +425,28 @@ export function FeedsScreen() {
   };
   const favKey = (f: Favorite) => `${f.t}:${f.id}`;
 
+  // The shared feed menu on each feed row. A row's menu is named by where the row is: the feed's id in the tree, else a
+  // favorite's. A favorite's row stays put when its feed moves; the tree's goes, so the focus follows or finds a neighbour.
+  const feedMenu = useFeedMenu({
+    onMoved: (feed, folder, from) => {
+      if (from !== feed.id) return;
+      reveal.ensure(`feed:${feed.id}`);
+      // Under closed folders the row is not drawn: the outermost closed one is still on screen.
+      let closed: string | undefined;
+      for (let id: string | null = folder; id; id = parentOf(ftree, id)) if (!rules.open(id)) closed = id;
+      focusActions(closed ? folderActionsId(closed) : feedRowMenuId(feed.id));
+    },
+    onDeleted: (feed, from) => {
+      if (from !== feed.id) return focusActions(FEED_ACTIONS_ID);
+      const beside = byFolder[feed.folder_id] ?? [];
+      const at = beside.findIndex((f) => f.id === feed.id);
+      const next = beside[at + 1] ?? beside[at - 1];
+      // An emptied default folder is not drawn, so it can't take the focus.
+      if (next) focusActions(feedRowMenuId(next.id));
+      else focusActions(ftree.byId.get(feed.folder_id)?.is_default ? FEED_ACTIONS_ID : folderActionsId(feed.folder_id));
+    },
+  });
+
   const markAll = useMarkAllConfirm();
   /** Mark every unread article in a folder and its subfolders read (after the question); the undo toast takes it back. */
   const markFolderRead = async (fo: Folder) => {
@@ -576,6 +599,7 @@ export function FeedsScreen() {
     const src: DragSource = { kind: "feed", id: f.id, group: fo.id };
     const before = dropAt?.kind === "feed" && dropAt.group === fo.id && dropAt.before === f.id && !isDragged("feed", f.id);
     const atEnd = endKey === `feed:${f.id}`;
+    const link = { to: openListTo({ feed: f.id }), "data-reveal-key": `feed:${f.id}`, className: `${row} min-w-0 flex-1 text-sm`, children: <FeedLine feed={f} status /> };
     return (
       <li
         key={f.id}
@@ -598,9 +622,7 @@ export function FeedsScreen() {
         ) : (
           <>
             {editMode ? grip(src, f.title) : null}
-            <Link to={openListTo({ feed: f.id })} draggable={false} data-reveal-key={`feed:${f.id}`} className={`${row} min-w-0 flex-1 text-sm`}>
-              <FeedLine feed={f} status />
-            </Link>
+            {editMode ? <Link {...link} draggable={false} /> : <FeedRowLink {...link} from={f.id} />}
           </>
         )}
         {!selecting ? (
@@ -611,7 +633,9 @@ export function FeedsScreen() {
               <Button variant="ghost" size="icon" aria-label={`Edit ${f.title}`} onClick={() => setEditing(f)}>
                 <Pencil aria-hidden="true" />
               </Button>
-            ) : null}
+            ) : (
+              <FeedRowMenu feed={f} actions={feedMenu.actions} from={f.id} />
+            )}
           </>
         ) : null}
       </li>
@@ -633,6 +657,13 @@ export function FeedsScreen() {
     const favListId = `manage-fav-folder-${fav.id}-feeds`;
     const before = dropAt?.kind === "fav" && dropAt.before === key && !isDragged("fav", key);
     const atEnd = dropAt?.kind === "fav" && dropAt.before === null && favs.favorites.filter((x) => favKey(x) !== dragging?.id).at(-1) === fav;
+    // A favorite feed's row has the feed menu, as its row in the tree does.
+    const menuFeed = favFeed && !selecting && !editMode ? favFeed : undefined;
+    const link = {
+      to: openListTo(fav.t === "folder" ? { folder: fav.id } : { feed: fav.id }),
+      className: `${row} min-w-0 flex-1 text-sm`,
+      children: favFolder ? <FolderLine name={name} unread={favFolder.unread} icon /> : <FeedLine feed={favFeed!} status />,
+    };
     return (
       <li
         key={key}
@@ -645,17 +676,12 @@ export function FeedsScreen() {
           {favFolder && favFeeds.length > 0 && !selecting && !editMode ? (
             <CollapseToggle folder={favFolder} collapsed={favCollapsed} listId={favListId} collapsedIds={dp.collapsedFolders} />
           ) : null}
-          <Link
-            to={openListTo(fav.t === "folder" ? { folder: fav.id } : { feed: fav.id })}
-            draggable={false}
-            className={`${row} min-w-0 flex-1 text-sm`}
-          >
-            {favFolder ? <FolderLine name={name} unread={favFolder.unread} icon /> : <FeedLine feed={favFeed!} status />}
-          </Link>
+          {menuFeed ? <FeedRowLink {...link} from={`fav-${menuFeed.id}`} /> : <Link {...link} draggable={false} />}
           {!selecting ? (
             <>
               {moves(src, i, favs.favorites.length, `favorite ${name ?? ""}`)}
               <FavStar on name={name ?? "favorite"} onToggle={() => favs.toggle(fav.t, fav.id)} />
+              {menuFeed ? <FeedRowMenu feed={menuFeed} actions={feedMenu.actions} from={`fav-${menuFeed.id}`} /> : null}
             </>
           ) : null}
         </div>
@@ -663,10 +689,11 @@ export function FeedsScreen() {
           <ul id={favListId} className="pl-6">
             {favFeeds.map((f) =>
               favReveal.shown(`fav:${fav.id}:${f.id}`) ? (
-                <li key={f.id}>
-                  <Link to={openListTo({ feed: f.id })} draggable={false} data-reveal-key={`fav:${fav.id}:${f.id}`} className={`${row} min-w-0 text-sm`}>
+                <li key={f.id} className="flex items-center">
+                  <FeedRowLink from={`fav-${fav.id}-${f.id}`} to={openListTo({ feed: f.id })} data-reveal-key={`fav:${fav.id}:${f.id}`} className={`${row} min-w-0 flex-1 text-sm`}>
                     <FeedLine feed={f} />
-                  </Link>
+                  </FeedRowLink>
+                  <FeedRowMenu feed={f} actions={feedMenu.actions} from={`fav-${fav.id}-${f.id}`} />
                 </li>
               ) : null,
             )}
@@ -736,7 +763,7 @@ export function FeedsScreen() {
               <FavStar on={favs.has("folder", fo.id)} name={label} onToggle={() => favs.toggle("folder", fo.id)} />
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
-                  <Button variant="ghost" size="icon" id={folderActionsId(fo.id)} data-folder-actions="" aria-label={`Folder actions for ${label}`}>
+                  <Button variant="ghost" size="icon" id={folderActionsId(fo.id)} data-row-actions="" aria-label={`Folder actions for ${label}`}>
                     <MoreIcon aria-hidden="true" />
                   </Button>
                 </DropdownMenu.Trigger>
@@ -767,8 +794,7 @@ export function FeedsScreen() {
                     {!fo.is_default ? (
                       <>
                         <DropdownMenu.Separator className="my-1 h-px bg-line" />
-                        {/* The destructive look: danger text (4.5:1 on the menu's page colour in every scheme, npm run contrast). Highlighted it is underlined instead of filled (danger text is under 4.5:1 on the selection fill in six schemes); the keyboard also gets the one focus ring. */}
-                        <DropdownMenu.Item className="font-semibold text-danger data-[highlighted]:bg-transparent data-[highlighted]:underline" onSelect={() => setFolderDialog({ kind: "delete", folder: fo })}>
+                        <DropdownMenu.Item className={MENU_DANGER} onSelect={() => setFolderDialog({ kind: "delete", folder: fo })}>
                           <Icon of={Trash2} />
                           Delete folder
                         </DropdownMenu.Item>
@@ -1004,6 +1030,7 @@ export function FeedsScreen() {
         />
       ) : null}
       {markAll.dialog}
+      {feedMenu.dialogs}
       {folderDialog ? (
         <FolderDialogs
           dialog={folderDialog}

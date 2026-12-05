@@ -1,0 +1,239 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import App, { makeQueryClient } from "@/App";
+import type { Bootstrap } from "@/api/types";
+import { closeRowMenu } from "@/gestures/rowMenu";
+import { closeFeedEditor } from "@/lib/feedEditor";
+import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
+import { resetUndo } from "@/lib/undo";
+import { clearToasts } from "@/shell/toasts";
+import { clearListMemory } from "./ListPane";
+import { bootstrap, json, mockFetch, pageOf } from "@/test/mockApi";
+
+// The feed menu: one list of actions, two taps from wherever a feed is shown (issue #969).
+
+class NoES {
+  addEventListener() {}
+  close() {}
+}
+
+const feedBase = bootstrap.feeds[0] as Bootstrap["feeds"][number];
+const feed = (id: string, folder: string, title: string, unread: number, over: Partial<Bootstrap["feeds"][number]> = {}) => ({ ...feedBase, id, folder_id: folder, title, unread, ...over });
+const library = (over: Partial<Bootstrap> = {}): Bootstrap => ({
+  ...bootstrap,
+  counts: { unread: 7, starred: 0, muted: 0 },
+  folders: [
+    { id: "1", name: "News", position: 0, is_default: true, unread: 3 },
+    { id: "2", name: "Tech", position: 1, is_default: false, unread: 4 },
+    { id: "3", name: "Quiet", position: 2, is_default: false, unread: 0 },
+  ],
+  feeds: [feed("1", "1", "Alpha", 3), feed("4", "1", "Bravo", 0, { site_url: "" }), feed("2", "2", "Delta", 4), feed("3", "3", "Echo", 0, { site_url: "javascript:alert(1)" })],
+  ...over,
+});
+
+function go(path: string, boot = library()) {
+  const http = mockFetch({
+    "GET /api/bootstrap": () => json(boot),
+    "GET /api/settings": () => json({ settings: [], values: {} }),
+    "GET /api/devices": () => json({ devices: [] }),
+    "GET /api/items": () => json(pageOf([])),
+    "GET /api/status": () => json({ runs: [], inflight: 0, unread_total: 7 }),
+    "POST /api/feeds/delete-preview": () => json({ articles: 312 }),
+    "POST /api/feeds/delete": () => json({ deleted: 1 }),
+    "POST /api/feeds/1/refresh": () => json({ new_items: 2, pending: false, error: null }),
+    "POST /api/items/mark-read": () => json({ changed: ["100"], restored: [] }),
+    "POST /api/reorder": () => json({ changed_feeds: ["3"], changed_folders: [] }),
+  });
+  window.history.replaceState({ idx: 0 }, "", path);
+  render(<App client={makeQueryClient({ retry: false })} />);
+  return http;
+}
+
+beforeEach(() => {
+  vi.stubGlobal("EventSource", NoES);
+  clearToasts();
+  clearListMemory();
+  closeRowMenu();
+  closeFeedEditor();
+  resetDevicePrefs();
+  resetUndo();
+  updateDevicePrefs({ peekSeen: true, layout: "inbox", linkTarget: "new" });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const items = () => screen.getAllByRole("menuitem").map((m) => m.textContent?.trim());
+const menuButton = async (name: string) => screen.findByRole("button", { name: `More actions for ${name}` });
+const sent = (http: ReturnType<typeof go>, path: string) => http.calls.filter((c) => c.url.pathname === path).map((c) => JSON.parse(String(c.init?.body ?? "null")) as unknown);
+const FEED_MENU = ["Edit feed", "Refresh now", "Mark all 3 as read", "Open website", "Move to folder", "Delete feed"];
+
+describe("the feed menu on the Feeds screen", () => {
+  it("is on every feed row, in one order, with Delete feed last, after a separator, in the danger style", async () => {
+    go("/feeds");
+    for (const name of ["Alpha", "Bravo", "Delta", "Echo"]) await menuButton(name);
+    await userEvent.setup().click(await menuButton("Alpha"));
+    await screen.findByRole("menu");
+    expect(items()).toEqual(FEED_MENU);
+    const remove = screen.getByRole("menuitem", { name: "Delete feed" });
+    expect(remove).toHaveClass("text-danger");
+    expect(remove.previousElementSibling).toHaveAttribute("role", "separator");
+  });
+
+  it("opens the site in Open website, and leaves it out for a feed with no usable address", async () => {
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await menuButton("Alpha"));
+    const site = await screen.findByRole("menuitem", { name: "Open website" });
+    expect(site).toHaveAttribute("href", "https://example.com/");
+    expect(site).toHaveAttribute("target", "_blank");
+    expect(site).toHaveAttribute("rel", "noopener noreferrer");
+    await user.keyboard("{Escape}");
+    for (const name of ["Bravo", "Echo"]) {
+      await user.click(await menuButton(name));
+      await screen.findByRole("menu");
+      // Nothing unread there either, so no Mark all.
+      expect(items()).toEqual(["Edit feed", "Refresh now", "Move to folder", "Delete feed"]);
+      await user.keyboard("{Escape}");
+    }
+  });
+
+  it("deletes a feed in two taps and a confirmation naming it and its articles, and moves focus to its neighbour", async () => {
+    const http = go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await menuButton("Bravo"));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    expect(within(dialog).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Bravo");
+    expect(sent(http, "/api/feeds/delete")).toHaveLength(0);
+    await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
+    await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["4"], delete_starred: false }]));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Alpha" })));
+    expect(window.location.pathname).toBe("/feeds");
+  });
+
+  it("edits, refreshes, marks read and moves from the menu", async () => {
+    const http = go("/feeds");
+    const user = userEvent.setup();
+    const pick = async (name: string, item: string) => {
+      await user.click(await menuButton(name));
+      await user.click(await screen.findByRole("menuitem", { name: item }));
+    };
+    await pick("Alpha", "Refresh now");
+    expect(await screen.findByText("2 new articles")).toBeInTheDocument();
+
+    await pick("Alpha", "Mark all 3 as read");
+    expect(sent(http, "/api/items/mark-read")).toHaveLength(0); // it asks first
+    await user.click(await screen.findByRole("button", { name: "Mark all 3 as read" }));
+    await waitFor(() => expect(sent(http, "/api/items/mark-read")).toHaveLength(1));
+    expect(sent(http, "/api/items/mark-read")[0]).toMatchObject({ scope: { feed_id: "1", view: "unread" } });
+    expect(await screen.findByRole("button", { name: "Undo" })).toBeInTheDocument();
+
+    await pick("Echo", "Move to folder");
+    const move = await screen.findByRole("dialog", { name: "Move 1 feed" });
+    await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "1");
+    await user.click(within(move).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(sent(http, "/api/reorder")).toEqual([{ feeds: [{ folder_id: "1", ids: ["1", "4", "3"] }] }]));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Echo" })));
+
+    await pick("Alpha", "Edit feed");
+    expect(await screen.findByRole("dialog", { name: "Edit feed" })).toBeInTheDocument();
+  });
+
+  it("opens the same menu on a long press, and with a mouse on the context menu, without opening the feed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    go("/feeds");
+    await menuButton("Alpha");
+    const link = screen.getByRole("link", { name: /^Alpha/ });
+    // No callout from the browser over the app's own menu.
+    expect(link.className).toContain("[-webkit-touch-callout:none]");
+    const touch = { pointerType: "touch", pointerId: 1, clientX: 50, clientY: 50, isPrimary: true };
+    fireEvent.pointerDown(link, touch);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(520);
+    });
+    await screen.findByRole("menu");
+    expect(items()).toEqual(FEED_MENU);
+    fireEvent.pointerUp(link, touch);
+    fireEvent.click(link);
+    expect(window.location.pathname).toBe("/feeds");
+    vi.useRealTimers();
+    act(() => closeRowMenu());
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    fireEvent.pointerDown(link, { pointerType: "mouse", pointerId: 2, button: 2 });
+    fireEvent.contextMenu(link);
+    await screen.findByRole("menu");
+    expect(items()).toEqual(FEED_MENU);
+  });
+
+  it("is on a favorite feed's row and on the feeds under a favorite folder, each opening its own", async () => {
+    go("/feeds", library({ settings: { "library.favorites": [{ t: "folder", id: "2" }, { t: "feed", id: "1" }] } }));
+    const favorites = await screen.findByRole("region", { name: "Favorites" });
+    const user = userEvent.setup();
+    for (const name of ["Delta", "Alpha"]) {
+      await user.click(within(favorites).getByRole("button", { name: `More actions for ${name}` }));
+      await screen.findByRole("menu");
+      expect(screen.getAllByRole("menu")).toHaveLength(1);
+      expect(items()?.at(-1)).toBe("Delete feed");
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    }
+    // The tree's row for the same feed is its own menu.
+    expect(screen.getAllByRole("button", { name: "More actions for Alpha" })).toHaveLength(2);
+  });
+
+  it("leaves Edit and Select as they are", async () => {
+    go("/feeds");
+    const user = userEvent.setup();
+    await menuButton("Alpha");
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByRole("button", { name: /^More actions for / })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit Alpha" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Done editing" }));
+    await user.click(screen.getByRole("button", { name: "Feed actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Select feeds" }));
+    expect(screen.queryByRole("button", { name: /^More actions for / })).toBeNull();
+  });
+});
+
+describe("the feed menu on a feed's own list", () => {
+  const openActions = async () => {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "List actions" }));
+    await screen.findByRole("menu");
+    return user;
+  };
+
+  it("is the This feed group of the list's actions, with the list's own Mark all not repeated", async () => {
+    go("/l/unread?feed=1");
+    await screen.findByRole("heading", { level: 1, name: "Alpha" });
+    await openActions();
+    expect(screen.getByText("This feed")).toBeInTheDocument();
+    expect(items()?.slice(-5)).toEqual(["Edit feed", "Refresh now", "Open website", "Move to folder", "Delete feed"]);
+    expect(screen.getAllByRole("menuitem", { name: /^Mark/ })).toHaveLength(1);
+  });
+
+  it("is not on the list of a folder or of the whole library", async () => {
+    go("/l/unread?folder=2");
+    await screen.findByRole("heading", { level: 1, name: "Tech" });
+    await openActions();
+    expect(screen.queryByText("This feed")).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Delete feed" })).toBeNull();
+  });
+
+  it("deletes the feed in two taps and a confirmation, then goes to Unread", async () => {
+    const http = go("/l/all?feed=1");
+    const user = await openActions();
+    await user.click(screen.getByRole("menuitem", { name: "Delete feed" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    expect(within(dialog).getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("Alpha");
+    await user.click(await within(dialog).findByRole("button", { name: "Delete feed and 312 articles" }));
+    await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["1"], delete_starred: false }]));
+    await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/l/unread"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});

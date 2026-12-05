@@ -1,9 +1,7 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUpDown, TriangleAlert } from "lucide-react";
-import { invalidateFeeds } from "@/api/admin";
-import { LATEST_PER_FEED, keys, useBootstrap, useFeedsLatest } from "@/api/queries";
+import { LATEST_PER_FEED, useBootstrap, useFeedsLatest } from "@/api/queries";
 import type { Feed, Folder, Headline } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { DigestRow } from "@/layouts/digest";
@@ -13,27 +11,25 @@ import { ROW_KEYSHORTCUTS, stopId } from "@/layouts/rowTabStop";
 import { useDevicePrefs } from "@/lib/devicePrefs";
 import { failureLine, feedName, showsFailure } from "@/lib/feedStatus";
 import { folderPath, folderTree } from "@/lib/folderTree";
-import { useItemActions } from "@/lib/itemActions";
-import { MarkAllIcon, MoreIcon, markAllLabel, markAllReach } from "@/lib/itemActionTable";
+import { MoreIcon } from "@/lib/itemActionTable";
 import { RevealMore, useReveal } from "@/lib/reveal";
 import { useReturnPlace } from "@/lib/returnPlace";
 import { openListTo, articleTo } from "@/lib/routes";
 import { byFeed } from "@/lib/sections";
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { useLatestRef } from "@/lib/useLatestRef";
 import { useWide } from "@/lib/useMedia";
 import { visibleFeeds } from "@/lib/visibleFeeds";
 import { groupFeeds, orderSections } from "@/layouts/digestPlan";
 import { BackButton } from "@/ui/BackButton";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/EmptyState";
-import { Icon } from "@/ui/Icon";
 import { Notice, Skeleton, inputCls } from "@/ui/kit";
 import { UnreadCount, countText } from "@/ui/UnreadCount";
 import { DropdownMenu } from "@/ui/menu";
 import { SectionOrderChoice } from "./LayoutMenu";
 import { useFeedTimes } from "./FeedRepair";
-import { useMarkAllConfirm } from "./MarkAllConfirm";
+import { FeedMenuItems, useFeedMenu, type FeedMenuActions } from "./feeds/feedMenu";
+import { useFocusActions } from "./focusActions";
 
 // The Feed index (docs/design.md 7.14): one block for every feed, in the order of the sidebar or the quietest feeds
 // first (the Digest's order setting), each with the feed's name, how many articles are unread and its newest headlines,
@@ -60,11 +56,14 @@ interface BlockProps {
   cards: readonly Headline[];
   /** The page's Tab stop when it is in this block, else null: a key press redraws the two blocks it moves between. */
   tabStopId: string | null;
-  /** Ask to mark the feed's unread articles read (stable between renders, so the block stays as it is). */
-  onMarkRead: (feed: Feed, unread: number) => void;
+  /** The feed menu's actions (stable between renders, so the block stays as it is). */
+  actions: FeedMenuActions;
 }
 
-const FeedBlock = memo(function FeedBlock({ feed, unread, cards, tabStopId, onMarkRead }: BlockProps) {
+/** The id of a block's More button, for focus to be put back on it. */
+const blockMenuId = (feed: string) => `feed-index-menu-${feed}`;
+
+const FeedBlock = memo(function FeedBlock({ feed, unread, cards, tabStopId, actions }: BlockProps) {
   const name = feedName(feed);
   const sid = stopId("feed", feed.id);
   return (
@@ -88,24 +87,19 @@ const FeedBlock = memo(function FeedBlock({ feed, unread, cards, tabStopId, onMa
           {unread > 0 ? <UnreadCount n={unread} /> : "All read"}
         </span>
       </h2>
-      {/* Always drawn where there is something to mark, touch screens included: it is the row's More button. It is a Tab stop only in the block that holds the page's one. */}
-      {unread > 0 ? (
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger asChild>
-            <Button variant="ghost" size="icon" tabIndex={tabStopId === null ? -1 : undefined} aria-label={`More actions for ${name}`}>
-              <MoreIcon aria-hidden="true" />
-            </Button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" sideOffset={4} popoverWidth="min-w-48">
-              <DropdownMenu.Item onSelect={() => onMarkRead(feed, unread)}>
-                <Icon of={MarkAllIcon} />
-                Mark feed as read
-              </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
-      ) : null}
+      {/* The shared feed menu, drawn on every block, touch screens included: it is the row's More button. It is a Tab stop only in the block that holds the page's one. */}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <Button variant="ghost" size="icon" id={blockMenuId(feed.id)} data-row-actions="" tabIndex={tabStopId === null ? -1 : undefined} aria-label={`More actions for ${name}`}>
+            <MoreIcon aria-hidden="true" />
+          </Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align="end" sideOffset={4} popoverWidth="min-w-56">
+            <FeedMenuItems feed={feed} unread={unread} actions={actions} />
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
       </div>
       {/* In "all" with nothing pending this is just !!last_error; it goes through showsFailure to stay in step with the lists' own rule. */}
       {showsFailure("all", 0, feed) ? <Failure feed={feed} /> : null}
@@ -137,9 +131,6 @@ export function FeedIndexScreen() {
   const boot = useBootstrap();
   const latest = useFeedsLatest(LATEST_PER_FEED);
   const dp = useDevicePrefs();
-  const qc = useQueryClient();
-  const act = useItemActions();
-  const markAll = useMarkAllConfirm();
   const data = boot.data && latest.data ? latest.data : undefined;
   // Coming back from an article puts the page where it was, with the row last visited focused.
   const { scroller, stop: focused, setStop: setFocused } = useReturnPlace<HTMLDivElement>("feed-index", !!data);
@@ -155,19 +146,6 @@ export function FeedIndexScreen() {
       return feed ? [{ feed, unread: d.count ?? feed.unread }] : [];
     });
   }, [feeds, folders, dp.digestOrder]);
-
-  // Mark a feed's unread articles read, after the question every bulk mark asks; the Undo toast is the bulk mark's own.
-  const markFeedRead = (feed: Feed, unread: number) => {
-    const scope = { view: "unread", feed: feed.id } as const;
-    markAll.ask(markAllLabel(scope, unread), markAllReach(scope, feedName(feed)), () => {
-      void act.markAll(scope, undefined, []).then(() => {
-        invalidateFeeds(qc);
-        void qc.invalidateQueries({ queryKey: keys.feedsLatest });
-      });
-    });
-  };
-  const markFeedReadRef = useLatestRef(markFeedRead);
-  const onMarkRead = useCallback((feed: Feed, unread: number) => markFeedReadRef.current(feed, unread), [markFeedReadRef]);
 
   // In the sidebar's order the blocks sit in their folders: a folder's name is a label above its first feed, and the
   // jump list at the top goes to it. In the quietest-first order a folder's feeds are not together, so neither is drawn.
@@ -215,6 +193,20 @@ export function FeedIndexScreen() {
     setHeld(focusedFeed);
     if (focusedFeed) reveal.ensure(focusedFeed);
   }
+  // The shared feed menu of each block. A moved feed's block changes place; a deleted one goes, and a neighbour's menu
+  // button takes the focus.
+  const focusActions = useFocusActions();
+  const feedMenu = useFeedMenu({
+    onMoved: (feed) => {
+      reveal.ensure(feed.id);
+      focusActions(blockMenuId(feed.id));
+    },
+    onDeleted: (feed) => {
+      const at = blocks.findIndex((b) => b.feed.id === feed.id);
+      const next = blocks[at + 1] ?? blocks[at - 1];
+      if (next) focusActions(blockMenuId(next.feed.id));
+    },
+  });
   const first = blocks[0] ? stopId("feed", blocks[0].feed.id) : undefined;
   // A stop whose block is not drawn (its hold has ended) gives the Tab stop back to the first row.
   const tabStopId = focused && focusedFeed && reveal.shown(focusedFeed) ? focused : first;
@@ -302,7 +294,7 @@ export function FeedIndexScreen() {
                     <UnreadCount n={folder.unread} />
                   </p>
                 ) : null}
-                <FeedBlock feed={b.feed} unread={b.unread} cards={data.get(b.feed.id) ?? NONE} tabStopId={b.feed.id === tabFeed ? (tabStopId ?? null) : null} onMarkRead={onMarkRead} />
+                <FeedBlock feed={b.feed} unread={b.unread} cards={data.get(b.feed.id) ?? NONE} tabStopId={b.feed.id === tabFeed ? (tabStopId ?? null) : null} actions={feedMenu.actions} />
               </Fragment>
             );
           })}
@@ -338,7 +330,7 @@ export function FeedIndexScreen() {
       <div ref={scroller} data-reveal-root="" data-testid="feed-index-scroll" className="min-h-0 flex-1 overflow-y-auto bg-bg text-fg">
         {body}
       </div>
-      {markAll.dialog}
+      {feedMenu.dialogs}
     </div>
   );
 }

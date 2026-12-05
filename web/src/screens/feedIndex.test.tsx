@@ -350,9 +350,15 @@ describe("the Feed index on a large library", () => {
     const { container } = go();
     await screen.findByText("Feed 1 story 1");
     const user = userEvent.setup();
-    expect(within(block(container, 3)).queryByRole("button", { name: /More actions/ })).toBeNull(); // nothing to mark in a read feed
+    // A read feed has the menu too, with nothing to mark in it.
+    await user.click(within(block(container, 3)).getByRole("button", { name: "More actions for Chip" }));
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: /^Mark/ })).toBeNull();
+    await user.keyboard("{Escape}");
     await user.click(within(block(container, 1)).getByRole("button", { name: "More actions for Wire" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Mark feed as read" }));
+    // The feed menu of every other place a feed is shown.
+    expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent?.trim())).toEqual(["Edit feed", "Refresh now", "Mark all 6 as read", "Open website", "Move to folder", "Delete feed"]);
+    await user.click(screen.getByRole("menuitem", { name: "Mark all 6 as read" }));
     expect(calls.filter((c) => c.url.pathname === "/api/items/mark-read")).toHaveLength(0); // it asks first
     await user.click(await screen.findByRole("button", { name: "Mark all 6 as read" }));
     await waitFor(() => expect(calls.filter((c) => c.url.pathname === "/api/items/mark-read")).toHaveLength(1));
