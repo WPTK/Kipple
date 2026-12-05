@@ -196,6 +196,68 @@ func TestStaleTransientFailureIsNotReported(t *testing.T) {
 	require.True(t, reported(whole, at+window+1), "a permanent failure")
 }
 
+// The reading-length filter counts the words of the text the article shows, in every case: the article's
+// own choice, the feed's, the global switch, no stored page or a shorter or longer one, and an entry cut
+// short or whole.
+func TestReadingLengthFilterCountsTheTextShown(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	feed, whole, teaser := textFeed(t, e)
+	const entryWords, shorter, longer = 1000, 500, 2000 // 5, 3 and 9 minutes
+	e.exec("UPDATE items SET word_count = ? WHERE feed_id = ?", entryWords, feed)
+	listed := func(id int64, minutes int64) bool {
+		cards, _, err := e.db.ListCards(e.ctx, CardQuery{View: "all", FeedID: feed, MinMinutes: int(minutes), MaxMinutes: int(minutes)})
+		require.NoError(t, err)
+		for _, c := range cards {
+			if c.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	shown := map[string]int{}
+	for _, all := range []bool{false, true} {
+		for _, item := range []*int{nil, new(0), new(1)} {
+			for _, fm := range []string{TextAdapt, TextWeb, TextFeed} {
+				for _, pageWords := range []int{0, shorter, longer} {
+					for _, id := range []int64{whole, teaser} {
+						art := "none"
+						if item != nil {
+							art = strconv.Itoa(*item)
+						}
+						name := fmt.Sprint("all=", all, " article=", art, " feed=", fm, " page=", pageWords, " teaser=", id == teaser)
+						e.setAll(all)
+						e.setFeedText(feed, fm)
+						_, err := e.db.SetTextChoice(e.ctx, id, TextChoice{SetMode: true, Mode: item})
+						require.NoError(t, err)
+						e.exec("DELETE FROM item_fulltext WHERE item_id = ?", id)
+						if pageWords > 0 {
+							e.extraction(id, pageWords)
+						}
+						det, _, err := e.db.GetItem(e.ctx, id, e.clk.Now().Unix())
+						require.NoError(t, err)
+						want := int64(entryWords)
+						if det.Fulltext.Showing == ShowingWeb {
+							want = int64(pageWords)
+						}
+						require.Equal(t, want, det.WordCount, name)
+						shown[det.Fulltext.Showing]++
+						m := (want + wordsPerMinute - 1) / wordsPerMinute
+						require.True(t, listed(id, m), name)
+						for _, other := range []int64{entryWords, shorter, longer} {
+							if om := (other + wordsPerMinute - 1) / wordsPerMinute; om != m {
+								require.False(t, listed(id, om), "%s: listed at %d minutes", name, om)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	require.NotZero(t, shown[ShowingWeb])
+	require.NotZero(t, shown[ShowingFeed])
+}
+
 // A choice made on one article reaches the next one of the feed, and the two are stored in one write.
 func TestTextChoiceCarriesToTheFeed(t *testing.T) {
 	t.Parallel()

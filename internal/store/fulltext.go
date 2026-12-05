@@ -56,7 +56,7 @@ func (d *DB) GetFulltextItem(ctx context.Context, id int64) (it FulltextItem, ok
 	var priv, insecure, noH2, uaFallback, shows int
 	set := d.FetchSettings(ctx)
 	err = d.reader.QueryRowContext(ctx, `SELECT i.id, i.feed_id, i.url, i.fulltext_mode, `+WantsWebSQL("i.", set.FulltextAll)+`,
-			`+showsWebSQL("i.", "ft", set.FulltextAll)+`, `+FeedTextModeSQL("f")+`,
+			`+showsWebSQL("i.", set.FulltextAll)+`, `+FeedTextModeSQL("f")+`,
 			f.user_agent, f.allow_private_net, f.allow_insecure_tls, f.disable_http2, f.ua_fallback,
 			ft.item_id, ft.content_html, ft.error, ft.word_count, ft.error_class, ft.extracted_at
 		FROM items i JOIN feeds f ON f.id = i.feed_id LEFT JOIN item_fulltext ft ON ft.item_id = i.id WHERE i.id = ?`, id).

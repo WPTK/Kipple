@@ -148,18 +148,17 @@ func ReadingWhere(col string, minM, maxM int, unknown bool) string {
 	return fmt.Sprintf("%s BETWEEN %d AND %d", col, low+1, int64(maxM)*wordsPerMinute)
 }
 
-// shownReadingWhere is ReadingWhere on the words of the text shown (readWordsSQL) for an item (prefix "i." or
-// "items."). Saying which text that is can take reading the entry, so it is asked only where the filter answers
-// differently for the feed's count and the stored page's: where they agree, either text gives the same answer.
+// shownReadingWhere is ReadingWhere on the words of the text shown (shownWordsSQL) for an item (prefix "i." or
+// "items."). Saying which text an adapting article shows takes reading its entry, so that is asked only where the
+// filter answers differently for the feed's count and the stored page's: where they agree, either text gives the
+// same answer.
 func shownReadingWhere(prefix string, minM, maxM int, unknown, all bool) string {
 	own := ReadingWhere(prefix+"word_count", minM, maxM, unknown)
 	if own == "" {
 		return ""
 	}
-	page := ReadingWhere("ft.word_count", minM, maxM, unknown)
-	words := "COALESCE((SELECT ft.word_count FROM item_fulltext ft WHERE ft.item_id = " + prefix + "id AND CASE WHEN (" + page + ") = (" + own +
-		") THEN 0 ELSE " + showsWebSQL(prefix, "ft", all) + " END = 1), " + prefix + "word_count)"
-	return ReadingWhere(words, minM, maxM, unknown)
+	agree := "(" + ReadingWhere("ft.word_count", minM, maxM, unknown) + ") = (" + own + ")"
+	return ReadingWhere(shownWordsSQL(prefix, all, agree), minM, maxM, unknown)
 }
 
 // keysetOp is the row-value comparison that selects the rows after a cursor.
@@ -241,11 +240,10 @@ func ParseCursor(s string) (Cursor, error) {
 	return Cursor{SortAt: sortAt, ID: id, Asc: asc, Fallback: fb}, nil
 }
 
-// readWordsSQL is the word count of the text the reader shows for an item (prefix "i." or "items."): the
-// stored extraction's while that is the text shown (showsWebSQL, the test GetItem uses to pick
-// content_html), else the feed's own. all is fetch.fulltext_all.
+// readWordsSQL is the word count of the text the reader shows for an item (prefix "i." or "items."):
+// shownWordsSQL, the same statement GetItem uses to pick content_html. all is fetch.fulltext_all.
 func readWordsSQL(prefix string, all bool) string {
-	return "COALESCE((SELECT ft.word_count FROM item_fulltext ft WHERE ft.item_id = " + prefix + "id AND " + showsWebSQL(prefix, "ft", all) + " = 1), " + prefix + "word_count)"
+	return shownWordsSQL(prefix, all, "")
 }
 
 func cardCols(all bool) string {
@@ -457,7 +455,7 @@ func (d *DB) GetItem(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 	all := d.FulltextAll(ctx)
 	err = d.reader.QueryRowContext(ctx, `SELECT `+cardCols(all)+`, COALESCE(c.content_html, ''), c.enclosures_json,
 			f.id, `+feedTitleSQL("f")+`, f.site_url,
-			i.fulltext_mode, `+WantsWebSQL("i.", all)+`, `+showsWebSQL("i.", "ft", all)+`, `+FeedTextModeSQL("f")+`, ft.item_id, ft.content_html, ft.error,
+			i.fulltext_mode, `+WantsWebSQL("i.", all)+`, `+showsWebSQL("i.", all)+`, `+FeedTextModeSQL("f")+`, ft.item_id, ft.content_html, ft.error,
 			ft.error_class, ft.extracted_at
 		FROM items i LEFT JOIN item_content c ON c.item_id = i.id JOIN feeds f ON f.id = i.feed_id
 		LEFT JOIN item_fulltext ft ON ft.item_id = i.id WHERE i.id = ?`, id).

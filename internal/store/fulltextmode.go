@@ -114,16 +114,54 @@ func wantsWebSQL(itemMode, feedID, cutShort string, all bool) string {
 // yet. item prefixes the items row's columns ("i." or "items."). The entry is read by the item's id, so
 // a query on items needs no column its index does not already carry.
 func WantsWebSQL(item string, all bool) string {
-	cutShort := "(SELECT " + cutShortFunc + "(xc.content_html, x.url, x.title, xf.site_url, xf.url, xc.enclosures_json)" +
-		" FROM items x JOIN feeds xf ON xf.id = x.feed_id LEFT JOIN item_content xc ON xc.item_id = x.id WHERE x.id = " + item + "id)"
-	return wantsWebSQL(item+"fulltext_mode", item+"feed_id", cutShort, all)
+	return wantsWebSQL(item+"fulltext_mode", item+"feed_id", cutShortSQL(item), all)
 }
 
-// showsWebSQL is 1 when the stored web page is the text on screen. ft names the item's item_fulltext row
-// (all NULL when it has none).
-func showsWebSQL(item, ft string, all bool) string {
-	return "CASE WHEN " + ft + ".content_html IS NULL THEN 0 WHEN " + item + "fulltext_mode IS NOT NULL THEN " + item + "fulltext_mode" +
-		" WHEN " + ft + ".word_count < " + item + "word_count THEN 0 ELSE " + WantsWebSQL(item, all) + " END"
+// cutShortSQL is LooksCutShort of a live item's entry, read by the item's id.
+func cutShortSQL(item string) string {
+	return "(SELECT " + cutShortFunc + "(xc.content_html, x.url, x.title, xf.site_url, xf.url, xc.enclosures_json)" +
+		" FROM items x JOIN feeds xf ON xf.id = x.feed_id LEFT JOIN item_content xc ON xc.item_id = x.id WHERE x.id = " + item + "id)"
+}
+
+// shownTextSQL is the one statement of which text an article shows, the precedence above with the
+// shorter-page rule, as a CASE that yields feed when it is the feed's text and page(cond) when it is the
+// stored web page provided that page exists and cond holds of it (cond names the page's row "ft"). It
+// decides from the items row and the feed's choice first, so an article on the feed's text never reads
+// item_fulltext and one on the web page never reads its entry. agree, when not "", is a condition on ft
+// under which either text does as well (a filter both counts pass or both fail): where it holds, an
+// adapting article's entry is not read.
+func shownTextSQL(item string, all bool, page func(cond string) string, feed, agree string) string {
+	longer := "ft.word_count >= " + item + "word_count" // a shorter page never replaces the entry
+	adapt := longer
+	if !all {
+		cut := cutShortSQL(item) + " = 1"
+		if agree != "" {
+			cut = "((" + agree + ") OR " + cut + ")"
+		}
+		adapt += " AND " + cut
+	}
+	return "CASE WHEN " + item + "fulltext_mode = 0 THEN " + feed +
+		" WHEN " + item + "fulltext_mode = 1 THEN " + page("1") +
+		" WHEN (SELECT fulltext FROM feeds WHERE id = " + item + "feed_id) = 1 THEN " + page(longer) +
+		" WHEN " + feedTextOnlySQL(item+"feed_id") + " THEN " + feed +
+		" ELSE " + page(adapt) + " END"
+}
+
+// showsWebSQL is 1 when the stored web page is the text on screen. The item's item_fulltext row is
+// joined as "ft" (all NULL when it has none).
+func showsWebSQL(item string, all bool) string {
+	return shownTextSQL(item, all, func(cond string) string {
+		return "CASE WHEN ft.content_html IS NOT NULL AND " + cond + " THEN 1 ELSE 0 END"
+	}, "0", "")
+}
+
+// shownWordsSQL is the word count of the text an article shows (showsWebSQL): the stored page's while
+// that is the text shown, else the entry's. agree is as for shownTextSQL.
+func shownWordsSQL(item string, all bool, agree string) string {
+	return shownTextSQL(item, all, func(cond string) string {
+		return "COALESCE((SELECT ft.word_count FROM item_fulltext ft WHERE ft.item_id = " + item + "id AND ft.content_html IS NOT NULL AND " +
+			cond + "), " + item + "word_count)"
+	}, item+"word_count", agree)
 }
 
 // readFeedTextOnly is the stored list of SettingFeedTextOnly, empty when there is none.
