@@ -278,9 +278,10 @@ await t.eachViewport(async (page, vp) => {
       await page.goto("/l/unread", { waitUntil: "load" });
       await page.locator("section[data-section] article[data-item-id]").first().waitFor({ timeout: 20000 });
       await settled(() => !document.querySelector('[data-testid="digest-skeleton"]'), undefined, 15000);
-      const more = page.locator("section[data-section]").getByRole("button", { name: /^([0-9]+ more|More)\b/ }).first();
+      // The "N more in <section>" button sits in its section's stop:more:<key> stop; a row's "More actions" button does not.
+      const section = page.locator("section[data-section]").filter({ has: page.locator('[data-stop-id^="stop:more:"]') }).first();
+      const more = section.locator('[data-stop-id^="stop:more:"]').getByRole("button");
       if (!(await more.count())) return t.fail(`${tag} R1 setup`, "no section of the seeded library has more articles than it shows");
-      const section = page.locator("section[data-section]").filter({ has: more });
       const before = await section.locator("article[data-item-id]").count();
       // Reached by the arrow keys, not Tab: focused here, then opened with a key.
       await more.focus();
