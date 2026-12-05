@@ -376,7 +376,7 @@ describe("a switch against what else is going on", () => {
   it("is busy while Undo is on its way", async () => {
     const undo = later();
     const held = { 1: onPage(1) };
-    server(held, {
+    const { calls } = server(held, {
       1: async (_u, sent) => {
         if ((sent as { mode?: 0 | null }).mode === 0) {
           held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
@@ -394,7 +394,10 @@ describe("a switch against what else is going on", () => {
     await shows("feed", 1);
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(toolbarButton()).toHaveAttribute("aria-disabled", "true"));
-    expect(line()).toHaveTextContent("Getting the web page…");
+    // This Undo stores no mode, so nothing says a page is coming: the line keeps naming what is on screen.
+    expect(line()).toHaveTextContent("Feed text·Show web page");
+    await user.click(lineButton());
+    expect(asked(calls)).toHaveLength(2);
     undo.release();
     await shows("web", 1);
     expect(toolbarButton()).not.toHaveAttribute("aria-disabled");

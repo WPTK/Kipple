@@ -129,6 +129,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   // focus from the toolbar on Next), and this one may have been asked before the reader moved on and came back.
   const asking = useTextRequest(id);
   const ftBusy = !!asking;
+  // The line says the page is coming only for a request that is after it: a switch to the web page, or one that stores no choice.
+  const gettingPage = !!asking && (asking.mode === 1 || (asking.mode === undefined && !asking.feed_mode));
 
   // Keyed on the markup alone: a read or star patch must not re-run the sanitizer over the whole body.
   const content = item.data?.content_html;
@@ -449,7 +451,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               ) : null}
               {[fullDate(a.published_at), a.reading_minutes ? `${a.reading_minutes} min read` : null].filter(Boolean).join(" · ")}
             </p>
-            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine page={ftOn} busy={!!asking && asking.mode !== 0} onSwitch={toggleFulltext} />}
+            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine page={ftOn} busy={gettingPage} onSwitch={toggleFulltext} />}
           </header>
           {/* Not a live region: whatever muted the open article (a filter saved from it) says so in its own toast. */}
           {a.muted_by !== null && a.muted_by !== undefined ? (

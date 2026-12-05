@@ -179,6 +179,7 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 		if found {
 			s.proxyDetail(ctx, &det)
 			resp.ContentHTML, resp.WordCount, resp.ReadingMinutes, resp.Fulltext = &det.ContentHTML, det.WordCount, det.ReadingMinutes, &det.Fulltext
+			resp.Mode, resp.Effective = det.Fulltext.Mode, det.Fulltext.Effective
 			resp.Showing, resp.FeedMode, resp.Source = det.Fulltext.Showing, det.Fulltext.FeedMode, det.Fulltext.Source
 		}
 	}

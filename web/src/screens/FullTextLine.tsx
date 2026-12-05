@@ -9,7 +9,8 @@ const GETTING = "Getting the web page…";
  */
 export function FullTextLine({ page, busy, onSwitch }: { /** The web page's text is what is on screen. */ page: boolean; /** The web page is being fetched. */ busy: boolean; onSwitch: () => void }) {
   return (
-    <div data-testid="full-text-line" className="kp-ui flex flex-wrap items-center gap-x-1.5 text-sm text-fg2">
+    // The margin keeps the button's focus ring off the byline above it.
+    <div data-testid="full-text-line" className="kp-ui mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-fg2">
       <span role="status" className="sr-only-live">
         {busy ? GETTING : ""}
       </span>
