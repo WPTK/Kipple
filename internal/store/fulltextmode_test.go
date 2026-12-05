@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 // wholeEntry is long enough, and ends plainly enough, to be taken as a whole article.
@@ -145,6 +147,33 @@ func TestShorterPageIsNotShown(t *testing.T) {
 	agree(teaser, ShowingWeb, 400, "adapt: a teaser shows its page")
 	e.setFeedText(feed, TextFeed)
 	agree(teaser, ShowingFeed, 3, "a feed on its own text")
+}
+
+// The shorter-page guard compares the counts the real counter gives text without spaces between words:
+// a Japanese teaser with links after it is shorter than its page, and a whole entry is longer than a
+// sign-in stub of three short chunks.
+func TestShorterPageGuardCountsJapanese(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	feed := e.addFeed("https://ex.com/feed")
+	para := "<p>" + strings.Repeat("今日は新しい版を出しました。変わったところを順に説明します。", 4) + "</p>"
+	e.fetchBody(feed, rss(
+		spec{guid: "teaser", body: `<p>新しい版を出しました。詳しくは記事で… <a href="https://ex.com/teaser">続き</a> <a href="https://x.example/s">共有</a> <a href="https://y.example/s">保存</a> <a href="https://z.example/s">印刷</a></p>`, age: 2 * time.Minute},
+		spec{guid: "whole", body: para + para, age: time.Minute}))
+	e.setFeedText(feed, TextWeb)
+	page := func(guid, html string) (id int64) {
+		id = scalar[int64](t, e.db.Reader(), "SELECT id FROM items WHERE url = ?", "https://ex.com/"+guid)
+		text := sanitize.PlainText(html)
+		require.NoError(t, e.db.SaveFulltext(e.ctx, id, 10, FulltextSave{HTML: html, Text: text, WordCount: sanitize.WordCount(text)}))
+		return id
+	}
+	showing := func(id int64) string {
+		det, _, err := e.db.GetItem(e.ctx, id, e.clk.Now().Unix())
+		require.NoError(t, err)
+		return det.Fulltext.Showing
+	}
+	require.Equal(t, ShowingWeb, showing(page("teaser", para+para+para+para)), "the whole page of a teaser is shown")
+	require.Equal(t, ShowingFeed, showing(page("whole", "<p>ログイン して ください</p>")), "a stub shorter than the entry is not")
 }
 
 // A choice made on one article reaches the next one of the feed, and the two are stored in one write.
