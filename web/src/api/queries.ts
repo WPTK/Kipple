@@ -404,18 +404,34 @@ function whenServerHolds(qc: QueryClient, id: string, act: (feedMode: FeedTextMo
   const offs: (() => void)[] = [];
   let done = false;
   let reading = false;
+  // A reason to read that came while a read was on its way: read once more after it.
+  let again = false;
   const stop = () => {
     done = true;
     offs.forEach((off) => off());
   };
   const read = async () => {
-    if (done || reading) return;
+    if (done) return;
+    if (reading) {
+      again = true;
+      return;
+    }
     reading = true;
     const meta: { cached?: boolean } = {};
-    const d = await api<ItemDetail>(`/api/items/${id}`, { meta, quiet: true }).catch(() => undefined);
+    // Past the service worker's copy, which is from before the request; such a read is timed by the page.
+    const d = await api<ItemDetail>(`/api/items/${id}`, {
+      meta,
+      quiet: true,
+      headers: { "X-Kipple-Fresh": "1" },
+      signal: AbortSignal.timeout(ITEM_DEADLINE_MS),
+    }).catch(() => undefined);
     reading = false;
     if (done) return;
     if (!d || meta.cached) {
+      if (again) {
+        again = false;
+        return read();
+      }
       if (!cache.find({ queryKey: key, exact: true })?.isActive()) stop();
       return;
     }

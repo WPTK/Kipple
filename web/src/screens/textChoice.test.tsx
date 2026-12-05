@@ -664,7 +664,8 @@ describe("a switch whose answer is lost", () => {
   function lost({ fails = boom, stores = "web" as FeedTextMode } = {}) {
     const held: Record<number, ItemDetail> = { 1: onFeed(1), 2: onFeed(2) };
     const before = onFeed(1);
-    const read: { now: "live" | "cached" | "failing" | Promise<void> } = { now: "live" };
+    // `once`: the next read to finish after waiting on `now` answers from the service worker's copy.
+    const read: { now: "live" | "cached" | "failing" | Promise<void>; once?: "cached" } = { now: "live" };
     const next: { later?: () => Response } = {};
     const { calls } = server(
       held,
@@ -681,6 +682,10 @@ describe("a switch whose answer is lost", () => {
           if (r === "cached") return json(before, 200, { "X-Kipple-Cache": "1" });
           if (r === "failing") return boom();
           if (r !== "live") await r;
+          if (read.once === "cached") {
+            read.once = undefined;
+            return json(before, 200, { "X-Kipple-Cache": "1" });
+          }
           return json(held[1]);
         },
         "PUT /api/items/1001/star": () => json({ starred: true, restored: false }),
@@ -739,6 +744,25 @@ describe("a switch whose answer is lost", () => {
     // The connection comes back while the article is still open.
     read.now = "live";
     act(() => setOnline(true));
+    expect(await screen.findByText("This feed now opens on the web page.")).toBeInTheDocument();
+  });
+
+  it("asks again when the connection comes back while the read after it is still on its way", async () => {
+    const { read, calls } = lost({ fails: offline });
+    open(1);
+    await shows("feed", 1);
+    let release!: () => void;
+    read.now = new Promise<void>((r) => (release = r));
+    read.once = "cached";
+    const before = reads(calls, 1);
+    await userEvent.setup().click(lineButton());
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(reads(calls, 1)).toBeGreaterThan(before));
+    // Read past the service worker's copy.
+    const fresh = calls.filter((c) => c.method === "GET" && c.url.pathname === "/api/items/1001" && new Headers(c.init?.headers).get("X-Kipple-Fresh") === "1");
+    expect(fresh).toHaveLength(1);
+    act(() => setOnline(true));
+    release();
     expect(await screen.findByText("This feed now opens on the web page.")).toBeInTheDocument();
   });
 
