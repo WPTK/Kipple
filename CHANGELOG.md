@@ -8,6 +8,33 @@ All notable changes to Kipple are documented here. The format follows
 
 Changes not yet in a release are one file each in [`changes/`](changes/); they are folded into this file when a release is cut.
 
+## [1.8.1] - 2026-12-05
+
+### Added
+
+- Reader: the article title links to the original page, a new line under the byline links to the site, and Open original is repeated at the end of the text. (#968)
+- Feeds: one feed menu (Edit feed, Refresh now, Mark all as read, Open website, Move to folder, Delete feed) is on every feed row of the Feeds screen, on each block of the feed index and in the list of a single feed. A long press on a feed row opens it. (#969)
+- Settings: About shows the service worker's state and offers Reload when this page and the server have different web builds. (#967)
+
+### Changed
+
+- Reader: an article its feed cuts short opens on the web page, and a line under the byline says which text is showing. Switching it applies to the whole feed, with Undo. (#970)
+- Feed editor: full text can be Automatic, Web page or Feed text. (#970)
+
+### Fixed
+
+- Feed index: going back from an article keeps your place when the page is slow to draw. (#969)
+- Buttons and choices: a tap or a click leaves no focus ring behind, and the arrow keys show one in Safari. In a row of choices each one has its own rounded corners, and its outlines follow them. (#971)
+- List: new articles load by themselves at the top of the list; further down, the title bar counts the ones above you and pressing the title loads them, in place of the floating button. (#966)
+- List: opening Kipple, or returning to its tab, after 5 minutes or more away shows the newest articles, unless an article is open: it keeps the list's place however long you were away. A press anywhere on the list's title goes to the top. (#965)
+- Stats: the Longest read link has a full-size tap area on a touch screen.
+- Updates: Kipple loads a new version by itself when it is opened, or looked at again after 5 minutes, in place of a notice. A sign-in page met during an update is not kept on the device. (#967)
+- Reader: reading times count each Chinese or Japanese character as a word; stored articles are recounted once at the first start. After going back to an earlier version and updating again within a few minutes, reading times of articles fetched in between can stay counted the old way until they are fetched again.
+
+### Security
+
+- Reader: the library that cleans article HTML is updated, closing two published security advisories.
+
 ## [1.8.0] - 2026-11-16
 
 The database schema changes in this release, so take a backup before updating: going back to an earlier version needs a database restore.
@@ -1417,7 +1444,8 @@ Phase 1: fetch, store and Reader API.
 - One-file status page at `/_status` with login, feed health, refresh and live events.
 - Multi-stage Docker image and CI.
 
-[Unreleased]: https://github.com/WPTK/Kipple/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/WPTK/Kipple/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/WPTK/Kipple/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/WPTK/Kipple/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/WPTK/Kipple/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/WPTK/Kipple/compare/v1.5.1...v1.6.0
