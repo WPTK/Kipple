@@ -845,6 +845,8 @@ describe("articles that arrive while the Digest is open (#966)", () => {
       });
     return { ...fetched, view, arrive: (n: number, id: string, at: number) => void added.push({ n, id, at }) };
   }
+  /** A look has read each of the three sections again since `before` requests: the count after it is the look's. */
+  const looked = (calls: { method: string; url: URL }[], before: number) => waitFor(() => expect(itemCalls(calls).length).toBeGreaterThanOrEqual(before + 3), { timeout: 3000 });
 
   it("counts only what would land above the section and story the reader is on", async () => {
     const { view, arrive } = readingTheSecond();
@@ -864,26 +866,30 @@ describe("articles that arrive while the Digest is open (#966)", () => {
   });
 
   it("does not count a back-dated story that lands past the rows a section above draws", async () => {
-    const { view, arrive } = readingTheSecond();
+    const { calls, view, arrive } = readingTheSecond();
     go("/l/unread");
     await screen.findByText("Gamma story 1");
     view(true);
     scrollTo(900);
+    const before = itemCalls(calls).length;
     arrive(0, "999990", -90000); // in the section above, older than all three stories it draws
     done("20", "999990");
-    await wait(800);
+    await looked(calls, before);
+    await wait(300);
     expect(count()).toBe("");
   });
 
   it("goes by where the reader is now: a story that came after the look is still in its own section", async () => {
-    const { view, arrive } = readingTheSecond([3, 25, 3]);
+    const { calls, view, arrive } = readingTheSecond([3, 25, 3]);
     go("/l/unread");
     await screen.findByText("Gamma story 1");
     view(true);
     scrollTo(900);
+    const before = itemCalls(calls).length;
     arrive(2, "999992", 10); // below the reader
     done("22", "999992");
-    await wait(800);
+    await looked(calls, before);
+    await wait(300);
     expect(count()).toBe("");
     await userEvent.setup().click(screen.getByRole("button", { name: "22 more in Beta" }));
     await screen.findByText("Beta story 23");
@@ -925,14 +931,16 @@ describe("articles that arrive while the Digest is open (#966)", () => {
   });
 
   it("counts nothing for what lands below the reader, and still loads it once they are back at the top", async () => {
-    const { view, arrive } = readingTheSecond();
+    const { calls, view, arrive } = readingTheSecond();
     go("/l/unread");
     await screen.findByText("Gamma story 1");
     const spy = view(true);
     scrollTo(900);
+    const before = itemCalls(calls).length;
     arrive(2, "999992", 10);
     done("22", "999992");
-    await wait(800);
+    await looked(calls, before);
+    await wait(300);
     expect(count()).toBe("");
     expect(screen.queryByText("Arrival 999992")).toBeNull();
     spy.mockRestore();
@@ -1027,22 +1035,89 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     expect(count()).toBe("");
   });
 
-  it("takes only what the page's sections cover, and does not read again for the rest", async () => {
-    // The last folder has nothing unread, so the page draws no section for its feed.
+  it("takes in a section that had nothing unread when an article arrives in it, before the counts say so, and does not read again after", async () => {
+    // The last folder has nothing unread, so the page draws no section for its feed. The bootstrap never moves here:
+    // the counts come after the page is made again.
     const counts = [3, 3, 3, 0];
-    const { calls } = routes({ boot: library(counts), counts });
+    let arrived = false;
+    const { calls } = routes({ boot: library(counts), counts, extra: { "GET /api/items": (u) => json(pageOf(arrived && u.searchParams.get("folder") === "13" ? [{ ...articlesOf(3, 1)[0]!, id: "999992", title: "Delta newest" }] : u.searchParams.has("folder") ? articlesOf(Number(u.searchParams.get("folder")) - 10, 3) : [], null, "900000")) } });
     go("/l/unread");
     await screen.findByText("Alpha story 1");
+    arrived = true;
     act(() => {
       done("20", "999991");
       done("23", "999992");
     });
-    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({ "23": 1 }));
+    await screen.findByText("Delta newest", undefined, { timeout: 5000 });
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
     await wait(500);
     const after = itemCalls(calls).length;
     scrollTo(0);
     await wait(500);
     expect(itemCalls(calls)).toHaveLength(after);
+  });
+
+  it("loads the sections asked for while a look was out, once the look has made the page again", async () => {
+    const ends: ((e: { isIntersecting: boolean }[]) => void)[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (e: { isIntersecting: boolean }[]) => void) {
+          ends.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      },
+    );
+    const counts = Array.from({ length: FIRST_SECTIONS + STEP_SECTIONS }, () => 3);
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    let arrived = false;
+    const { calls } = routes({
+      boot: library(counts),
+      counts,
+      extra: {
+        "GET /api/items": async (u) => {
+          const n = Number(u.searchParams.get("folder")) - 10;
+          if (!(n >= 0)) return json(pageOf([]));
+          const body = pageOf(articlesOf(n, 3, (k) => (arrived && n === 0 && k === 0 ? { id: "999999", title: "Alpha newest" } : {})), null, "900000");
+          if (hold && n < FIRST_SECTIONS) await hold;
+          return json(body);
+        },
+      },
+    });
+    go("/l/unread");
+    await screen.findByText("Alpha story 1");
+    await wait(300);
+    expect(itemCalls(calls)).toHaveLength(FIRST_SECTIONS);
+    hold = new Promise<void>((r) => (release = r));
+    arrived = true;
+    const before = itemCalls(calls).length;
+    done("20", "999999");
+    // The look is out: it has asked again for each section the page had.
+    await waitFor(() => expect(itemCalls(calls).length).toBe(before + FIRST_SECTIONS), { timeout: 3000 });
+    act(() => ends.forEach((cb) => cb([{ isIntersecting: true }])));
+    await screen.findByText(`${NAMES[FIRST_SECTIONS + STEP_SECTIONS - 1]} story 1`);
+    hold = null;
+    release();
+    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    for (let n = FIRST_SECTIONS; n < FIRST_SECTIONS + STEP_SECTIONS; n++) await screen.findByText(`${NAMES[n]} story 1`, undefined, { timeout: 3000 });
+  });
+
+  it("fills a page that had nothing unread when an article arrives, before the counts say so", async () => {
+    const counts = [0, 0];
+    let arrived = false;
+    routes({ boot: library(counts), counts, extra: { "GET /api/items": (u) => json(pageOf(arrived && u.searchParams.get("folder") === "10" ? [{ ...articlesOf(0, 1)[0]!, id: "999999", title: "Alpha newest" }] : [], null, "900000")) } });
+    go("/l/unread");
+    await screen.findByText(/caught up/i);
+    arrived = true;
+    done("20", "999999");
+    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 });
 
