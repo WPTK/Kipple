@@ -2,7 +2,7 @@ import type { VirtualItem } from "@tanstack/react-virtual";
 import type { Scope } from "@/api/types";
 import { scopeKey } from "@/api/queries";
 import { onBecameUnread } from "@/lib/itemActions";
-import { newPageLoad } from "@/lib/listPlace";
+import { awayReturnAt, newPageLoad } from "@/lib/listPlace";
 
 // Scroll and selection memory per list, so "back" lands where you were
 // (design 3.4: one restore path). Module scope: survives route changes.
@@ -34,6 +34,8 @@ interface ListMemory {
   /** Rows actually rendered in the visible window at some point (not just overscan), so a mark-on-scroll
    * settle after a remount still knows what was genuinely seen before the list was last unmounted. */
   seenByScroll: Set<string>;
+  /** When the list was last left (unmounted). */
+  leftAt?: number;
 }
 const MEMORY_CAP = 100;
 
@@ -70,6 +72,15 @@ export const memoryFor = (key: string): ListMemory => {
   }
   return m;
 };
+
+/** As list `key` opens: a list left before the reader came back from AWAY_MS or more away with no list or
+ * article on screen (lib/listPlace) opens at its top, as after a new page load: only the rows read, sent and hidden are
+ * kept. Not one opened with an article (`open`), nor one paging reached: that article is the reader's place. */
+export function openingMemory(key: string, open: boolean): void {
+  const m = memory.get(key);
+  if (!m || open || m.reveal || m.leftAt === undefined || m.leftAt >= awayReturnAt()) return;
+  memory.set(key, { offset: 0, hidden: m.hidden, sentByScroll: m.sentByScroll, seenByScroll: m.seenByScroll });
+}
 
 // An article that becomes unread again (undo, mark unread) while its list is not mounted must not stay hidden.
 onBecameUnread((ids) => {

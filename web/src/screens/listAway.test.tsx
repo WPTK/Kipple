@@ -54,7 +54,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function open(items: () => Items, path = "/l/unread", over: Parameters<typeof mockFetch>[0] = {}) {
+/** `path` null: the page loads at the address already in history. */
+function open(items: () => Items, path: string | null = "/l/unread", over: Parameters<typeof mockFetch>[0] = {}) {
   const fetched = mockFetch({
     "GET /api/bootstrap": () => json(bootstrap),
     "GET /api/items": () => json(pageOf(items(), null, AS_OF)),
@@ -70,7 +71,7 @@ function open(items: () => Items, path = "/l/unread", over: Parameters<typeof mo
     "GET /api/devices": () => json({ devices: [] }),
     ...over,
   });
-  window.history.replaceState({ idx: 0 }, "", path);
+  if (path !== null) window.history.replaceState({ idx: 0 }, "", path);
   render(<App client={makeQueryClient({ retry: false })} />);
   return { ...fetched, loads: () => fetched.calls.filter((c) => c.url.pathname === "/api/items").length };
 }
@@ -263,6 +264,65 @@ describe("a list left for another screen", () => {
     now += 20 * MINUTE;
     act(() => void window.dispatchEvent(new Event("pagehide")));
     expect(storedPlace()).toMatchObject({ left: leftList });
+  });
+});
+
+describe("a list left for another screen, while the page is hidden", () => {
+  async function leftForSettings() {
+    open(thirty);
+    await screen.findByText("Article number 1");
+    readerScrollsTo(900);
+    await settle(500);
+    goTo("/settings");
+    await waitFor(() => expect(screen.queryByTestId("list-scroll")).toBeNull());
+  }
+
+  it("opens at its newest article after five minutes or more, as a reloaded page does", async () => {
+    await leftForSettings();
+    away(AWAY_MS).mockRestore();
+    const tops = scrolls();
+    goTo("/l/unread");
+    await screen.findByText("Article number 1");
+    await settle(300);
+    expect(tops()).not.toContain(900);
+    expect(storedPlace()).toBeUndefined();
+  });
+
+  it("keeps its place after a shorter absence", async () => {
+    await leftForSettings();
+    away(AWAY_MS - 1000).mockRestore();
+    const tops = scrolls();
+    goTo("/l/unread");
+    await screen.findByTestId("list-scroll");
+    await waitFor(() => expect(tops()).toContain(900));
+  });
+});
+
+describe("a page loaded on an article (a reload, or a tab the browser threw away)", () => {
+  function loadOnArticle() {
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    window.history.pushState({ idx: 1 }, "", "/i/1001?from=unread");
+    open(thirty, null);
+  }
+
+  it("goes back to the list's place, however long ago the list was left", async () => {
+    keep("1007", 120 * MINUTE, AWAY_MS + MINUTE);
+    const tops = scrolls();
+    loadOnArticle();
+    await screen.findByText("Article number 1");
+    act(() => window.history.back());
+    await screen.findByTestId("list-scroll");
+    await waitFor(() => expect(tops().some((t) => (t ?? 0) > 0)).toBe(true));
+    expect(storedPlace()?.id).toBe("1007");
+  });
+
+  it("stamps the place of the list the article covers when the page is hidden", async () => {
+    keep("1007", MINUTE, MINUTE);
+    loadOnArticle();
+    await screen.findByText("Article number 1");
+    const hiddenAt = Date.now();
+    setVisibility("hidden");
+    expect((storedPlace() as { left?: number } | undefined)?.left).toBeGreaterThanOrEqual(hiddenAt);
   });
 });
 

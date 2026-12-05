@@ -49,7 +49,7 @@ import { FeedFailureNote } from "./FeedFailureNote";
 import { FeedRepair } from "./FeedRepair";
 import { listPlace, rememberListTop, showingPlaceList } from "@/lib/listPlace";
 import { emptyCopy, endCopy, tooBroadMessage } from "./listCopy";
-import { memory, memoryFor, placeState, topItemId } from "./listMemory";
+import { memory, memoryFor, openingMemory, placeState, topItemId } from "./listMemory";
 import { MutedStrip } from "./MutedStrip";
 import { useListSelection, type VRow } from "./useListSelection";
 import { useListKeyboard } from "./useListKeyboard";
@@ -282,6 +282,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const currentAsOf = src.asOf;
   const asOf = useLatestRef<string | undefined>(currentAsOf);
 
+  // Once, as the list opens: what it comes back with is settled then, not while it is on screen.
+  useState(() => openingMemory(key, !!activeId));
   const saved = memory.get(key);
   // The first list a page load shows (a reload, the app reopened, Back from an article opened by a reload) goes back to
   // the article that was at its top, if the reader left it a short while ago (lib/listPlace); a list opened later in the
@@ -362,10 +364,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       restoredAsOf.current = undefined;
       pageRestored.current = true;
       virtualizer.scrollToOffset(0);
+      // At its top, the list has no place to come back to: the old one, kept, would be stamped as fresh.
+      if (placeable) rememberListTop(key, null);
     } else if (!src.fetching) {
       restoredAsOf.current = undefined;
     }
-  }, [currentAsOf, virtualizer, src.fetching]);
+  }, [currentAsOf, virtualizer, src.fetching, key, placeable]);
 
   // A different layout has different row heights: drop the sizes measured for the old one.
   // The same goes for a width that moves a row across a breakpoint or changes its image height: re-measure per
@@ -411,6 +415,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     // Only once the rows were laid out for this width (and put back on the article, above) is the top read again.
     if (el && !unmeasured) listTop.current.width = el.clientWidth;
   }, [sizeSig, unmeasured, virtualizer, width, rowsRef, place, Page]);
+  useEffect(
+    () => () => {
+      memoryFor(key).leftAt = Date.now();
+    },
+    [key],
+  );
   // Keep the measured heights for the way back, with what they were measured for.
   useEffect(
     () => () => {
@@ -836,6 +846,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     const laidOutFor = listTop.current.width;
     if (!r || place.id || (el && laidOutFor >= 0 && el.clientWidth !== laidOutFor)) return;
     if (place.index !== null) {
+      // The range follows the scroll a frame late: until the virtualizer has seen the restore's scroll, the range is over
+      // the rows from before it, and would count rows the list is moving past as seen.
+      if (el && Math.abs((virtualizer.scrollOffset ?? 0) - el.scrollTop) > 1) return;
       if (place.index < r.startIndex || place.index > r.endIndex) return;
       place.index = null;
     }
