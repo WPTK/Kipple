@@ -1,4 +1,5 @@
 import {
+  hashKey,
   useInfiniteQuery,
   useMutation,
   useMutationState,
@@ -33,6 +34,7 @@ import {
   supersede,
 } from "@/lib/offline";
 import { noteServerBuild } from "@/lib/buildInfo";
+import { offlineStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
 import { useMemo } from "react";
@@ -389,6 +391,58 @@ export function forgetFeedText(qc: QueryClient, feedId: string, keep?: string): 
 }
 
 /**
+ * After a request that may have changed the feed's choice failed, reads the article to learn the feed's choice the
+ * server holds, puts the article's text from that answer on screen and hands the choice to `act`. Only an answer from
+ * the server counts: the service worker's stored copy is from before the request, and a failed read changes nothing.
+ * Without one, the article is read again when the connection comes back or the article is read again by the page,
+ * while it stays open; leaving it, or a newer request about it, drops the question.
+ */
+function whenServerHolds(qc: QueryClient, id: string, act: (feedMode: FeedTextMode | undefined) => void): void {
+  const key = keys.item(id);
+  const cache = qc.getQueryCache();
+  const offs: (() => void)[] = [];
+  let done = false;
+  let reading = false;
+  const stop = () => {
+    done = true;
+    offs.forEach((off) => off());
+  };
+  const read = async () => {
+    if (done || reading) return;
+    reading = true;
+    const meta: { cached?: boolean } = {};
+    const d = await api<ItemDetail>(`/api/items/${id}`, { meta, quiet: true }).catch(() => undefined);
+    reading = false;
+    if (done) return;
+    if (!d || meta.cached) {
+      if (!cache.find({ queryKey: key, exact: true })?.isActive()) stop();
+      return;
+    }
+    stop();
+    const { content_html, word_count, reading_minutes, fulltext } = d;
+    qc.setQueryData<ItemDetail>(key, (old) => (old ? { ...old, content_html, word_count, reading_minutes, fulltext } : old));
+    act(fulltext.feed_mode);
+  };
+  let online = offlineStore.get().online;
+  offs.push(
+    offlineStore.subscribe(() => {
+      const was = online;
+      online = offlineStore.get().online;
+      if (online && !was) void read();
+    }),
+    cache.subscribe((e) => {
+      if (e.query.queryHash !== hashKey(key)) return;
+      if (e.type === "observerRemoved" && !e.query.isActive()) stop();
+      else if (e.type === "updated" && e.action.type === "success") void read();
+    }),
+    qc.getMutationCache().subscribe((e) => {
+      if (e.type === "updated" && e.action.type === "pending" && (e.mutation.state.variables as TextRequest | undefined)?.id === id) stop();
+    }),
+  );
+  void read();
+}
+
+/**
  * Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. Said
  * only while the article is open, and taken away when it is left: the ways back act on that article.
  */
@@ -409,8 +463,15 @@ function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedT
         },
         onError: (e: Error) => {
           toast(failed("change that back", e), "error");
-          // Both ways back stay on offer, to be tried again.
-          sayFeedSwitched(qc, id, feedId, now, before);
+          // The server may have stored it before its answer was lost: both ways back are offered again only while
+          // the switch still stands.
+          whenServerHolds(qc, id, (held) => {
+            if (held === now) sayFeedSwitched(qc, id, feedId, now, before);
+            else if (held === before.feed_mode) {
+              forgetFeedText(qc, feedId, id);
+              toast("Changed back.", "info");
+            }
+          });
         },
       })
       .execute(r)
@@ -445,16 +506,19 @@ export function useFulltext() {
       // Pending until the text it asked for is on screen.
       return showText(qc, id, res);
     },
-    onError: async (e, { id, mode, feed_mode, feedId, quiet }, ctx) => {
+    // Ends the request at once: what the server holds is found out apart from it, so the article is free meanwhile.
+    onError: (e, { id, mode, feed_mode, feedId, quiet }, ctx) => {
       if (!quiet) toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error");
-      if (!feedId || !feed_mode) return;
-      // The server may have stored the switch before its answer was lost: show what it holds, and when the feed's
-      // choice did change, say so with the ways back.
-      forgetFeedText(qc, feedId, id);
-      await qc.invalidateQueries({ queryKey: keys.item(id) });
-      const was = ctx?.was;
-      const now = qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext.feed_mode;
-      if (was?.feed_mode && now && now !== was.feed_mode) sayFeedSwitched(qc, id, feedId, now, { mode: was.mode, feed_mode: was.feed_mode });
+      const before = ctx?.was;
+      const was = before?.feed_mode;
+      if (!feedId || !feed_mode || !before || !was) return;
+      // The server may have stored the switch before its answer was lost. When the feed's choice did change, what is
+      // held for the feed is read again; when it changed to what this request asked, that is said with the ways back.
+      whenServerHolds(qc, id, (now) => {
+        if (!now || now === was) return;
+        forgetFeedText(qc, feedId, id);
+        if (now === feed_mode) sayFeedSwitched(qc, id, feedId, now, { mode: before.mode, feed_mode: was });
+      });
     },
   });
 }

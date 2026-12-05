@@ -12,22 +12,24 @@ const GETTING = "Getting the web page…";
  * other request about the article's text switches it off too, under the same words.
  */
 export function FullTextLine({
+  id,
   page,
   busy,
   disabled = false,
   onSwitch,
 }: {
+  /** The article: the line is kept from one to the next, so focus stays on its button. */ id: string;
   /** The web page's text is what is on screen. */ page: boolean;
   /** The web page is being fetched. */ busy: boolean;
   /** A request about the article's text is on its way. */ disabled?: boolean;
   onSwitch: () => void;
 }) {
-  // Said only when a fetch ends with the page on screen, never for an article that opens on it.
-  const [wasBusy, setWasBusy] = useState(busy);
+  // Said only when a fetch for this article ends with the page on screen, never for an article that opens on it.
+  const [seen, setSeen] = useState({ id, busy });
   const [arrived, setArrived] = useState(false);
-  if (wasBusy !== busy) {
-    setWasBusy(busy);
-    setArrived(!busy && page);
+  if (seen.id !== id || seen.busy !== busy) {
+    setSeen({ id, busy });
+    setArrived(seen.id === id && !busy && page);
   }
   return (
     // The margin keeps the button's focus ring off the byline above it.

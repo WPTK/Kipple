@@ -36,7 +36,7 @@ import { endCopy, focusListRow, rememberListPlace } from "./ListPane";
 import type { Scope } from "@/api/types";
 import { ReadingMenu } from "./AppearanceControls";
 import { ListenBar } from "./ListenBar";
-import { OriginalAtEnd, TitleLink } from "./OriginalLink";
+import { OriginalAtEnd, TitleLink, useTitleLinked } from "./OriginalLink";
 import { SourceLine } from "./SourceLine";
 import { ARTICLE_BYLINE, ARTICLE_FRAME, ARTICLE_HEADER, ARTICLE_TITLE, ArticleSkeleton, columnWidth } from "./ArticleSkeleton";
 import { DropdownMenu } from "@/ui/menu";
@@ -300,7 +300,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   // itself (a ref callback with a cleanup), so a body that comes back after "Try again" is watched too. The original is
   // offered only online, as on the error screen below: offline it cannot open. Going on or offline re-attaches the
   // watch, which updates the cues already shown.
-  const articleUrl = browserOnline ? safeHttpUrl(item.data?.url) : undefined;
+  const articleUrl = useTitleLinked(item.data?.url) ? safeHttpUrl(item.data?.url) : undefined;
   // A feed that sent only a title: nothing to read and no picture either. Told apart from an article that is all pictures.
   const readable = !!a && !a.trimmed;
   const textless = useMemo(() => readable && hasNothingToRead(html), [readable, html]);
@@ -459,7 +459,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               {[fullDate(a.published_at), a.reading_minutes ? `${a.reading_minutes} min read` : null].filter(Boolean).join(" · ")}
             </p>
             <SourceLine siteUrl={a.feed.site_url} articleUrl={a.url} />
-            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine page={ftOn} busy={gettingPage} disabled={ftBusy} onSwitch={toggleFulltext} />}
+            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine id={id} page={ftOn} busy={gettingPage} disabled={ftBusy} onSwitch={toggleFulltext} />}
           </header>
           {/* Not a live region: whatever muted the open article (a filter saved from it) says so in its own toast. */}
           {a.muted_by !== null && a.muted_by !== undefined ? (
