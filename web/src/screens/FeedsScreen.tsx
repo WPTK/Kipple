@@ -435,10 +435,11 @@ export function FeedsScreen() {
       // A row under a favorite folder is named fav-<folder>-<feed>.
       const favFolder = from !== feed.id ? from.slice("fav-".length, -`-${feed.id}`.length) : null;
       if (favFolder && subtreeOf(ftree, favFolder).has(folder)) return;
-      reveal.ensure(`feed:${feed.id}`);
       // Under closed folders the row is not drawn: the outermost closed one is still on screen.
       let closed: string | undefined;
       for (let id: string | null = folder; id; id = parentOf(ftree, id)) if (!rules.open(id)) closed = id;
+      // The row that takes the focus is kept drawn, even past the rows drawn so far.
+      reveal.ensure(closed ? `folder:${closed}` : `feed:${feed.id}`);
       focusActions(closed ? folderActionsId(closed) : feedRowMenuId(feed.id));
     },
     onDeleted: (feed, from) => {
