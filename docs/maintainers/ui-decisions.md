@@ -394,7 +394,7 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
 - **Find a feed** is offered when there are more than 12 feeds (`FIND_MIN_FEEDS`). Below that the whole list fits a screen and a field is one more thing to skip. On the Feeds screen it is a field at the top; in the sidebar it is a button beside the Feeds label that opens the field, and Escape on an empty field closes it and returns to the button. It keeps feeds whose title or short address holds the text, and every feed under a folder whose name holds it; folders with no match go, the ones with a match stay. It works over what is loaded (no request per keystroke). While there is text, collapsed folders draw open so a match is never hidden, and what is saved is not changed. The count is announced politely in Feed health's words ("Showing 3 of 137 feeds"). Escape clears the text.
 - **Collapse all folders** and **Expand all folders** sit in the Feeds screen's Feed actions menu and as one button beside the sidebar's Feeds label. They write the same per-device list as a single folder's chevron. Neither is offered with one folder or fewer, and the Feeds screen's item is left out while a find is active.
 - **Badge numbers.** A folder or feed badge shows the number, and `1.2k`, `13k`, `1.2m` above 999 (the sidebar's Muted count keeps its 99+), instead of stopping at 99+. The accessible name is always the exact figure ("1,234 unread"). The tab bar keeps its 99+ cap, where the room is a few characters. The header's count is unchanged. Dot only and Off are unchanged and no stored choice is migrated. Rejected: a higher cap (999+), which loses the size of a backlog exactly where it is large.
-- **Feed index.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Amended in 1.8.1: every block has the feed menu, and the item reads "Mark all as read" (Phone fixes (1.8.1, #965 to #971)). Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
+- **Feed index.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Amended in 1.8.1: every block has the feed menu, and the item reads "Mark all N as read" (Phone fixes (1.8.1, #965 to #971)). Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
 
 ## Item actions (design review 1.5, issue #613)
 
@@ -651,14 +651,14 @@ Newest rule wins over the earlier sections it names.
 ### Feed menu and article links (#968, #969)
 - **Every action on an object is at most two taps from wherever the object is shown,** through one visible menu button
   with the same menu (#969 states this for every object). 1.8.1 applies it to feeds: the Feeds screen rows, the Feed
-  index blocks and a single feed's list. The feed menu: Edit feed, Refresh now, Mark all as read (while something is
+  index blocks and a single feed's list. The feed menu: Edit feed, Refresh now, Mark all N as read (while something is
   unread), Open website (when the feed has a site address and the device is online), Move to folder, a separator, then
   Delete feed. Feed health keeps its own menu; whether it takes the shared one is not ruled on yet.
 - **The destructive item is last,** in the danger style, and its confirmation names the outcome. A long press or a right
   click is a shortcut to the menu, never the only way to it.
 - **The sidebar tree gets no button.** Its items stay the only Tab stops (the tree's tab-stop rule above).
   A right click there is not built yet.
-- **"Mark feed as read" is now "Mark all as read"** in the feed menu, still asked first (the question names no count),
+- **"Mark feed as read" is now "Mark all N as read"** in the feed menu, still asked first (the question names no count),
   with an Undo.
 - **An article's title links to the original page,** marked with a small arrow, and its name says it opens the original.
   A line under the byline names the site and opens its home page. "Open original" repeats after the text.
