@@ -75,8 +75,11 @@ export interface ListSource {
   retry: () => void;
   /** Drop what is loaded and load the list from its first page (a list whose pages can no longer be asked for). */
   startOver: () => Promise<boolean>;
-  /** Read the list's start (`limit` articles of it where it is one list), leaving what is loaded on screen. */
-  readStart: (limit?: number, signal?: AbortSignal) => Promise<ListStart>;
+  /**
+   * Read the list's start (`limit` articles of it where it is one list) from the server itself, leaving what is loaded
+   * on screen. `quiet`: nobody asked for it, so a failure says nothing about the connection.
+   */
+  readStart: (limit?: number, signal?: AbortSignal, quiet?: boolean) => Promise<ListStart>;
   /**
    * The articles mark above and below may reach from `item`, in the date order the server marks a side by; or, where
    * the list's reading order is not date order, why they reach nothing (what the list announces instead). A list made of
@@ -110,8 +113,8 @@ export function useItemsSource(scope: Scope, paged: boolean, enabled = true): Li
     return !qc.getQueryCache().findAll({ queryKey: keys.items(scope) }).some((x) => x.state.status === "error");
   }, [qc, scope]);
   const readStart = useCallback(
-    async (limit = PAGE_SIZE, signal?: AbortSignal): Promise<ListStart> => {
-      const { page, cached } = await readItems(scope, "", limit, signal);
+    async (limit = PAGE_SIZE, signal?: AbortSignal, quiet = false): Promise<ListStart> => {
+      const { page, cached } = await readItems(scope, "", limit, signal, { fresh: true, quiet });
       return {
         cards: page.items,
         more: !!page.next_cursor,

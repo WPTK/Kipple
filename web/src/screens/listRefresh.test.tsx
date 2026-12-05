@@ -10,6 +10,7 @@ import { rowMenuStore } from "@/gestures/rowMenu";
 import { AWAY_MS } from "@/lib/away";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
+import { offlineStore } from "@/lib/offlineState";
 import { resetUndo } from "@/lib/undo";
 import * as toasts from "@/shell/toasts";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
@@ -751,6 +752,71 @@ describe("a read nobody asked for that fails", () => {
     server.broken = false;
     act(() => void window.dispatchEvent(new Event("online")));
     await screen.findByText("Article number 9", undefined, { timeout: 2000 });
+  });
+});
+
+describe("the request that reads the list's start", () => {
+  const reads = (calls: { url: URL; init?: RequestInit }[], from: number) => calls.filter((c) => c.url.pathname === "/api/items").slice(from);
+
+  it("a look nobody asked for that cannot reach the server leaves the connection notice alone", async () => {
+    let down = false;
+    let items = five();
+    open(() => items, "/l/unread", {
+      "GET /api/items": () => {
+        if (down) throw new TypeError("Failed to fetch");
+        return json(pageOf(items, null, AS_OF));
+      },
+    });
+    await screen.findByText("Article number 1");
+    down = true;
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await settle();
+    expect(offlineStore.get().online).toBe(true);
+  });
+
+  it("asks the worker for a live answer, with one size for every look while the reader is down the list", async () => {
+    let items = five();
+    const { calls } = open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    const from = reads(calls, 0).length;
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    const look = reads(calls, from)[0]!;
+    expect(look.url.searchParams.get("limit")).toBe("100");
+    expect(new Headers(look.init?.headers).get("X-Kipple-Fresh")).toBe("1");
+  });
+
+  it("gives a press twenty seconds to come to an answer", async () => {
+    const ctrl = new AbortController();
+    const limit = vi.spyOn(AbortSignal, "timeout").mockReturnValue(ctrl.signal);
+    const g = gated();
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    g.server.items = [arrival(9), ...g.server.items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    g.stop();
+    const from = g.loads();
+    await userEvent.setup().click(title());
+    expect(limit).toHaveBeenCalledWith(20_000);
+    expect(reads(g.calls, from)[0]!.init?.signal).toBe(ctrl.signal);
+  });
+
+  it("says Kipple is slow when the only answer is the worker's stored copy", async () => {
+    let cached = false;
+    let items = five();
+    open(() => items, "/l/unread", { "GET /api/items": () => json(pageOf(items, null, AS_OF), 200, cached ? { "X-Kipple-Cache": "1" } : {}) });
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    cached = true;
+    await userEvent.setup().click(title());
+    expect((await screen.findAllByText("Couldn't load new articles. Kipple is slow to answer.")).length).toBeGreaterThan(0);
   });
 });
 

@@ -33,6 +33,9 @@ const LOAD_TRIES = 3;
 /** The most articles one request returns (docs/design.md 7.1): as far down as a look can see. */
 const LOOK_MAX = 100;
 
+/** A read of the list's start that only the worker's stored copy answered. */
+const STORED_COPY = "stored_copy";
+
 /** The pending counts and ids a read of the list covers. */
 interface Taken {
   counts: Record<string, number>;
@@ -186,16 +189,12 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         taken = { counts: live.pendingByFeed, ids: live.pendingIds };
         seen.current = { arrived, refreshes: live.refreshes };
         lastRead.current = performance.now();
-        let limit = PAGE_SIZE;
-        if (run.why === "look" && !settled()) {
-          // Far enough past the reader to see what sorts above them.
-          const at = l.readerCard();
-          const index = at ? l.src.cards.findIndex((c) => c.id === at.id) : 0;
-          limit = Math.min(LOOK_MAX, Math.max(PAGE_SIZE, index + PAGE_SIZE));
-        }
-        start = await l.src.readStart(limit, AbortSignal.timeout(LOAD_DEADLINE_MS));
-        // The worker's stored copy is old by design.
-        if (start.cached) throw new ApiError(0, "stored_copy");
+        // A look while the reader is down the list reads as far as one request goes, to see what sorts above them: one
+        // size wherever they are, so the worker keeps one copy of it, not one for each place.
+        const limit = run.why === "look" && !settled() ? LOOK_MAX : PAGE_SIZE;
+        start = await l.src.readStart(limit, AbortSignal.timeout(LOAD_DEADLINE_MS), run.why === "look");
+        // The worker's stored copy is old by design (a worker from before reads that must be live).
+        if (start.cached) throw new ApiError(0, STORED_COPY);
         // What arrived (or a refresh that ended) while this was on its way belongs in this result, not after it.
         const refreshed = liveStore.get().refreshes !== live.refreshes;
         if (refreshed && run.why === "look") run.say = true;
@@ -254,7 +253,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       run.done = read(run)
         .catch((e: unknown) => {
           // Only a tap is owed an answer: a read the reader did not ask for fails without a word, and what was counted stays.
-          if (run.why === "tap") toast(failed("load new articles", e), "error", undefined, "arrivals");
+          if (run.why === "tap") toast(failed("load new articles", e, e instanceof ApiError && e.code === STORED_COPY ? "Kipple is slow to answer." : undefined), "error", undefined, "arrivals");
           // What it was to see is still to be seen: tried again, later each time. (An empty list asks for itself.)
           if (run.why !== "empty") {
             retryAt.current = performance.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures.current++);

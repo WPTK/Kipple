@@ -9,7 +9,7 @@
  *  - navigations: network first, the cached shell when the network is down or slow;
  *  - /assets/*: cache first (hashed names never change);
  *  - a few read-only API GETs (bootstrap, item lists, one item, the saved searches): network first, the last good answer when
- *    the network is down or slow, marked X-Kipple-Cache: 1. A list fetched with include=content is also
+ *    the network is down or slow, marked X-Kipple-Cache: 1 (never for a read marked X-Kipple-Fresh). A list fetched with include=content is also
  *    stored as one entry per item, so each article opens offline;
  *  - images (/img/*, feed icons): cache first, bounded;
  *  - every other request, and every write, goes straight to the network. Writes never reach this worker at all
@@ -316,6 +316,13 @@ async function dataFirst(event, req, url) {
   };
   // A search being typed is not worth a slot: it would push saved articles out of the cache.
   const keep = !url.searchParams.has("typing");
+  // A read only the server can answer (a list's start read again for what arrived): its answer as it comes, however
+  // long it takes; the page sets the time limit.
+  if (req.headers.get("X-Kipple-Fresh")) {
+    const res = await fetch(req);
+    if (res.ok && keep) event.waitUntil(storeData(cache, url, res.clone(), gen).catch(() => {}));
+    return res;
+  }
   const network = fetch(req);
   let res;
   try {

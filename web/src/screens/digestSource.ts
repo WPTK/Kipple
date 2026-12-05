@@ -478,10 +478,10 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
 
   // The sections the page has asked for, each read again from its start. What the reader opened out stays opened out.
   const readStart = useCallback(
-    async (_limit?: number, signal?: AbortSignal): Promise<ListStart> => {
+    async (_limit?: number, signal?: AbortSignal, quiet = false): Promise<ListStart> => {
       const { input: inp, plan: p } = latest.current;
       const asked = inp && p ? p.defs.filter((d) => p.askedFor.has(d.key)).map((d) => ({ key: d.key, sc: sectionScope(inp.scope, d) })) : [];
-      const reads = await Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal)) })));
+      const reads = await Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal, { fresh: true, quiet })) })));
       return {
         cards: reads.flatMap((r) => r.page.items),
         more: reads.some((r) => !!r.page.next_cursor),

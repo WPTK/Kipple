@@ -89,11 +89,20 @@ export const LIST_KEEP_MS = 30 * 60_000;
 
 /**
  * One page of a list (`cursor` "" for its first), and whether the service worker answered with its stored copy: such a
- * page has the changes still waiting on this device shown over it.
+ * page has the changes still waiting on this device shown over it. `fresh`: only the server's answer will do, however
+ * long it takes (the caller sets the time limit), and the worker does not stand in for it. `quiet`: a read nobody asked
+ * for, whose failure says nothing about the connection.
  */
-export async function readItems(scope: Scope, cursor: string, limit: number, signal?: AbortSignal): Promise<{ page: ItemsPage; cached: boolean }> {
+export async function readItems(
+  scope: Scope,
+  cursor: string,
+  limit: number,
+  signal?: AbortSignal,
+  opts: { fresh?: boolean; quiet?: boolean } = {},
+): Promise<{ page: ItemsPage; cached: boolean }> {
   const meta: { cached?: boolean } = {};
-  const page = await api<ItemsPage>("/api/items", { params: itemsParams(scope, cursor || undefined, limit), signal, meta });
+  const headers = opts.fresh ? { "X-Kipple-Fresh": "1" } : undefined;
+  const page = await api<ItemsPage>("/api/items", { params: itemsParams(scope, cursor || undefined, limit), signal, meta, headers, quiet: opts.quiet });
   return meta.cached ? { page: { ...page, items: await overlayPending(page.items) }, cached: true } : { page, cached: false };
 }
 
