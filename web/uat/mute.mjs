@@ -84,7 +84,9 @@ await t.eachViewport(async (page, vp) => {
       await page.goto(`/l/unread?feed=${unread.feed_id}`, { waitUntil: "load" });
       await page.getByRole("main").waitFor({ timeout: 10000 }).catch(() => {});
       // The list must show a row or its empty state first, so an empty list that has not loaded does not pass for a held one.
-      await page.locator('[data-item-id], main [role="status"]').first().waitFor({ timeout: 10000 });
+      // The empty state is the status with a heading: the list header's live region is a status too, empty and 0x0.
+      const empty = page.getByRole("main").getByRole("status").filter({ has: page.getByRole("heading") });
+      await page.locator("[data-item-id]").or(empty).first().waitFor({ timeout: 10000 });
       // Negative check: the list must have rendered and held its rows for 1000 ms before an absent row means anything.
       await waitForStillFor(page, 1000, () => page.locator("[data-item-id]").evaluateAll((els) => els.map((e) => e.dataset.itemId).join(",")), { label: "the reloaded list to hold its rows" });
       check((await row().count()) === 0, `${tag} M1 reload`, "the row stays out of Unread after a reload", "the muted row came back after a reload");

@@ -68,9 +68,11 @@ await t.eachViewport(async (page, vp) => {
     check(Math.max(...bars) <= 24 && bars.length >= 28, `${tag} T2 bars`, `${bars.length} bars, none wider than ${Math.round(Math.max(...bars))} px`, `bars are ${bars.map(Math.round).join(",")} px`);
     const axis = await page.getByRole("region", { name: "Daily activity" }).locator("div[aria-hidden]").first().innerText();
     check(/^\d+\s+0$/.test(axis.replace(/\s+/g, " ").trim()), `${tag} T2 axis`, "the largest value is at the top and 0 at the baseline", `the axis reads "${axis}"`);
+    // On a phone the chart starts near the bottom of the window: bring it in before tapping at its baseline.
+    await chart.scrollIntoViewIfNeeded();
     const box = await chart.boundingBox();
     await page.mouse.click(box.x + box.width * 0.5, box.y + box.height - 2);
-    const line = page.getByRole("region", { name: "Daily activity" }).getByRole("status");
+    const line =page.getByRole("region", { name: "Daily activity" }).getByRole("status");
     const said = await line.innerText();
     check(/^[A-Z][a-z]{2} \d+: \d+ articles?, /.test(said), `${tag} T2 tap`, `a tap shows "${said}"`, `a tap on a bar shows "${said}"`);
     await chart.focus();
@@ -99,6 +101,7 @@ await t.eachViewport(async (page, vp) => {
       check(bars.length >= min && Math.min(...bars) >= 2, `${tag} T9 ${m}`, `${bars.length} ${unit} bars, narrowest ${Math.floor(Math.min(...bars))} px`, `${m}: ${bars.length} ${unit} bars, narrowest ${Math.min(...bars).toFixed(1)} px`);
       const title = unit === "week" ? "Weekly activity" : "Daily activity";
       await page.getByRole("heading", { name: title, exact: true }).waitFor({ timeout: 5000 });
+      await chart.scrollIntoViewIfNeeded();
       const box = await chart.boundingBox();
       await page.mouse.click(box.x + box.width * 0.5, box.y + box.height - 2);
       const said = await page.getByRole("region", { name: title }).getByRole("status").innerText();
