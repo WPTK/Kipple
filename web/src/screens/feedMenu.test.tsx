@@ -35,7 +35,7 @@ const library = (over: Partial<Bootstrap> = {}): Bootstrap => ({
 /** The library with Echo, which starts in Quiet, in another folder: what the server answers after the move. */
 const echoIn = (folder: string): Bootstrap => ({ ...library(), feeds: library().feeds.map((f) => (f.id === "3" ? { ...f, folder_id: folder } : f)) });
 
-function go(path: string, boot = library(), afterMove?: Bootstrap) {
+function go(path: string, boot = library(), afterMove?: Bootstrap, routes: Parameters<typeof mockFetch>[0] = {}) {
   let moved = false;
   const http = mockFetch({
     "GET /api/bootstrap": () => json(moved && afterMove ? afterMove : boot),
@@ -51,6 +51,7 @@ function go(path: string, boot = library(), afterMove?: Bootstrap) {
       moved = true;
       return json({ changed_feeds: ["3"], changed_folders: [] });
     },
+    ...routes,
   });
   window.history.replaceState({ idx: 0 }, "", path);
   render(<App client={makeQueryClient({ retry: false })} />);
@@ -130,7 +131,7 @@ describe("the feed menu on the Feeds screen", () => {
       await user.click(await screen.findByRole("menuitem", { name: item }));
     };
     await pick("Alpha", "Refresh now");
-    expect(await screen.findByText("2 new articles")).toBeInTheDocument();
+    expect(await within(screen.getByTestId("toast-region")).findByText("2 new articles")).toBeInTheDocument();
 
     await pick("Alpha", "Mark all 3 as read");
     expect(sent(http, "/api/items/mark-read")).toHaveLength(0); // it asks first
@@ -151,6 +152,20 @@ describe("the feed menu on the Feeds screen", () => {
 
     await pick("Alpha", "Edit feed");
     expect(await screen.findByRole("dialog", { name: "Edit feed" })).toBeInTheDocument();
+  });
+
+  it("shows at once that Refresh now started, and shows a server that is still fetching", async () => {
+    let answer!: (r: Response) => void;
+    go("/feeds", library(), undefined, { "POST /api/feeds/1/refresh": () => new Promise<Response>((r) => (answer = r)) });
+    const user = userEvent.setup();
+    await user.click(await menuButton("Alpha"));
+    await user.click(await screen.findByRole("menuitem", { name: "Refresh now" }));
+    const toasts = within(screen.getByTestId("toast-region"));
+    expect(await toasts.findByText("Refreshing Alpha…")).toBeInTheDocument();
+    await waitFor(() => expect(answer).toBeTypeOf("function"));
+    answer(json({ new_items: 0, pending: true, error: null }));
+    expect(await toasts.findByText("Still fetching. Check Feed health in a moment.")).toBeInTheDocument();
+    expect(toasts.queryByText("Refreshing Alpha…")).toBeNull();
   });
 
   it("after a move into a closed folder, puts the focus on that folder's actions button", async () => {

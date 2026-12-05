@@ -19,7 +19,7 @@ import { externalLinkProps, resolveLinkTarget } from "@/lib/links";
 import { safeHttpUrl } from "@/lib/safeUrl";
 import { useStoreSelector } from "@/lib/store";
 import { useLatestRef } from "@/lib/useLatestRef";
-import { announce, toast } from "@/shell/toasts";
+import { dismissToast, toast } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/Icon";
 import { DropdownMenu } from "@/ui/menu";
@@ -45,7 +45,7 @@ export async function refreshNow(qc: QueryClient, feed: string): Promise<void> {
   try {
     const r = await refreshFeed(feed);
     invalidateFeeds(qc);
-    if (r.pending) announce("Still fetching. Check Feed health in a moment.");
+    if (r.pending) toast("Still fetching. Check Feed health in a moment.");
     else if (r.error) toast(`Couldn't fetch this feed. ${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`, "error");
     else toast(r.new_items ? `${r.new_items} new article${r.new_items === 1 ? "" : "s"}` : "No new articles");
   } catch (e) {
@@ -81,7 +81,12 @@ export function useFeedMenu(place: Place = {}): { actions: FeedMenuActions; dial
   const actions = useMemo<FeedMenuActions>(
     () => ({
       edit: (feed) => openFeedEditor(feed.id),
-      refresh: (feed) => void refreshNow(now.current.qc, feed.id),
+      // The menu closes at once and the server can take 15 s: say it started. An info answer takes the toast's place;
+      // an error answer shows beside it, so the start is dropped then.
+      refresh: (feed) => {
+        const started = toast(`Refreshing ${feedName(feed)}…`);
+        void refreshNow(now.current.qc, feed.id).then(() => dismissToast(started));
+      },
       markRead: (feed, unread) => {
         const scope = { view: "unread", feed: feed.id } as const;
         now.current.ask(markAllLabel(scope, unread), markAllReach(scope, feedName(feed)), () => {
