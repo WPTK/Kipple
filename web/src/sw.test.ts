@@ -118,10 +118,10 @@ function setup(precache: string[] = [], build = "0000000000001-aaaa", opts: { at
       await settle();
     },
     /** Fire a fetch event; undefined when the worker left the request to the browser. */
-    fetch: async (url: string, init: { method?: string; mode?: string } = {}): Promise<Response | undefined> => {
+    fetch: async (url: string, init: { method?: string; mode?: string; headers?: Record<string, string> } = {}): Promise<Response | undefined> => {
       let answer: Promise<Response> | undefined;
       handlers.get("fetch")!({
-        request: { method: init.method ?? "GET", url: abs(url), mode: init.mode ?? "cors" },
+        request: { method: init.method ?? "GET", url: abs(url), mode: init.mode ?? "cors", headers: new Headers(init.headers) },
         respondWith: (p: Promise<Response>) => (answer = p),
         waitUntil: (p: Promise<unknown>) => waits.push(p),
       });
@@ -487,6 +487,33 @@ describe("slow and failing networks", () => {
         throw new TypeError("offline");
       });
       expect(await (await w.fetch("/api/bootstrap"))!.json()).toEqual({ v: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a read that must be live waits for the network and gets its answer, a server error too, never the copy", async () => {
+    vi.useFakeTimers();
+    try {
+      const w = setup();
+      w.setNetwork(() => json({ v: 1 }));
+      await w.fetch("/api/items?view=all");
+      const fresh = { headers: { "X-Kipple-Fresh": "1" } };
+      w.setNetwork(() => new Promise<Response>((resolve) => setTimeout(() => resolve(json({ v: 2 })), 8000)));
+      const pending = w.fetch("/api/items?view=all", fresh);
+      await vi.advanceTimersByTimeAsync(9000);
+      const res = (await pending)!;
+      expect(res.headers.get("X-Kipple-Cache")).toBeNull();
+      expect(await res.json()).toEqual({ v: 2 });
+      w.setNetwork(() => json({ error: "internal" }, 500));
+      const failed = (await w.fetch("/api/items?view=all", fresh))!;
+      expect(failed.status).toBe(500);
+      expect(failed.headers.get("X-Kipple-Cache")).toBeNull();
+      // What it brought is the copy kept for the list.
+      w.setNetwork(() => {
+        throw new TypeError("offline");
+      });
+      expect(await (await w.fetch("/api/items?view=all"))!.json()).toEqual({ v: 2 });
     } finally {
       vi.useRealTimers();
     }

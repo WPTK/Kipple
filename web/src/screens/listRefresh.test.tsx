@@ -10,6 +10,7 @@ import { rowMenuStore } from "@/gestures/rowMenu";
 import { AWAY_MS } from "@/lib/away";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
+import { offlineStore } from "@/lib/offlineState";
 import { resetUndo } from "@/lib/undo";
 import * as toasts from "@/shell/toasts";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
@@ -284,6 +285,14 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(screen.queryByTestId("new-pill-wrap")).toBeNull();
   });
 
+  it("names where a press on the title goes in an oldest-first list: to the oldest articles", async () => {
+    updateDevicePrefs({ order: "oldest" });
+    open(five);
+    await screen.findByText("Article number 1");
+    expect(title()).toHaveAccessibleDescription(/Go to the oldest articles/);
+    expect(title().title).toBe("Go to the oldest articles");
+  });
+
   it("does not count an article that sorts below the reader, however late it arrived", async () => {
     let items = five();
     open(() => items);
@@ -323,6 +332,18 @@ describe("arrivals while the reader is elsewhere", () => {
     await waitFor(() => expect(loads()).toBe(before + 1));
     await settle(60);
     expect(count()).toBe("");
+  });
+
+  it("stops counting an article read on another device, in a list of unread ones", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    act(() => void handleServerEvent(client, { type: "items.state", data: { ids: ["1009"], read: true } } as never));
+    await countIs("");
   });
 
   it("does not count an article the list already holds", async () => {
@@ -370,6 +391,69 @@ describe("arrivals while the reader is elsewhere", () => {
     await settle();
     expect(screen.queryByText("Article number 9")).toBeNull();
     menu.remove();
+  });
+
+  it("keeps the list, and counts, while a row rests open from a swipe", async () => {
+    // Gesture time: a slow drag, not a flick.
+    const real = performance.now.bind(performance);
+    let later = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => real() + later);
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    const row = document.querySelector('[data-item-id="1001"]')!.closest<HTMLElement>(".swipe-content")!;
+    const ptr = (type: "pointerDown" | "pointerMove" | "pointerUp", x: number) => {
+      later += 300;
+      fireEvent[type](row, { pointerType: "touch", pointerId: 1, clientX: x, clientY: 100, isPrimary: true });
+    };
+    ptr("pointerDown", 300);
+    ptr("pointerMove", 270);
+    ptr("pointerMove", 220);
+    ptr("pointerUp", 220);
+    expect(row.style.transform).toBe("translateX(-144px)");
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+  });
+
+  it("on a phone, a row the reader moved the focus to holds the list", async () => {
+    fingerOnly();
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 2");
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    act(() => list().querySelector<HTMLElement>('[data-item-id="1002"] a')!.focus());
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+  });
+
+  it("a return after five minutes leaves the list behind an open Mark all dialog, which marks what it said", async () => {
+    const MARK = "Mark everything unread as read";
+    let items = five();
+    let asOf = AS_OF;
+    const { calls } = open(() => items, "/l/unread", {
+      "GET /api/items": () => json(pageOf(items, null, asOf)),
+      "POST /api/items/mark-read": () => json({ changed: [], restored: [] }),
+    });
+    await screen.findByText("Article number 1");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "List actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: MARK }));
+    await screen.findByRole("button", { name: MARK });
+    items = [arrival(9), ...items];
+    asOf = "1009";
+    fetchDone(["1009"]);
+    hiddenFor(AWAY_MS);
+    await settle(1000);
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    await user.click(screen.getByRole("button", { name: MARK }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")).toBe(true));
+    expect(JSON.parse(String(calls.find((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")!.init?.body)).max_id).toBe(AS_OF);
   });
 
   it("keeps an open article's list as it is: the count, and no reload, even at the top", async () => {
@@ -470,6 +554,14 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(count()).toBe("");
   });
 
+  it("opened with nothing kept and articles waiting, reads its start once: the load is the newest there is", async () => {
+    liveStore.set((s) => ({ ...s, pendingByFeed: { "1": 1 }, pendingIds: { "1": ["1009"] } }));
+    const { calls } = open(() => [arrival(9), ...five()]);
+    await screen.findByText("Article number 9");
+    await settle(LOOK_DELAY_MS + 500);
+    expect(calls.filter((c) => c.url.pathname === "/api/items" && new Headers(c.init?.headers).has("X-Kipple-Fresh"))).toEqual([]);
+  });
+
   it("asks for the unread counts again, so the header does not stay behind", async () => {
     const { calls } = open(five);
     await screen.findByText("Article number 1");
@@ -509,7 +601,7 @@ describe("arrivals in a page layout (the Gazette)", () => {
       if (!id) return real.call(this);
       return box(id === "1001" || id === "1002" ? -500 : 10);
     });
-    place(DOWN);
+    readerScrollsTo(DOWN);
     items = [...items.slice(0, 3), arrival(9, 3.5), ...items.slice(3)];
     fetchDone(["1009"]);
     await settle(900);
@@ -601,6 +693,23 @@ describe("arrivals that keep coming while a load reads", () => {
     await waitFor(() => expect(g.loads()).toBe(before + 2), { timeout: 6000 });
   });
 
+  it("reads a look once at the top too: what overtook it waits for the next look", { timeout: 15_000 }, async () => {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    g.stop();
+    g.server.items = [arrival(9), ...g.server.items];
+    const before = g.loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(g.loads()).toBe(before + 1));
+    g.server.items = [arrival(10), ...g.server.items];
+    fetchDone(["1010"]);
+    g.go();
+    await screen.findByText("Article number 9");
+    await settle(500);
+    expect(g.loads()).toBe(before + 1);
+    await screen.findByText("Article number 10", undefined, { timeout: 6000 });
+  });
+
   it("what overtook the last of a load's reads is looked at after it", { timeout: 15_000 }, async () => {
     let items = five();
     let hold = false;
@@ -671,6 +780,71 @@ describe("a read nobody asked for that fails", () => {
     server.broken = false;
     act(() => void window.dispatchEvent(new Event("online")));
     await screen.findByText("Article number 9", undefined, { timeout: 2000 });
+  });
+});
+
+describe("the request that reads the list's start", () => {
+  const reads = (calls: { url: URL; init?: RequestInit }[], from: number) => calls.filter((c) => c.url.pathname === "/api/items").slice(from);
+
+  it("a look nobody asked for that cannot reach the server leaves the connection notice alone", async () => {
+    let down = false;
+    let items = five();
+    open(() => items, "/l/unread", {
+      "GET /api/items": () => {
+        if (down) throw new TypeError("Failed to fetch");
+        return json(pageOf(items, null, AS_OF));
+      },
+    });
+    await screen.findByText("Article number 1");
+    down = true;
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await settle();
+    expect(offlineStore.get().online).toBe(true);
+  });
+
+  it("asks the worker for a live answer, with one size for every look while the reader is down the list", async () => {
+    let items = five();
+    const { calls } = open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    const from = reads(calls, 0).length;
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    const look = reads(calls, from)[0]!;
+    expect(look.url.searchParams.get("limit")).toBe("100");
+    expect(new Headers(look.init?.headers).get("X-Kipple-Fresh")).toBe("1");
+  });
+
+  it("gives a press twenty seconds to come to an answer", async () => {
+    const ctrl = new AbortController();
+    const limit = vi.spyOn(AbortSignal, "timeout").mockReturnValue(ctrl.signal);
+    const g = gated();
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    g.server.items = [arrival(9), ...g.server.items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    g.stop();
+    const from = g.loads();
+    await userEvent.setup().click(title());
+    expect(limit).toHaveBeenCalledWith(20_000);
+    expect(reads(g.calls, from)[0]!.init?.signal).toBe(ctrl.signal);
+  });
+
+  it("says Kipple is slow when the only answer is the worker's stored copy", async () => {
+    let cached = false;
+    let items = five();
+    open(() => items, "/l/unread", { "GET /api/items": () => json(pageOf(items, null, AS_OF), 200, cached ? { "X-Kipple-Cache": "1" } : {}) });
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    cached = true;
+    await userEvent.setup().click(title());
+    expect((await screen.findAllByText("Couldn't load new articles. Kipple is slow to answer.")).length).toBeGreaterThan(0);
   });
 });
 
@@ -805,6 +979,7 @@ describe("a press on the title while a read is on its way, or fails", () => {
     await user.click(title());
     await screen.findByText("Article number 9");
     expect(liveStore.get().pendingByFeed).toEqual({});
+    await waitFor(() => expect(screen.getByTestId("toast-region")).not.toHaveTextContent(/Couldn't load new articles/));
   });
 
   it("says nothing when a read the reader did not ask for fails", async () => {
@@ -884,6 +1059,34 @@ describe("an empty list when feeds finish a fetch", () => {
     await settle(60);
     expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
     expect(liveStore.get().arrivalsHandled[scopeKey({ view: "unread" })] ?? 0).toBe(0);
+  });
+
+  it("tries a failed read again by itself", { timeout: 15_000 }, async () => {
+    let items: Items = [];
+    let broken = false;
+    open(() => items, "/l/unread", { "GET /api/items": () => (broken ? json({ error: "down" }, 500) : json(pageOf(items, null, AS_OF))) });
+    await screen.findByText("All caught up");
+    broken = true;
+    items = [card(1)];
+    fetchDone(["1001"]);
+    await settle(1500);
+    broken = false;
+    await screen.findByText("Article number 1", undefined, { timeout: 8000 });
+  });
+
+  it("loads what a look found once its rows are gone", { timeout: 15_000 }, async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    // The reader has dealt with every row.
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf([], null, AS_OF)], pageParams: [""] }));
+    place(0);
+    fireEvent.scroll(list());
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
   });
 
   it("makes the other cached lists stale when it fills itself", async () => {

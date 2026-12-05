@@ -10,7 +10,7 @@ import { offlineStore } from "@/lib/offlineState";
 import { useStore, useStoreSelector } from "@/lib/store";
 import { undoStore } from "@/lib/undo";
 import { useLatestRef } from "@/lib/useLatestRef";
-import { announce, toast } from "@/shell/toasts";
+import { announce, settleToasts, toast } from "@/shell/toasts";
 import { sortsAbove, type ListSource, type ListStart, type News } from "./listSource";
 
 // What happens when articles arrive for the open list (#966), and the one way its start is read again (#965). A reader
@@ -32,6 +32,9 @@ const LOAD_DEADLINE_MS = 20_000;
 const LOAD_TRIES = 3;
 /** The most articles one request returns (docs/design.md 7.1): as far down as a look can see. */
 const LOOK_MAX = 100;
+
+/** A read of the list's start that only the worker's stored copy answered. */
+const STORED_COPY = "stored_copy";
 
 /** The pending counts and ids a read of the list covers. */
 interface Taken {
@@ -56,8 +59,10 @@ export interface ArrivalsList {
   open: boolean;
   /** Changes when something that held the list may have let go (the selection, rows on their way out). */
   hold: string;
-  /** The reader is at the top with nothing in hand. */
+  /** The reader is at the top, and no place is still coming back. */
   idle: () => boolean;
+  /** A row the reader holds: selected, focused or left open by a swipe; or a menu or a dialog open. */
+  inHand: () => boolean;
   atTop: () => boolean;
   /** Where the reader is: an arrival must sort above this article to be counted. Undefined in an empty list. */
   readerCard: () => Card | undefined;
@@ -113,12 +118,17 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   const qc = useQueryClient();
   const ref = useLatestRef(list);
   const refreshes = useStoreSelector(liveStore, (s) => s.refreshes);
+  // The count is drawn again when an article it may hold is read.
+  useStoreSelector(liveStore, (s) => s.readArrivals);
   const [status, setStatus] = useState("");
   /** Bumped to ask for another look: a run ended with something still to see. */
   const [again, setAgain] = useState(0);
   const found = useRef<Found>(NOTHING);
-  /** What the last read saw: a list that opens with articles already waiting has seen none of them. */
-  const seen = useRef({ arrived: list.pending > 0 ? -1 : list.arrived, refreshes });
+  /**
+   * What the last read saw: a list that opens on rows kept from before, with articles already waiting, has seen none of
+   * them. One that opens on a load of its own has read the newest there is.
+   */
+  const seen = useRef({ arrived: list.pending > 0 && !list.src.pending ? -1 : list.arrived, refreshes });
   const running = useRef<Run | null>(null);
   const inputs = useRef(0);
   const down = useRef(false);
@@ -136,8 +146,10 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     timers.current.wait = undefined;
   }, []);
 
-  /** At the top, nothing in hand, and no finger down or Undo on offer for a row the new list would not have. */
-  const settled = useCallback(() => !down.current && !undoStore.get().toast && ref.current.idle(), [ref]);
+  /** Something the reader holds, a press in progress among it: the list is not replaced under it. */
+  const inHand = useCallback(() => down.current || ref.current.inHand(), [ref]);
+  /** At the top, nothing in hand, and no Undo on offer for a row the new list would not have. */
+  const settled = useCallback(() => !inHand() && !undoStore.get().toast && ref.current.idle(), [ref, inHand]);
 
   const recount = useCallback(() => {
     const l = ref.current;
@@ -146,7 +158,9 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     else if (l.pending > 0 && takesArrivals(l.scope) && found.current.cards.length > 0 && !outdated(found.current, !!l.src.digest)) {
       const { cards, above, short } = found.current;
       const at = l.readerCard();
-      const count = cards.filter((c) => !l.loadedIds.has(c.id) && above(c, at)).length;
+      // A list of unread articles does not count one read since, on this device or another.
+      const gone = l.scope.view === "unread" ? liveStore.get().readArrivals : {};
+      const count = cards.filter((c) => !l.loadedIds.has(c.id) && !gone[c.id] && above(c, at)).length;
       if (count > 0) text = `${count}${short(at) ? "+" : ""} new`;
     }
     setStatus(text);
@@ -157,12 +171,13 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
     (run: Run, news: readonly Card[]): boolean => {
       if (run.why === "empty") return true;
       if (run.why === "look") return (news.length > 0 || !!ref.current.src.digest) && settled();
-      // A tap, or a return after a long absence. An article opened since the return keeps its list as it is.
-      if (run.why === "away" && ref.current.open) return false;
+      // A tap, or a return after a long absence. An article opened since the return keeps its list as it is, and the
+      // list stays under what the reader holds: what was read loads once they let go.
+      if (run.why === "away" && (ref.current.open || inHand())) return false;
       // A reader who has touched the list since is moved only if they are back at its top with nothing in hand.
       return inputs.current === run.inputs || settled();
     },
-    [ref, settled],
+    [ref, settled, inHand],
   );
 
   const read = useCallback(
@@ -181,24 +196,21 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         taken = { counts: live.pendingByFeed, ids: live.pendingIds };
         seen.current = { arrived, refreshes: live.refreshes };
         lastRead.current = performance.now();
-        let limit = PAGE_SIZE;
-        if (run.why === "look" && !settled()) {
-          // Far enough past the reader to see what sorts above them.
-          const at = l.readerCard();
-          const index = at ? l.src.cards.findIndex((c) => c.id === at.id) : 0;
-          limit = Math.min(LOOK_MAX, Math.max(PAGE_SIZE, index + PAGE_SIZE));
-        }
-        start = await l.src.readStart(limit, AbortSignal.timeout(LOAD_DEADLINE_MS));
-        // The worker's stored copy is old by design.
-        if (start.cached) throw new ApiError(0, "stored_copy");
+        // A look while the reader is down the list reads as far as one request goes, to see what sorts above them: one
+        // size wherever they are, so the worker keeps one copy of it, not one for each place.
+        const limit = run.why === "look" && !settled() ? LOOK_MAX : PAGE_SIZE;
+        start = await l.src.readStart(limit, AbortSignal.timeout(LOAD_DEADLINE_MS), run.why === "look");
+        // The worker's stored copy is old by design (a worker from before reads that must be live).
+        if (start.cached) throw new ApiError(0, STORED_COPY);
         // What arrived (or a refresh that ended) while this was on its way belongs in this result, not after it.
         const refreshed = liveStore.get().refreshes !== live.refreshes;
         if (refreshed && run.why === "look") run.say = true;
-        // A look that cannot replace the list is not read again: what overtook it has a look of its own coming.
-        if ((ref.current.arrived === arrived && !refreshed) || attempt >= LOAD_TRIES || (run.why === "look" && !settled())) break;
+        // A look is not read again: what overtook it has a look of its own coming, after the gap between looks.
+        if ((ref.current.arrived === arrived && !refreshed) || attempt >= LOAD_TRIES || run.why === "look") break;
       }
       if (!alive.current) return false;
-      // A read that came back ends any wait set before it: the next look is timed afresh.
+      // A read that came back ends any wait set before it: the next look is timed afresh. A failure it said is over.
+      settleToasts("arrivals");
       failures.current = 0;
       retryAt.current = -Infinity;
       endWait();
@@ -216,13 +228,16 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       }
       // Other cached lists of what arrived are stale now too; they ask again when next opened.
       void qc.invalidateQueries({ queryKey: keys.itemsAll, refetchType: "none" });
+      // Focus on a row gives way with it: a reader who had it there is told why.
+      const el = l.scroller.current;
+      const tookRow = !!el && document.activeElement !== el && el.contains(document.activeElement);
       l.startFresh();
       const lists = await start.apply();
       found.current = NOTHING;
       ref.current.covered(taken, lists);
       liveStore.set((s) => ({ ...s, arrivalsHandled: { ...s.arrivalsHandled, [l.key]: Math.max(s.arrivalsHandled[l.key] ?? 0, arrived) } }));
       ref.current.scrollToStart(false);
-      if (run.why === "tap" || run.say) announce("List updated");
+      if (run.why === "tap" || run.say || tookRow) announce("List updated");
       return true;
     },
     [qc, ref, settled, mayReplace, endWait],
@@ -245,12 +260,10 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       run.done = read(run)
         .catch((e: unknown) => {
           // Only a tap is owed an answer: a read the reader did not ask for fails without a word, and what was counted stays.
-          if (run.why === "tap") toast(failed("load new articles", e), "error", undefined, "arrivals");
-          // What it was to see is still to be seen: tried again, later each time. (An empty list asks for itself.)
-          if (run.why !== "empty") {
-            retryAt.current = performance.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures.current++);
-            seen.current = { arrived: -1, refreshes: run.say ? -1 : seen.current.refreshes };
-          }
+          if (run.why === "tap") toast(failed("load new articles", e, e instanceof ApiError && e.code === STORED_COPY ? "Kipple is slow to answer." : undefined), "error", undefined, "arrivals");
+          // What it was to see is still to be seen: tried again, later each time.
+          retryAt.current = performance.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures.current++);
+          seen.current = { arrived: -1, refreshes: run.say ? -1 : seen.current.refreshes };
           return false;
         })
         .finally(() => {
@@ -269,33 +282,38 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   const consider = useCallback(() => {
     const l = ref.current;
     if (!alive.current || running.current || l.src.pending || document.visibilityState === "hidden" || !online() || !takesArrivals(l.scope)) return;
-    // An empty list fills itself (`fill`).
-    if (l.empty) return;
     if (outdated(found.current, !!l.src.digest)) {
       found.current = NOTHING;
       seen.current = { ...seen.current, arrived: -1 };
     }
     const live = liveStore.get();
     const due = l.arrived !== seen.current.arrived || live.refreshes !== seen.current.refreshes;
+    // What an earlier look left behind, to load once the reader is idle.
+    const left = found.current.sectioned || found.current.cards.some((c) => !l.loadedIds.has(c.id));
+    const waitFor = (until: number): boolean => {
+      const wait = until - performance.now();
+      if (wait <= 0) return false;
+      timers.current.wait ??= setTimeout(() => {
+        timers.current.wait = undefined;
+        afterWait.current();
+      }, wait);
+      return true;
+    };
+    if (l.empty) {
+      // An empty list fills itself for what arrives (`fill`). Here: what a look found before its rows were gone, and a
+      // fill that failed, once its wait is up.
+      if ((left || failures.current > 0) && settled() && !waitFor(retryAt.current)) void bring("empty");
+      return;
+    }
     if (!due) {
       // Nothing new to look at: only load what an earlier look left behind, now that the reader is idle.
-      const left = found.current.sectioned || found.current.cards.some((c) => !l.loadedIds.has(c.id));
       if (!left || !settled()) return;
     } else if (l.src.digest && l.pending === 0 && failures.current === 0) {
       // A Digest reads all its sections: only for what is waiting (or for what a failed read was to bring).
       seen.current = { arrived: l.arrived, refreshes: live.refreshes };
       return void recount();
     }
-    if (due) {
-      const wait = Math.max(lastRead.current + LOOK_GAP_MS, retryAt.current) - performance.now();
-      if (wait > 0) {
-        timers.current.wait ??= setTimeout(() => {
-          timers.current.wait = undefined;
-          afterWait.current();
-        }, wait);
-        return;
-      }
-    }
+    if (due && waitFor(Math.max(lastRead.current + LOOK_GAP_MS, retryAt.current))) return;
     void bring("look");
   }, [ref, settled, recount, bring]);
 
