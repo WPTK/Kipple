@@ -15,6 +15,8 @@ export interface ToastItem {
   second?: ToastAction;
   /** What the toast is about ("star", "read"): a later success on the same topic clears its error. */
   topic?: string;
+  /** Work under way: no timer, the caller dismisses it when the answer comes. */
+  sticky?: boolean;
 }
 
 const toasts = createStore<ToastItem[]>([]);
@@ -45,6 +47,13 @@ export function toast(message: string, kind: ToastItem["kind"] = "info", action?
 }
 
 /** Whether a message on screen still offers an action (Undo, Just this article): the reader may yet take it. */
+/** An info toast for work under way, with no timer: the caller dismisses it with the id when the work ends. */
+export function progressToast(message: string): number {
+  const id = toast(message);
+  toasts.set((t) => t.map((x) => (x.id === id ? { ...x, sticky: true } : x)));
+  return id;
+}
+
 export function toastOffersAction(): boolean {
   return !!undoStore.get().toast || toasts.get().some((t) => t.action || t.second);
 }
@@ -72,11 +81,11 @@ const INSET: Record<ToastInset, string> = {
   none: "0px",
 };
 
-/** How long a toast stays: help and info text 8 s, a toast with an action (Undo) 15 s, an error until dismissed. */
+/** How long a toast stays: help and info text 8 s, a toast with an action (Undo) 15 s, an error or work under way until dismissed. */
 export const INFO_MS = 8_000;
 export const ACTION_MS = 15_000;
-export function toastMs(t: Pick<ToastItem, "kind" | "action">): number | null {
-  if (t.kind === "error") return null;
+export function toastMs(t: Pick<ToastItem, "kind" | "action" | "sticky">): number | null {
+  if (t.kind === "error" || t.sticky) return null;
   return t.action ? ACTION_MS : INFO_MS;
 }
 
@@ -173,9 +182,10 @@ function ToastCard({
   return (
     <div
       data-kind={kind}
-      // Two actions do not fit beside the message on a narrow phone: the message and Dismiss take the first row, and the
-      // actions a row of their own under it, together at the start (a grid, so the tab order stays actions, then Dismiss).
-      className={`pointer-events-auto min-h-11 w-full max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))] items-center rounded-xl px-4 py-2 text-sm ${second ? "grid grid-cols-[1fr_auto] gap-x-3 " : "flex gap-3 "}${TOAST_SURFACE}`}
+      // Two actions do not fit beside the message on a narrow phone: the message takes the first row, and the actions a row
+      // of their own under it, together at the start (a grid, so the tab order stays actions, then Dismiss). Dismiss spans
+      // both rows at the end, so its 44 px do not leave a band under the message's text.
+      className={`pointer-events-auto min-h-11 w-full max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))] items-center rounded-xl px-4 py-2 text-sm ${second ? "grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 " : "flex gap-3 "}${TOAST_SURFACE}`}
       onPointerEnter={() => onHold(true)}
       onPointerLeave={() => onHold(false)}
       onFocus={() => onHold(true)}
@@ -188,7 +198,7 @@ function ToastCard({
             <span>{message}</span>
           </span>
           {/* -ml-2 lines the first action's text up with the message's (each button has its own px-2). */}
-          <div className="col-span-full row-start-2 -ml-2 flex flex-wrap justify-start gap-2">
+          <div className="col-start-1 row-start-2 -ml-2 flex flex-wrap justify-start gap-2">
             {first}
             <button type="button" className="hit rounded-md px-2 font-bold underline underline-offset-2" onClick={second.run}>
               {second.label}
@@ -205,7 +215,7 @@ function ToastCard({
       <button
         type="button"
         aria-label="Dismiss"
-        className={`hit -mr-2 inline-flex items-center justify-center rounded-md ${second ? "col-start-2 row-start-1 self-start" : ""}`}
+        className={`hit -mr-2 inline-flex items-center justify-center rounded-md ${second ? "col-start-2 row-span-2 row-start-1 self-start" : ""}`}
         onClick={onDismiss}
       >
         <Icon of={X} />
