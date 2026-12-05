@@ -78,6 +78,11 @@ export interface ArrivalsList {
 export interface Arrivals {
   /** What the title bar says: "12 new", "50+ new", "Loading…" or nothing. */
   status: string;
+  /**
+   * The waiting articles an empty list may offer: none once a read since they arrived found nothing of them to load
+   * (they were read elsewhere, or by a filter), so a tap on the title is not promised what it cannot bring.
+   */
+  offer: number;
   /** A tap on the title bar: to the newest article, loading what arrived. */
   toTop: () => void;
   /** An empty list that was told of arrivals reads itself again. Resolves whether it did. */
@@ -123,6 +128,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   // The count is drawn again when an article it may hold is read.
   useStoreSelector(liveStore, (s) => s.readArrivals);
   const [status, setStatus] = useState("");
+  const [offer, setOffer] = useState(0);
   /** Bumped to ask for another look: a run ended with something still to see. */
   const [again, setAgain] = useState(0);
   const found = useRef<Found>(NOTHING);
@@ -170,6 +176,8 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       if (count > 0) text = `${count}${short(at) ? "+" : ""} new`;
     }
     setStatus(text);
+    const left = found.current.sectioned || found.current.cards.some((c) => !l.loadedIds.has(c.id));
+    setOffer(l.pending > 0 && (!!running.current || l.arrived !== seen.current.arrived || left) ? l.pending : 0);
   }, [ref]);
 
   /** Whether the list may be replaced by the start just read, in which `news` had arrived. */
@@ -300,9 +308,10 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       }, wait);
       return true;
     };
-    // A fill or a return that failed is made again in every list, also one that takes no arrivals.
+    // A fill or a return that failed is made again in every list, also one that takes no arrivals. A fill owed to a list
+    // that has rows again is read as a return: what the reader holds when it comes back keeps the list.
     if (owed.current && settled()) {
-      if (!waitFor(retryAt.current)) void bring(owed.current);
+      if (!waitFor(retryAt.current)) void bring(owed.current === "empty" && !l.empty ? "away" : owed.current);
       return;
     }
     if (!takesArrivals(l.scope)) return;
@@ -449,5 +458,5 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   }, [ref, bring]);
   const fill = useCallback(() => bring("empty"), [bring]);
 
-  return { status, toTop, fill };
+  return { status, offer, toTop, fill };
 }

@@ -1135,6 +1135,43 @@ describe("an empty list when feeds finish a fetch", () => {
     expect(liveStore.get().arrivalsHandled[scopeKey({ view: "unread" })] ?? 0).toBe(0);
   });
 
+  it("a failed fill tried again once rows are back does not replace them under a menu opened during the read", async () => {
+    let items: Items = [];
+    let broken = false;
+    let release: () => void = () => undefined;
+    let hold: Promise<void> | null = null;
+    const { loads } = open(() => items, "/l/unread", {
+      "GET /api/items": async () => {
+        if (hold) await hold;
+        return broken ? json({ error: "down" }, 500) : json(pageOf(items, null, AS_OF));
+      },
+    });
+    await screen.findByText("All caught up");
+    broken = true;
+    items = [card(1)];
+    let before = loads();
+    fetchDone(["1001"]);
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    await settle(60);
+    // The rows come back (an Undo), and the server answers again, slowly.
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf(five(), null, AS_OF)], pageParams: [""] }));
+    await screen.findByText("Article number 5");
+    broken = false;
+    items = [arrival(9), ...five()];
+    hold = new Promise<void>((r) => (release = r));
+    before = loads();
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    document.body.appendChild(menu);
+    hold = null;
+    release();
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    menu.remove();
+  });
+
   it("tries a failed read again by itself", { timeout: 15_000 }, async () => {
     let items: Items = [];
     let broken = false;
@@ -1182,6 +1219,26 @@ describe("an empty list when feeds finish a fetch", () => {
     await settle(1000);
     expect(loads()).toBe(before + 1);
     expect(liveStore.get().pendingByFeed).toEqual({});
+  });
+
+  it("does not offer articles a look found none of while Mark all's Undo is up", async () => {
+    const MARK = "Mark everything unread as read";
+    let items = five();
+    open(() => items, "/l/unread", { "POST /api/items/mark-read": () => json({ changed: ["1001", "1002", "1003", "1004", "1005"], restored: [] }) });
+    await screen.findByText("Article number 1");
+    // Arrived, and read at once (on another device, or by a filter): the list's start does not have it.
+    fetchDone(["1009"]);
+    await settle(LOOK_DELAY_MS + 500);
+    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
+    items = [];
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "List actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: MARK }));
+    await user.click(await screen.findByRole("button", { name: MARK }));
+    await screen.findByRole("button", { name: "Undo" });
+    await screen.findByText("All caught up", undefined, { timeout: 3000 });
+    expect(screen.queryByText(/new article arrived/)).toBeNull();
+    expect(screen.getByText("No unread articles.")).toBeTruthy();
   });
 
   it("loads an arrival its rows were gone before it looked at", async () => {
