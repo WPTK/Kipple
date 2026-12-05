@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { focusFromScript } from "@/lib/lastInput";
 
 interface Props<T extends string | number> {
   legend: string;
@@ -66,8 +67,11 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
     <fieldset className="min-w-0">
       <legend className="text-sm font-semibold">{legend}</legend>
       {hint ? <p className="mb-2 text-xs text-fg2">{hint}</p> : <div className="mb-2" />}
-      {/* Each choice keeps its 44 px touch width, so a row that does not fit wraps to a second line, never squeezes them. */}
-      <div ref={box} className="flex w-full flex-wrap gap-px overflow-hidden rounded-xl border border-field bg-field">
+      {/* Each choice keeps its 44 px touch width, so a row that does not fit wraps to a second line, never squeezes them.
+          The group is the container radius and each choice the control radius, 4 px in (the border and the padding), so
+          the corners are concentric. Nothing is clipped: both rings are drawn on the choice and follow its corners. Each
+          choice has an edge of its own: where a theme's surface is its page color, nothing else sets one off. */}
+      <div ref={box} className="flex w-full flex-wrap gap-0.75 rounded-xl border border-field bg-bg p-0.75">
         {options.map((o, i) => {
           const on = o.value === value;
           return (
@@ -75,11 +79,12 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
               key={String(o.value)}
               data-pressed={on}
               className={cn(
-                "relative flex min-h-11 min-w-fit flex-1 cursor-pointer items-center justify-center px-1 text-center text-xs font-medium select-none min-[380px]:text-sm",
-                "has-[:focus-visible]:kp-ring-inset",
+                "relative flex min-h-11 min-w-fit flex-1 cursor-pointer items-center justify-center rounded-lg px-1 text-center text-xs font-medium select-none min-[380px]:text-sm",
+                // :focus, as for every radio (index.css).
+                "has-[:focus]:kp-ring-inset",
                 wrap && "basis-[30%]",
                 o.disabled && "cursor-not-allowed opacity-50",
-                on ? "bg-selection font-semibold text-fg shadow-[inset_0_0_0_2px_var(--kp-accent)]" : "bg-surface text-fg hover:bg-selection",
+                on ? "bg-selection font-semibold text-fg shadow-[inset_0_0_0_2px_var(--kp-accent)] [--kp-ring-sel:2px]" : "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--kp-border)] hover:bg-selection",
               )}
             >
               <input
@@ -99,7 +104,7 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
                     const j = e.key === "Home" ? open[0] : open.at(-1);
                     e.preventDefault();
                     if (j === undefined) return;
-                    inputs.current[j]?.focus();
+                    focusFromScript(inputs.current[j]);
                     if (!explicit && options[j]!.value !== value) pick(options[j]!.value);
                     return;
                   }
@@ -107,7 +112,7 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
                   const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
                   if (d) {
                     e.preventDefault();
-                    inputs.current[(i + d + options.length) % options.length]?.focus();
+                    focusFromScript(inputs.current[(i + d + options.length) % options.length]);
                   } else if (e.key === "Enter") {
                     e.preventDefault();
                     if (!on) pick(o.value);

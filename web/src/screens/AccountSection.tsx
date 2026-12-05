@@ -14,6 +14,7 @@ import { announce, toast } from "@/shell/toasts";
 import { useSetupActions } from "@/setup/actions";
 import { MIN_PASSWORD_LEN } from "@/setup/api";
 import { ResetSection, RestoreRow } from "./ResetSection";
+import { focusFromScript } from "@/lib/lastInput";
 
 /** Message for a failed account or backup call. */
 export function accountError(e: unknown): string {
@@ -150,7 +151,7 @@ function BackupDialog({ ready, onClose }: { ready: BackupInfo | null; onClose: (
   const built = useRef(false);
   useEffect(() => {
     if (!info || !built.current) return;
-    link.current?.focus();
+    focusFromScript(link.current);
     announce("Backup ready to download");
   }, [info]);
   const build = async () => {

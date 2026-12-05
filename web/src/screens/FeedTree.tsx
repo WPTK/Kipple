@@ -20,6 +20,7 @@ import { feedLabel } from "./feeds/FeedRowName";
 import { FeedLine, FolderLine } from "./feeds/RowLine";
 import { unreadName } from "@/ui/UnreadCount";
 import { Icon } from "@/ui/Icon";
+import { focusFromScript } from "@/lib/lastInput";
 
 const row = "flex min-h-11 items-center gap-2 rounded-lg px-3 hover:bg-selection";
 
@@ -87,7 +88,7 @@ function useTreeKeys(collapsedIds: readonly string[], onGone?: () => void, revea
     const to = list[Math.min(lastIndex.current, list.length - 1)];
     if (to) {
       setActive(to.dataset.treeKey ?? null);
-      to.focus();
+      focusFromScript(to);
     }
   });
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
@@ -138,7 +139,7 @@ function useTreeKeys(collapsedIds: readonly string[], onGone?: () => void, revea
     e.preventDefault();
     if (to) {
       setActive(to.dataset.treeKey ?? null);
-      to.focus();
+      focusFromScript(to);
     }
   };
   const onFocus = (e: React.FocusEvent<HTMLUListElement>) => {
@@ -365,7 +366,7 @@ export function FeedTree({ onNavigate }: { onNavigate?: () => void }) {
   const reveal = useReveal(allVisible);
   const { ref: allRef, tabStop: allTabStop, onKeyDown: allKeyDown, onFocus: allFocus, onBlur: allBlur } = useTreeKeys(dp.collapsedFolders, undefined, reveal, !!match);
   // With Favorites gone, the focus goes to the Feeds tree's tab stop.
-  const toFeeds = () => allRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus();
+  const toFeeds = () => focusFromScript(allRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]'));
   const favList = useMemo(
     () => (lib ? favs.favorites.filter((fav) => (fav.t === "folder" ? lib.tree.byId.has(fav.id) : lib.feedById.has(fav.id))) : []),
     [lib, favs.favorites],
@@ -465,7 +466,7 @@ export function FeedTree({ onNavigate }: { onNavigate?: () => void }) {
           total={lib.feeds.length}
           onEmptyEscape={() => {
             setFindOpen(false);
-            findButton.current?.focus();
+            focusFromScript(findButton.current);
           }}
         />
       ) : null}

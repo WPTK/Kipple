@@ -2,6 +2,7 @@
 // click-to-load embeds, footnote links that scroll inside the article, and nothing else.
 // No inline script, no eval; iframes exist only for the two allowed hosts and only after a tap.
 import { browserOnlineStore } from "@/lib/offlineState";
+import { focusFromScript } from "@/lib/lastInput";
 
 // Same patterns as internal/sanitize/serve.go, which already filtered what reaches the placeholder.
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -259,7 +260,7 @@ function scrollWithin(scroller: HTMLElement, target: HTMLElement, smooth: boolea
   const top = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 12;
   scroller.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
   if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
-  target.focus({ preventScroll: true });
+  focusFromScript(target, { preventScroll: true });
 }
 
 /** One delegated click handler for the article body. Returns true when it handled the click. */
@@ -279,7 +280,7 @@ export function handleArticleClick(e: MouseEvent | React.MouseEvent, body: HTMLE
   if (fig && body.contains(fig) && !t.closest("a")) {
     e.preventDefault();
     const frame = loadEmbed(fig);
-    frame?.focus();
+    focusFromScript(frame);
     return true;
   }
   return false;

@@ -8,6 +8,7 @@ import { Checkbox, Disclosure, Field, Modal, Notice, RadioCard, inputCls } from 
 import { failureReason } from "@/lib/feedStatus";
 import { FolderSelect } from "@/ui/FolderSelect";
 import { announce } from "@/shell/toasts";
+import { focusFromScript } from "@/lib/lastInput";
 
 type Step =
   | { kind: "form" }
@@ -119,7 +120,7 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
       if (e instanceof ApiError && e.code === "private_address") setRefusedPrivate(true);
       // Focus goes back where the keyboard was (the busy button let it go): the address field, whose error it is, or the
       // feed that was picked.
-      (address.current ?? choices.current?.querySelector<HTMLInputElement>("input:checked"))?.focus();
+      focusFromScript(address.current ?? choices.current?.querySelector<HTMLInputElement>("input:checked"));
     } finally {
       setBusy(false);
     }

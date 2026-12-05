@@ -34,6 +34,7 @@ import { DropdownMenu } from "@/ui/menu";
 import { SectionOrderChoice } from "./LayoutMenu";
 import { useFeedTimes } from "./FeedRepair";
 import { useMarkAllConfirm } from "./MarkAllConfirm";
+import { focusFromScript } from "@/lib/lastInput";
 
 // The Feed index (docs/design.md 7.14): one block for every feed, in the order of the sidebar or the quietest feeds
 // first (the Digest's order setting), each with the feed's name, how many articles are unread and its newest headlines,
@@ -190,7 +191,7 @@ export function FeedIndexScreen() {
     const el = scroller.current?.querySelector<HTMLElement>(`[data-folder-group="${CSS.escape(jump)}"]`);
     if (!el) return;
     el.scrollIntoView?.({ block: "start" });
-    el.focus({ preventScroll: true });
+    focusFromScript(el, { preventScroll: true });
     setJump(null);
   }, [jump, scroller]);
 
