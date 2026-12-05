@@ -139,6 +139,8 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   /** Reads that failed one after another, and when the next may be made without a tap. */
   const failures = useRef(0);
   const retryAt = useRef(-Infinity);
+  /** The waiting counts (`pendingByFeed`) an empty list last filled itself for. */
+  const filledFor = useRef<Record<string, number> | null>(null);
   /** `look`: the moment after an arrival. `wait`: the rest of the gap between looks, or until a failed read is retried. */
   const timers = useRef<{ look?: ReturnType<typeof setTimeout>; wait?: ReturnType<typeof setTimeout>; settle?: ReturnType<typeof setTimeout> }>({});
   /** `consider`, for the end of a wait it set itself. */
@@ -303,9 +305,16 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       return true;
     };
     if (l.empty) {
-      // An empty list fills itself for what arrives (`fill`). Here: what a look found before its rows were gone, and a
-      // fill that failed, once its wait is up.
-      if ((left || failures.current > 0) && settled() && !waitFor(retryAt.current)) void bring("empty");
+      // An empty list fills itself for what arrives (`fill`). Here: what a look found before its rows were gone, a fill
+      // that failed, once its wait is up, and articles still waiting (a look that had not read yet, or found them read
+      // since). It fills once for what is waiting: a read that cannot clear it is not made again until it changes. An
+      // arrival the list has not handled is `fill`'s, which waits for a burst of feeds to finish.
+      const unhandled = l.arrived > (live.arrivalsHandled[l.key] ?? 0);
+      const waiting = l.pending > 0 && !unhandled && live.pendingByFeed !== filledFor.current;
+      if ((left || failures.current > 0 || waiting) && settled() && !waitFor(retryAt.current)) {
+        filledFor.current = live.pendingByFeed;
+        void bring("empty");
+      }
       return;
     }
     if (!due) {

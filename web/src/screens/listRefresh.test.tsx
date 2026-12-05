@@ -1139,6 +1139,37 @@ describe("an empty list when feeds finish a fetch", () => {
     await screen.findByText("Article number 9", undefined, { timeout: 3000 });
   });
 
+  it("fills itself once for articles that wait though a look found none of them, and does not offer them", async () => {
+    let items = five();
+    const { loads } = open(() => items);
+    await screen.findByText("Article number 1");
+    // Arrived, and read at once (on another device, or by a filter): the list's start does not have it.
+    fetchDone(["1009"]);
+    await settle(LOOK_DELAY_MS + 500);
+    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
+    items = [];
+    const before = loads();
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf([], null, AS_OF)], pageParams: [""] }));
+    fireEvent.scroll(list());
+    await screen.findByText("No unread articles.", undefined, { timeout: 3000 });
+    await settle(1000);
+    fireEvent.scroll(list());
+    fireEvent.focusIn(list());
+    await settle(1000);
+    expect(loads()).toBe(before + 1);
+    expect(liveStore.get().pendingByFeed).toEqual({});
+  });
+
+  it("loads an arrival its rows were gone before it looked at", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    items = [arrival(9)];
+    fetchDone(["1009"]);
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf([], null, AS_OF)], pageParams: [""] }));
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+  });
+
   it("makes the other cached lists stale when it fills itself", async () => {
     let items: Items = [];
     open(() => items);
