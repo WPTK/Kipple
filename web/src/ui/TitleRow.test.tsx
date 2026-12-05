@@ -47,4 +47,32 @@ describe("the title row's status (\"3 new\")", () => {
     expect(target.className).toBe(empty);
     expect(has(screen.getByRole("status"), "absolute")).toBe(true);
   });
+
+  it("with a path line, shares the path's line, ahead of the path, and adds no room above the title", () => {
+    const before = <span data-testid="path">News</span>;
+    const { rerender } = render(<TitleRow title="Local" press={press} before={before} status={{ id: "s", text: "", short: true }} />);
+    const status = screen.getByRole("status");
+    const target = status.parentElement!;
+    // The path line is the room above the title: no spacer, so the row is as tall as one without a path.
+    expect(has(target, "flex-col")).toBe(false);
+    expect(has(target, "items-center")).toBe(true);
+    expect(target.className).not.toMatch(/before:min-h/);
+    // What comes after the title lines up with the title, not the path.
+    expect(has(target.firstElementChild!, "items-baseline-last")).toBe(true);
+    // On the path's line (16 px, its text 2 px down), on the start edge.
+    expect(has(status, "top-0.5")).toBe(true);
+    expect(has(status, "left-0")).toBe(true);
+    // The path starts after an unseen copy of the count, so the count never covers it.
+    rerender(<TitleRow title="Local" press={press} before={before} status={{ id: "s", text: "3 new", short: true }} />);
+    expect(screen.getByRole("status")).toBe(status);
+    const line = screen.getByTestId("path").parentElement!.parentElement!;
+    const room = line.firstElementChild!;
+    expect(room.getAttribute("aria-hidden")).toBe("true");
+    expect(room.textContent).toBe("3 new");
+    expect(has(room, "invisible")).toBe(true);
+    // The unseen copy is not part of the heading's name.
+    expect(screen.getByRole("heading").textContent).toContain("3 new");
+    expect(screen.getByRole("heading", { name: /Local/ }).getAttribute("aria-label")).toBeNull();
+    expect(screen.queryByRole("heading", { name: /3 new/ })).toBeNull();
+  });
 });
