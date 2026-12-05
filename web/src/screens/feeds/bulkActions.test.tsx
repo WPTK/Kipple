@@ -93,4 +93,20 @@ describe("deleteCopy", () => {
     expect(screen.getByText(/Removes its articles, apart from starred ones kept in the Archive. This can't be undone./)).toBeInTheDocument();
     expect(screen.getByText(/This feed holds 2 starred articles\./)).toBeInTheDocument();
   });
+  it("tells one of two same-named feeds apart by its address, and names a feed without one only once", () => {
+    mockFetch({});
+    const twin = (id: string, hint: string) => ({ ...feed(id), title: "NASA", address_hint: hint }) as Feed;
+    const ui = (f: Feed) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <DeleteDialog feeds={[f]} onClose={() => undefined} onDone={() => undefined} />
+      </QueryClientProvider>
+    );
+    const { unmount } = render(ui(twin("1", "nasa.gov/rss/a")));
+    expect(screen.getByRole("dialog", { name: "Delete NASA?" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Feeds to delete" })).toHaveTextContent("NASA (nasa.gov/rss/a)");
+    unmount();
+    render(ui(feed("3")));
+    expect(screen.getByRole("dialog", { name: "Delete Feed 3?" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Feeds to delete" })).toBeNull();
+  });
 });
