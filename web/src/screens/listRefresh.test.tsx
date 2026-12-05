@@ -664,6 +664,23 @@ describe("arrivals that keep coming while a load reads", () => {
     await waitFor(() => expect(g.loads()).toBe(before + 2), { timeout: 6000 });
   });
 
+  it("reads a look once at the top too: what overtook it waits for the next look", { timeout: 15_000 }, async () => {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    g.stop();
+    g.server.items = [arrival(9), ...g.server.items];
+    const before = g.loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(g.loads()).toBe(before + 1));
+    g.server.items = [arrival(10), ...g.server.items];
+    fetchDone(["1010"]);
+    g.go();
+    await screen.findByText("Article number 9");
+    await settle(500);
+    expect(g.loads()).toBe(before + 1);
+    await screen.findByText("Article number 10", undefined, { timeout: 6000 });
+  });
+
   it("what overtook the last of a load's reads is looked at after it", { timeout: 15_000 }, async () => {
     let items = five();
     let hold = false;

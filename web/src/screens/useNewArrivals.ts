@@ -199,8 +199,8 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         // What arrived (or a refresh that ended) while this was on its way belongs in this result, not after it.
         const refreshed = liveStore.get().refreshes !== live.refreshes;
         if (refreshed && run.why === "look") run.say = true;
-        // A look that cannot replace the list is not read again: what overtook it has a look of its own coming.
-        if ((ref.current.arrived === arrived && !refreshed) || attempt >= LOAD_TRIES || (run.why === "look" && !settled())) break;
+        // A look is not read again: what overtook it has a look of its own coming, after the gap between looks.
+        if ((ref.current.arrived === arrived && !refreshed) || attempt >= LOAD_TRIES || run.why === "look") break;
       }
       if (!alive.current) return false;
       // A read that came back ends any wait set before it: the next look is timed afresh.
