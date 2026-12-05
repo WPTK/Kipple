@@ -122,7 +122,8 @@ export { keepMounted } from "./useListSelection";
 export const FINISH_SEARCH = "Finish your search first (press Enter)";
 
 export interface ListControls {
-  markAllRead: () => void;
+  /** Takes Mark all's bound now, when the reader is asked; the call it returns marks up to that bound. */
+  prepareMarkAll: () => () => void;
   /** How many rows are loaded (0 while loading or empty). */
   count: number;
   /** How many of the loaded rows are unread (what Mark all will mark when nothing more is to load). */
@@ -1139,31 +1140,31 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     [srcRef, hiddenRef, act, hide, unhide, scope, markScope, unreadView, rank],
   );
 
-  const markAllRead = useCallback(() => {
-    if (scope.view === "muted") return;
-    if (scope.typing) {
-      // The key and the button must not do nothing in silence.
-      announce(FINISH_SEARCH);
-      return;
-    }
+  // The bound is taken when the reader is asked: the call it returns marks what the question was about, even if the
+  // list is replaced with newer articles before they answer.
+  const prepareMarkAll = useCallback((): (() => void) => {
+    if (scope.view === "muted") return () => undefined;
+    // The key and the button must not do nothing in silence.
+    if (scope.typing) return () => announce(FINISH_SEARCH);
     // A list of lists (the Digest) is marked by one request for the whole scope and one for each loaded section that
     // is newer than it, all as one undo group; any other list is one request.
     const parts = srcRef.current.markAllParts?.();
     if (!parts) {
       const local = items.filter((i) => !i.read).map((i) => i.id);
-      const restore = unreadView && local.length ? hide(local) : undefined;
-      void act.markAll(markScope, asOf.current, local, restore, unhide);
-      return;
+      const maxId = asOf.current;
+      return () => {
+        const restore = unreadView && local.length ? hide(local) : undefined;
+        void act.markAll(markScope, maxId, local, restore, unhide);
+      };
     }
-    if (parts.length === 0) {
-      // No section has come back, so there is no bound: marking would take in articles the reader has not seen.
-      announce("Nothing to mark yet, no section has loaded");
-      return;
-    }
+    // No section has come back, so there is no bound: marking would take in articles the reader has not seen.
+    if (parts.length === 0) return () => announce("Nothing to mark yet, no section has loaded");
     const requests = parts.map((part) => ({ scope: part.scope ?? markScope, maxId: part.asOf, local: part.cards.filter((i) => !i.read).map((i) => i.id) }));
     const all = [...new Set(requests.flatMap((r) => r.local))];
-    const restore = unreadView && all.length ? hide(all) : undefined;
-    void act.markAllIn(requests, restore, unhide);
+    return () => {
+      const restore = unreadView && all.length ? hide(all) : undefined;
+      void act.markAllIn(requests, restore, unhide);
+    };
   }, [act, hide, unhide, items, scope, markScope, unreadView, srcRef]);
 
   /**
@@ -1657,8 +1658,8 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
     return !!id && !!parentRef.current?.contains(document.activeElement);
   }, [stopRef]);
   useEffect(() => {
-    controlsRef.current?.({ markAllRead, count: items.length, unread: items.filter((i) => !i.read).length, more: src.more, fallback, empty, error: failedText, focusStop, toTop: arrivals.toTop, arrivals: arrivals.status });
-  }, [markAllRead, items, src.more, fallback, empty, failedText, focusStop, arrivals.toTop, arrivals.status]);
+    controlsRef.current?.({ prepareMarkAll, count: items.length, unread: items.filter((i) => !i.read).length, more: src.more, fallback, empty, error: failedText, focusStop, toTop: arrivals.toTop, arrivals: arrivals.status });
+  }, [prepareMarkAll, items, src.more, fallback, empty, failedText, focusStop, arrivals.toTop, arrivals.status]);
   // A header outside the list must not keep acting on a list that is gone (a list remounted under the same scope).
   useEffect(() => () => controlsRef.current?.(null), [controlsRef]);
 

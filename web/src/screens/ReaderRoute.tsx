@@ -315,7 +315,10 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   disabled={!controls || scope.view === "muted" || !!scope.typing || nothingUnread}
-                  onSelect={() => markAll.ask(markAllText, markAllReach(scope, scope.feed || scope.folder ? title : undefined), () => controls?.markAllRead())}
+                  onSelect={() => {
+                    const mark = controls?.prepareMarkAll();
+                    markAll.ask(markAllText, markAllReach(scope, scope.feed || scope.folder ? title : undefined), () => mark?.());
+                  }}
                 >
                   <Icon of={MarkAllIcon} />
                   <span className="flex flex-col">

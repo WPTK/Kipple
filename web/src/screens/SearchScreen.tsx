@@ -330,7 +330,10 @@ export function SearchScreen() {
               <Button
                 variant="ghost"
                 className="px-2"
-                onClick={() => markAll.ask(markAllText, markAllReach(scope ?? { ...where, q }, "these results"), () => controls?.markAllRead())}
+                onClick={() => {
+                  const mark = controls?.prepareMarkAll();
+                  markAll.ask(markAllText, markAllReach(scope ?? { ...where, q }, "these results"), () => mark?.());
+                }}
                 disabled={!controls || controls.count === 0 || typing}
                 title={typing ? "Press Enter to search first" : undefined}
               >

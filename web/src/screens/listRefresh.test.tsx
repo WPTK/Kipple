@@ -456,6 +456,41 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(JSON.parse(String(calls.find((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")!.init?.body)).max_id).toBe(AS_OF);
   });
 
+  it("Mark all marks what it said when asked, though a press on the title loads new articles behind its dialog", async () => {
+    const MARK = "Mark everything unread as read";
+    let items = five();
+    let asOf = AS_OF;
+    let release: () => void = () => undefined;
+    let hold: Promise<void> | null = null;
+    const { calls } = open(() => items, "/l/unread", {
+      "GET /api/items": async () => {
+        const body = pageOf(items, null, asOf);
+        if (hold) await hold;
+        return json(body);
+      },
+      "POST /api/items/mark-read": () => json({ changed: [], restored: [] }),
+    });
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    asOf = "1009";
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    hold = new Promise<void>((r) => (release = r));
+    const user = userEvent.setup();
+    await user.click(title());
+    await user.click(screen.getByRole("button", { name: "List actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: MARK }));
+    await screen.findByRole("button", { name: MARK });
+    hold = null;
+    release();
+    await settle(500);
+    await user.click(screen.getByRole("button", { name: MARK }));
+    const post = () => calls.find((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read");
+    await waitFor(() => expect(post()).toBeDefined());
+    expect(JSON.parse(String(post()!.init?.body)).max_id).toBe(AS_OF);
+  });
+
   it("keeps an open article's list as it is: the count, and no reload, even at the top", async () => {
     wide();
     let items = five();
