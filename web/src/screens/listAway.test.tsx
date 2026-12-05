@@ -7,7 +7,7 @@ import { initialLive, liveStore } from "@/api/events";
 import { rowMenuStore } from "@/gestures/rowMenu";
 import { AWAY_MS } from "@/lib/away";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
-import { LIST_PLACE_KEY } from "@/lib/listPlace";
+import { LIST_PLACE_KEY, newPageLoad } from "@/lib/listPlace";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
 import { resetUndo } from "@/lib/undo";
 import { clearToasts } from "@/shell/toasts";
@@ -267,6 +267,42 @@ describe("a list left for another screen", () => {
   });
 });
 
+describe("a list left for another list, while the page is hidden", () => {
+  async function leftForFeed() {
+    open(thirty);
+    await screen.findByText("Article number 1");
+    readerScrollsTo(900);
+    await settle(500);
+    goTo("/l/unread?feed=1");
+    await waitFor(() => expect(window.location.search).toBe("?feed=1"));
+    await settle();
+  }
+
+  it("opens at its newest article after five minutes or more, as a reloaded page does", async () => {
+    await leftForFeed();
+    away(AWAY_MS).mockRestore();
+    await settle();
+    const tops = scrolls();
+    goTo("/l/unread");
+    await screen.findByText("Article number 1");
+    await settle(300);
+    expect(tops()).not.toContain(900);
+  });
+
+  it("opens at its newest article after five minutes or more with an article open over the other list", async () => {
+    await leftForFeed();
+    const link = list().querySelector<HTMLElement>("[data-item-id] a")!;
+    await userEvent.setup().click(link);
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/i\//));
+    away(AWAY_MS).mockRestore();
+    const tops = scrolls();
+    goTo("/l/unread");
+    await screen.findByText("Article number 1");
+    await settle(300);
+    expect(tops()).not.toContain(900);
+  });
+});
+
 describe("a list left for another screen, while the page is hidden", () => {
   async function leftForSettings() {
     open(thirty);
@@ -302,6 +338,7 @@ describe("a page loaded on an article (a reload, or a tab the browser threw away
   function loadOnArticle() {
     window.history.replaceState({ idx: 0 }, "", "/l/unread");
     window.history.pushState({ idx: 1 }, "", "/i/1001?from=unread");
+    newPageLoad();
     open(thirty, null);
   }
 
@@ -344,5 +381,27 @@ describe("an article read inside the app", () => {
     await settle(600); // nothing sends it to the top afterwards either
     clock.mockRestore();
     expect(tops()).not.toContain(0);
+  });
+});
+
+describe("a search result read inside the app", () => {
+  it("is come back from to the same place and row, however long it took", async () => {
+    open(thirty, "/search?q=story");
+    await screen.findByText("Article number 1");
+    readerScrollsTo(900);
+    await settle(500);
+    const link = list().querySelector<HTMLElement>("[data-item-id] a")!;
+    const id = link.closest<HTMLElement>("[data-item-id]")!.dataset.itemId;
+    await userEvent.setup().click(link);
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/i\//));
+    const clock = away(60 * MINUTE);
+    const tops = scrolls();
+    act(() => window.history.back());
+    await screen.findByTestId("list-scroll");
+    await waitFor(() => expect(tops()).toContain(900));
+    await settle(600);
+    clock.mockRestore();
+    expect(tops()).not.toContain(0);
+    expect(list().querySelector(`[data-item-id="${id}"] [data-selected], [data-item-id="${id}"][data-selected]`)).not.toBeNull();
   });
 });
