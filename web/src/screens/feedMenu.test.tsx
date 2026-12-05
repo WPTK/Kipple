@@ -254,6 +254,22 @@ describe("the feed menu on the Feeds screen", () => {
     expect(screen.getAllByRole("button", { name: "More actions for Alpha" })).toHaveLength(2);
   });
 
+  it("after a move out of a favorite folder from the row under it, puts the focus on the feed's row in the tree", async () => {
+    const favs = { settings: { "library.favorites": [{ t: "folder", id: "2" }] } };
+    const deltaIn = (folder: string) => library({ ...favs, feeds: library().feeds.map((f) => (f.id === "2" ? { ...f, folder_id: folder } : f)) });
+    go("/feeds", library(favs), deltaIn("1"));
+    const favorites = await screen.findByRole("region", { name: "Favorites" });
+    const user = userEvent.setup();
+    const before = within(favorites).getByRole("button", { name: "More actions for Delta" });
+    await user.click(before);
+    await user.click(await screen.findByRole("menuitem", { name: "Move to folder" }));
+    const move = await screen.findByRole("dialog", { name: "Move Delta" });
+    await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "1");
+    await user.click(within(move).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(before.isConnected).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("feed-row-menu-2")));
+  });
+
   it("after a delete from a favorite's row, puts the focus on the screen's actions button", async () => {
     const http = go("/feeds", library({ settings: { "library.favorites": [{ t: "feed", id: "4" }] } }));
     const favorites = await screen.findByRole("region", { name: "Favorites" });

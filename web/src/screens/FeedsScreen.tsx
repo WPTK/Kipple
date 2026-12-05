@@ -427,10 +427,14 @@ export function FeedsScreen() {
   const favKey = (f: Favorite) => `${f.t}:${f.id}`;
 
   // The shared feed menu on each feed row. A row's menu is named by where the row is: the feed's id in the tree, else a
-  // favorite's. A favorite's row stays put when its feed moves; the tree's goes, so the focus follows or finds a neighbour.
+  // favorite's. A favorite feed's row stays put when its feed moves, and so does its row under a favorite folder that still
+  // holds the new folder; any other row goes, so the focus follows the feed to its row in the tree, or finds a neighbour.
   const feedMenu = useFeedMenu({
     onMoved: (feed, folder, from) => {
-      if (from !== feed.id) return;
+      if (from === `fav-${feed.id}`) return;
+      // A row under a favorite folder is named fav-<folder>-<feed>.
+      const favFolder = from !== feed.id ? from.slice("fav-".length, -`-${feed.id}`.length) : null;
+      if (favFolder && subtreeOf(ftree, favFolder).has(folder)) return;
       reveal.ensure(`feed:${feed.id}`);
       // Under closed folders the row is not drawn: the outermost closed one is still on screen.
       let closed: string | undefined;
