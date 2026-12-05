@@ -142,6 +142,20 @@ describe("ListenBar", () => {
     expect(narratorStore.get().status).toBe("idle");
   });
 
+  it("stops reading when the article's text is replaced, so it never reads text no longer on screen", async () => {
+    const ref = createRef<HTMLDivElement>();
+    const host = document.createElement("div");
+    host.innerHTML = "<p>The feed's teaser.</p>";
+    ref.current = host;
+    const { rerender } = render(createElement(ListenBar, { bodyRef: ref, articleId: "1", body: "<p>The feed's teaser.</p>" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Listen" }));
+    expect(narratorStore.get().status).toBe("playing");
+    host.innerHTML = "<p>The web page.</p>";
+    rerender(createElement(ListenBar, { bodyRef: ref, articleId: "1", body: "<p>The web page.</p>" }));
+    expect(narratorStore.get().status).toBe("idle");
+    expect(screen.getByRole("button", { name: "Listen" })).toBeInTheDocument();
+  });
+
   it("renders nothing when speech is unsupported or the setting is off", () => {
     const ref = createRef<HTMLDivElement>();
     prefsStore.set({ ...DEFAULT_PREFS, listen: false });

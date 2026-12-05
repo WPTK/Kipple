@@ -13,7 +13,16 @@ import { announce } from "@/shell/toasts";
  * the browser has no speech synthesis or the Accessibility setting "Listen to articles" is off. The article
  * stops when you leave it.
  */
-export function ListenBar({ bodyRef, articleId }: { bodyRef: RefObject<HTMLElement | null>; articleId: string }) {
+export function ListenBar({
+  bodyRef,
+  articleId,
+  body,
+}: {
+  bodyRef: RefObject<HTMLElement | null>;
+  articleId: string;
+  /** The body's markup: reading stops when it is replaced (the web page arriving), so it never reads text that is gone. */
+  body?: string;
+}) {
   const prefs = useStore(prefsStore);
   const st = useStore(narratorStore);
   const [n] = useState(() => new Narrator());
@@ -27,7 +36,7 @@ export function ListenBar({ bodyRef, articleId }: { bodyRef: RefObject<HTMLEleme
     }
   }, [prefs.rate, prefs.voice, n]);
 
-  useEffect(() => () => n.stop(), [articleId, n]);
+  useEffect(() => () => n.stop(), [articleId, body, n]);
 
   // Turning "Listen to articles" off mid-playback hides the bar: the speech must stop with it.
   useEffect(() => {
