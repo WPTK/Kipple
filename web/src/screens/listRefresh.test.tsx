@@ -456,6 +456,41 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(JSON.parse(String(calls.find((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")!.init?.body)).max_id).toBe(AS_OF);
   });
 
+  it("Mark all marks what it said when asked, though a press on the title loads new articles behind its dialog", async () => {
+    const MARK = "Mark everything unread as read";
+    let items = five();
+    let asOf = AS_OF;
+    let release: () => void = () => undefined;
+    let hold: Promise<void> | null = null;
+    const { calls } = open(() => items, "/l/unread", {
+      "GET /api/items": async () => {
+        const body = pageOf(items, null, asOf);
+        if (hold) await hold;
+        return json(body);
+      },
+      "POST /api/items/mark-read": () => json({ changed: [], restored: [] }),
+    });
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    asOf = "1009";
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    hold = new Promise<void>((r) => (release = r));
+    const user = userEvent.setup();
+    await user.click(title());
+    await user.click(screen.getByRole("button", { name: "List actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: MARK }));
+    await screen.findByRole("button", { name: MARK });
+    hold = null;
+    release();
+    await settle(500);
+    await user.click(screen.getByRole("button", { name: MARK }));
+    const post = () => calls.find((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read");
+    await waitFor(() => expect(post()).toBeDefined());
+    expect(JSON.parse(String(post()!.init?.body)).max_id).toBe(AS_OF);
+  });
+
   it("keeps an open article's list as it is: the count, and no reload, even at the top", async () => {
     wide();
     let items = five();
@@ -496,6 +531,21 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(screen.queryByText("Article number 9")).toBeNull();
     act(() => window.history.back());
     await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+  });
+
+  it("with a mouse, a return after five minutes loads what arrived: the row last opened holds nothing", async () => {
+    let items = five();
+    open(() => items);
+    await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));
+    await waitFor(() => expect(window.location.pathname).toBe("/i/1001"));
+    act(() => window.history.back());
+    await screen.findByText("Article number 2");
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    // At the top, yet counted: the selection holds the list while the reader is here.
+    await countIs("1 new");
+    hiddenFor(AWAY_MS);
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
   });
 
   it("a list come back to part-way down loads again once the reader is back at its top", async () => {
@@ -1089,6 +1139,37 @@ describe("an empty list when feeds finish a fetch", () => {
     await screen.findByText("Article number 9", undefined, { timeout: 3000 });
   });
 
+  it("fills itself once for articles that wait though a look found none of them, and does not offer them", async () => {
+    let items = five();
+    const { loads } = open(() => items);
+    await screen.findByText("Article number 1");
+    // Arrived, and read at once (on another device, or by a filter): the list's start does not have it.
+    fetchDone(["1009"]);
+    await settle(LOOK_DELAY_MS + 500);
+    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
+    items = [];
+    const before = loads();
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf([], null, AS_OF)], pageParams: [""] }));
+    fireEvent.scroll(list());
+    await screen.findByText("No unread articles.", undefined, { timeout: 3000 });
+    await settle(1000);
+    fireEvent.scroll(list());
+    fireEvent.focusIn(list());
+    await settle(1000);
+    expect(loads()).toBe(before + 1);
+    expect(liveStore.get().pendingByFeed).toEqual({});
+  });
+
+  it("loads an arrival its rows were gone before it looked at", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    items = [arrival(9)];
+    fetchDone(["1009"]);
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf([], null, AS_OF)], pageParams: [""] }));
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+  });
+
   it("makes the other cached lists stale when it fills itself", async () => {
     let items: Items = [];
     open(() => items);
@@ -1141,6 +1222,22 @@ describe("an empty list when feeds finish a fetch", () => {
     expect(loads()).toBe(before);
   });
 
+  it("still fills for an arrival after a feed whose arrivals it had handled is gone, with nothing counted as waiting", async () => {
+    // Feed 1 brought two fetches and feed 2 one, all handled; feed 1 has since been deleted. A starred list counts no
+    // articles as waiting: only the fetches tell it to read.
+    const feed = bootstrap.feeds[0]!;
+    liveStore.set((s) => ({ ...s, arrivals: { "1": 2, "2": 1 }, arrivalsHandled: { [scopeKey({ view: "starred" })]: 3 } }));
+    let items: Items = [];
+    const { loads } = open(() => items, "/l/starred", { "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [{ ...feed, id: "2" }, { ...feed, id: "3" }] }) });
+    await screen.findByText("No starred articles");
+    await settle(60);
+    const before = loads();
+    items = [card(2)];
+    firstFetch("3");
+    await screen.findByText("Article number 2", undefined, { timeout: 3000 });
+    expect(loads()).toBe(before + 1);
+  });
+
   it("is not kept from a first arrival by what another list has handled", async () => {
     // Another list (all of Starred) has already taken in five arrivals; this feed's list is empty and has seen none.
     liveStore.set((s) => ({ ...s, arrivalsHandled: { [scopeKey({ view: "starred" })]: 5 } }));
@@ -1152,5 +1249,43 @@ describe("an empty list when feeds finish a fetch", () => {
     firstFetch("1");
     await settle(1300);
     expect(loads()).toBeGreaterThan(before);
+  });
+});
+
+describe("a list that takes no arrivals, whose read fails", () => {
+  function starred(items: () => Items) {
+    const server = { broken: false };
+    const opened = open(items, "/l/starred", { "GET /api/items": () => (server.broken ? json({ error: "down" }, 500) : json(pageOf(items(), null, AS_OF))) });
+    return { server, ...opened };
+  }
+
+  it("tries an empty list's fill again by itself", { timeout: 15_000 }, async () => {
+    let items: Items = [];
+    const { server, loads } = starred(() => items);
+    await screen.findByText("No starred articles");
+    server.broken = true;
+    items = [card(1)];
+    const before = loads();
+    fetchDone(["1001"]);
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    await settle(200);
+    server.broken = false;
+    await screen.findByText("Article number 1", undefined, { timeout: 8000 });
+  });
+
+  it("reads again after a return from five minutes away that failed, once the connection is back", async () => {
+    let items = five();
+    const { server, loads } = starred(() => items);
+    await screen.findByText("Article number 1");
+    server.broken = true;
+    items = [card(7), ...items];
+    const before = loads();
+    hiddenFor(AWAY_MS);
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    await settle(200);
+    expect(screen.queryByText("Article number 7")).toBeNull();
+    server.broken = false;
+    act(() => void window.dispatchEvent(new Event("online")));
+    await screen.findByText("Article number 7", undefined, { timeout: 2000 });
   });
 });

@@ -63,6 +63,8 @@ export interface ArrivalsList {
   idle: () => boolean;
   /** A row the reader holds: selected, focused or left open by a swipe; or a menu or a dialog open. */
   inHand: () => boolean;
+  /** Something the reader is holding now: a row left open by a swipe, a menu or a dialog. Not a selection or a focus. */
+  held: () => boolean;
   atTop: () => boolean;
   /** Where the reader is: an arrival must sort above this article to be counted. Undefined in an empty list. */
   readerCard: () => Card | undefined;
@@ -137,6 +139,10 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   /** Reads that failed one after another, and when the next may be made without a tap. */
   const failures = useRef(0);
   const retryAt = useRef(-Infinity);
+  /** A read that replaces the list whatever it holds, which failed: it is made again, in any list, once its wait is up. */
+  const owed = useRef<"empty" | "away" | null>(null);
+  /** The waiting counts (`pendingByFeed`) an empty list last filled itself for. */
+  const filledFor = useRef<Record<string, number> | null>(null);
   /** `look`: the moment after an arrival. `wait`: the rest of the gap between looks, or until a failed read is retried. */
   const timers = useRef<{ look?: ReturnType<typeof setTimeout>; wait?: ReturnType<typeof setTimeout>; settle?: ReturnType<typeof setTimeout> }>({});
   /** `consider`, for the end of a wait it set itself. */
@@ -172,12 +178,13 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       if (run.why === "empty") return true;
       if (run.why === "look") return (news.length > 0 || !!ref.current.src.digest) && settled();
       // A tap, or a return after a long absence. An article opened since the return keeps its list as it is, and the
-      // list stays under what the reader holds: what was read loads once they let go.
-      if (run.why === "away" && (ref.current.open || inHand())) return false;
+      // list stays under what the reader is holding: what was read loads once they let go. A row only selected or
+      // focused from before the absence holds nothing: the list moves, and a focus that gives way is told why.
+      if (run.why === "away" && (ref.current.open || down.current || ref.current.held())) return false;
       // A reader who has touched the list since is moved only if they are back at its top with nothing in hand.
       return inputs.current === run.inputs || settled();
     },
-    [ref, settled, inHand],
+    [ref, settled],
   );
 
   const read = useCallback(
@@ -213,6 +220,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       settleToasts("arrivals");
       failures.current = 0;
       retryAt.current = -Infinity;
+      owed.current = null;
       endWait();
       const l = ref.current;
       if (!!l.src.digest !== sectioned) {
@@ -263,6 +271,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
           if (run.why === "tap") toast(failed("load new articles", e, e instanceof ApiError && e.code === STORED_COPY ? "Kipple is slow to answer." : undefined), "error", undefined, "arrivals");
           // What it was to see is still to be seen: tried again, later each time.
           retryAt.current = performance.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures.current++);
+          owed.current = run.why === "empty" || run.why === "away" ? run.why : null;
           seen.current = { arrived: -1, refreshes: run.say ? -1 : seen.current.refreshes };
           return false;
         })
@@ -281,15 +290,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   /** Look at what arrived, or load what an earlier look found now that the reader is idle. */
   const consider = useCallback(() => {
     const l = ref.current;
-    if (!alive.current || running.current || l.src.pending || document.visibilityState === "hidden" || !online() || !takesArrivals(l.scope)) return;
-    if (outdated(found.current, !!l.src.digest)) {
-      found.current = NOTHING;
-      seen.current = { ...seen.current, arrived: -1 };
-    }
-    const live = liveStore.get();
-    const due = l.arrived !== seen.current.arrived || live.refreshes !== seen.current.refreshes;
-    // What an earlier look left behind, to load once the reader is idle.
-    const left = found.current.sectioned || found.current.cards.some((c) => !l.loadedIds.has(c.id));
+    if (!alive.current || running.current || l.src.pending || document.visibilityState === "hidden" || !online()) return;
     const waitFor = (until: number): boolean => {
       const wait = until - performance.now();
       if (wait <= 0) return false;
@@ -299,10 +300,31 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       }, wait);
       return true;
     };
+    // A fill or a return that failed is made again in every list, also one that takes no arrivals.
+    if (owed.current && settled()) {
+      if (!waitFor(retryAt.current)) void bring(owed.current);
+      return;
+    }
+    if (!takesArrivals(l.scope)) return;
+    if (outdated(found.current, !!l.src.digest)) {
+      found.current = NOTHING;
+      seen.current = { ...seen.current, arrived: -1 };
+    }
+    const live = liveStore.get();
+    const due = l.arrived !== seen.current.arrived || live.refreshes !== seen.current.refreshes;
+    // What an earlier look left behind, to load once the reader is idle.
+    const left = found.current.sectioned || found.current.cards.some((c) => !l.loadedIds.has(c.id));
     if (l.empty) {
-      // An empty list fills itself for what arrives (`fill`). Here: what a look found before its rows were gone, and a
-      // fill that failed, once its wait is up.
-      if ((left || failures.current > 0) && settled() && !waitFor(retryAt.current)) void bring("empty");
+      // An empty list fills itself for what arrives (`fill`). Here: what a look found before its rows were gone, a fill
+      // that failed, once its wait is up, and articles still waiting (a look that had not read yet, or found them read
+      // since). It fills once for what is waiting: a read that cannot clear it is not made again until it changes. An
+      // arrival the list has not handled is `fill`'s, which waits for a burst of feeds to finish.
+      const unhandled = l.arrived > (live.arrivalsHandled[l.key] ?? 0);
+      const waiting = l.pending > 0 && !unhandled && live.pendingByFeed !== filledFor.current;
+      if ((left || failures.current > 0 || waiting) && settled() && !waitFor(retryAt.current)) {
+        filledFor.current = live.pendingByFeed;
+        void bring("empty");
+      }
       return;
     }
     if (!due) {
