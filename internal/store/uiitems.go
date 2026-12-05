@@ -454,7 +454,7 @@ func (d *DB) GetItem(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 	var ftRow sql.NullInt64
 	all := d.FulltextAll(ctx)
 	err = d.reader.QueryRowContext(ctx, `SELECT `+cardCols(all)+`, COALESCE(c.content_html, ''), c.enclosures_json,
-			f.id, `+feedTitleSQL("f")+`, f.site_url,
+			f.id, `+feedTitleSQL("f")+`, `+siteURLSQL("f")+`,
 			i.fulltext_mode, `+WantsWebSQL("i.", all)+`, `+showsWebSQL("i.", all)+`, `+FeedTextModeSQL("f")+`, ft.item_id, ft.content_html, ft.error,
 			ft.error_class, ft.extracted_at
 		FROM items i LEFT JOIN item_content c ON c.item_id = i.id JOIN feeds f ON f.id = i.feed_id
@@ -512,7 +512,7 @@ func (d *DB) getStub(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 	cutShort := cutShortFunc + "(c.content_html, c.url, c.title, f.site_url, f.url, c.enclosures_json)"
 	err = d.reader.QueryRowContext(ctx, `SELECT t.id, t.feed_id, c.title, c.url, c.author, substr(c.content_text, 1, 1200), c.image_url,
 			c.published_at, c.sort_at, t.read, c.word_count, c.origin_title, c.content_html, c.enclosures_json,
-			f.id, `+feedTitleSQL("f")+`, f.site_url, c.fulltext_mode, `+wantsWebSQL("c.fulltext_mode", "t.feed_id", cutShort, all)+`, `+FeedTextModeSQL("f")+`
+			f.id, `+feedTitleSQL("f")+`, `+siteURLSQL("f")+`, c.fulltext_mode, `+wantsWebSQL("c.fulltext_mode", "t.feed_id", cutShort, all)+`, `+FeedTextModeSQL("f")+`
 		FROM trimmed_items t JOIN trimmed_content c ON c.id = t.id JOIN feeds f ON f.id = t.feed_id
 		WHERE t.id = ? AND t.trimmed_at >= ?`, id, cutoff).
 		Scan(&det.ID, &det.FeedID, &det.Title, &det.URL, &det.Author, &text, &img, &det.PublishedAt, &det.SortAt, &read, &det.WordCount, &origin,
