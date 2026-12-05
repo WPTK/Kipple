@@ -190,11 +190,13 @@ type markupRead struct {
 	readsOn bool
 }
 
-// readEnd reads an entry's markup, or only the end of a long one when that end alone already holds
-// too many words for the entry to be very short.
+// readEnd reads only the end of an entry's markup when that end alone already holds too many words
+// for the entry to be very short: the last tailBytes, then twice as much each time (an entry that
+// ends in pictures has no words there), up to the whole markup. The windows before the whole read
+// add less than the markup's length again.
 func readEnd(markup string) markupRead {
-	if len(markup) > tailBytes {
-		from := len(markup) - tailBytes
+	for size := tailBytes; size < len(markup); size *= 2 {
+		from := len(markup) - size
 		// Start at a tag: stored markup escapes "<" everywhere else.
 		if i := strings.IndexByte(markup[from:], '<'); i >= 0 {
 			if r := scanMarkup(markup[from+i:], nil); !isShort(r.text) {

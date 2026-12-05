@@ -108,3 +108,24 @@ func TestLooksCutShort(t *testing.T) {
 		})
 	}
 }
+
+// A long entry whose last 2 KB hold no words is read a growing window at a time from its end, not whole,
+// and the answer is the one the whole entry gives.
+func TestReadEndWidensFromTheEnd(t *testing.T) {
+	markup := strings.Repeat("<p>"+strings.Repeat("A sentence of an article that goes on for a while. ", 8)+"</p>", 50) +
+		strings.Repeat(`<figure><img src="https://site.example/a-rather-long-picture-name.jpg" alt=""></figure>`, 30)
+	require.Greater(t, len(markup), 20_000)
+	whole := scanMarkup(markup, nil)
+	r := readEnd(markup)
+	require.False(t, isShort(r.text))
+	require.Less(t, len(r.text), len(whole.text)/2, "only the end was read")
+	require.False(t, LooksCutShort(EntryShape{HTML: markup, Link: "https://site.example/a", SiteURL: "https://site.example/", FeedURL: "https://site.example/feed", Title: "A title"}))
+}
+
+func BenchmarkReadEndWordlessTail(b *testing.B) {
+	markup := strings.Repeat("<p>"+strings.Repeat("A sentence of an article that goes on for a while. ", 8)+"</p>", 50) +
+		strings.Repeat(`<figure><img src="https://site.example/a-rather-long-picture-name.jpg" alt=""></figure>`, 30)
+	for b.Loop() {
+		readEnd(markup)
+	}
+}
