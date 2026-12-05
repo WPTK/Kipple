@@ -6,6 +6,7 @@ import type { Bootstrap } from "@/api/types";
 import { closeRowMenu } from "@/gestures/rowMenu";
 import { closeFeedEditor } from "@/lib/feedEditor";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
+import { setBrowserOnline } from "@/lib/offlineState";
 import { resetUndo } from "@/lib/undo";
 import { clearToasts } from "@/shell/toasts";
 import { clearListMemory } from "./ListPane";
@@ -106,6 +107,20 @@ describe("the feed menu on the Feeds screen", () => {
       // Nothing unread there either, so no Mark all.
       expect(items()).toEqual(["Edit feed", "Refresh now", "Move to folder", "Delete feed"]);
       await user.keyboard("{Escape}");
+    }
+  });
+
+  it("leaves Open website out offline, where it could not open, as an article's links are", async () => {
+    go("/feeds");
+    const user = userEvent.setup();
+    await menuButton("Alpha");
+    act(() => setBrowserOnline(false));
+    try {
+      await user.click(await menuButton("Alpha"));
+      await screen.findByRole("menu");
+      expect(items()).toEqual(FEED_MENU.filter((i) => i !== "Open website"));
+    } finally {
+      act(() => setBrowserOnline(true));
     }
   });
 

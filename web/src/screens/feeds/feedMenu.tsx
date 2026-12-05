@@ -16,8 +16,9 @@ import { MarkAllIcon, MoreIcon, actionIcon, actionLabel, markAllLabel, markAllRe
 import { useItemActions } from "@/lib/itemActions";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { externalLinkProps, resolveLinkTarget } from "@/lib/links";
+import { browserOnlineStore } from "@/lib/offlineState";
 import { safeHttpUrl } from "@/lib/safeUrl";
-import { useStoreSelector } from "@/lib/store";
+import { useStore, useStoreSelector } from "@/lib/store";
 import { useLatestRef } from "@/lib/useLatestRef";
 import { dismissToast, toast } from "@/shell/toasts";
 import { Button } from "@/ui/button";
@@ -127,12 +128,14 @@ function FeedDialog({ asking: { kind, feed, from }, place, onClose }: { asking: 
 }
 
 /**
- * The items of the feed menu, in order. Open website is left out for a feed with no usable site address. Mark all is
- * offered while there is something unread; a list that has its own Mark all passes `markAll={false}`.
+ * The items of the feed menu, in order. Open website is left out for a feed with no usable site address, and offline,
+ * where it could not open (as an article's links are). Mark all is offered while there is something unread; a list
+ * whose own Mark all covers the whole feed passes `markAll={false}`.
  */
 export function FeedMenuItems({ feed, actions, from = "", unread = feed.unread, markAll = true }: { feed: Feed; actions: FeedMenuActions; from?: string; unread?: number; markAll?: boolean }) {
   const target = resolveLinkTarget(useDevicePrefs().linkTarget);
-  const site = safeHttpUrl(feed.site_url);
+  const online = useStore(browserOnlineStore);
+  const site = online ? safeHttpUrl(feed.site_url) : undefined;
   return (
     <>
       <DropdownMenu.Item onSelect={() => actions.edit(feed)}>
