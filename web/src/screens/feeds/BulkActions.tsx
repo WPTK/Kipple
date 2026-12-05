@@ -264,6 +264,7 @@ function FeedsToDelete({
   onAlsoStarred,
   disabled,
   noneNote,
+  listed = true,
 }: {
   feeds: readonly Feed[];
   starred: number;
@@ -271,6 +272,8 @@ function FeedsToDelete({
   onAlsoStarred: (v: boolean) => void;
   disabled: boolean;
   noneNote?: boolean;
+  /** Whether to list the feeds: not when the title already names the one feed. */
+  listed?: boolean;
 }) {
   const copy = deleteCopy(feeds.length, starred);
   return (
@@ -280,14 +283,16 @@ function FeedsToDelete({
       ) : noneNote ? (
         <p className="text-sm text-fg2">{copy.noStarred}</p>
       ) : null}
-      <ul className="max-h-40 overflow-y-auto text-sm text-fg2" aria-label="Feeds to delete">
-        {feeds.map((f) => (
-          <li key={f.id} className="truncate">
-            {f.title}
-            {f.address_hint ? <span className="text-xs"> ({f.address_hint})</span> : null}
-          </li>
-        ))}
-      </ul>
+      {listed ? (
+        <ul className="max-h-40 overflow-y-auto text-sm text-fg2" aria-label="Feeds to delete">
+          {feeds.map((f) => (
+            <li key={f.id} className="truncate">
+              {f.title}
+              {f.address_hint ? <span className="text-xs"> ({f.address_hint})</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </>
   );
 }
@@ -377,7 +382,7 @@ export function DeleteDialog({
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
       <NotDrawnNote count={notDrawn} />
-      <FeedsToDelete feeds={feeds} starred={starred} alsoStarred={alsoStarred} onAlsoStarred={setAlsoStarred} disabled={busy} noneNote />
+      <FeedsToDelete feeds={feeds} starred={starred} alsoStarred={alsoStarred} onAlsoStarred={setAlsoStarred} disabled={busy} noneNote listed={count !== 1} />
       {busy ? <DeleteWorking count={count} /> : null}
     </Modal>
   );
