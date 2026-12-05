@@ -37,6 +37,21 @@ describe("the line under the byline", () => {
     rerender(<FullTextLine page busy={false} onSwitch={onSwitch} />);
     expect(button()).toBe(before);
     expect(before).toHaveFocus();
+    // What arrived is said once, from the same region.
+    expect(screen.getByRole("status")).toHaveTextContent("Showing the web page text");
+  });
+
+  it("says nothing for an article that opens on its web page", () => {
+    render(<FullTextLine page busy={false} onSwitch={vi.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent("");
+  });
+
+  it("is switched off while another request is on its way, still naming the text on screen", async () => {
+    const onSwitch = vi.fn();
+    render(<FullTextLine page busy={false} disabled onSwitch={onSwitch} />);
+    expect(line()).toHaveTextContent("Web page text·Show feed text");
+    expect(button()).toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup().click(button());
+    expect(onSwitch).not.toHaveBeenCalled();
   });
 });

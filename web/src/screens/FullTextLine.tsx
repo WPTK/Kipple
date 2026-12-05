@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Card } from "@/api/types";
 import { safeHttpUrl } from "@/lib/safeUrl";
 import { Button } from "@/ui/button";
@@ -7,14 +8,32 @@ const GETTING = "Getting the web page…";
 /**
  * The line under an article's byline: which text is on screen, and a button that shows the other. The button is one
  * element through every state, so a press never moves focus; while the web page is on its way it says so and is
- * switched off (aria-disabled), and the same words are announced politely.
+ * switched off (aria-disabled), and the same words are announced politely, then that the page's text is on screen. Any
+ * other request about the article's text switches it off too, under the same words.
  */
-export function FullTextLine({ page, busy, onSwitch }: { /** The web page's text is what is on screen. */ page: boolean; /** The web page is being fetched. */ busy: boolean; onSwitch: () => void }) {
+export function FullTextLine({
+  page,
+  busy,
+  disabled = false,
+  onSwitch,
+}: {
+  /** The web page's text is what is on screen. */ page: boolean;
+  /** The web page is being fetched. */ busy: boolean;
+  /** A request about the article's text is on its way. */ disabled?: boolean;
+  onSwitch: () => void;
+}) {
+  // Said only when a fetch ends with the page on screen, never for an article that opens on it.
+  const [wasBusy, setWasBusy] = useState(busy);
+  const [arrived, setArrived] = useState(false);
+  if (wasBusy !== busy) {
+    setWasBusy(busy);
+    setArrived(!busy && page);
+  }
   return (
     // The margin keeps the button's focus ring off the byline above it.
     <div data-testid="full-text-line" className="kp-ui mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-fg2">
       <span role="status" className="sr-only-live">
-        {busy ? GETTING : ""}
+        {busy ? GETTING : arrived && page ? "Showing the web page text" : ""}
       </span>
       {busy ? null : (
         <>
@@ -22,7 +41,7 @@ export function FullTextLine({ page, busy, onSwitch }: { /** The web page's text
           <span aria-hidden="true">·</span>
         </>
       )}
-      <Button variant="link" onClick={onSwitch} aria-disabled={busy || undefined} className="min-h-11 min-w-11 justify-start rounded-md px-0 aria-disabled:text-fg2 aria-disabled:no-underline aria-disabled:opacity-100">
+      <Button variant="link" onClick={onSwitch} aria-disabled={busy || disabled || undefined} className="min-h-11 min-w-11 justify-start rounded-md px-0 aria-disabled:text-fg2 aria-disabled:no-underline aria-disabled:opacity-100">
         {busy ? GETTING : page ? "Show feed text" : "Show web page"}
       </Button>
     </div>

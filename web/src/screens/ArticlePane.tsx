@@ -459,7 +459,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               {[fullDate(a.published_at), a.reading_minutes ? `${a.reading_minutes} min read` : null].filter(Boolean).join(" · ")}
             </p>
             <SourceLine siteUrl={a.feed.site_url} articleUrl={a.url} />
-            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine page={ftOn} busy={gettingPage} onSwitch={toggleFulltext} />}
+            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine page={ftOn} busy={gettingPage} disabled={ftBusy} onSwitch={toggleFulltext} />}
           </header>
           {/* Not a live region: whatever muted the open article (a filter saved from it) says so in its own toast. */}
           {a.muted_by !== null && a.muted_by !== undefined ? (

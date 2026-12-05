@@ -543,13 +543,15 @@ describe("a switch against what else is going on", () => {
     await shows("feed", 1);
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(toolbarButton()).toHaveAttribute("aria-disabled", "true"));
-    // This Undo stores no mode, so nothing says a page is coming: the line keeps naming what is on screen.
+    // This Undo stores no mode, so nothing says a page is coming: the line keeps naming what is on screen, switched off.
     expect(line()).toHaveTextContent("Feed text·Show web page");
+    expect(lineButton()).toHaveAttribute("aria-disabled", "true");
     await user.click(lineButton());
     expect(asked(calls)).toHaveLength(2);
     undo.release();
     await shows("web", 1);
     expect(toolbarButton()).not.toHaveAttribute("aria-disabled");
+    expect(lineButton()).not.toHaveAttribute("aria-disabled");
   });
 
   it("keeps the web page when the record of opening the article answers after it", async () => {
