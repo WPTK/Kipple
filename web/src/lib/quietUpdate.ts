@@ -6,8 +6,9 @@ import { AWAY_MS } from "./away";
 import { offlineStore } from "./offlineState";
 
 /**
- * The server builds this device has reloaded for, newest last, so that no reload is repeated: not onto the same old
- * page, and not between two servers that take turns.
+ * The server builds this tab has reloaded for, newest last, so that no reload is repeated: not onto the same old
+ * page, and not between two servers that take turns. Kept in sessionStorage, which a reload keeps and every other tab
+ * has its own of, so each open tab takes a new build once.
  */
 export const RELOADED_FOR = "kipple-reloaded-for";
 const REMEMBERED = 8;
@@ -46,9 +47,9 @@ function canStartOver(qc: QueryClient): boolean {
 /** Remember the build about to be reloaded for. False when it was already tried, or nothing can remember it. */
 function claim(build: string): boolean {
   try {
-    const tried = localStorage.getItem(RELOADED_FOR)?.split(" ") ?? [];
+    const tried = sessionStorage.getItem(RELOADED_FOR)?.split(" ") ?? [];
     if (tried.includes(build)) return false;
-    localStorage.setItem(RELOADED_FOR, [...tried, build].slice(-REMEMBERED).join(" "));
+    sessionStorage.setItem(RELOADED_FOR, [...tried, build].slice(-REMEMBERED).join(" "));
     return true;
   } catch {
     return false;

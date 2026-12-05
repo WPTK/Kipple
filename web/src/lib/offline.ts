@@ -4,8 +4,9 @@ import { itemsParams, keys, PAGE_SIZE, patchItems, undoKept } from "@/api/queryK
 import { toast } from "@/shell/toasts";
 import { devicePrefsStore, resolveOrder } from "./devicePrefs";
 import type { Bootstrap, MarkReadResponse } from "@/api/types";
-import { controllerChangesStore, offlineStore, setOnline, setPending } from "./offlineState";
+import { sameBuildReinstallsStore, offlineStore, setOnline, setPending } from "./offlineState";
 import { startQuietUpdates } from "./quietUpdate";
+import { askBuild } from "./aboutText";
 import { wipeStatsQueue } from "./statsSender";
 
 /**
@@ -643,11 +644,25 @@ export function initOffline(qc: QueryClient): () => void {
 }
 
 /**
- * Count the changes of the controlling worker, for Settings > About. A change says nothing about versions: a browser
- * may install the same script again, so only the server's web build does (lib/buildInfo.ts).
+ * Count, for Settings > About, the changes of the controlling worker to one that reports the same web build as the
+ * worker it replaced: the browser installed the same script again. The first worker to take control of a tab, a change
+ * to another build (an update), and a worker that does not report its build are not counted.
  */
-export function watchController(sw: Pick<ServiceWorkerContainer, "addEventListener" | "removeEventListener">): () => void {
-  const onChange = () => controllerChangesStore.set((n) => n + 1);
+export function watchController(sw: Pick<ServiceWorkerContainer, "controller" | "addEventListener" | "removeEventListener">): () => void {
+  let live = true;
+  const buildOf = (w: ServiceWorker | null): Promise<string | null> => (w ? askBuild(w).catch(() => "") : Promise.resolve(null));
+  // Each change is judged against the worker it replaced, asked when that one took control.
+  let last = buildOf(sw.controller);
+  const onChange = () => {
+    const before = last;
+    last = buildOf(sw.controller);
+    void Promise.all([before, last]).then(([was, is]) => {
+      if (live && was && is === was) sameBuildReinstallsStore.set((n) => n + 1);
+    });
+  };
   sw.addEventListener("controllerchange", onChange);
-  return () => sw.removeEventListener("controllerchange", onChange);
+  return () => {
+    live = false;
+    sw.removeEventListener("controllerchange", onChange);
+  };
 }

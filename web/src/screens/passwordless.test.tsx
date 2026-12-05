@@ -128,6 +128,16 @@ describe("Passwordless account (Cloudflare Access)", () => {
     expect(screen.queryByRole("dialog", { name: "Export backup" })).toBeNull();
     expect(calls.find((c) => c.url.pathname === "/api/backup")?.init?.body).toBeUndefined();
   });
+
+  it("counts an export in progress as a change under way, so a quiet update does not reload over it", async () => {
+    base({ password_set: false, access_enabled: true, access_email: "owner@example.com" }, { "POST /api/backup": () => new Promise<Response>(() => {}) });
+    window.history.replaceState({ idx: 0 }, "", "/settings/account");
+    const client = makeQueryClient({ retry: false });
+    render(<App client={client} />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Export backup" }));
+    await screen.findByRole("button", { name: "Preparing backup" });
+    expect(client.isMutating()).toBe(1);
+  });
 });
 
 describe("Login without a password", () => {

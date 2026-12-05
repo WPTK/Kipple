@@ -70,7 +70,8 @@ function setup(precache: string[] = [], build = "0000000000001-aaaa", opts: { at
       }
       return stores.delete(n);
     },
-    match: async (req: { url: string }) => {
+    match: async (req: { url: string }, o: { cacheName?: string } = {}) => {
+      if (o.cacheName !== undefined) return stores.get(o.cacheName)?.match(req);
       for (const c of stores.values()) {
         const hit = await c.match(req);
         if (hit) return hit;
@@ -210,6 +211,21 @@ describe("a sign-in redirect", () => {
     w.setNetwork(() => followed());
     expect(await (await w.fetch("/assets/lazy.js"))!.text()).toBe("<p>sign in</p>");
     expect([...w.stores.keys()]).toEqual([]);
+  });
+
+  it("kept as an asset by an earlier worker is not served after this one activates", async () => {
+    const w = setup(["/assets/a.js"]);
+    const page = () => new Response("<p>sign in</p>", { headers: { "Content-Type": "text/html" } });
+    // An earlier worker followed the redirect and stored the page under the files' names, in its shell and its static cache.
+    w.stores.set("kipple-shell-0000000000000-old", fakeCache());
+    await w.stores.get("kipple-shell-0000000000000-old")!.put("/assets/a.js", page());
+    w.stores.set("kipple-static", fakeCache());
+    await w.stores.get("kipple-static")!.put("/assets/f.woff2", page());
+    w.setNetwork((u) => new Response(`body of ${u}`));
+    await w.lifecycle("install");
+    await w.lifecycle("activate");
+    expect(await (await w.fetch("/assets/a.js"))!.text()).toBe(`body of ${ORIGIN}/assets/a.js`);
+    expect(await (await w.fetch("/assets/f.woff2"))!.text()).toBe(`body of ${ORIGIN}/assets/f.woff2`);
   });
 
   it("reaches the page on a navigation and an API read, and is not kept", async () => {

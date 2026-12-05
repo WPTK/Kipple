@@ -37,7 +37,7 @@ import { devicePrefsStore } from "./devicePrefs";
 import { BUNDLE, noteServerBuild, serverBuildStore } from "./buildInfo";
 import { RELOADED_FOR } from "./quietUpdate";
 import * as toasts from "@/shell/toasts";
-import { API_VERSION, controllerChangesStore, offlineStore, setBrowserOnline, setOnline, setPending } from "./offlineState";
+import { API_VERSION, sameBuildReinstallsStore, offlineStore, setBrowserOnline, setOnline, setPending } from "./offlineState";
 
 /** The browser's own network state: what navigator.onLine says and what the app's store holds (it follows the events). */
 function browser(on: boolean) {
@@ -680,36 +680,50 @@ describe("the controlling worker", () => {
     return sw;
   }
 
-  it.each([
-    ["a page that was already controlled", {}],
-    ["a tab opened before any worker", null],
-  ])("a controller change on %s raises nothing; it is only counted", (_name, controller) => {
-    controllerChangesStore.set(0);
-    const sw = fakeContainer(controller);
+  /** A worker that answers the page's `build` message the way web/sw/sw.js does. */
+  const worker = (build: string) => ({ postMessage: (m: { type: string }, ports: MessagePort[]) => m.type === "build" && ports[0]!.postMessage(build) });
+
+  it("counts a change only when the new worker reports the same build as the one it replaced, and raises nothing", async () => {
+    sameBuildReinstallsStore.set(0);
+    const sw = fakeContainer(worker("aaaaaaaaaa"));
     const stop = watchController(sw as unknown as ServiceWorkerContainer);
     const before = offlineStore.get();
-    sw.change({});
-    sw.change({});
+    sw.change(worker("aaaaaaaaaa")); // the same build installed again
+    await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(1));
+    sw.change(worker("bbbbbbbbbb")); // an update
+    sw.change(worker("bbbbbbbbbb"));
+    await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(2));
+    sw.change({}); // a worker that does not report its build
+    sw.change(worker("bbbbbbbbbb"));
+    sw.change(worker("bbbbbbbbbb"));
+    await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(3));
     expect(offlineStore.get()).toBe(before);
     render(<OfflineNotice />);
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
-    expect(controllerChangesStore.get()).toBe(2);
     stop();
-    sw.change({});
-    expect(controllerChangesStore.get()).toBe(2);
   });
 
-  it("is registered, and its changes counted, from the app's start in a production build", () => {
+  it("does not count the first worker to take control of a tab opened before any", async () => {
+    sameBuildReinstallsStore.set(0);
+    const sw = fakeContainer(null);
+    const stop = watchController(sw as unknown as ServiceWorkerContainer);
+    sw.change(worker("aaaaaaaaaa"));
+    sw.change(worker("aaaaaaaaaa")); // only this one is a reinstall
+    await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(1));
+    stop();
+  });
+
+  it("is registered, and its changes counted, from the app's start in a production build", async () => {
     vi.stubEnv("PROD", true);
     const register = vi.fn().mockResolvedValue({});
-    const sw = Object.assign(fakeContainer({}), { register });
+    const sw = Object.assign(fakeContainer(worker("aaaaaaaaaa")), { register });
     Object.defineProperty(navigator, "serviceWorker", { value: sw, configurable: true });
-    controllerChangesStore.set(0);
+    sameBuildReinstallsStore.set(0);
     const stop = initOffline(new QueryClient());
     try {
       expect(register).toHaveBeenCalledWith("/sw.js", { scope: "/" });
-      sw.change({});
-      expect(controllerChangesStore.get()).toBe(1);
+      sw.change(worker("aaaaaaaaaa"));
+      await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(1));
     } finally {
       stop();
       Reflect.deleteProperty(navigator, "serviceWorker");
@@ -741,7 +755,7 @@ describe("a newer web build, from the app's start", () => {
   beforeEach(() => {
     BUNDLE.build = "page000000";
     serverBuildStore.set(null);
-    localStorage.removeItem(RELOADED_FOR);
+    sessionStorage.removeItem(RELOADED_FOR);
     reload.mockClear();
     vi.stubGlobal("location", { ...window.location, pathname: "/l/unread", reload });
     // No answer while the test runs: a queued change stays queued, and the app is not told it is offline.

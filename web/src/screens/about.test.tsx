@@ -8,7 +8,7 @@ import { authStore } from "@/api/client";
 import { initialLive, liveStore } from "@/api/events";
 import { BUNDLE, serverBuildStore } from "@/lib/buildInfo";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
-import { controllerChangesStore, offlineStore } from "@/lib/offlineState";
+import { sameBuildReinstallsStore, offlineStore } from "@/lib/offlineState";
 import { RELOADED_FOR, startQuietUpdates } from "@/lib/quietUpdate";
 import type { Release } from "@/lib/whatsNewParse";
 import { DEFAULT_THEME_SETTINGS } from "@/theme/settings";
@@ -78,8 +78,8 @@ beforeEach(() => {
   themeStore.set({ ...DEFAULT_THEME_SETTINGS });
   offlineStore.set({ online: true, pending: 0, updateReady: false, sessionExpired: false });
   serverBuildStore.set(null);
-  controllerChangesStore.set(0);
-  localStorage.removeItem(RELOADED_FOR);
+  sameBuildReinstallsStore.set(0);
+  sessionStorage.removeItem(RELOADED_FOR);
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
@@ -271,6 +271,20 @@ describe("Settings > About, builds and the worker", () => {
     expect(postMessage).toHaveBeenCalledWith({ type: "skip-waiting" });
   });
 
+  it("still shows this page's build and the worker when the version details cannot be loaded", async () => {
+    BUNDLE.build = "aaaaaaaaaa";
+    worker("aaaaaaaaaa");
+    routes({ "GET /api/about": () => json({ error: "boom", message: "boom" }, 500) });
+    go("/settings/about");
+    expect(await screen.findByText(/Couldn't load the version details/)).toBeInTheDocument();
+    expect(await screen.findByText("Web build in this page")).toBeInTheDocument();
+    expect(screen.getByText(/\(aaaaaaaaaa\)/)).toBeInTheDocument();
+    expect(screen.getByText(/In control: build aaaaaaaaaa\./)).toBeInTheDocument();
+    expect(screen.queryByText("Web build on the server")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy debug info" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  });
+
   it("offers none when they are the same", async () => {
     BUNDLE.build = "aaaaaaaaaa";
     about("aaaaaaaaaa");
@@ -279,13 +293,15 @@ describe("Settings > About, builds and the worker", () => {
     expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
   });
 
-  it("shows the worker in control, what is waiting or installing, and the changes since the page loaded", async () => {
+  it("shows the worker in control, what is waiting or installing, and the same-build reinstalls since the page loaded", async () => {
     worker("aaaaaaaaaa", { waiting: {}, installing: null });
     routes();
     go("/settings/about");
-    expect(await screen.findByText("In control: build aaaaaaaaaa. Installing: no. Waiting: yes. Worker changes since this page loaded: 0.")).toBeInTheDocument();
-    act(() => controllerChangesStore.set(2));
-    expect(await screen.findByText(/Worker changes since this page loaded: 2\./)).toBeInTheDocument();
+    expect(await screen.findByText("In control: build aaaaaaaaaa. Installing: no. Waiting: yes.")).toBeInTheDocument();
+    const reinstalls = screen.getByText("Same-build reinstalls since this page loaded").nextElementSibling;
+    expect(reinstalls).toHaveTextContent("0");
+    act(() => sameBuildReinstallsStore.set(2));
+    await waitFor(() => expect(screen.getByText("Same-build reinstalls since this page loaded").nextElementSibling).toHaveTextContent("2"));
   });
 });
 

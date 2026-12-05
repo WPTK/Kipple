@@ -59,7 +59,7 @@ const about: About = {
   public_url_set: true,
   web_build: "abc123def4",
 };
-const client: ClientFacts = { bundleVersion: "v0.5.0-beta.1", bundleBuild: "abc123def4", worker: { build: "abc123def4", installing: false, waiting: false }, controllerChanges: 0, standalone: true, userAgent: "TestBrowser/1.0" };
+const client: ClientFacts = { bundleVersion: "v0.5.0-beta.1", bundleBuild: "abc123def4", worker: { build: "abc123def4", installing: false, waiting: false }, sameBuildReinstalls: 0, standalone: true, userAgent: "TestBrowser/1.0" };
 
 describe("the service worker's state", () => {
   const bundle = { version: "v0.5.0", build: "abc123def4" };
@@ -70,7 +70,8 @@ describe("the service worker's state", () => {
     const controller = { postMessage: (_m: unknown, ports: MessagePort[]) => ports[0]!.postMessage("fff0000000") };
     const c = await readClientFacts(bundle, 3, container(controller, async () => ({ installing: {}, waiting: null })));
     expect(c.worker).toEqual({ build: "fff0000000", installing: true, waiting: false });
-    expect(workerText(c)).toBe("In control: build fff0000000. Installing: yes. Waiting: no. Worker changes since this page loaded: 3.");
+    expect(workerText(c)).toBe("In control: build fff0000000. Installing: yes. Waiting: no.");
+    expect(c.sameBuildReinstalls).toBe(3);
   });
 
   it("says when the worker does not answer (an older one), when none is in control, and when there is none to ask", async () => {
@@ -101,7 +102,8 @@ describe("debug text", () => {
       "Public URL set: yes",
       "Web build on the server: abc123def4",
       "Web build in this page: v0.5.0-beta.1 (abc123def4)",
-      "Service worker: In control: build abc123def4. Installing: no. Waiting: no. Worker changes since this page loaded: 0.",
+      "Service worker: In control: build abc123def4. Installing: no. Waiting: no.",
+      "Same-build reinstalls since this page loaded: 0",
       "Opened as: installed app",
       "Browser: TestBrowser/1.0",
       "Started (UTC): 2026-10-01T13:00:00Z",
