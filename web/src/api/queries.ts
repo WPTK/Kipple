@@ -55,6 +55,18 @@ export function changeError(e: unknown, action: string): string {
  */
 export type BootstrapAnswer = Bootstrap & { fromCache?: true };
 
+/** One read of the bootstrap, as the bootstrap query makes it. `fresh`: from the server itself, never the worker's stored copy. */
+export async function readBootstrap(qc: QueryClient, signal?: AbortSignal, opts: { fresh?: boolean; quiet?: boolean } = {}): Promise<BootstrapAnswer> {
+  const meta: { cached?: boolean } = {};
+  const headers = opts.fresh ? { "X-Kipple-Fresh": "1" } : undefined;
+  const b = await api<Bootstrap>("/api/bootstrap", { signal, meta, headers, quiet: opts.quiet });
+  // Only an answer from the network says anything about the server: the worker's stored copy is old by design.
+  if (!meta.cached) noteServerBuild(b.web_build);
+  // While changes wait to be sent, the answer may not have them yet: the badges keep counting them (lib/offline.ts).
+  const shown = await countsForAnswer(b, !meta.cached, { shown: qc.getQueryData<Bootstrap>(keys.bootstrap), busy: qc.isMutating() > 0 });
+  return meta.cached ? { ...shown, fromCache: true } : shown;
+}
+
 /**
  * The bootstrap. It is never asked for while a sign-out you chose is under way, whoever holds it: the sign-out clears
  * the cache, and a holder that renders again before the sign-in screen would otherwise ask the server, which has
@@ -65,15 +77,7 @@ export function useBootstrap(enabled = true) {
   const signingOut = useStore(signingOutStore);
   return useQuery({
     queryKey: keys.bootstrap,
-    queryFn: async ({ signal }): Promise<BootstrapAnswer> => {
-      const meta: { cached?: boolean } = {};
-      const b = await api<Bootstrap>("/api/bootstrap", { signal, meta });
-      // Only an answer from the network says anything about the server: the worker's stored copy is old by design.
-      if (!meta.cached) noteServerBuild(b.web_build);
-      // While changes wait to be sent, the answer may not have them yet: the badges keep counting them (lib/offline.ts).
-      const shown = await countsForAnswer(b, !meta.cached, { shown: qc.getQueryData<Bootstrap>(keys.bootstrap), busy: qc.isMutating() > 0 });
-      return meta.cached ? { ...shown, fromCache: true } : shown;
-    },
+    queryFn: ({ signal }) => readBootstrap(qc, signal),
     enabled: enabled && !signingOut,
     retry: retryRead,
     staleTime: 60_000,

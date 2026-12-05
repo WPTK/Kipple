@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { InfiniteQueryObserver, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { arrivalsAmong, liveStore } from "@/api/events";
-import { itemsQuery, keys, LIST_KEEP_MS, readItems, scopeKey, SECTION_SUFFIX, useBootstrap } from "@/api/queries";
-import type { Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
+import { itemsQuery, keys, LIST_KEEP_MS, readBootstrap, readItems, scopeKey, SECTION_SUFFIX, useBootstrap } from "@/api/queries";
+import type { Bootstrap, Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
 import { sectionsFor, useDevicePrefs, type DigestOrder, type DigestSections } from "@/lib/devicePrefs";
 import { chainOf, folderTree } from "@/lib/folderTree";
 import { byFeed, byFolder, byLength, type Section } from "@/lib/sections";
@@ -483,11 +483,17 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
     async (_limit?: number, signal?: AbortSignal, quiet = false): Promise<ListStart> => {
       const { input: inp, plan: p } = latest.current;
       const asked = inp && p ? p.defs.filter((d) => p.askedFor.has(d.key)).map((d) => ({ key: d.key, sc: sectionScope(inp.scope, d) })) : [];
-      const reads = await Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal, { fresh: true, quiet })) })));
+      // A new page is planned from the counts the server has now, read beside the sections: the cached bootstrap may
+      // be from before a long absence, and a folder that gained its first unread article since would be left off.
+      const began = Date.now();
+      const [reads, boot] = await Promise.all([
+        Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal, { fresh: true, quiet })) }))),
+        readBootstrap(qc, signal, { fresh: true, quiet }),
+      ]);
       return {
         cards: reads.flatMap((r) => r.page.items),
         more: reads.some((r) => !!r.page.next_cursor),
-        cached: reads.some((r) => r.cached),
+        cached: reads.some((r) => r.cached) || !!boot.fromCache,
         news: () => digestNews(() => latest.current.plan, reads),
         apply: async () => {
           const read = new Set(reads.map((r) => String(keys.section(r.sc)[1])));
@@ -498,9 +504,12 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           // Reset, not removed: a section asked for while this read was out keeps its observer, which asks again.
           void qc.resetQueries({ queryKey: keys.itemsAll, predicate: (q) => isSection(q) && !read.has(String(q.queryKey[1])) });
           for (const r of reads) qc.setQueryData<InfiniteData<ItemsPage, string>>(keys.section(r.sc), { pages: [r.page], pageParams: [""] });
+          // The bootstrap read here, unless one that came back since is newer.
+          if ((qc.getQueryState(keys.bootstrap)?.dataUpdatedAt ?? 0) < began) qc.setQueryData(keys.bootstrap, boot);
+          const counts = qc.getQueryData<Bootstrap>(keys.bootstrap) ?? boot;
           // Every section of the new page is covered: read here, or read fresh when the page gets to it.
           const now = latest.current.input;
-          const lists = now ? planDigest({ ...now, place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
+          const lists = now ? planDigest({ ...now, feeds: counts.feeds, folders: counts.folders, place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
           // The page drawn is planned again from the new one, even when no section's list moved (a page that was empty).
           setPlace(listKey, (p) => ({ ...p }));
           // The New page's sections are the visit's: what arrives in a folder it did not list is never shown on it, so

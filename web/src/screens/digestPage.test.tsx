@@ -980,6 +980,23 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
 
+  it.each([
+    ["an empty page shows a folder that gained unread articles while hidden", [0, 0], [2, 0], ["Alpha"]],
+    ["a folder that had none when the page opened is on the new page", [2, 0], [2, 3], ["Alpha", "Beta"]],
+  ])("after five minutes away, plans the new page from the server's counts now: %s", async (_, start, now, after) => {
+    const counts = [...start];
+    let boot = library(counts);
+    routes({ boot, counts, extra: { "GET /api/bootstrap": () => json(boot) } });
+    const { container } = go("/l/unread");
+    await waitFor(() => expect(container.querySelector("[data-testid=list-scroll], [role=status]")).not.toBeNull());
+    await wait(300);
+    // A resync while the tab was hidden: the server now counts unread articles where the page had none.
+    counts.splice(0, counts.length, ...now);
+    boot = library(now);
+    hiddenFor(AWAY_MS);
+    await waitFor(() => expect(headings(container)).toEqual(after), { timeout: 5000 });
+  });
+
   it("goes to the top at once on each press of the title during a read", async () => {
     let hold: Promise<void> | null = null;
     let release: () => void = () => undefined;
