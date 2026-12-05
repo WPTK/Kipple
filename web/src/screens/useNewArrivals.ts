@@ -63,6 +63,8 @@ export interface ArrivalsList {
   idle: () => boolean;
   /** A row the reader holds: selected, focused or left open by a swipe; or a menu or a dialog open. */
   inHand: () => boolean;
+  /** Something the reader is holding now: a row left open by a swipe, a menu or a dialog. Not a selection or a focus. */
+  held: () => boolean;
   atTop: () => boolean;
   /** Where the reader is: an arrival must sort above this article to be counted. Undefined in an empty list. */
   readerCard: () => Card | undefined;
@@ -172,8 +174,9 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       if (run.why === "empty") return true;
       if (run.why === "look") return (news.length > 0 || !!ref.current.src.digest) && settled();
       // A tap, or a return after a long absence. An article opened since the return keeps its list as it is, and the
-      // list stays under what the reader holds: what was read loads once they let go.
-      if (run.why === "away" && (ref.current.open || inHand())) return false;
+      // list stays under what the reader is holding: what was read loads once they let go. A row only selected or
+      // focused from before the absence holds nothing: the list moves, and a focus that gives way is told why.
+      if (run.why === "away" && (ref.current.open || down.current || ref.current.held())) return false;
       // A reader who has touched the list since is moved only if they are back at its top with nothing in hand.
       return inputs.current === run.inputs || settled();
     },

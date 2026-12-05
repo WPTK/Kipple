@@ -1315,6 +1315,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const arrivedByFeed = useStoreSelector(liveStore, (s) => s.arrivals);
   const arrivedHere = arrivedIn(arrivedByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? []);
   const atTop = () => (parentRef.current?.scrollTop ?? 0) < 8 && (memory.get(key)?.offset ?? 0) < 8;
+  const heldNow = () => rowRestsOpen() || !!document.querySelector('[role="dialog"],[role="menu"]');
   const arrivals = useNewArrivals({
     key,
     scope,
@@ -1332,12 +1333,13 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     // keeps the selection of the row it last opened, and the focus the list gave back: nobody is holding those. Focus on
     // the list itself holds no row.
     inHand: () => {
-      if (rowRestsOpen() || document.querySelector('[role="dialog"],[role="menu"]')) return true;
+      if (heldNow()) return true;
       const el = parentRef.current;
       const f = document.activeElement;
       const onRow = !!el && f !== el && el.contains(f);
       return fingerOnly ? onRow && f !== givenFocus.current : !!selected || onRow;
     },
+    held: heldNow,
     atTop,
     readerCard: () => {
       const el = parentRef.current;

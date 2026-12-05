@@ -498,6 +498,21 @@ describe("arrivals while the reader is elsewhere", () => {
     await screen.findByText("Article number 9", undefined, { timeout: 5000 });
   });
 
+  it("with a mouse, a return after five minutes loads what arrived: the row last opened holds nothing", async () => {
+    let items = five();
+    open(() => items);
+    await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));
+    await waitFor(() => expect(window.location.pathname).toBe("/i/1001"));
+    act(() => window.history.back());
+    await screen.findByText("Article number 2");
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    // At the top, yet counted: the selection holds the list while the reader is here.
+    await countIs("1 new");
+    hiddenFor(AWAY_MS);
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+  });
+
   it("a list come back to part-way down loads again once the reader is back at its top", async () => {
     fingerOnly();
     // jsdom lays nothing out: without a height to scroll over, the virtualizer clamps every scroll to the top.
