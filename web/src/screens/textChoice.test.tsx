@@ -683,6 +683,7 @@ describe("a switch whose answer is lost", () => {
           if (r !== "live") await r;
           return json(held[1]);
         },
+        "PUT /api/items/1001/star": () => json({ starred: true, restored: false }),
       },
     );
     return { held, read, next, calls };
@@ -776,11 +777,28 @@ describe("a switch whose answer is lost", () => {
     };
     await user.click(lineButton());
     await shows("web", 1);
+    // The retry's answer replaces nothing, but the feed's choice differs from the one the page held: that is said.
+    expect(await screen.findByText("This feed now opens on the web page.")).toBeInTheDocument();
     read.now = "live";
     act(() => setOnline(true));
     await settle();
     await settle();
-    expect(screen.queryByText(/This feed now/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+  });
+
+  it("keeps the comparison when the article is starred meanwhile", async () => {
+    const { read } = lost({ fails: offline });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    read.now = "cached";
+    await user.click(lineButton());
+    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    await settle();
+    // The star's answer brings the connection back, and the read it starts reaches the server.
+    read.now = "live";
+    await user.click(screen.getByRole("button", { name: "Star" }));
+    expect(await screen.findByText("This feed now opens on the web page.")).toBeInTheDocument();
   });
 
   it("offers no ways back when the server holds a choice of the feed this request did not ask for", async () => {

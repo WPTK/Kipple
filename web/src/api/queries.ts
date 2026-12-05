@@ -1,5 +1,6 @@
 import {
   hashKey,
+  matchMutation,
   useInfiniteQuery,
   useMutation,
   useMutationState,
@@ -436,7 +437,13 @@ function whenServerHolds(qc: QueryClient, id: string, act: (feedMode: FeedTextMo
       else if (e.type === "updated" && e.action.type === "success") void read();
     }),
     qc.getMutationCache().subscribe((e) => {
-      if (e.type === "updated" && e.action.type === "pending" && (e.mutation.state.variables as TextRequest | undefined)?.id === id) stop();
+      if (
+        e.type === "updated" &&
+        e.action.type === "pending" &&
+        matchMutation({ mutationKey: TEXT_REQUEST }, e.mutation) &&
+        (e.mutation.state.variables as TextRequest | undefined)?.id === id
+      )
+        stop();
     }),
   );
   void read();
@@ -498,10 +505,15 @@ export function useFulltext() {
     mutationFn: postText,
     // The choices as they were, for the ways back when the answer is lost.
     onMutate: ({ id }) => ({ was: qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext }),
-    onSuccess: (res, { id, mode, feedId, quiet }) => {
-      if (feedId && res.replaced && res.feed_mode) {
+    onSuccess: (res, { id, mode, feedId, quiet }, ctx) => {
+      // What the feed's choice was before: as the server replaced it, or, when this request replaced nothing (an earlier
+      // one whose answer was lost was stored), as the page held it.
+      const was = ctx?.was;
+      const before =
+        res.replaced ?? (was?.feed_mode && res.feed_mode && res.feed_mode !== was.feed_mode ? { mode: was.mode, feed_mode: was.feed_mode } : undefined);
+      if (feedId && res.feed_mode && before) {
         forgetFeedText(qc, feedId, id);
-        sayFeedSwitched(qc, id, feedId, res.feed_mode, res.replaced);
+        sayFeedSwitched(qc, id, feedId, res.feed_mode, before);
       }
       // A stored choice whose page could not be fetched, with no failure stored (the site was busy): no banner says
       // so, so the failure is said here. One with a failure stored is said by the banner under the header.
