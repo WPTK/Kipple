@@ -15,7 +15,7 @@
 // empty data folder in the temp folder, and stops at the end. It creates an account with a made-up password (never
 // printed), adds the ten starter feeds (starter/feeds.json) with a folder per category, and waits for their articles,
 // pictures and feed icons; it stops (exit code 2) when the feeds a clip films brought nothing. Ctrl+C stops the server
-// and deletes the scratch folder. The feeds come from the internet, so the articles are whatever the publishers put out that
+// and deletes the temp folder. The feeds come from the internet, so the articles are whatever the publishers put out that
 // day: look at every clip before committing it. Hacker Noon, the London Review of Books and AirlineGeeks are marked read
 // before each clip (OFF_CAMERA), so Unread shows the feeds that bring photographs and none of today's headlines can be
 // grim or political.
@@ -103,7 +103,7 @@ for (const name of chosen) {
 const out = opt.out ? resolve(opt.out) : join(root, "docs", "screenshots");
 mkdirSync(out, { recursive: true });
 if (opt.review) mkdirSync(opt.review, { recursive: true });
-// Set in the run at the foot of the file: the browser, the scratch folder for frames, the server and the binary, the
+// Set in the run at the foot of the file: the browser, the temp folder for frames, the server and the binary, the
 // started servers, and the account's cookies with the feeds and folders it has once the starter feeds are in.
 let browser;
 let work;
@@ -287,10 +287,18 @@ async function layouts() {
   };
   await rec.hold(0.7);
   for (const l of before) await step(l);
-  // The page's lead article, opened. No other clip may have opened it.
-  const lead = page.locator('article[data-item-id] a[href^="/i/"]').first();
-  const leadId = await lead.evaluate((a) => a.closest("article[data-item-id]").getAttribute("data-item-id"));
-  if (shown.has(leadId)) throw new Error("layouts: Unread's lead article today is one another clip opened already; make the clips again later, or change that clip's choice");
+  // The first article in view that no other clip has opened: the page's lead, unless a clip filmed before this one
+  // opened it (the lead can change while the clips are filmed, when a feed brings a newer article).
+  const links = page.locator('article[data-item-id] a[href^="/i/"]');
+  const viewHeight = page.viewportSize().height;
+  let lead, leadId;
+  for (let i = 0, n = await links.count(); i < n && !lead; i++) {
+    const box = await links.nth(i).boundingBox();
+    if (!box || box.y < 0 || box.y + box.height > viewHeight) continue;
+    const id = await links.nth(i).evaluate((a) => a.closest("article[data-item-id]").getAttribute("data-item-id"));
+    if (!shown.has(id)) [lead, leadId] = [links.nth(i), id];
+  }
+  if (!lead) throw new Error("layouts: every article in view on the Unread page is one another clip opened already");
   shown.add(leadId);
   await rec.tap(lead, () => lead.click().then(() => page.locator("#article-title").waitFor({ timeout: 15000 })), 0.35);
   await rec.hold(0.7);
@@ -1047,7 +1055,7 @@ let interrupted = false;
 let cleaning;
 process.once("SIGINT", () => {
   interrupted = true;
-  console.error("stopped by Ctrl+C: stopping the server and deleting the scratch folder");
+  console.error("stopped by Ctrl+C: stopping the server and deleting the temp folder");
   cleanUp().finally(() => process.exit(130));
 });
 
@@ -1082,7 +1090,7 @@ function firstLine(e) {
   return String(e?.message ?? e).split("\n")[0];
 }
 
-/** Closes the browser, stops the servers and deletes the scratch folder, once, however often it is called. */
+/** Closes the browser, stops the servers and deletes the temp folder, once, however often it is called. */
 function cleanUp() {
   cleaning ??= (async () => {
     await browser?.close().catch(() => {});
@@ -1093,20 +1101,23 @@ function cleanUp() {
       try {
         rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
       } catch (e) {
-        console.warn(`could not delete the scratch folder ${work}: ${firstLine(e)}`);
+        console.warn(`could not delete the temp folder ${work}: ${firstLine(e)}`);
       }
     }
   })();
   return cleaning;
 }
 
-/** Stops a server and waits for it to exit, at most 10 s; then kills it outright and lets Node exit without it. */
+/**
+ * Stops a server and waits for it to exit, at most 10 s; then kills it outright, gives the kill 2 s to land (so the
+ * binary is unlocked before the temp folder is deleted) and lets Node exit without it.
+ */
 function stopServer(s) {
   return new Promise((done) => {
     const timer = setTimeout(() => {
       s.kill("SIGKILL");
       s.unref();
-      done();
+      setTimeout(done, 2000);
     }, 10000);
     s.once("exit", () => {
       clearTimeout(timer);

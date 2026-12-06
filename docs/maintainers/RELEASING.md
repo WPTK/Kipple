@@ -213,7 +213,7 @@ bump): `0.9.0-beta.1` (the bug fixes plus those features), then `1.0.0-rc.N`, th
       menu and the layouts, a phone list and article, or the starter-feed picker and the Unread list after it): from
       `web/`, `node ../scripts/maintainers/readme-clips.mjs --review <a scratch folder>` writes the five
       `clip-*.webp` files into `docs/screenshots`. It is one command: it starts its own throwaway Kipple, adds the
-      starter feeds and films the clips on their articles. It needs Go, ffmpeg, Chromium for Playwright
+      starter feeds and films the clips on their articles. It needs Go, npm, ffmpeg, Chromium for Playwright
       (`npx playwright install chromium` from `web/`) and internet access. The articles are
       whatever the feeds publish that day, so look at every contact sheet and GIF copy in the scratch folder before
       committing the clips.
