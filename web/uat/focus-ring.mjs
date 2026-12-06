@@ -59,10 +59,14 @@ const rowRing = (page) =>
     };
   });
 
-/** Away from `loc` and back with the keyboard. */
+/**
+ * Away from `loc` and back with the keyboard. Forwards first: WebKit on Linux gives a button focus on a click and then
+ * starts the way back from what was pressed inside it, so Shift+Tab lands on that same button and never leaves it
+ * (WebKit bug 316027, fixed in the engine in November 2026).
+ */
 async function tabBack(page, loc) {
-  await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
   await waitForPageStill(page);
   return isFocused(loc);
 }
