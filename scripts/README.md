@@ -109,18 +109,20 @@ reads `git diff -U0 <range> -- web/src` and only sees labels written on the same
 
 ## Screenshots and clips
 
-Both run from `web/` against a seeded local instance (`KIPPLE_SEED_SET=site npm run seed` in another terminal) and share
-`scripts/maintainers/lib/shots.mjs` (Playwright from `web/`, the loopback check, the sign-in).
+Both run from `web/` and share `scripts/maintainers/lib/shots.mjs` (Playwright from `web/`, the loopback check, the
+sign-in).
 
 - `node ../scripts/maintainers/site-shots.mjs --readme ../docs/screenshots` writes the README's four stills;
-  `--out <site>/screenshots --site <site>` writes the website's.
-- `node ../scripts/maintainers/readme-clips.mjs` writes the README's five animated WebP clips (themes, fonts, layouts,
-  scrolling, starter feeds) into `docs/screenshots`. It needs ffmpeg on PATH and says so when it is missing, and Go for
-  the starter-feeds clip, which builds Kipple and starts its own empty server in setup mode, creates the account off
-  camera so the clip starts on the feed picker, and prints how long Unread took to show the new articles after Add
-  with no input. `--only <names>` makes some of them; `--review <dir>` also writes a contact sheet of ten frames and a
-  GIF copy of each, to look at before committing. Frames are taken one step at a time, not recorded in real time, so
-  the motion is smooth.
+  `--out <site>/screenshots --site <site>` writes the website's. It films a seeded local instance
+  (`KIPPLE_SEED_SET=site npm run seed` in another terminal).
+- `node ../scripts/maintainers/readme-clips.mjs --review <a scratch folder>` writes the README's five animated WebP
+  clips (starter feeds, themes, layouts, fonts, scrolling) into `docs/screenshots`. It is one command with nothing
+  else to start: it builds Kipple, starts its own empty server on a free port with a temp data folder, creates an
+  account, adds the ten starter feeds, waits for their articles, pictures and icons, films every clip there and stops
+  the server. It needs Go, ffmpeg and Chromium for Playwright, and internet access for the feeds. The articles are
+  whatever the feeds publish that day, so look at every contact sheet and GIF copy in the scratch folder before
+  committing the clips. `--only <names>` makes some of them. Frames are taken one step at a time, not recorded in real
+  time, so the motion is smooth.
 
 ## Go tools for test assets
 

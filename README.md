@@ -42,14 +42,14 @@ My feed eternally grows when I'm not looking, just like kipple.
 - Imports the feeds from your old reader, or starts you with a list of recommended ones.
 
 <p align="center">
-  <img src="docs/screenshots/clip-themes.webp" alt="A NASA photo open beside a list of articles on a desktop changes colour theme six times from the reading appearance panel, light to dark and back." width="100%">
+  <img src="docs/screenshots/clip-themes.webp" alt="An Airport Spotting article with a photo of an airliner, open beside its list of photos on a desktop, changes colour theme six times from the reading appearance panel, light to dark and back." width="100%">
 </p>
 <p align="center">
-  <img src="docs/screenshots/clip-layouts.webp" alt="A desktop list of articles changes from photo cards to a newspaper page, then opens an article and shows four more layouts beside it before going back to the cards." width="100%">
+  <img src="docs/screenshots/clip-layouts.webp" alt="Unread on a desktop changes from photo cards to a newspaper page, then opens an article and shows it beside three more layouts, one with a section per category, before going back to the cards." width="100%">
 </p>
 <p align="center">
-  <img src="docs/screenshots/clip-fonts.webp" alt="An article on a phone changes reading font five times from the reading appearance panel, then goes back to the default." width="30%">
-  <img src="docs/screenshots/clip-scrolling.webp" alt="A dark list of NASA photos on a phone scrolls down, one photo opens and its text scrolls, and Back returns to the list." width="30%">
+  <img src="docs/screenshots/clip-fonts.webp" alt="An Airport Spotting article on a phone changes reading font five times from the reading appearance panel, then goes back to the default." width="30%">
+  <img src="docs/screenshots/clip-scrolling.webp" alt="A dark list of Electrek photos on a phone scrolls down, one article opens with its photo and its text scrolls, and Back returns to the list." width="30%">
 </p>
 
 ## Anti-features
@@ -72,7 +72,7 @@ docker run -d --name kipple --restart unless-stopped -p 127.0.0.1:1919:1919 -v k
 Open <http://127.0.0.1:1919> in your browser. The first screen creates your account, or restores a backup if you are moving from another Kipple. The next one offers some feeds to start with.
 
 <p align="center">
-  <img src="docs/screenshots/clip-starter-feeds.webp" alt="A new Kipple's feed picker ticks six starter feeds from five categories and adds them, and the Unread list fills with their articles and photos." width="100%">
+  <img src="docs/screenshots/clip-starter-feeds.webp" alt="A new Kipple's feed picker selects all ten recommended feeds and adds them; then Unread shows their articles and photos, one article opens and scrolls, and the Aviation folder opens with its own." width="100%">
 </p>
 
 That address only works on the computer running Docker. If you have a separate Docker box, change `127.0.0.1:1919:1919` to `1919:1919` in the command and open that box's address instead. Either way, create your account right away. Until you do, whoever reaches Kipple first can claim it.

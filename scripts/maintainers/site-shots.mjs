@@ -2,10 +2,10 @@
 // local instance.
 //
 //   KIPPLE_SEED_SET=site npm run seed              (in one terminal; wait a minute for the feeds to fetch)
-// The server fetches feed icons a little after the feeds, so a run started too soon can show letter tiles instead of
-// icons in the desktop shots' sidebar. Look at the shots; if that happened, run it again.
 //   node ../scripts/maintainers/site-shots.mjs --out ../../kipple-website/screenshots [--site ../../kipple-website]
 //   node ../scripts/maintainers/site-shots.mjs --readme ../docs/screenshots
+// The server fetches feed icons a little after the feeds, so a run started too soon can show letter tiles instead of
+// icons in the desktop shots' sidebar. Look at the shots; if that happened, run it again.
 // --url <address> names the seeded instance when it is not on 127.0.0.1:1919 (a seed picks another port when 1919 is taken).
 // Run from web/: the output paths are relative to it, and Playwright is the one web/ installs.
 //
@@ -63,8 +63,20 @@ const SHOTS = [
   { dir: "readme", file: "phone-dark", device: PHONE, scheme: "dark", view: "list", layout: "Cards" },
 ].filter((shot) => opt[shot.dir]);
 
-const browser = await chromium.launch();
+let browser;
 try {
+  try {
+    await run();
+  } finally {
+    await browser?.close();
+  }
+} catch (e) {
+  console.error(String(e?.message ?? e).split("\n")[0]);
+  process.exitCode = e?.exitCode ?? 1;
+}
+
+async function run() {
+  browser = await chromium.launch();
   // Sign in once and reuse the cookies.
   const { storageState, findFeed } = await signIn(browser, origin, opt.user, opt.password);
   const feed = findFeed(opt.feed);
@@ -115,8 +127,6 @@ try {
     console.log("og.png  1280x640");
     await ctx.close();
   }
-} finally {
-  await browser.close();
 }
 
 /** Screenshots the page as it stands and writes the shot's WebP file. */
