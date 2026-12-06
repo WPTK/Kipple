@@ -82,7 +82,8 @@ func FuzzParseFeed(f *testing.F) {
 					t.Fatalf("empty or duplicate UID %q (mode %q)", it.UID, mode)
 				}
 				seen[it.UID] = true
-				strs := []string{it.GUID, it.RawLink, it.URL, it.Title, it.Author, it.ContentHTML, it.ContentText, it.ImageURL}
+				// it.GUID is not text: it is only hashed into the uid, so it stays as the parser returned it.
+				strs := []string{it.RawLink, it.URL, it.Title, it.Author, it.ContentHTML, it.ContentText, it.ImageURL}
 				strs = append(strs, it.Categories...)
 				for _, e := range it.Enclosures {
 					strs = append(strs, e.URL, e.Type)

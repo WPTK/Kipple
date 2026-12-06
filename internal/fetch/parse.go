@@ -229,18 +229,20 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 	return out, nil
 }
 
-// dropBinaryText treats as absent every string the parser hands back that is not valid UTF-8. The body is valid UTF-8
-// (DecodeBody), but the parser base64-decodes an Atom text construct (title, subtitle, summary, content, id, person
-// name) whose type is a binary media type or whose mode is base64, so such a value is binary data, not text. Blanking
-// it here, where the parser's strings enter, lets the usual fallbacks apply: content falls back to the summary, and an
-// entry with nothing usable left is dropped and counted. Valid text is kept byte for byte.
+// dropBinaryText treats as absent every string the parser hands back as text that is not valid UTF-8. The body is
+// valid UTF-8 (DecodeBody), but the parser base64-decodes an Atom text construct (title, subtitle, summary, content,
+// id, person name) whose type is a binary media type or whose mode is base64, so such a value is binary data, not text.
+// Blanking it here, where the parser's strings enter, lets the usual fallbacks apply: content falls back to the
+// summary, and an entry with nothing usable left is dropped and counted. Valid text is kept byte for byte. The entry's
+// id is left as the parser returned it: it is only hashed into the entry's uid (AssignUIDs), and blanking it would
+// change which stored article the entry is.
 func dropBinaryText(gf *gofeed.Feed) {
 	gf.Title, gf.Description = textOrNone(gf.Title), textOrNone(gf.Description)
 	for _, gi := range gf.Items {
 		if gi == nil {
 			continue
 		}
-		gi.GUID, gi.Title = textOrNone(gi.GUID), textOrNone(gi.Title)
+		gi.Title = textOrNone(gi.Title)
 		gi.Description, gi.Content = textOrNone(gi.Description), textOrNone(gi.Content)
 		if gi.Author != nil {
 			gi.Author.Name = textOrNone(gi.Author.Name)

@@ -400,55 +400,79 @@ func TestParseFeedSkipsMalformedItems(t *testing.T) {
 }
 
 // An Atom text construct with a binary media type (or mode="base64") is base64-decoded by the parser; when the bytes
-// are not UTF-8 the value is binary data and is treated as absent, so the usual fallbacks apply.
+// are not UTF-8 the value is binary data and is treated as absent, so the usual fallbacks apply. The entry's id is the
+// exception: it is not text, only hashed into the uid, so it is kept as the parser returned it.
 func TestParseFeedAtomBinaryText(t *testing.T) {
-	const bin = "/wD+" // base64 of 0xff 0x00 0xfe: not UTF-8
-	atom := func(feedTitle, entry string) string {
-		return `<feed xmlns="http://www.w3.org/2005/Atom">` + feedTitle + `<entry>` + entry + `</entry></feed>`
+	const bin = "/wD+"            // base64 of 0xff 0x00 0xfe: not UTF-8
+	const binRaw = "\xff\x00\xfe" // what the parser decodes bin to
+	atom := func(head, entry string) string {
+		return `<feed xmlns="http://www.w3.org/2005/Atom"><title>F</title>` + head + `<entry>` + entry + `</entry></feed>`
 	}
+	const linked = `<link href="https://e.example/a"/><title>T</title><content>body</content>`
 	cases := []struct {
 		name, doc   string
-		feedTitle   string
 		items       int
+		guid        string
+		uid         string // the first entry's uid, when the case checks it
+		notUID      string // a uid the first entry must not have, when the case checks it
 		title, text string
 		note        string
 	}{
 		{name: "binary content beside a summary uses the summary",
-			doc:       atom(`<title>F</title>`, `<id>urn:1</id><title>T</title><summary>plain summary</summary><content type="image/png">`+bin+`</content>`),
-			feedTitle: "F", items: 1, title: "T", text: "plain summary"},
+			doc:   atom(``, `<id>urn:1</id><title>T</title><summary>plain summary</summary><content type="image/png">`+bin+`</content>`),
+			items: 1, guid: "urn:1", title: "T", text: "plain summary"},
 		{name: "binary content alone drops the entry",
-			doc:       atom(`<title>F</title>`, `<content type="image/png">`+bin+`</content>`),
-			feedTitle: "F", note: "skipped_malformed_items: 1/1"},
+			doc:  atom(``, `<content type="image/png">`+bin+`</content>`),
+			note: "skipped_malformed_items: 1/1"},
 		{name: "binary title is no title",
-			doc:       atom(`<title>F</title>`, `<id>urn:1</id><title type="image/png">`+bin+`</title><content>body</content>`),
-			feedTitle: "F", items: 1, text: "body"},
-		{name: "binary in Atom 0.3 base64 mode",
-			doc:       atom(`<title>F</title>`, `<id>urn:1</id><title>T</title><content mode="base64">`+bin+`</content>`),
-			feedTitle: "F", items: 1, title: "T"},
-		{name: "binary feed title is no title",
-			doc:   atom(`<title type="image/png">`+bin+`</title>`, `<id>urn:1</id><title>T</title><content>body</content>`),
-			items: 1, title: "T", text: "body"},
+			doc:   atom(``, `<id>urn:1</id><title type="image/png">`+bin+`</title><content>body</content>`),
+			items: 1, guid: "urn:1", text: "body"},
+		{name: "binary content in Atom 0.3 base64 mode is no text",
+			doc:   atom(``, `<id>urn:1</id><title>T</title><content mode="base64">`+bin+`</content>`),
+			items: 1, guid: "urn:1", title: "T"},
+		{name: "binary subtitle is no feed description",
+			doc:   atom(`<subtitle type="image/png">`+bin+`</subtitle>`, `<id>urn:1</id><title>T</title><content>body</content>`),
+			items: 1, guid: "urn:1", title: "T", text: "body"},
+		{name: "binary id is kept as returned and keys the uid, not the link",
+			doc:   atom(``, `<id type="image/png">`+bin+`</id>`+linked),
+			items: 1, guid: binRaw, uid: "g:" + H(binRaw), notUID: firstUID(t, atom(``, linked)),
+			title: "T", text: "body"},
 		{name: "base64 content that is text is kept",
-			doc:       atom(`<title>F</title>`, `<id>urn:1</id><title>T</title><content type="image/png">aGVsbG8gd29ybGQ=</content>`),
-			feedTitle: "F", items: 1, title: "T", text: "hello world"},
+			doc:   atom(``, `<id>urn:1</id><title>T</title><content type="image/png">aGVsbG8gd29ybGQ=</content>`),
+			items: 1, guid: "urn:1", title: "T", text: "hello world"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f, err := ParseFeed([]byte(tc.doc), ParseOptions{FeedURL: "https://e.example/feed"})
 			require.NoError(t, err)
-			require.Equal(t, tc.feedTitle, f.Title)
+			require.Empty(t, f.Description, "no case has a text description")
 			require.Len(t, f.Items, tc.items)
 			if tc.items > 0 {
 				it := f.Items[0]
-				require.Equal(t, "urn:1", it.GUID)
+				require.Equal(t, tc.guid, it.GUID)
 				require.Equal(t, tc.title, it.Title)
 				require.Equal(t, tc.text, it.ContentText)
+				if tc.uid != "" {
+					require.Equal(t, tc.uid, it.UID)
+				}
+				if tc.notUID != "" {
+					require.NotEqual(t, tc.notUID, it.UID)
+				}
 			}
 			if tc.note != "" {
 				require.Contains(t, f.Notes, tc.note)
 			}
 		})
 	}
+}
+
+// firstUID is the uid ParseFeed gives the first entry of doc.
+func firstUID(t *testing.T, doc string) string {
+	t.Helper()
+	f, err := ParseFeed([]byte(doc), ParseOptions{FeedURL: "https://e.example/feed"})
+	require.NoError(t, err)
+	require.NotEmpty(t, f.Items)
+	return f.Items[0].UID
 }
 
 // The same file listed twice (also once relative, once absolute) is one enclosure (design §4.8, parse-time behavior).
