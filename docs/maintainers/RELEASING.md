@@ -210,7 +210,7 @@ bump): `0.9.0-beta.1` (the bug fixes plus those features), then `1.0.0-rc.N`, th
       `desktop` and `phone`, each with `-light` and `-dark`. They show different views than the site's. Look at all
       four, and commit them in the next docs PR.
     - **README clips, only when a screen they show changed** (the Aa panel and the themes and fonts in it, the layout
-      menu and the layouts, a phone list and article, or first-run setup with the starter feeds): with the seeded
+      menu and the layouts, a phone list and article, or the starter-feed picker and the Unread list after it): with the seeded
       instance running, `node ../scripts/maintainers/readme-clips.mjs --review <a scratch folder>` writes the five
       `clip-*.webp` files into `docs/screenshots`. It needs ffmpeg on PATH, and Go and network access for the
       starter-feeds clip. Look at each contact sheet in the scratch folder before committing.

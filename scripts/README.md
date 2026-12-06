@@ -116,9 +116,11 @@ Both run from `web/` against a seeded local instance (`KIPPLE_SEED_SET=site npm 
   `--out <site>/screenshots --site <site>` writes the website's.
 - `node ../scripts/maintainers/readme-clips.mjs` writes the README's five animated WebP clips (themes, fonts, layouts,
   scrolling, starter feeds) into `docs/screenshots`. It needs ffmpeg on PATH and says so when it is missing, and Go for
-  the starter-feeds clip, which builds Kipple and starts its own empty server in setup mode. `--only <names>` makes
-  some of them; `--review <dir>` also writes a contact sheet of ten frames and a GIF copy of each, to look at before
-  committing. Frames are taken one step at a time, not recorded in real time, so the motion is smooth.
+  the starter-feeds clip, which builds Kipple and starts its own empty server in setup mode, creates the account off
+  camera so the clip starts on the feed picker, and prints how long Unread took to show the new articles after Add
+  with no input. `--only <names>` makes some of them; `--review <dir>` also writes a contact sheet of ten frames and a
+  GIF copy of each, to look at before committing. Frames are taken one step at a time, not recorded in real time, so
+  the motion is smooth.
 
 ## Go tools for test assets
 

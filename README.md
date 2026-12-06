@@ -1,91 +1,106 @@
 # Kipple
 
-A self-hosted RSS reader for one person. It runs as a web app with a Google Reader compatible sync API in a single container.
-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.webp">
-    <img src="docs/screenshots/desktop-light.webp" alt="Kipple in a desktop browser: feeds on the left, a list of articles with thumbnails in the middle, and an article open on the right." width="74%">
+    <img src="docs/screenshots/desktop-light.webp" alt="Kipple in a desktop browser, with feeds on the left, a list of articles with thumbnails in the middle and an article open on the right." width="74%">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone-dark.webp">
-    <img src="docs/screenshots/phone-light.webp" alt="Kipple on a phone: article cards with large photos stacked in a single column, and a tab bar along the bottom." width="22%">
+    <img src="docs/screenshots/phone-light.webp" alt="Kipple on a phone, with article cards and large photos in one column above a tab bar." width="22%">
   </picture>
 </p>
+
+## Another RSS reader?
+
+I realized I liked some features from some readers, but not one of them "wowed" me. Someone suggested I use Claude Code to roll my own, so I did. This is my idea of an RSS reader. I've done my best to make sure it's not slop-coded junk. I use it every day. You may not like it; that's fine. Roll your own!
+
+## Why Kipple?
+
+> **kip·ple** /ˈkɪp.əl/ *noun*
+>
+> Useless things that pile up by themselves: junk mail, gum wrappers, yesterday's newspaper. Left alone, kipple makes more kipple.
+>
+> Coined by Philip K. Dick in *Do Androids Dream of Electric Sheep?* (1968).
+
+My feed eternally grows when I'm not looking, just like kipple.
+
+## What you get
+
+- Seven layouts: dense rows, one line per headline, an inbox, big photos with a short summary, a grid of pictures, a front page like a printed paper, and sections by folder, feed or reading time.
+- Each device, folder and feed can have its own layout.
+- Light, dark, color and high-contrast themes.
+- Separate themes for day and night, switched by your device or on a schedule.
+- A choice of reading fonts.
+- Folders, search and saved searches.
+- Filters that mute, star, highlight or mark articles as read.
+- Reading stats and a summary of your year. They stay in your own database.
+- Installs on your phone from the browser and opens like an app.
+- Recent unread articles, and ones you have opened, still read offline.
+- Syncs with many RSS apps on your phone or computer.
+- One-file backups from Settings. A new Kipple can start from one.
+- Imports the feeds from your old reader, or starts you with a list of recommended ones.
+
 <p align="center">
-  <img src="docs/screenshots/clip-themes.webp" alt="Kipple on a desktop with an article open: the reading appearance panel opens and the colour theme changes five times, light and dark, before going back to the first." width="74%">
-  <img src="docs/screenshots/clip-fonts.webp" alt="An article on a phone: the reading appearance panel opens from the bottom and the article's text changes font five times, from serif to monospace, before going back to the default." width="22%">
+  <img src="docs/screenshots/clip-themes.webp" alt="A NASA photo open beside a list of articles on a desktop changes colour theme six times from the reading appearance panel, light to dark and back." width="100%">
 </p>
 <p align="center">
-  <img src="docs/screenshots/clip-layouts.webp" alt="The Unread list on a desktop switches layout from the layout menu: photo cards, big pictures, a newspaper page, sections by feed and plain rows, then back to the cards." width="74%">
-  <img src="docs/screenshots/clip-scrolling.webp" alt="A dark list of NASA photos on a phone scrolls down, one photo opens as an article whose text scrolls up, and Back returns to the list, which scrolls back to the top." width="22%">
+  <img src="docs/screenshots/clip-layouts.webp" alt="A desktop list of articles changes from photo cards to a newspaper page, then opens an article and shows four more layouts beside it before going back to the cards." width="100%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/clip-fonts.webp" alt="An article on a phone changes reading font five times from the reading appearance panel, then goes back to the default." width="30%">
+  <img src="docs/screenshots/clip-scrolling.webp" alt="A dark list of NASA photos on a phone scrolls down, one photo opens and its text scrolls, and Back returns to the list." width="30%">
 </p>
 
-## Prerequisites
+## Anti-features
 
-- Docker, to run the published image or to build the image from source.
-- Go 1.27 and Node 24, only to build the binary and the web app without Docker.
+- No AI features (yeah, I know. I made it with AI. That doesn't mean I like AI enshittifying everything.)
+- No notifications
+- No social features
+- No telemetry
 
-## Quickstart
+Note: there is stats gathering, but it stays on your own server. You can turn it off, too.
 
-Replace `<version>` with a tag from the [releases page](https://github.com/WPTK/Kipple/releases). `latest` follows the newest stable release.
+## Install
+
+Kipple runs in Docker. If you don't have [Docker](https://docs.docker.com/get-started/get-docker/) yet, install it first. Then run this:
 
 ```
-docker run -d --name kipple --restart unless-stopped -p 127.0.0.1:1919:1919 -v kipple_data:/data ghcr.io/wptk/kipple:<version>
+docker run -d --name kipple --restart unless-stopped -p 127.0.0.1:1919:1919 -v kipple_data:/data ghcr.io/wptk/kipple:latest
 ```
 
-Open <http://127.0.0.1:1919> to create your account, or to restore a backup from another Kipple. The port is published on `127.0.0.1` only. To reach Kipple from other devices, put HTTPS in front of it with a [reverse proxy](docs/reverse-proxy.md) or use a private network. The [deploy guide](docs/deploy.md) covers the hardened run, compose files, backups, upgrades and verifying the image signature.
+Open <http://127.0.0.1:1919> in your browser. The first screen creates your account, or restores a backup if you are moving from another Kipple. The next one offers some feeds to start with.
 
 <p align="center">
-  <img src="docs/screenshots/clip-starter-feeds.webp" alt="First start of a new Kipple: the account is created, three starter feeds are ticked and added, and the Feeds screen lists them with their icons and unread counts." width="74%">
+  <img src="docs/screenshots/clip-starter-feeds.webp" alt="A new Kipple's feed picker ticks six starter feeds from five categories and adds them, and the Unread list fills with their articles and photos." width="100%">
 </p>
 
-To build the image from source, clone the repository and build with the Dockerfile:
+That address only works on the computer running Docker. If you have a separate Docker box, change `127.0.0.1:1919:1919` to `1919:1919` in the command and open that box's address instead. Either way, create your account right away. Until you do, whoever reaches Kipple first can claim it.
 
-```
-git clone https://github.com/WPTK/Kipple.git
-cd Kipple
-docker build -t kipple .
-docker run -d --name kipple --restart unless-stopped -p 127.0.0.1:1919:1919 -v kipple_data:/data kipple
-```
+To read on your phone, put Kipple behind HTTPS with a [reverse proxy](docs/reverse-proxy.md). A private network works too, but installing Kipple on your phone and reading offline need HTTPS. I mean, you can put it out to the world, but I wouldn't recommend it.
 
-To build without Docker, run `npm ci && npm run build` in `web/`, then `go build ./cmd/kipple` in the repository root.
+## Read in another app
 
-## Configuration
+Kipple works with apps that sync over the Google Reader API.
 
-Most settings live in the web app. Environment variables are optional overrides, and [.env.example](.env.example) lists every one with its notes.
+First make an app password under Settings, Account & Devices, Sync apps. Press Generate new app password. Kipple shows it once, so copy it then.
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `KIPPLE_ADDR` | `:1919` | Address the HTTP server listens on. |
-| `KIPPLE_DATA` | `/data` | Directory that holds the database and other state. |
-| `KIPPLE_USERNAME` | none | User name for creating the account from the environment. Set it together with `KIPPLE_PASSWORD`. |
-| `KIPPLE_PASSWORD` | none | Password for creating the account from the environment, 8 to 256 characters. |
-| `KIPPLE_API_PASSWORD` | none | Initial password for sync apps, 16 to 256 characters. |
-| `KIPPLE_PUBLIC_URL` | none | Address Kipple is reached at, as an absolute http(s) URL. |
-| `KIPPLE_ALLOWED_HOSTS` | none | Extra host names Kipple answers to during setup and without a password. |
-| `KIPPLE_TRUSTED_PROXY_IPS` | none | Addresses and ranges of your reverse proxy, trusted to report the client address. |
-| `KIPPLE_ACCESS_TEAM_DOMAIN` | none | Cloudflare Access team domain. Set it together with `KIPPLE_ACCESS_AUD`. |
-| `KIPPLE_ACCESS_AUD` | none | Cloudflare Access application audience tag. |
-| `TZ` | none | IANA time zone that seeds the time zone setting on the first start. |
-| `KIPPLE_SCHED_TICK` | `30s` | How often the scheduler looks for feeds that are due. |
-| `KIPPLE_FETCH_WORKERS` | `8` | Number of concurrent fetch workers. |
-| `KIPPLE_FETCH_PER_HOST` | `2` | Maximum concurrent fetches per host. |
-| `KIPPLE_LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warn` or `error`. |
-| `KIPPLE_LOG_GREADER_FORMS` | off | Set to `1` to log truncated sync form values at debug level. |
+Then add a Google Reader compatible account in the app:
 
-## Usage
+- Server: your Kipple address plus `/api/greader.php`
+- Username: the one you chose during setup
+- Password: the app password, not your web password
 
-1. Open Kipple in your browser and follow the setup steps to create your account and add feeds. You can also import an OPML file.
-2. Read in the web app. Choose a layout, theme and font in Settings.
-3. To sync with an app, add a Google Reader compatible account in that app:
-   - Server: your Kipple address plus `/api/greader.php`
-   - User name: the name you chose during setup
-   - Password: an app password, separate from your web password. Create it in the last setup step or under Settings, Account & Devices, Generate new app password. Kipple shows it once.
-4. Back up from Settings. Backups contain credentials, so keep them private.
+All your apps share that one app password. Generating a new one signs them all out.
 
-Without a password, anyone who can reach Kipple has full access. Set a password before you expose it beyond your own machine.
+## More
+
+[Changelog](CHANGELOG.md)
+
+Found a bug? Open an [issue](https://github.com/WPTK/Kipple/issues).
 
 ## License
 
-[MIT License](LICENSE). Third-party licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Third-party licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+*Articles and photos in the screenshots belong to their publishers, Wikipedia and Wikimedia Commons contributors.*

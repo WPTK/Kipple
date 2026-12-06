@@ -3,16 +3,17 @@
 //   KIPPLE_SEED_SET=site npm run seed              (in one terminal; wait two minutes for the feeds and their icons)
 //   node ../scripts/maintainers/readme-clips.mjs   (in another, from web/)
 //
-//   clip-themes.webp         desktop: the Aa panel switches the colour theme five times, then back
+//   clip-themes.webp         desktop: a NASA photo open beside Unread; the Aa panel switches the colour theme six times
 //   clip-fonts.webp          phone: the Aa panel switches the reading font of an open article, then back
-//   clip-layouts.webp        desktop: the list switches between five layouts, then back
+//   clip-layouts.webp        desktop: Unread as cards, the page, then with an article open three more layouts, and back
 //   clip-scrolling.webp      phone, dark: scrolls a list of photos, opens one, scrolls its text, goes back
-//   clip-starter-feeds.webp  desktop: first-run setup on a new, empty server, ticking starter feeds, landing in the app
+//   clip-starter-feeds.webp  desktop: a new server's feed picker; six feeds ticked and added, and the articles they bring
 //
 // Needs ffmpeg on PATH (it encodes the WebP files), Chromium for Playwright (`npx playwright install chromium`, as for
 // `npm run uat`) and, for the starter-feeds clip, Go on PATH: that clip builds Kipple and starts its own throwaway server
 // on a free 127.0.0.1 port with an empty data folder, so it starts in setup mode, and stops it at the end (--bin <path>
-// uses a built kipple binary instead). That clip fetches the starter feeds from the internet.
+// uses a built kipple binary instead). It creates the account off camera and starts on the feed picker. That clip
+// fetches the starter feeds from the internet.
 //
 // Options: --url <address> of the seeded instance when it is not 127.0.0.1:1919; --out <dir> (default ../docs/screenshots);
 // --only themes,fonts,... to make some of the clips; --review <dir> also writes, per clip, a contact sheet of ten
@@ -60,6 +61,8 @@ if (opt.bin && !existsSync(resolve(opt.bin))) {
 
 const FPS = 20;
 const DESKTOP = { width: 1100, height: 700 };
+// The starter-feeds clip: tall enough that the sidebar shows six feeds and no row is cut at its foot.
+const STARTER = { width: 1100, height: 834 };
 const PHONE = { width: 390, height: 844, mobile: true };
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -80,15 +83,25 @@ const work = mkdtempSync(join(tmpdir(), "kipple-clips-"));
 // ---------------------------------------------------------------------------------------------------------------------
 // The clips
 
-/** Desktop: the Wikipedia article open in the Inbox layout; the Aa panel steps through five colour themes, light and dark. */
+/**
+ * Desktop: Unread in the Editorial layout (photos in the list) with a NASA photo open beside it, not the Wikipedia
+ * inbox the README's still shows; the Aa panel steps through six colour themes. The order goes from light to dark and
+ * back through the brown ones, so black is never followed by white. Hacker News is marked read, as in `layouts`.
+ */
 async function themes({ storageState, findFeed }) {
   const page = await open(DESKTOP, "light", storageState);
-  await openFeed(page, findFeed("Wikipedia Featured Article"));
-  await chooseLayout(page, "Inbox");
-  await openFirstArticle(page);
+  await markRead(page, origin, { scope: { feed_id: findFeed("Hacker News").id }, read: true });
+  await page.goto("/l/unread");
+  await page.locator("article[data-item-id]").first().waitFor({ timeout: 20000 });
+  await chooseLayout(page, "Editorial");
+  const nasa = findFeed("NASA Image of the Day").title;
+  await page.locator("article[data-item-id]").filter({ hasText: nasa }).first().locator('a[href^="/i/"]').first().click();
+  await page.locator("#article-title").waitFor({ timeout: 15000 });
+  await page.evaluate(() => document.activeElement?.blur());
+  await settle(page);
   const aa = page.getByRole("button", { name: "Reading appearance" }).first();
   const theme = page.getByLabel("Theme");
-  const picks = ["midnight", "airmail", "cocoa-mid", "newsprint", "fountain"];
+  const picks = ["airmail", "fountain", "midnight", "cocoa-mid", "cocoa-kraft"];
   // Every theme once, unrecorded, so none paints for the first time mid-clip.
   await aa.click();
   for (const id of [...picks, "__follow"]) await theme.selectOption(id).then(() => settle(page));
@@ -99,10 +112,10 @@ async function themes({ storageState, findFeed }) {
   await rec.hold(0.6);
   await rec.tap(aa);
   await rec.hold(0.3);
-  await rec.move(theme);
+  await rec.move(theme, undefined, "right");
   for (const id of picks) {
     await rec.press(() => theme.selectOption(id));
-    await rec.hold(0.55);
+    await rec.hold(0.6);
   }
   await rec.press(() => theme.selectOption("__follow"));
   await rec.hold(0.4);
@@ -132,7 +145,8 @@ async function fonts({ storageState, findFeed }) {
   await rec.hold(0.6);
   await rec.tap(aa);
   await rec.hold(0.3);
-  await rec.move(font);
+  // The dot rests at the select's right end, off the font's name.
+  await rec.move(font, undefined, "right");
   for (const id of picks) {
     await rec.press(() => font.selectOption(id));
     await rec.hold(0.7);
@@ -147,20 +161,24 @@ async function fonts({ storageState, findFeed }) {
 }
 
 /**
- * Desktop: Unread, switched between the layouts that look most different from each other: photo cards, lead
- * pictures, the page, sections (one per feed) and rows, then back to the cards. Hacker News is marked read first: its
- * articles are a link and a comment count with no picture or text, and being the newest they would fill the top.
+ * Desktop: Unread in the layouts that look most different from each other. With nothing open, the photo cards and
+ * the page fill the width; then an article is opened from the page, and with it beside the list come lead pictures,
+ * sections (one per feed), the inbox and the cards as one column. A press on Unread closes the article and the cards
+ * fill the width again. A layout that has a reading pane is only ever shown with an article in it, never beside an
+ * empty "Select an article" pane. Hacker News is marked read first: its articles are a link and a comment count with
+ * no picture or text, and being the newest they would fill the top.
  */
 async function layouts({ storageState, findFeed }) {
   const page = await open(DESKTOP, "light", storageState);
   await markRead(page, origin, { scope: { feed_id: findFeed("Hacker News").id }, read: true });
   await page.goto("/l/unread");
   await page.locator("article[data-item-id]").first().waitFor({ timeout: 20000 });
-  const picks = ["Editorial", "Gazette", "Digest", "Inbox", "Cards"];
-  // Every layout once, unrecorded, so their pictures are cached, ending on the first. Digest gets a section per feed
+  const before = ["Gazette"];
+  const beside = ["Editorial", "Digest", "Inbox", "Cards"];
+  // Every layout once, unrecorded, so their pictures are cached, ending on the cards. Digest gets a section per feed
   // rather than one per folder: the seed has a single folder.
   const button = page.getByRole("button", { name: /^Show and sort/ });
-  for (const l of picks) {
+  for (const l of [...before, ...beside]) {
     await chooseLayout(page, l);
     if (l !== "Digest") continue;
     await button.click();
@@ -171,15 +189,29 @@ async function layouts({ storageState, findFeed }) {
   }
 
   const rec = new Recorder(page, "layouts", DESKTOP, { border: "light" });
-  await rec.hold(0.6);
-  for (const l of picks) {
+  const step = async (l) => {
     await rec.tap(button, undefined, 0.3);
     await rec.hold(0.1);
     await rec.tap(page.getByRole("menuitemradio", { name: new RegExp(`^${l}`) }), undefined, 0.25);
-    await rec.hold(l === "Cards" ? 0.2 : 0.75);
-  }
+    await page.evaluate(() => document.activeElement?.blur());
+    await rec.hold(0.8);
+  };
+  await rec.hold(0.7);
+  for (const l of before) await step(l);
+  // The page's lead article, opened.
+  const lead = page.locator('article[data-item-id] a[href^="/i/"]').first();
+  await rec.tap(lead, () => lead.click().then(() => page.locator("#article-title").waitFor({ timeout: 15000 })), 0.35);
+  await rec.hold(0.7);
+  for (const l of beside) await step(l);
+  // Unread in the sidebar closes the article; the cards fill the width again.
+  const unread = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: /^Unread/ }).first();
+  await rec.tap(unread, () => unread.click().then(() => page.waitForURL(/\/l\/unread$/)), 0.35);
+  await page.evaluate(() => document.activeElement?.blur());
+  await settle(page);
   await rec.home(0.35);
-  await rec.hold(0.4);
+  await rec.hold(0.3);
+  // Opening the article marked it read, which dims it among the cards; the fade brings back the first frame.
+  await rec.fadeToFirst(0.2, 0.3);
   return rec;
 }
 
@@ -223,56 +255,85 @@ async function scrolling({ storageState, findFeed }) {
   await rec.tap(page.getByRole("button", { name: "Back" }).first());
   await page.locator(`article[data-item-id="${card}"]`).waitFor({ timeout: 15000 });
   await settle(page);
-  await rec.hold(0.3);
+  // The dot leaves the Back button at once, so it does not sit on the list's title.
+  await rec.home(0.4);
+  await rec.hold(0.2);
   const at = await scrollTop(list());
   await rec.scroll(list(), at, 0, 0.9);
-  await rec.home();
   await rec.hold(0.4);
   return rec;
 }
 
-/** Desktop: a new, empty server; the account is created, starter feeds are ticked and added, and the app fills in. */
+/**
+ * Desktop: a new, empty server's feed picker (the account is created off camera, so the first frame is the picker).
+ * Six feeds from at least four categories are ticked as the picker scrolls, then "Add 6 feeds". The app lands on
+ * Unread, which fills by itself as the feeds arrive (the wait is not filmed); the first article is opened beside the
+ * list and the list scrolls a little. A taller window than the other desktop clips, so the sidebar shows all six feeds
+ * whole; "Put each category in its own folder" is unticked off camera for the same reason (six rows, not twelve).
+ */
 async function starterFeeds() {
   const server = await startFreshServer();
-  const page = await open(DESKTOP, "light", undefined, server);
+  const page = await open(STARTER, "light", undefined, server);
   await page.goto("/");
-  const username = page.getByLabel("Username");
-  await username.waitFor({ timeout: 20000 });
-  await settle(page);
   // Throwaway credentials for this throwaway local server, made up here and never printed.
-  const name = "reader";
-  const password = randomBytes(9).toString("base64url");
-
-  const rec = new Recorder(page, "starter-feeds", DESKTOP, { border: "light" });
-  await rec.hold(0.6);
-  await rec.tap(username, undefined, 0.35);
-  await rec.type(name);
-  await rec.tap(page.getByLabel("Password", { exact: true }), undefined, 0.35);
-  await rec.type(password);
-  await rec.hold(0.15);
-  // Each press waits for the next screen to be whole before the next frame, so no loading state is filmed.
+  await page.getByLabel("Username").fill("reader");
+  await page.getByLabel("Password", { exact: true }).fill(randomBytes(9).toString("base64url"));
+  await page.getByRole("button", { name: "Create my account" }).click();
   const boxes = page.locator("[data-category] input[type=checkbox]");
-  const create = page.getByRole("button", { name: "Create my account" });
-  await rec.tap(create, () => create.click().then(() => boxes.first().waitFor({ timeout: 20000 })), 0.35);
-  await rec.hold(0.4);
-  // Three feeds that fit on the first screen, from two categories.
-  const picks = [0, 2, 3];
-  for (const i of picks) {
-    await rec.tap(boxes.nth(i), undefined, 0.3);
-    await rec.hold(0.05);
-  }
-  const add = page.getByRole("button", { name: /^Add \d+ feeds?$/ });
-  await rec.reveal(add);
-  await rec.hold(0.15);
-  // Then the app once the feeds have fetched, with their unread counts and icons (the wait is not filmed: it takes a while).
-  await rec.tap(add, () => add.click().then(() => waitForFeeds(page, server, picks.length)), 0.35);
-  await rec.hold(0.5);
-  await rec.tap(page.getByRole("link", { name: /^Feeds/ }).first(), undefined, 0.4);
-  await page.waitForURL(/\/feeds/);
+  await boxes.first().waitFor({ timeout: 20000 });
+  await page.getByLabel("Put each category in its own folder").uncheck();
+  await page.evaluate(() => document.activeElement?.blur());
+  await scrollTo(boxes.first(), 0);
   await settle(page);
-  await rec.hold(1.3);
-  await rec.fadeToFirst(0.5);
+  const picks = await starterPicks(page);
+
+  const rec = new Recorder(page, "starter-feeds", STARTER, { border: "light" });
+  await rec.hold(0.7);
+  for (const p of picks) {
+    const box = page.locator(`[data-category="${p.category}"] input[type=checkbox]`).nth(p.index);
+    await rec.reveal(box);
+    await rec.tap(box, undefined, 0.3);
+    await rec.hold(0.1);
+  }
+  const add = page.getByRole("button", { name: `Add ${picks.length} feeds` });
+  await rec.reveal(add);
+  await rec.hold(0.2);
+  // The press is filmed on the picker; the wait for the feeds to fetch is not. The next frame is Unread as the app
+  // shows it once they are in.
+  await rec.tap(add, async () => {}, 0.35);
+  await add.click();
+  await waitForUnread(page, server, picks.length);
+  // At once, so the empty "Select an article" pane beside the list is only on screen while the dot moves.
+  const first = page.locator('article[data-item-id] a[href^="/i/"]').first();
+  await rec.tap(first, () => first.click().then(() => page.locator("#article-title").waitFor({ timeout: 15000 })), 0.25);
+  await page.evaluate(() => document.activeElement?.blur());
+  await settle(page);
+  await rec.hold(0.5);
+  // The dot moves off the text to the list's right edge, where a scroll would be, and the list scrolls a little.
+  const edge = await page.locator("article[data-item-id]").first().boundingBox();
+  await rec.move({ x: Math.round(edge.x + edge.width - 8), y: Math.round(STARTER.height * 0.7) }, 0.4);
+  await rec.scroll(page.locator("article[data-item-id]").first(), 0, 330, 1.0);
+  await rec.hold(0.9);
+  await rec.fadeToFirst(0.2, 0);
   return rec;
+}
+
+/**
+ * Six feeds to tick, from as many categories as there are (at least four): the first feed of each category, then the
+ * others in order, with feeds known to bring photographs first.
+ */
+async function starterPicks(page) {
+  const cats = await page.evaluate(() =>
+    [...document.querySelectorAll("[data-category]")].map((f) => ({ id: f.dataset.category, feeds: [...f.querySelectorAll("label")].map((l) => l.innerText.split("\n")[0].trim()) })),
+  );
+  const liked = ["Basic Apple Guy", "Storied Colors", "9to5Mac", "Electrek", "AirlineGeeks", "Airport Spotting"];
+  const all = cats.flatMap((c) => c.feeds.map((title, index) => ({ category: c.id, index, title })));
+  const picks = all.filter((f) => liked.includes(f.title));
+  for (const c of cats) if (picks.length < 6 && !picks.some((p) => p.category === c.id)) picks.push(all.find((f) => f.category === c.id));
+  for (const f of all) if (picks.length < 6 && !picks.includes(f)) picks.push(f);
+  if (picks.length < 6 || new Set(picks.map((p) => p.category)).size < 4) throw new Error("starter-feeds: the picker has fewer than six feeds in four categories");
+  // In the picker's order, top to bottom.
+  return picks.slice(0, 6).sort((a, b) => all.indexOf(a) - all.indexOf(b));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -379,27 +440,30 @@ const scrollTo = (locator, y) => locator.evaluate(scrollerScript, y);
 const scrollTop = (locator) => locator.evaluate(scrollerScript);
 
 /**
- * Waits (up to three minutes) until `n` feeds have articles and an icon, then reloads the page so it shows them all at
- * once, and waits for the icons to draw.
+ * After "Add": waits (up to three minutes) until `n` feeds have articles, then for the app to show them by itself, with
+ * no reload: Unread with articles in it and its count in the sidebar. Logs how long that took, for the record.
  */
-async function waitForFeeds(page, base, n) {
+async function waitForUnread(page, base, n) {
+  const t0 = Date.now();
   await page.getByRole("navigation", { name: "Primary" }).first().waitFor({ timeout: 30000 });
-  const until = Date.now() + 180000;
+  const until = t0 + 180000;
   for (;;) {
     const boot = await (await page.request.get(`${base}/api/bootstrap`)).json();
-    const ready = boot.feeds.filter((f) => f.unread > 0 && f.icon).length;
+    const ready = boot.feeds.filter((f) => f.unread > 0).length;
     if (ready >= n) break;
     if (Date.now() > until) {
-      console.warn(`starter-feeds: after three minutes only ${ready} of ${n} feeds had articles and an icon; filming them as they are`);
+      console.warn(`starter-feeds: after three minutes only ${ready} of ${n} feeds had articles; filming them as they are`);
       break;
     }
-    await new Promise((r) => setTimeout(r, 3000));
+    await new Promise((r) => setTimeout(r, 500));
   }
-  await page.reload();
-  await page.getByRole("navigation", { name: "Primary" }).first().waitFor({ timeout: 30000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll("article[data-item-id]").length > 3 && /\d/.test(document.querySelector('nav a[href="/l/unread"]')?.textContent ?? ""),
+    null,
+    { timeout: 60000 },
+  );
   await settle(page);
-  await page.waitForFunction(() => document.querySelectorAll("[data-letter]").length === 0, null, { timeout: 15000 }).catch(() => console.warn("starter-feeds: a feed still shows a letter tile instead of its icon"));
-  await settle(page);
+  console.log(`starter-feeds: Unread showed the new articles ${((Date.now() - t0) / 1000).toFixed(1)} s after Add, with no input (${page.url().replace(base, "")})`);
 }
 
 /** Builds Kipple (or takes --bin) and starts it with an empty data folder on a free loopback port: setup mode. */
@@ -502,17 +566,18 @@ class Recorder {
     }, { ...this.at, ...this.dot, size });
   }
 
-  /** The centre of a locator, or a point as given. */
-  async point(target) {
+  /** The centre of a locator (or, with `edge` "right", a little in from its right end), or a point as given. */
+  async point(target, edge) {
     if (typeof target.x === "number") return target;
     const box = await target.boundingBox();
     if (!box) throw new Error(`${this.name}: nothing to point at`);
-    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    const x = edge === "right" ? box.x + box.width - Math.min(22, box.width / 4) : box.x + box.width / 2;
+    return { x: Math.round(x), y: Math.round(box.y + box.height / 2) };
   }
 
   /** Glides the dot to a control (eased). */
-  async move(target, seconds = 0.45) {
-    const to = await this.point(target);
+  async move(target, seconds = 0.45, edge) {
+    const to = await this.point(target, edge);
     const from = { ...this.at };
     const n = Math.max(2, Math.round(seconds * FPS));
     for (let i = 1; i <= n; i++) {
@@ -575,8 +640,11 @@ class Recorder {
     await this.scroll(locator, from, from + by, 0.6);
   }
 
-  /** Cross-fades from the last frame back to the first, so a clip that ends elsewhere still loops without a jump. */
-  async fadeToFirst(seconds) {
+  /**
+   * Cross-fades from the last frame back to the first, so a clip that ends elsewhere still loops without a jump, then
+   * holds the first frame `after` seconds.
+   */
+  async fadeToFirst(seconds, after = 0.3) {
     const n = Math.max(2, Math.round(seconds * FPS));
     const [a, b] = [this.last, this.first];
     const blends = await this.page.evaluate(
@@ -600,7 +668,7 @@ class Recorder {
       { a: a.toString("base64"), b: b.toString("base64"), n },
     );
     for (const s of blends) this.put(Buffer.from(s, "base64"));
-    await this.hold(0.3);
+    if (after > 0) await this.hold(after);
   }
 }
 
@@ -616,8 +684,10 @@ async function finish(name, rec) {
   writeFileSync(join(rec.dir, "mask.png"), mask);
   writeFileSync(join(rec.dir, "border.png"), border);
   // Rounded corners and a thin border, as the README's stills have, so a clip shows where it ends on a page of its colour.
+  // -reinit_filter 0: the cross-faded frames are PNG files of another pixel format than the screenshots, and a filter
+  // graph rebuilt mid-clip would drop every frame before them (the GIF copy kept only the fade).
   ffmpegRun([
-    "-framerate", String(FPS), "-i", join(rec.dir, "f%05d.png"), "-i", join(rec.dir, "mask.png"), "-i", join(rec.dir, "border.png"),
+    "-framerate", String(FPS), "-reinit_filter", "0", "-i", join(rec.dir, "f%05d.png"), "-i", join(rec.dir, "mask.png"), "-i", join(rec.dir, "border.png"),
     "-filter_complex", "[1]format=gray[m];[0][m]alphamerge[a];[a][2]overlay=format=auto,format=yuva420p",
     "-c:v", "libwebp_anim", "-lossless", "0", "-quality", String(rec.quality), "-compression_level", "6", "-loop", "0", "-an", file,
   ]);
@@ -630,7 +700,7 @@ async function finish(name, rec) {
   if (opt.review) {
     const sheet = join(opt.review, `clip-${name}-sheet.png`);
     writeFileSync(sheet, await contactSheet(rec));
-    ffmpegRun(["-framerate", String(FPS), "-i", join(rec.dir, "f%05d.png"), "-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-loop", "0", join(opt.review, `clip-${name}.gif`)]);
+    ffmpegRun(["-framerate", String(FPS), "-reinit_filter", "0", "-i", join(rec.dir, "f%05d.png"), "-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-loop", "0", join(opt.review, `clip-${name}.gif`)]);
   }
   rmSync(rec.dir, { recursive: true, force: true });
 }
