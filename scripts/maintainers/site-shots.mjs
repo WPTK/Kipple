@@ -2,15 +2,17 @@
 // local instance.
 //
 //   KIPPLE_SEED_SET=site npm run seed              (in one terminal; wait a minute for the feeds to fetch)
+// The server fetches feed icons a little after the feeds, so a run started too soon can show letter tiles instead of
+// icons in the desktop shots' sidebar. Look at the shots; if that happened, run it again.
 //   node ../scripts/maintainers/site-shots.mjs --out ../../kipple-website/screenshots [--site ../../kipple-website]
 //   node ../scripts/maintainers/site-shots.mjs --readme ../docs/screenshots
 // --url <address> names the seeded instance when it is not on 127.0.0.1:1919 (a seed picks another port when 1919 is taken).
 // Run from web/: the output paths are relative to it, and Playwright is the one web/ installs.
 //
-// --readme writes the eight WebP files README.md shows, deliberately not the site's: the Inbox layout with an article
-// open on a 1100x700 desktop at 1.5x (1650x1050), and on a 390x844 phone at 1.5x (585x1266) the Cards layout, the top of
-// the same article, and the Feeds screen with one feed's menu open, each in Paper and in Midnight so the README can
-// switch with GitHub's theme. Choosing a layout is saved to the seeded account, so re-seed before capturing
+// --readme writes the four still WebP files README.md shows, deliberately not the site's: the Inbox layout with an
+// article open on a 1100x700 desktop at 1.5x (1650x1050), and the Cards layout on a 390x844 phone at 1.5x (585x1266),
+// each in Paper and in Midnight so the README can switch with GitHub's theme. The README's moving pictures come from
+// readme-clips.mjs. Choosing a layout is saved to the seeded account, so re-seed before capturing
 // the site's shots after the README's (the site's shots use the default layout).
 //
 // Writes the four WebP files the site uses, at the sizes the site's design system (DESIGN-SYSTEM.md, "Screenshots")
@@ -21,13 +23,10 @@
 // (`npx playwright install chromium`, as for `npm run uat`). Run by hand at each release (docs/maintainers/RELEASING.md).
 /* global document, createImageBitmap, OffscreenCanvas -- used inside page.evaluate, which runs in the browser */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-
-// Playwright lives in web/node_modules, which a script outside web/ does not see by itself.
-const { chromium } = createRequire(new URL("../../web/package.json", import.meta.url))("@playwright/test");
+import { chromium, loopbackOrigin, SEED_PASSWORD, SEED_USER, signIn } from "./lib/shots.mjs";
 
 const { values: opt } = parseArgs({
   options: {
@@ -36,20 +35,15 @@ const { values: opt } = parseArgs({
     readme: { type: "string" },
     site: { type: "string" },
     feed: { type: "string", default: "Wikimedia Picture of the Day" },
-    user: { type: "string", default: "dev" },
-    // The seed's throwaway local credentials (web/scripts/seed.mjs), not a secret.
-    password: { type: "string", default: "dev-password-only-for-local-testing" },
+    user: { type: "string", default: SEED_USER },
+    password: { type: "string", default: SEED_PASSWORD },
   },
 });
 if (!opt.out && !opt.readme) {
   console.error("usage: node ../scripts/maintainers/site-shots.mjs [--out <site screenshots dir> [--site <kipple-website dir>]] [--readme <README screenshots dir>] [--feed <feed title>]");
   process.exit(2);
 }
-const origin = new URL(opt.url);
-if (!["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname)) {
-  console.error(`refusing ${origin.host}: this signs in with the seed's credentials, so only a loopback instance is allowed`);
-  process.exit(2);
-}
+const origin = loopbackOrigin(opt.url);
 
 const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.25, size: [1800, 1125] };
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1.5, size: [585, 1266], mobile: true };
@@ -57,8 +51,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1.5, s
 const README_DESKTOP = { viewport: { width: 1100, height: 700 }, deviceScaleFactor: 1.5, size: [1650, 1050] };
 // `dir` says which output directory a shot goes to; `layout` (a name from the layout menu) is chosen before the capture;
 // `feed` (part of a feed title) opens that feed instead of the --feed default. `view` is "list" (the feed's articles),
-// "reader" or "article" (its first article open), "article-top" (that article on a phone, scrolled to its header) or
-// "feed-menu" (the Feeds screen with that feed's menu open from its row).
+// "reader" or "article" (its first article open).
 const SHOTS = [
   { dir: "out", file: "desktop-paper", device: DESKTOP, scheme: "light", view: "reader" },
   { dir: "out", file: "desktop-midnight", device: DESKTOP, scheme: "dark", view: "reader" },
@@ -68,37 +61,19 @@ const SHOTS = [
   { dir: "readme", file: "desktop-dark", device: README_DESKTOP, scheme: "dark", view: "reader", layout: "Inbox", feed: "Wikipedia Featured Article" },
   { dir: "readme", file: "phone-light", device: PHONE, scheme: "light", view: "list", layout: "Cards" },
   { dir: "readme", file: "phone-dark", device: PHONE, scheme: "dark", view: "list", layout: "Cards" },
-  { dir: "readme", file: "phone-article-light", device: PHONE, scheme: "light", view: "article-top", feed: "Wikipedia Featured Article" },
-  { dir: "readme", file: "phone-article-dark", device: PHONE, scheme: "dark", view: "article-top", feed: "Wikipedia Featured Article" },
-  { dir: "readme", file: "phone-feed-menu-light", device: PHONE, scheme: "light", view: "feed-menu", feed: "Wikipedia Featured Article" },
-  { dir: "readme", file: "phone-feed-menu-dark", device: PHONE, scheme: "dark", view: "feed-menu", feed: "Wikipedia Featured Article" },
 ].filter((shot) => opt[shot.dir]);
 
 const browser = await chromium.launch();
 try {
   // Sign in once and reuse the cookies.
-  const login = await browser.newContext();
-  const lp = await login.newPage();
-  await lp.goto(origin.origin + "/");
-  await lp.getByLabel("Username").fill(opt.user);
-  await lp.getByLabel("Password", { exact: true }).fill(opt.password);
-  await lp.getByRole("button", { name: "Sign in" }).click();
-  await lp.getByRole("navigation", { name: "Primary" }).first().waitFor({ timeout: 15000 });
-  const boot = await (await lp.request.get(origin.origin + "/api/bootstrap")).json();
-  const findFeed = (title) => {
-    const found = boot.feeds.find((f) => f.title.includes(title));
-    if (!found) throw new Error(`no feed titled like "${title}" (seed with KIPPLE_SEED_SET=site and wait for the first fetch)`);
-    return found;
-  };
+  const { storageState, findFeed } = await signIn(browser, origin, opt.user, opt.password);
   const feed = findFeed(opt.feed);
-  const storageState = await login.storageState();
-  await login.close();
 
   for (const dir of [opt.out, opt.readme]) if (dir) mkdirSync(dir, { recursive: true });
   for (const shot of SHOTS) {
     const { device } = shot;
     const ctx = await browser.newContext({
-      baseURL: origin.origin,
+      baseURL: origin,
       colorScheme: shot.scheme,
       viewport: device.viewport,
       deviceScaleFactor: device.deviceScaleFactor,
@@ -109,18 +84,6 @@ try {
     });
     const page = await ctx.newPage();
     const shotFeed = shot.feed ? findFeed(shot.feed) : feed;
-    if (shot.view === "feed-menu") {
-      await page.goto("/feeds");
-      await page.getByRole("button", { name: `More actions for ${shotFeed.title}` }).first().tap({ timeout: 20000 });
-      // On a touch screen the menu is a bottom sheet that slides up: wait for its last item, then for it to stop moving.
-      const sheet = page.locator("[data-menu-sheet]");
-      await sheet.getByRole("menuitem", { name: /^Delete feed/ }).waitFor({ timeout: 15000 });
-      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 15000 });
-      await page.waitForTimeout(500);
-      await capture(shot, page);
-      await ctx.close();
-      continue;
-    }
     await page.goto(`/l/all?feed=${encodeURIComponent(shotFeed.id)}`);
     const first = page.locator('article[data-item-id] a[href^="/i/"]').first();
     await first.waitFor({ timeout: 20000 });
@@ -136,16 +99,6 @@ try {
     if (shot.view !== "list") await first.click();
     if (shot.view === "reader") await page.getByRole("heading", { level: 1 }).first().waitFor({ timeout: 15000 });
     if (shot.view === "article") await page.getByRole("article").or(page.locator("article, main")).first().waitFor({ timeout: 15000 });
-    if (shot.view === "article-top") {
-      // The article's header: the linked title, the site line under the byline and the line that names the text on screen.
-      await page.locator("#article-title").waitFor({ timeout: 15000 });
-      await page.getByRole("link", { name: /opens the website$/ }).first().waitFor({ timeout: 15000 });
-      await page.getByTestId("full-text-line").waitFor({ timeout: 15000 });
-      await page.evaluate(() => {
-        for (let el = document.getElementById("article-title"); el; el = el.parentElement) el.scrollTop = 0;
-        window.scrollTo(0, 0);
-      });
-    }
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(1500); // lazy images
     await capture(shot, page);

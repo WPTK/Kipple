@@ -2,8 +2,8 @@
 
 Release and maintenance tooling. PowerShell 7 (`pwsh`) and Node 22 or later. Nothing here is needed to run Kipple.
 
-The four PowerShell tools below, their shared library and `site-shots.mjs` (the release screenshots) are for whoever
-releases Kipple and live in `scripts/maintainers/`. The scripts directly in `scripts/` are the checks CI and
+The four PowerShell tools below, their shared library, `site-shots.mjs` (the release screenshots) and `readme-clips.mjs`
+(the README's moving pictures) are for whoever releases Kipple and live in `scripts/maintainers/`. The scripts directly in `scripts/` are the checks CI and
 contributors run (`ci-local.ps1`, `fuzz.ps1`, the changelog and link tools).
 
 ## The PowerShell tools
@@ -106,6 +106,19 @@ pure function of a seed, so the same command gives the same files.
 `aria-label` removed or changed in `web/src` is still used by `web/uat/*.mjs` (see docs/maintainers/uat-plan.md). If it breaks: it
 reads `git diff -U0 <range> -- web/src` and only sees labels written on the same line as the attribute
 (`extractFragments`).
+
+## Screenshots and clips
+
+Both run from `web/` against a seeded local instance (`KIPPLE_SEED_SET=site npm run seed` in another terminal) and share
+`scripts/maintainers/lib/shots.mjs` (Playwright from `web/`, the loopback check, the sign-in).
+
+- `node ../scripts/maintainers/site-shots.mjs --readme ../docs/screenshots` writes the README's four stills;
+  `--out <site>/screenshots --site <site>` writes the website's.
+- `node ../scripts/maintainers/readme-clips.mjs` writes the README's five animated WebP clips (themes, fonts, layouts,
+  scrolling, starter feeds) into `docs/screenshots`. It needs ffmpeg on PATH and says so when it is missing, and Go for
+  the starter-feeds clip, which builds Kipple and starts its own empty server in setup mode. `--only <names>` makes
+  some of them; `--review <dir>` also writes a contact sheet of ten frames and a GIF copy of each, to look at before
+  committing. Frames are taken one step at a time, not recorded in real time, so the motion is smooth.
 
 ## Go tools for test assets
 

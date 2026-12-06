@@ -2,47 +2,24 @@
 
 A self-hosted RSS reader for one person. It runs as a web app with a Google Reader compatible sync API in a single container.
 
-<table>
-  <tr>
-    <td width="560" align="center" valign="bottom">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.webp">
-        <img src="docs/screenshots/desktop-light.webp" alt="Kipple in a desktop browser: feeds on the left, a list of articles with thumbnails in the middle, and an article open on the right." width="560">
-      </picture>
-    </td>
-    <td width="170" align="center" valign="bottom">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone-dark.webp">
-        <img src="docs/screenshots/phone-light.webp" alt="Kipple on a phone: article cards with large photos stacked in a single column, and a tab bar along the bottom." width="170">
-      </picture>
-    </td>
-  </tr>
-  <tr>
-    <td width="560" align="center"><sub>Web app</sub></td>
-    <td width="170" align="center"><sub>Phone</sub></td>
-  </tr>
-</table>
-
-<table>
-  <tr>
-    <td width="170" align="center" valign="bottom">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone-article-dark.webp">
-        <img src="docs/screenshots/phone-article-light.webp" alt="An article open on a phone, with its linked title, the website it came from, and a line saying the feed's text is on screen." width="170">
-      </picture>
-    </td>
-    <td width="170" align="center" valign="bottom">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone-feed-menu-dark.webp">
-        <img src="docs/screenshots/phone-feed-menu-light.webp" alt="The Feeds screen on a phone, with one feed's menu open from the bottom, listing actions from Edit feed to Delete feed." width="170">
-      </picture>
-    </td>
-  </tr>
-  <tr>
-    <td width="170" align="center"><sub>Article</sub></td>
-    <td width="170" align="center"><sub>Feed menu</sub></td>
-  </tr>
-</table>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.webp">
+    <img src="docs/screenshots/desktop-light.webp" alt="Kipple in a desktop browser: feeds on the left, a list of articles with thumbnails in the middle, and an article open on the right." width="74%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone-dark.webp">
+    <img src="docs/screenshots/phone-light.webp" alt="Kipple on a phone: article cards with large photos stacked in a single column, and a tab bar along the bottom." width="22%">
+  </picture>
+</p>
+<p align="center">
+  <img src="docs/screenshots/clip-themes.webp" alt="Kipple on a desktop with an article open: the reading appearance panel opens and the colour theme changes five times, light and dark, before going back to the first." width="74%">
+  <img src="docs/screenshots/clip-fonts.webp" alt="An article on a phone: the reading appearance panel opens from the bottom and the article's text changes font five times, from serif to monospace, before going back to the default." width="22%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/clip-layouts.webp" alt="The Unread list on a desktop switches layout from the layout menu: photo cards, big pictures, a newspaper page, sections by feed and plain rows, then back to the cards." width="74%">
+  <img src="docs/screenshots/clip-scrolling.webp" alt="A dark list of NASA photos on a phone scrolls down, one photo opens as an article whose text scrolls up, and Back returns to the list, which scrolls back to the top." width="22%">
+</p>
 
 ## Prerequisites
 
@@ -58,6 +35,10 @@ docker run -d --name kipple --restart unless-stopped -p 127.0.0.1:1919:1919 -v k
 ```
 
 Open <http://127.0.0.1:1919> to create your account, or to restore a backup from another Kipple. The port is published on `127.0.0.1` only. To reach Kipple from other devices, put HTTPS in front of it with a [reverse proxy](docs/reverse-proxy.md) or use a private network. The [deploy guide](docs/deploy.md) covers the hardened run, compose files, backups, upgrades and verifying the image signature.
+
+<p align="center">
+  <img src="docs/screenshots/clip-starter-feeds.webp" alt="First start of a new Kipple: the account is created, three starter feeds are ticked and added, and the Feeds screen lists them with their icons and unread counts." width="74%">
+</p>
 
 To build the image from source, clone the repository and build with the Dockerfile:
 
