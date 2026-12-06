@@ -7,9 +7,10 @@
 // --url <address> names the seeded instance when it is not on 127.0.0.1:1919 (a seed picks another port when 1919 is taken).
 // Run from web/: the output paths are relative to it, and Playwright is the one web/ installs.
 //
-// --readme writes the four WebP files README.md shows, deliberately not the site's: the Inbox layout with an article
-// open on a 1100x700 desktop at 1.5x (1650x1050), and the Cards layout on a 390x844 phone at 1.5x (585x1266), each in Paper and in Midnight so
-// the README can switch with GitHub's theme. Choosing a layout is saved to the seeded account, so re-seed before capturing
+// --readme writes the eight WebP files README.md shows, deliberately not the site's: the Inbox layout with an article
+// open on a 1100x700 desktop at 1.5x (1650x1050), and on a 390x844 phone at 1.5x (585x1266) the Cards layout, the top of
+// the same article, and the Feeds screen with one feed's menu open, each in Paper and in Midnight so the README can
+// switch with GitHub's theme. Choosing a layout is saved to the seeded account, so re-seed before capturing
 // the site's shots after the README's (the site's shots use the default layout).
 //
 // Writes the four WebP files the site uses, at the sizes the site's design system (DESIGN-SYSTEM.md, "Screenshots")
@@ -55,7 +56,9 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1.5, s
 // A narrower, shorter window than the site's, so the text stays legible when GitHub scales the image down.
 const README_DESKTOP = { viewport: { width: 1100, height: 700 }, deviceScaleFactor: 1.5, size: [1650, 1050] };
 // `dir` says which output directory a shot goes to; `layout` (a name from the layout menu) is chosen before the capture;
-// `feed` (part of a feed title) opens that feed instead of the --feed default.
+// `feed` (part of a feed title) opens that feed instead of the --feed default. `view` is "list" (the feed's articles),
+// "reader" or "article" (its first article open), "article-top" (that article on a phone, scrolled to its header) or
+// "feed-menu" (the Feeds screen with that feed's menu open from its row).
 const SHOTS = [
   { dir: "out", file: "desktop-paper", device: DESKTOP, scheme: "light", view: "reader" },
   { dir: "out", file: "desktop-midnight", device: DESKTOP, scheme: "dark", view: "reader" },
@@ -65,6 +68,10 @@ const SHOTS = [
   { dir: "readme", file: "desktop-dark", device: README_DESKTOP, scheme: "dark", view: "reader", layout: "Inbox", feed: "Wikipedia Featured Article" },
   { dir: "readme", file: "phone-light", device: PHONE, scheme: "light", view: "list", layout: "Cards" },
   { dir: "readme", file: "phone-dark", device: PHONE, scheme: "dark", view: "list", layout: "Cards" },
+  { dir: "readme", file: "phone-article-light", device: PHONE, scheme: "light", view: "article-top", feed: "Wikipedia Featured Article" },
+  { dir: "readme", file: "phone-article-dark", device: PHONE, scheme: "dark", view: "article-top", feed: "Wikipedia Featured Article" },
+  { dir: "readme", file: "phone-feed-menu-light", device: PHONE, scheme: "light", view: "feed-menu", feed: "Wikipedia Featured Article" },
+  { dir: "readme", file: "phone-feed-menu-dark", device: PHONE, scheme: "dark", view: "feed-menu", feed: "Wikipedia Featured Article" },
 ].filter((shot) => opt[shot.dir]);
 
 const browser = await chromium.launch();
@@ -101,7 +108,20 @@ try {
       serviceWorkers: "block",
     });
     const page = await ctx.newPage();
-    await page.goto(`/l/all?feed=${encodeURIComponent((shot.feed ? findFeed(shot.feed) : feed).id)}`);
+    const shotFeed = shot.feed ? findFeed(shot.feed) : feed;
+    if (shot.view === "feed-menu") {
+      await page.goto("/feeds");
+      await page.getByRole("button", { name: `More actions for ${shotFeed.title}` }).first().tap({ timeout: 20000 });
+      // On a touch screen the menu is a bottom sheet that slides up: wait for its last item, then for it to stop moving.
+      const sheet = page.locator("[data-menu-sheet]");
+      await sheet.getByRole("menuitem", { name: /^Delete feed/ }).waitFor({ timeout: 15000 });
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 15000 });
+      await page.waitForTimeout(500);
+      await capture(shot, page);
+      await ctx.close();
+      continue;
+    }
+    await page.goto(`/l/all?feed=${encodeURIComponent(shotFeed.id)}`);
     const first = page.locator('article[data-item-id] a[href^="/i/"]').first();
     await first.waitFor({ timeout: 20000 });
     if (shot.layout) {
@@ -116,18 +136,19 @@ try {
     if (shot.view !== "list") await first.click();
     if (shot.view === "reader") await page.getByRole("heading", { level: 1 }).first().waitFor({ timeout: 15000 });
     if (shot.view === "article") await page.getByRole("article").or(page.locator("article, main")).first().waitFor({ timeout: 15000 });
+    if (shot.view === "article-top") {
+      // The article's header: the linked title, the site line under the byline and the line that names the text on screen.
+      await page.locator("#article-title").waitFor({ timeout: 15000 });
+      await page.getByRole("link", { name: /opens the website$/ }).first().waitFor({ timeout: 15000 });
+      await page.getByTestId("full-text-line").waitFor({ timeout: 15000 });
+      await page.evaluate(() => {
+        for (let el = document.getElementById("article-title"); el; el = el.parentElement) el.scrollTop = 0;
+        window.scrollTo(0, 0);
+      });
+    }
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(1500); // lazy images
-    const png = await page.screenshot({ type: "png" });
-    // README shots get rounded corners and a thin border in GitHub's own border colors, so a white screenshot on a white
-    // page shows where it ends. The corners are transparent.
-    const frame = shot.dir === "readme" ? { radius: device.mobile ? 54 : 24, width: 3, color: shot.scheme === "dark" ? "#3d444d" : "#d0d7de" } : null;
-    const webp = await toWebp(png, frame);
-    const [w, h] = device.size;
-    const got = pngSize(png);
-    if (got.width !== w || got.height !== h) throw new Error(`${shot.file}: captured ${got.width}x${got.height}, expected ${w}x${h}`);
-    writeFileSync(resolve(opt[shot.dir], `${shot.file}.webp`), webp);
-    console.log(`${shot.file}.webp  ${w}x${h}  ${(webp.length / 1024).toFixed(0)} KB`);
+    await capture(shot, page);
     await ctx.close();
   }
 
@@ -143,6 +164,21 @@ try {
   }
 } finally {
   await browser.close();
+}
+
+/** Screenshots the page as it stands and writes the shot's WebP file. */
+async function capture(shot, page) {
+  const { device } = shot;
+  const png = await page.screenshot({ type: "png" });
+  // README shots get rounded corners and a thin border in GitHub's own border colors, so a white screenshot on a white
+  // page shows where it ends. The corners are transparent.
+  const frame = shot.dir === "readme" ? { radius: device.mobile ? 54 : 24, width: 3, color: shot.scheme === "dark" ? "#3d444d" : "#d0d7de" } : null;
+  const webp = await toWebp(png, frame);
+  const [w, h] = device.size;
+  const got = pngSize(png);
+  if (got.width !== w || got.height !== h) throw new Error(`${shot.file}: captured ${got.width}x${got.height}, expected ${w}x${h}`);
+  writeFileSync(resolve(opt[shot.dir], `${shot.file}.webp`), webp);
+  console.log(`${shot.file}.webp  ${w}x${h}  ${(webp.length / 1024).toFixed(0)} KB`);
 }
 
 /** PNG width and height from its IHDR chunk. */

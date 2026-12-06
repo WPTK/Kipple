@@ -206,9 +206,9 @@ bump): `0.9.0-beta.1` (the bug fixes plus those features), then `1.0.0-rc.N`, th
     - Open a PR in the site repo and merge it; the merge is what publishes.
     - **README screenshots, same condition** (only when the UI visibly changed): re-seed first
       (`KIPPLE_SEED_SET=site npm run seed`), because the README shots choose a layout and that is saved to the seeded
-      account. Then `node ../scripts/maintainers/site-shots.mjs --readme ../docs/screenshots` writes `desktop-light`, `desktop-dark`,
-      `phone-light` and `phone-dark` (WebP) into the Kipple repo. They show different views than the site's. Look at
-      all four, and commit them in the next docs PR.
+      account. Then `node ../scripts/maintainers/site-shots.mjs --readme ../docs/screenshots` writes eight WebP files into the Kipple repo:
+      `desktop`, `phone`, `phone-article` and `phone-feed-menu`, each with `-light` and `-dark`. They show different
+      views than the site's. Look at all eight, and commit them in the next docs PR.
 
 ## Rolling back `latest`
 

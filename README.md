@@ -26,14 +26,20 @@ A self-hosted RSS reader for one person. It runs as a web app with a Google Read
 <table>
   <tr>
     <td width="170" align="center" valign="bottom">
-      <img src="docs/screenshots/new-articles.webp" alt="On a phone, a count of new articles appears in the title bar of a list. Pressing the title loads them at the top." width="170">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone-article-dark.webp">
+        <img src="docs/screenshots/phone-article-light.webp" alt="An article open on a phone, with its linked title, the website it came from, and a line saying the feed's text is on screen." width="170">
+      </picture>
     </td>
     <td width="170" align="center" valign="bottom">
-      <img src="docs/screenshots/feed-menu.webp" alt="On a phone, the menu of a feed opens from its row on the Feeds screen and lists Edit feed, Refresh now, Mark all as read, Open website, Move to folder and Delete feed." width="170">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone-feed-menu-dark.webp">
+        <img src="docs/screenshots/phone-feed-menu-light.webp" alt="The Feeds screen on a phone, with one feed's menu open from the bottom, listing actions from Edit feed to Delete feed." width="170">
+      </picture>
     </td>
   </tr>
   <tr>
-    <td width="170" align="center"><sub>New articles</sub></td>
+    <td width="170" align="center"><sub>Article</sub></td>
     <td width="170" align="center"><sub>Feed menu</sub></td>
   </tr>
 </table>
