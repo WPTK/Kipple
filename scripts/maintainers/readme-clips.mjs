@@ -575,7 +575,7 @@ async function pickArticle(page, feed, test) {
   for (const item of list.items) {
     if (!item.image || shown.has(item.id)) continue;
     const html = (await api(page, `/api/items/${item.id}`)).content_html ?? "";
-    if (test(html) && !/sponsor|advertis|brought to you by|apps.apple.com|play.google.com/i.test(html)) return item.id;
+    if (test(html) && !/sponsor|advertis|brought to you by|apps\.apple\.com|play\.google\.com/i.test(html)) return item.id;
   }
   throw new Error(`no article of ${feed.title} today has what this clip needs: choose another feed for it`);
 }
