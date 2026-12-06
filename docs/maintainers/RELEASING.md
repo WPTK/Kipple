@@ -206,9 +206,17 @@ bump): `0.9.0-beta.1` (the bug fixes plus those features), then `1.0.0-rc.N`, th
     - Open a PR in the site repo and merge it; the merge is what publishes.
     - **README screenshots, same condition** (only when the UI visibly changed): re-seed first
       (`KIPPLE_SEED_SET=site npm run seed`), because the README shots choose a layout and that is saved to the seeded
-      account. Then `node ../scripts/maintainers/site-shots.mjs --readme ../docs/screenshots` writes `desktop-light`, `desktop-dark`,
-      `phone-light` and `phone-dark` (WebP) into the Kipple repo. They show different views than the site's. Look at
-      all four, and commit them in the next docs PR.
+      account. Then `node ../scripts/maintainers/site-shots.mjs --readme ../docs/screenshots` writes four WebP files into the Kipple repo:
+      `desktop` and `phone`, each with `-light` and `-dark`. They show different views than the site's. Look at all
+      four, and commit them in the next docs PR.
+    - **README clips, only when a screen they show changed** (the Aa panel and the themes and fonts in it, the layout
+      menu and the layouts, a phone list and article, or the starter-feed picker and the Unread list after it): from
+      `web/`, `node ../scripts/maintainers/readme-clips.mjs --review <a scratch folder>` writes the five
+      `clip-*.webp` files into `docs/screenshots`. It is one command: it starts its own throwaway Kipple, adds the
+      starter feeds and films the clips on their articles. It needs Go, npm, ffmpeg, Chromium for Playwright
+      (`npx playwright install chromium` from `web/`) and internet access. The articles are
+      whatever the feeds publish that day, so look at every contact sheet and GIF copy in the scratch folder before
+      committing the clips.
 
 ## Rolling back `latest`
 

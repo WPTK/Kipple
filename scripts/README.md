@@ -2,8 +2,8 @@
 
 Release and maintenance tooling. PowerShell 7 (`pwsh`) and Node 22 or later. Nothing here is needed to run Kipple.
 
-The four PowerShell tools below, their shared library and `site-shots.mjs` (the release screenshots) are for whoever
-releases Kipple and live in `scripts/maintainers/`. The scripts directly in `scripts/` are the checks CI and
+The four PowerShell tools below, their shared library, `site-shots.mjs` (the release screenshots) and `readme-clips.mjs`
+(the README's moving pictures) are for whoever releases Kipple and live in `scripts/maintainers/`. The scripts directly in `scripts/` are the checks CI and
 contributors run (`ci-local.ps1`, `fuzz.ps1`, the changelog and link tools).
 
 ## The PowerShell tools
@@ -106,6 +106,26 @@ pure function of a seed, so the same command gives the same files.
 `aria-label` removed or changed in `web/src` is still used by `web/uat/*.mjs` (see docs/maintainers/uat-plan.md). If it breaks: it
 reads `git diff -U0 <range> -- web/src` and only sees labels written on the same line as the attribute
 (`extractFragments`).
+
+## Screenshots and clips
+
+Both run from `web/` and take Playwright from `web/` through `scripts/maintainers/lib/shots.mjs`; its loopback check
+and seed sign-in are used by `site-shots.mjs` only.
+
+- `node ../scripts/maintainers/site-shots.mjs --readme ../docs/screenshots` writes the README's four stills;
+  `--out <site>/screenshots --site <site>` writes the website's. It films a seeded local instance
+  (`KIPPLE_SEED_SET=site npm run seed` in another terminal).
+- `node ../scripts/maintainers/readme-clips.mjs --review <a scratch folder>` writes the README's five animated WebP
+  clips (starter feeds, themes, layouts, fonts, scrolling) into `docs/screenshots`. It is one command with nothing
+  else to start: it builds the web app when `web/dist` is missing or stale (the check `npm run seed` uses,
+  `web/scripts/web-build.mjs`), builds Kipple, starts its own empty server on a free port with a temp data folder, creates an
+  account, adds the ten starter feeds, waits for their articles, pictures and icons, films every clip there and stops
+  the server. It stops with one line (exit code 2) when the feeds a clip films brought no articles, and Ctrl+C stops
+  the server and deletes its temp folder. It needs Go, npm, ffmpeg and Chromium for Playwright, and internet access
+  for the feeds. The articles are
+  whatever the feeds publish that day, so look at every contact sheet and GIF copy in the scratch folder before
+  committing the clips. `--only <names>` makes some of them. Frames are taken one step at a time, not recorded in real
+  time, so the motion is smooth.
 
 ## Go tools for test assets
 
