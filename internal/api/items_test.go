@@ -467,16 +467,16 @@ func TestGetItem(t *testing.T) {
 	require.EqualValues(t, 2, body["reading_minutes"])
 	require.Equal(t, []any{map[string]any{"url": "https://x.example/a.mp3", "type": "audio/mpeg"}}, body["enclosures"])
 	require.Equal(t, map[string]any{"id": sid(f), "title": "Feed A", "site_url": "https://x.example/"}, body["feed"])
-	require.Equal(t, map[string]any{"mode": nil, "effective": float64(0), "available": false, "error": nil}, body["fulltext"])
+	require.Equal(t, map[string]any{"mode": nil, "effective": float64(0), "available": false, "error": nil, "showing": "feed", "feed_mode": "adapt", "source": "adapt"}, body["fulltext"])
 
 	_, body, _ = h.api(c, "GET", "/api/items/"+sid(ft), "")
-	require.Equal(t, map[string]any{"mode": float64(1), "effective": float64(1), "available": true, "error": nil}, body["fulltext"])
+	require.Equal(t, map[string]any{"mode": float64(1), "effective": float64(1), "available": true, "error": nil, "showing": "web", "feed_mode": "adapt", "source": "article"}, body["fulltext"])
 	require.Equal(t, "<p>full</p>", body["content_html"], "extracted text is served when the effective mode is 1")
 
 	var failedID int64
 	require.NoError(t, h.db.Reader().QueryRow("SELECT item_id FROM item_fulltext WHERE error = 'boom'").Scan(&failedID))
 	_, body, _ = h.api(c, "GET", "/api/items/"+sid(failedID), "")
-	require.Equal(t, map[string]any{"mode": nil, "effective": float64(0), "available": false, "error": "boom"}, body["fulltext"])
+	require.Equal(t, map[string]any{"mode": nil, "effective": float64(1), "available": false, "error": "boom", "showing": "feed", "feed_mode": "adapt", "source": "adapt"}, body["fulltext"], "a short entry: the page is wanted")
 	require.Equal(t, "<p>body of Failed</p>", body["content_html"])
 
 	// no enclosures: an empty array, never null
@@ -1072,11 +1072,11 @@ func TestBootstrap(t *testing.T) {
 	fa, fb := feeds[0].(map[string]any), feeds[1].(map[string]any)
 	require.Equal(t, map[string]any{
 		"id": sid(a), "folder_id": "1", "title": "A", "site_url": "https://x.example/", "icon": "/api/feeds/" + sid(a) + "/icon?h=abc123",
-		"unread": float64(1), "status": "ok", "fulltext": false, "retention": nil, "interval_minutes": nil, "auto_read_days": nil, "is_archive": false, "starred_count": float64(1), "last_error": nil, "last_error_class": nil, "address_hint": nil, "pace": nil,
+		"unread": float64(1), "status": "ok", "fulltext": false, "fulltext_mode": "adapt", "retention": nil, "interval_minutes": nil, "auto_read_days": nil, "is_archive": false, "starred_count": float64(1), "last_error": nil, "last_error_class": nil, "address_hint": nil, "pace": nil,
 	}, fa)
 	require.Equal(t, map[string]any{
 		"id": sid(b), "folder_id": sid(fo), "title": "Bee", "site_url": "https://x.example/", "icon": nil,
-		"unread": float64(2), "status": "erroring", "fulltext": true, "retention": float64(100), "interval_minutes": float64(60), "auto_read_days": nil, "is_archive": false, "starred_count": float64(0), "last_error": "HTTP 503", "last_error_class": "http", "address_hint": nil, "pace": nil,
+		"unread": float64(2), "status": "erroring", "fulltext": true, "fulltext_mode": "web", "retention": float64(100), "interval_minutes": float64(60), "auto_read_days": nil, "is_archive": false, "starred_count": float64(0), "last_error": "HTTP 503", "last_error_class": "http", "address_hint": nil, "pace": nil,
 	}, fb)
 
 	require.Equal(t, []any{map[string]any{"id": "42", "kind": "manual", "done": float64(1), "total": float64(3), "new_items": float64(0), "errors": float64(0)}}, body["runs"])

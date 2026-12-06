@@ -103,11 +103,11 @@ function keepGitkeep(): Plugin {
   };
 }
 
-// The service worker: sw/sw.js with the build id and the precache list filled in, written to dist/sw.js
-// after everything else exists. It precaches the shell (index, JS, CSS, root icons) but not fonts or images,
+// The service worker: sw/sw.js with its build id, the web build id and the precache list filled in, written to
+// dist/sw.js after everything else exists. It precaches the shell (index, JS, CSS, root icons) but not fonts or images,
 // which it keeps as they are used, so the first load stays small. The id starts with the build time so the
 // worker can tell which shell caches are the newest.
-function kippleSw(): Plugin {
+function kippleSw(webBuild: string): Plugin {
   let outDir = "dist";
   return {
     name: "kipple-sw",
@@ -128,6 +128,7 @@ function kippleSw(): Plugin {
       const stamp = String(Math.floor(Number(process.env.SOURCE_DATE_EPOCH) * 1000) || Date.now()).padStart(13, "0");
       const src = readFileSync(fileURLToPath(new URL("./sw/sw.js", import.meta.url)), "utf8")
         .replace('/*BUILD*/ "dev"', JSON.stringify(`${stamp}-${id}`))
+        .replace('/*WEB*/ "dev"', JSON.stringify(webBuild))
         .replace("/*PRECACHE*/ []", JSON.stringify(list));
       writeFileSync(root + "sw.js", src);
     },
@@ -140,7 +141,7 @@ const backend = process.env.KIPPLE_DEV_BACKEND ?? "http://127.0.0.1:1919";
 export default defineConfig(({ command }) => {
   const build = command === "build" ? buildId() : "dev";
   return {
-    plugins: [react(), tailwindcss(), kippleThemes(), themeBoot(), kippleBuildMeta(build), kippleWhatsNew(), keepGitkeep(), kippleSw()],
+    plugins: [react(), tailwindcss(), kippleThemes(), themeBoot(), kippleBuildMeta(build), kippleWhatsNew(), keepGitkeep(), kippleSw(build)],
     define: { __KIPPLE_VERSION__: JSON.stringify(command === "build" ? VERSION : "dev"), __KIPPLE_BUILD__: JSON.stringify(build) },
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     server: {

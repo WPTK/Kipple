@@ -5,7 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 )
+
+// TransientRetryAfter is how long a stored transient extraction failure is reported as is before opening
+// the article tries again (design §7.5).
+const TransientRetryAfter = time.Hour
+
+// RetriesTransient reports a stored failure that opening the article fetches again: a transient one last
+// attempted longer than TransientRetryAfter before now (unix s).
+func RetriesTransient(transient bool, attemptedAt, now int64) bool {
+	return transient && now-attemptedAt > int64(TransientRetryAfter/time.Second)
+}
 
 // FulltextItem is what POST /api/items/{id}/fulltext needs about an item and
 // its feed (design §7.5).
@@ -13,7 +24,10 @@ type FulltextItem struct {
 	ID, FeedID int64
 	URL        string
 	Mode       *int // items.fulltext_mode
-	Effective  int  // EffectiveFulltext(mode, feeds.fulltext, fetch.fulltext_all)
+	Effective  int  // WantsWebSQL: 1 when the article is to be read as its web page
+	// Showing is the text on screen (ShowingFeed or ShowingWeb), FeedMode the feed's choice and
+	// Source what decided Effective.
+	Showing, FeedMode, Source string
 
 	// UserAgent is resolved for the feed exactly as a feed fetch resolves it
 	// (per-feed override, fetch.user_agent_mode, the remembered browser fallback,
@@ -39,12 +53,14 @@ func (d *DB) GetFulltextItem(ctx context.Context, id int64) (it FulltextItem, ok
 	var mode sql.NullInt64
 	var ua, html, ferr, eclass sql.NullString
 	var row, words, attempted sql.NullInt64
-	var priv, insecure, noH2, uaFallback, feedFT int
-	err = d.reader.QueryRowContext(ctx, `SELECT i.id, i.feed_id, i.url, i.fulltext_mode, f.fulltext,
+	var priv, insecure, noH2, uaFallback, shows int
+	set := d.FetchSettings(ctx)
+	err = d.reader.QueryRowContext(ctx, `SELECT i.id, i.feed_id, i.url, i.fulltext_mode, `+WantsWebSQL("i.", set.FulltextAll)+`,
+			`+showsWebSQL("i.", set.FulltextAll)+`, `+FeedTextModeSQL("f")+`,
 			f.user_agent, f.allow_private_net, f.allow_insecure_tls, f.disable_http2, f.ua_fallback,
 			ft.item_id, ft.content_html, ft.error, ft.word_count, ft.error_class, ft.extracted_at
 		FROM items i JOIN feeds f ON f.id = i.feed_id LEFT JOIN item_fulltext ft ON ft.item_id = i.id WHERE i.id = ?`, id).
-		Scan(&it.ID, &it.FeedID, &it.URL, &mode, &feedFT, &ua, &priv, &insecure, &noH2, &uaFallback, &row, &html, &ferr, &words, &eclass, &attempted)
+		Scan(&it.ID, &it.FeedID, &it.URL, &mode, &it.Effective, &shows, &it.FeedMode, &ua, &priv, &insecure, &noH2, &uaFallback, &row, &html, &ferr, &words, &eclass, &attempted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return it, false, nil
 	}
@@ -55,33 +71,12 @@ func (d *DB) GetFulltextItem(ctx context.Context, id int64) (it FulltextItem, ok
 		m := int(mode.Int64)
 		it.Mode = &m
 	}
-	set := d.FetchSettings(ctx)
-	it.Effective = EffectiveFulltext(it.Mode, feedFT == 1, set.FulltextAll)
+	it.Showing, it.Source = showing(shows), textSource(it.Mode, it.FeedMode, set.FulltextAll)
 	it.UserAgent, it.RetryUserAgent = ResolveUserAgent(set, strings.TrimSpace(ua.String), uaFallback == 1)
 	it.AllowPrivateNet, it.AllowInsecureTLS, it.NoHTTP2 = priv == 1, insecure == 1, noH2 == 1
 	it.HasRow, it.HTML, it.Error, it.Words = row.Valid, html.String, ferr.String, words.Int64
 	it.ErrorTransient, it.AttemptedAt = eclass.String == "transient", attempted.Int64
 	return it, true, nil
-}
-
-// SetFulltextMode sets items.fulltext_mode (nil = follow the feed). It reports
-// whether the item exists.
-func (d *DB) SetFulltextMode(ctx context.Context, id int64, mode *int) (bool, error) {
-	var found bool
-	err := d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		var m any
-		if mode != nil {
-			m = *mode
-		}
-		res, err := tx.ExecContext(ctx, "UPDATE items SET fulltext_mode = ? WHERE id = ?", m, id)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		found = n > 0
-		return err
-	})
-	return found, err
 }
 
 // FulltextSave is one extraction outcome. Error non-empty stores a failure
@@ -111,7 +106,7 @@ func (d *DB) SaveFulltext(ctx context.Context, id, now int64, s FulltextSave) er
 
 // SaveFulltextIfURL is SaveFulltext for a background extraction: it writes only
 // while the item still exists with the given URL and its effective full-text
-// mode (EffectiveFulltext) is still 1, checked in
+// mode (WantsWebSQL) is still 1, checked in
 // the same transaction as the write. A result for a page the item no longer
 // points at, or for an item whose full text was switched off meanwhile, is
 // dropped. It reports whether a row was written.
@@ -123,7 +118,7 @@ func (d *DB) SaveFulltextIfURL(ctx context.Context, id int64, url string, now in
 // onlyURL is set, still has that URL and full text still on. ?N is the
 // placeholder index of onlyURL.
 func itemStillWanted(n string, all bool) string {
-	return "EXISTS (SELECT 1 FROM items i JOIN feeds f ON f.id = i.feed_id WHERE i.id = ?1 AND (" + n + " = '' OR (i.url = " + n + " AND " + FulltextModeSQL("i.fulltext_mode", "f.fulltext", all) + " = 1)))"
+	return "EXISTS (SELECT 1 FROM items i WHERE i.id = ?1 AND (" + n + " = '' OR (i.url = " + n + " AND " + WantsWebSQL("i.", all) + " = 1)))"
 }
 
 func (d *DB) saveFulltext(ctx context.Context, id, now int64, s FulltextSave, onlyURL string) (written bool, err error) {

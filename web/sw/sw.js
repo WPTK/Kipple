@@ -1,14 +1,15 @@
 /*
- * Kipple service worker. web/vite.config.ts (the kipple-sw plugin) fills the two markers below with the
- * build id and the list of files to precache, and writes the result to dist/sw.js. Plain JavaScript,
+ * Kipple service worker. web/vite.config.ts (the kipple-sw plugin) fills the markers below with the
+ * build ids and the list of files to precache, and writes the result to dist/sw.js. Plain JavaScript,
  * served as it is. Tested by src/sw.test.ts, which runs this file against a fake worker scope.
  *
  * What it does, and no more:
- *  - precaches the app shell (index, hashed JS and CSS, icons) so a launch works offline;
+ *  - precaches the app shell (index, hashed JS and CSS, icons) so a launch works offline; a redirect (the
+ *    sign-in proxy in front of Kipple) fails the install, and a shell this build already filled is kept;
  *  - navigations: network first, the cached shell when the network is down or slow;
  *  - /assets/*: cache first (hashed names never change);
  *  - a few read-only API GETs (bootstrap, item lists, one item, the saved searches): network first, the last good answer when
- *    the network is down or slow, marked X-Kipple-Cache: 1. A list fetched with include=content is also
+ *    the network is down or slow, marked X-Kipple-Cache: 1 (never for a read marked X-Kipple-Fresh). A list fetched with include=content is also
  *    stored as one entry per item, so each article opens offline;
  *  - images (/img/*, feed icons): cache first, bounded;
  *  - every other request, and every write, goes straight to the network. Writes never reach this worker at all
@@ -21,6 +22,8 @@
 "use strict";
 
 const BUILD = /*BUILD*/ "dev";
+// The web build id of the page this worker came with (__KIPPLE_BUILD__), which Settings > About asks for.
+const WEB_BUILD = /*WEB*/ "dev";
 const PRECACHE = /*PRECACHE*/ [];
 
 const SHELL_PREFIX = "kipple-shell-";
@@ -32,7 +35,10 @@ const IMAGES = "kipple-images-2";
 const OLD_IMAGES = "kipple-images";
 // An image answer is kept only when the server meant it to last at least this long (a feed icon's week passes).
 const IMAGE_KEEP_MIN_S = 86400;
-const STATIC = "kipple-static";
+// The static cache was renamed once so that sign-in pages earlier workers kept under asset names are dropped (activate
+// deletes the old name).
+const STATIC = "kipple-static-2";
+const OLD_STATIC = "kipple-static";
 const DATA_MAX = 600;
 const IMAGES_MAX = 400;
 const STATIC_MAX = 200;
@@ -66,12 +72,17 @@ async function routeWritesToNetwork(event) {
 
 async function precache() {
   const cache = await caches.open(SHELL);
+  // A browser may install the same script again (WebKit on Apple devices does when the certificate it came with
+  // changes). A shell this build already filled is the one in use: fetching it again could only fail and take it away.
+  if ((await Promise.all(PRECACHE.map((u) => cache.match(u)))).every(Boolean)) return;
   // All or nothing: a half-filled shell would make an offline launch fail in a confusing way, and a
   // failed install keeps the previous worker running.
   try {
     await Promise.all(
       PRECACHE.map(async (u) => {
-        const res = await fetch(u, { cache: "reload" });
+        // No file of the shell is ever redirected. A redirect is the sign-in proxy: followed to a page on this
+        // origin it would be stored in the file's place, so it fails the install instead.
+        const res = await fetch(u, { cache: "reload", redirect: "manual" });
         if (!res.ok) throw new Error(u + " " + res.status);
         await cache.put(u, res);
       }),
@@ -90,15 +101,37 @@ self.addEventListener("activate", (event) => {
       // lazy chunks until it reloads.
       const others = (await caches.keys()).filter((k) => k.startsWith(SHELL_PREFIX) && k !== SHELL).sort();
       const keep = new Set([SHELL, others[others.length - 1]]); // this build's shell always stays
-      await Promise.all([...others.filter((k) => !keep.has(k)), OLD_IMAGES].map((k) => caches.delete(k)));
+      await carryOldStatic();
+      await Promise.all([...others.filter((k) => !keep.has(k)), OLD_IMAGES, OLD_STATIC].map((k) => caches.delete(k)));
       await self.clients.claim();
     })(),
   );
 });
 
+// The fonts an earlier worker kept are copied into the renamed static cache before the old one is deleted, so the
+// first offline launch after an update keeps the reading font. Only real files cross over: a redirected answer or a
+// page kept under an asset's name (the sign-in proxy's page) is dropped. A failed copy never stops activation.
+async function carryOldStatic() {
+  try {
+    if (!(await caches.keys()).includes(OLD_STATIC)) return;
+    const from = await caches.open(OLD_STATIC);
+    const to = await caches.open(STATIC);
+    for (const key of await from.keys()) {
+      if (!new URL(key.url).pathname.startsWith("/assets/")) continue;
+      const res = await from.match(key);
+      if (!res || !res.ok || res.redirected || /text\/html/i.test(res.headers.get("Content-Type") || "")) continue;
+      await to.put(key, res);
+    }
+  } catch {
+    // The next online load fills the new cache again.
+  }
+}
+
 self.addEventListener("message", (event) => {
   // The page's "Reload" button asks a waiting worker to take over before it reloads.
   if (event.data && event.data.type === "skip-waiting") self.skipWaiting();
+  // Settings > About asks the worker in control which build it is.
+  if (event.data && event.data.type === "build" && event.ports && event.ports[0]) event.ports[0].postMessage(WEB_BUILD);
   if (event.data && event.data.type === "clear-data") {
     generation++;
     event.waitUntil(Promise.all([caches.delete(DATA), caches.delete(IMAGES), caches.delete(OLD_IMAGES)]));
@@ -231,10 +264,13 @@ async function navigation(event, req) {
 }
 
 async function assetFirst(event, req) {
-  const hit = await caches.match(req);
+  // This build's shell first: its copy is the file, where one kept by an earlier worker may be a sign-in page.
+  // (cacheName, not caches.open: opening would create an empty shell that offline navigations would then prefer.)
+  const hit = (await caches.match(req, { cacheName: SHELL })) || (await caches.match(req));
   if (hit) return hit;
   const res = await fetch(req);
-  if (res.ok) {
+  // A redirected answer is not the file (the sign-in proxy's page): never kept under the file's name.
+  if (res.ok && !res.redirected) {
     const copy = res.clone();
     // Fonts and lazy chunks that the precache leaves out: kept once seen, so the next offline launch has them.
     event.waitUntil(
@@ -281,7 +317,8 @@ async function rootFile(req) {
   try {
     return await fetch(req);
   } catch (e) {
-    const hit = await caches.match(req);
+    // This build's shell first: an older one may hold a sign-in page under the file's name.
+    const hit = (await caches.match(req, { cacheName: SHELL })) || (await caches.match(req));
     if (hit) return hit;
     throw e;
   }
@@ -300,6 +337,13 @@ async function dataFirst(event, req, url) {
   };
   // A search being typed is not worth a slot: it would push saved articles out of the cache.
   const keep = !url.searchParams.has("typing");
+  // A read only the server can answer (a list's start read again for what arrived): its answer as it comes, however
+  // long it takes; the page sets the time limit.
+  if (req.headers.get("X-Kipple-Fresh")) {
+    const res = await fetch(req);
+    if (res.ok && keep) event.waitUntil(storeData(cache, url, res.clone(), gen).catch(() => {}));
+    return res;
+  }
   const network = fetch(req);
   let res;
   try {

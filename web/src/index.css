@@ -157,33 +157,51 @@ body {
 
 /* The one focus ring, two-toned so it shows on any surface: the accent outline over a ring of the page color that
    fills the gap between the control and the outline. Components do not draw their own: a wrapper that shows focus for
-   a hidden input inside it uses the kp-ring utility (has-[:focus-visible]:kp-ring), a control that clips its ring
-   inside itself kp-ring-inset. The ring's width and colors are variables so high contrast and forced colors change them
-   in one place. */
+   a hidden input inside it uses the kp-ring utility, a control that draws its ring inside itself kp-ring-inset. The
+   ring takes the corners of what it is drawn on, and no parent clips it. The ring's width and colors are variables so
+   high contrast and forced colors change them in one place.
+   A radio, and a wrapper of one (has-[:focus]:kp-ring), is ringed on :focus rather than :focus-visible: WebKit calls
+   none of the focuses the arrow keys move through a group visible.
+   The ring is the keyboard's: every rule that draws one stands off while <html> has data-pointer-focus (lib/lastInput.ts:
+   a finger or a mouse put focus there, on something not typed into), whatever the browser's :focus-visible says. */
 :root {
   --kp-ring-w: 2px;
   --kp-ring-gap: 2px;
   --kp-ring-color: var(--kp-accent);
 }
-:focus-visible {
+:where(:root:not([data-pointer-focus])) :focus-visible,
+:where(:root:not([data-pointer-focus])) input[type="radio"]:focus {
   outline: var(--kp-ring-w) solid var(--kp-ring-color);
   outline-offset: var(--kp-ring-gap);
 }
 /* A sheet or menu that takes focus keeps its own shadow: the ring is its outline alone. */
-:focus-visible:not([role="dialog"], [role="alertdialog"], [role="menu"]) {
+:where(:root:not([data-pointer-focus])) :focus-visible:not([role="dialog"], [role="alertdialog"], [role="menu"]),
+:where(:root:not([data-pointer-focus])) input[type="radio"]:focus {
   box-shadow: 0 0 0 var(--kp-ring-gap) var(--kp-bg);
+}
+/* After a press: the browser's own ring goes too. */
+:where(:root[data-pointer-focus]) :focus-visible {
+  outline: none;
 }
 @utility kp-ring {
-  outline: var(--kp-ring-w) solid var(--kp-ring-color);
-  outline-offset: var(--kp-ring-gap);
-  box-shadow: 0 0 0 var(--kp-ring-gap) var(--kp-bg);
+  :where(:root:not([data-pointer-focus])) & {
+    outline: var(--kp-ring-w) solid var(--kp-ring-color);
+    outline-offset: var(--kp-ring-gap);
+    box-shadow: 0 0 0 var(--kp-ring-gap) var(--kp-bg);
+  }
 }
-/* Inside a control whose own edge is the field boundary (a segmented control): a band of the page color on both sides
-   of the ring, so the ring never touches the boundary color, which only the page color is guaranteed 3:1 against. */
+/* Inside a control that stands in a group with the field boundary (a segmented control): a band of the page color on
+   both sides of the ring, so the ring only ever touches the page color, which it is guaranteed 3:1 against.
+   --kp-ring-sel is the width of a selected ring on the control's own edge: that ring is kept, and the focus ring and its
+   bands start inside it, so neither state replaces the other. */
 @utility kp-ring-inset {
-  outline: var(--kp-ring-w) solid var(--kp-ring-color);
-  outline-offset: calc(var(--kp-ring-w) * -2);
-  box-shadow: inset 0 0 0 calc(var(--kp-ring-w) * 3) var(--kp-bg);
+  :where(:root:not([data-pointer-focus])) & {
+    outline: var(--kp-ring-w) solid var(--kp-ring-color);
+    outline-offset: calc(var(--kp-ring-w) * -2 - var(--kp-ring-sel, 0px));
+    box-shadow:
+      inset 0 0 0 var(--kp-ring-sel, 0px) var(--kp-accent),
+      inset 0 0 0 calc(var(--kp-ring-w) * 3 + var(--kp-ring-sel, 0px)) var(--kp-bg);
+  }
 }
 
 /* Signal, Inkwell and Teletype draw their borders as full-contrast outlines. */
@@ -220,7 +238,7 @@ body {
   outline: none;
   box-shadow: none;
 }
-.row-link:focus-visible::before {
+:where(:root:not([data-pointer-focus])) .row-link:focus-visible::before {
   outline: var(--kp-ring-w) solid var(--kp-ring-color);
   outline-offset: calc(var(--kp-ring-w) * -1);
 }
@@ -314,21 +332,6 @@ a.sr-only-live:focus {
   overflow: visible;
   white-space: normal;
   padding: 0.75rem 1rem;
-}
-
-/* "N new articles": transform and opacity only, so it never causes layout. */
-.kp-pill {
-  opacity: 0;
-  transform: translate3d(0, -0.75rem, 0);
-  visibility: hidden;
-  will-change: transform, opacity;
-  transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1), transform 200ms cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 200ms;
-}
-.kp-pill[data-open="true"] {
-  opacity: 1;
-  transform: none;
-  visibility: visible;
-  transition-delay: 0s;
 }
 
 /* Rows leaving the Unread list collapse to nothing (180 ms, matching lib/collapse.ts). */
@@ -451,7 +454,7 @@ a.sr-only-live:focus {
     var(--cover);
 }
 .article-body table { --cover: var(--kp-bg); }
-.article-body :is(pre, table):focus-visible { outline: 2px solid var(--kp-accent); outline-offset: 2px; }
+:where(:root:not([data-pointer-focus])) .article-body :is(pre, table):focus-visible { outline: 2px solid var(--kp-accent); outline-offset: 2px; }
 /* Table cells: headers start-aligned, short cells and numbers on one line, numbers on the end edge in tabular figures. */
 .article-body th { text-align: start; }
 .article-body :is(td, th)[data-kp="short"] { white-space: nowrap; }
@@ -509,6 +512,8 @@ a.sr-only-live:focus {
   label:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   /* The card's lines carry their own muted color (text-fg2); on Highlight they must follow HighlightText too. */
   label:has(input:checked) * { color: HighlightText; }
+  /* A selected segment already has the Highlight outline and fill: its focus ring is drawn inside, in the text color. */
+  :where(:root:not([data-pointer-focus])) label[data-pressed="true"]:has(:focus) { outline: var(--kp-ring-w) solid HighlightText; outline-offset: calc(var(--kp-ring-w) * -2); box-shadow: none; }
   button, select, input, textarea { border: 1px solid ButtonText; }
   .swipe-panel { border: 1px solid CanvasText; }
   mark.kp-hl { forced-color-adjust: none; background: Mark; color: MarkText; border-bottom-color: MarkText; }

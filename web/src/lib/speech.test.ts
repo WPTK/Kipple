@@ -3,6 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement, createRef } from "react";
 import { ListenBar } from "@/screens/ListenBar";
+import { LiveRegion } from "@/shell/toasts";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
 import { Narrator, chunksOf, narratorStore, splitText } from "./speech";
 
@@ -140,6 +141,78 @@ describe("ListenBar", () => {
     act(() => prefsStore.set({ ...prefsStore.get(), listen: false }));
     expect(env.synth.cancel).toHaveBeenCalled();
     expect(narratorStore.get().status).toBe("idle");
+  });
+
+  it("stops reading when the article's text is replaced, so it never reads text no longer on screen", async () => {
+    const ref = createRef<HTMLDivElement>();
+    const host = document.createElement("div");
+    host.innerHTML = "<p>The feed's teaser.</p>";
+    ref.current = host;
+    const { rerender } = render(createElement(ListenBar, { bodyRef: ref, articleId: "1", body: "<p>The feed's teaser.</p>" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Listen" }));
+    expect(narratorStore.get().status).toBe("playing");
+    host.innerHTML = "<p>The web page.</p>";
+    rerender(createElement(ListenBar, { bodyRef: ref, articleId: "1", body: "<p>The web page.</p>" }));
+    expect(narratorStore.get().status).toBe("idle");
+    expect(screen.getByRole("button", { name: "Listen" })).toBeInTheDocument();
+  });
+
+  it("keeps focus in the bar and says reading stopped when the text is replaced under a focused control", async () => {
+    const ref = createRef<HTMLDivElement>();
+    const host = document.createElement("div");
+    host.innerHTML = "<p>One.</p><p>Two.</p><p>Three.</p>";
+    ref.current = host;
+    const bar = (body: string) => createElement("div", null, createElement(ListenBar, { bodyRef: ref, articleId: "1", body }), createElement(LiveRegion));
+    const { rerender } = render(bar("<p>teaser</p>"));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Listen" }));
+    screen.getByRole("button", { name: "Next paragraph" }).focus();
+    rerender(bar("<p>page</p>"));
+    expect(narratorStore.get().status).toBe("idle");
+    expect(screen.getByRole("button", { name: "Listen" })).toHaveFocus();
+    expect(screen.getByTestId("live-region")).toHaveTextContent("Reading stopped: the article text changed");
+    // Stop pressed from the keyboard leaves focus on Listen too.
+    await user.click(screen.getByRole("button", { name: "Listen" }));
+    screen.getByRole("button", { name: "Stop" }).focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Listen" })).toHaveFocus();
+  });
+
+  it("keeps focus on the one first control from Listen to the end, and moves focus back without scrolling", async () => {
+    const ref = createRef<HTMLDivElement>();
+    const host = document.createElement("div");
+    host.innerHTML = "<p>One.</p><p>Two.</p>";
+    ref.current = host;
+    render(createElement(ListenBar, { bodyRef: ref, articleId: "1" }));
+    const user = userEvent.setup();
+    const first = screen.getByRole("button", { name: "Listen" });
+    await user.click(first);
+    expect(screen.getByRole("button", { name: "Pause" })).toBe(first);
+    expect(first).toHaveFocus();
+    // Reading ends on its own: focus stays where it was, so the page does not move to the bar.
+    while (narratorStore.get().status !== "idle") act(() => env.spoken.at(-1)!.onend!());
+    expect(screen.getByRole("button", { name: "Listen" })).toBe(first);
+    expect(first).toHaveFocus();
+    // A focused control taken away: focus goes back to the first control, and the page stays where it is.
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await user.click(first);
+    screen.getByRole("button", { name: "Stop" }).focus();
+    await user.keyboard("{Enter}");
+    expect(first).toHaveFocus();
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+  });
+
+  it("says nothing about the text when the reader moves to another article", async () => {
+    const ref = createRef<HTMLDivElement>();
+    const host = document.createElement("div");
+    host.innerHTML = "<p>One.</p>";
+    ref.current = host;
+    const bar = (articleId: string, body: string) => createElement("div", null, createElement(ListenBar, { bodyRef: ref, articleId, body }), createElement(LiveRegion));
+    const { rerender } = render(bar("1", "<p>one</p>"));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Listen" }));
+    rerender(bar("2", "<p>two</p>"));
+    expect(narratorStore.get().status).toBe("idle");
+    expect(screen.getByTestId("live-region")).not.toHaveTextContent("Reading stopped");
   });
 
   it("renders nothing when speech is unsupported or the setting is off", () => {

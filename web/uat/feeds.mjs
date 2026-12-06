@@ -77,10 +77,11 @@ await t.eachViewport(async (page, vp) => {
         bars.forEach((p) => seen.max.add(p.hasAttribute("value") ? "counted" : "moving"));
       }).observe(document.body, { subtree: true, childList: true, attributes: true });
     });
-  const deleteSelected = async (n) => {
+  // One feed is named in the question (`name`); several are counted.
+  const deleteSelected = async (n, name) => {
     await page.getByRole("region", { name: "Selected feeds" }).getByRole("button", { name: "Delete", exact: true }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("heading", { name: `Delete ${n} feed${n === 1 ? "" : "s"}?` }).waitFor({ timeout: 5000 });
+    await dialog.getByRole("heading", { name: n === 1 ? `Delete ${name}?` : `Delete ${n} feeds?`, exact: true }).waitFor({ timeout: 5000 });
     const text = await textOf(dialog, 2000);
     await progressSpy();
     await dialog.getByRole("button", { name: new RegExp(`^Delete ${n === 1 ? "feed" : `${n} feeds`}( and \\d+ articles?)?$`) }).click();
@@ -90,7 +91,7 @@ await t.eachViewport(async (page, vp) => {
 
   // The root's own feed alone: the root is left with no feeds but stays, and so does the subfolder that still holds feeds.
   await pick(1);
-  let r = await deleteSelected(1);
+  let r = await deleteSelected(1, titleOf(1));
   check(/Removes (\d+ articles?|no articles|its articles|their articles)\. This can't be undone/.test(r.text) && /this feed/i.test(r.text) && !/these feeds/i.test(r.text), `${tag} F2 copy one`, "a single feed is described in the singular", `the dialog says "${r.text.slice(0, 200)}"`);
   check(!/folder/i.test(r.text), `${tag} F2 one`, "the dialog says nothing about folders", `the dialog says "${r.text.slice(0, 160)}"`);
   let s = await t.settle(page, (b) => !b.feeds.some((f) => f.title === titleOf(1)));

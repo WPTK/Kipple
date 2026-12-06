@@ -5,6 +5,8 @@ import { SIGN_IN_RELOAD } from "@/lib/reload";
 // Runs web/sw/sw.js against a fake worker scope: an in-memory CacheStorage and a scripted network.
 
 const ORIGIN = "https://kipple.test";
+/** The web build id stamped into the worker under test. */
+const WEB = "web0000001";
 type Handler = (e: unknown) => void;
 
 function abs(r: string | { url: string }): string {
@@ -16,6 +18,7 @@ interface Stored {
   statusText: string;
   headers: [string, string][];
   body: string;
+  redirected: boolean;
 }
 
 function fakeCache() {
@@ -24,11 +27,13 @@ function fakeCache() {
     async put(req: string | { url: string }, res: Response) {
       // Cache.put rejects a response whose body was read or is held by a reader, so a copy the worker took must be a clone.
       if (res.bodyUsed || res.body?.locked) throw new TypeError("the response body is already used");
-      m.set(abs(req), { status: res.status, statusText: res.statusText, headers: [...res.headers.entries()], body: await res.text() });
+      m.set(abs(req), { status: res.status, statusText: res.statusText, headers: [...res.headers.entries()], body: await res.text(), redirected: res.redirected });
     },
     async match(req: string | { url: string }) {
       const s = m.get(abs(req));
-      return s ? new Response(s.body, { status: s.status, statusText: s.statusText, headers: s.headers }) : undefined;
+      if (!s) return undefined;
+      const res = new Response(s.body, { status: s.status, statusText: s.statusText, headers: s.headers });
+      return s.redirected ? Object.defineProperty(res, "redirected", { value: true }) : res;
     },
     async keys() {
       return [...m.keys()].map((url) => ({ url }));
@@ -68,7 +73,8 @@ function setup(precache: string[] = [], build = "0000000000001-aaaa", opts: { at
       }
       return stores.delete(n);
     },
-    match: async (req: { url: string }) => {
+    match: async (req: { url: string }, o: { cacheName?: string } = {}) => {
+      if (o.cacheName !== undefined) return stores.get(o.cacheName)?.match(req);
       for (const c of stores.values()) {
         const hit = await c.match(req);
         if (hit) return hit;
@@ -89,8 +95,12 @@ function setup(precache: string[] = [], build = "0000000000001-aaaa", opts: { at
   let network: (url: string) => Promise<Response> = async () => {
     throw new TypeError("offline");
   };
-  const fetchFn = (input: string | { url: string }) => network(abs(input));
-  const src = swSource.replace('/*BUILD*/ "dev"', JSON.stringify(build)).replace("/*PRECACHE*/ []", JSON.stringify(precache));
+  const asked: { url: string; init?: RequestInit }[] = [];
+  const fetchFn = (input: string | { url: string }, init?: RequestInit) => {
+    asked.push({ url: abs(input), init });
+    return network(abs(input));
+  };
+  const src = swSource.replace('/*BUILD*/ "dev"', JSON.stringify(build)).replace('/*WEB*/ "dev"', JSON.stringify(WEB)).replace("/*PRECACHE*/ []", JSON.stringify(precache));
   new Function("self", "caches", "fetch", src)(self, caches, fetchFn);
 
   const waits: Promise<unknown>[] = [];
@@ -99,21 +109,22 @@ function setup(precache: string[] = [], build = "0000000000001-aaaa", opts: { at
   };
   return {
     stores,
+    asked,
     skipped: () => skipped,
     setNetwork: (f: (url: string) => Promise<Response> | Response) => (network = async (u) => f(u)),
     lifecycle: async (type: "install" | "activate", extra: Record<string, unknown> = {}) => {
       handlers.get(type)!({ waitUntil: (p: Promise<unknown>) => waits.push(p), ...extra });
       await settle();
     },
-    message: async (data: unknown) => {
-      handlers.get("message")!({ data, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    message: async (data: unknown, ports: unknown[] = []) => {
+      handlers.get("message")!({ data, ports, waitUntil: (p: Promise<unknown>) => waits.push(p) });
       await settle();
     },
     /** Fire a fetch event; undefined when the worker left the request to the browser. */
-    fetch: async (url: string, init: { method?: string; mode?: string } = {}): Promise<Response | undefined> => {
+    fetch: async (url: string, init: { method?: string; mode?: string; headers?: Record<string, string> } = {}): Promise<Response | undefined> => {
       let answer: Promise<Response> | undefined;
       handlers.get("fetch")!({
-        request: { method: init.method ?? "GET", url: abs(url), mode: init.mode ?? "cors" },
+        request: { method: init.method ?? "GET", url: abs(url), mode: init.mode ?? "cors", headers: new Headers(init.headers) },
         respondWith: (p: Promise<Response>) => (answer = p),
         waitUntil: (p: Promise<unknown>) => waits.push(p),
       });
@@ -178,6 +189,128 @@ describe("install and activate", () => {
     w.stores.set("kipple-images-2", fakeCache());
     await w.lifecycle("activate");
     expect([...w.stores.keys()]).toEqual(["kipple-images-2"]);
+  });
+});
+
+// A sign-in redirect on any of the worker's fetches is the sign-in proxy speaking, never a file or a new version.
+describe("a sign-in redirect", () => {
+  const SHELL = "kipple-shell-0000000000001-aaaa";
+  /** What the browser hands a fetch that asked not to follow a redirect. */
+  const opaque = () => ({ type: "opaqueredirect", status: 0, ok: false, redirected: false, headers: new Headers(), body: null }) as unknown as Response;
+  /** A redirect that was followed to a page on this origin. */
+  const followed = () => Object.defineProperty(new Response("<p>sign in</p>", { headers: { "Content-Type": "text/html" } }), "redirected", { value: true });
+
+  it("fails the install: the new worker never takes over, and no half-filled shell is left", async () => {
+    const w = setup(["/", "/assets/a.js"]);
+    w.setNetwork((u) => (u.endsWith("a.js") ? opaque() : new Response("ok")));
+    await expect(w.lifecycle("install")).rejects.toThrow("/assets/a.js 0");
+    expect(w.asked.map((a) => a.init?.redirect)).toEqual(["manual", "manual"]);
+    expect(w.skipped()).toBe(0);
+    expect([...w.stores.keys()]).toEqual([]);
+  });
+
+  it("is never kept under an asset's name", async () => {
+    const w = setup();
+    w.setNetwork(() => followed());
+    expect(await (await w.fetch("/assets/lazy.js"))!.text()).toBe("<p>sign in</p>");
+    expect([...w.stores.keys()]).toEqual([]);
+  });
+
+  it("kept as an asset by an earlier worker is not served after this one activates", async () => {
+    const w = setup(["/assets/a.js"]);
+    const page = () => new Response("<p>sign in</p>", { headers: { "Content-Type": "text/html" } });
+    // An earlier worker followed the redirect and stored the page under the files' names, in its shell and its static cache.
+    w.stores.set("kipple-shell-0000000000000-old", fakeCache());
+    await w.stores.get("kipple-shell-0000000000000-old")!.put("/assets/a.js", page());
+    w.stores.set("kipple-static", fakeCache());
+    await w.stores.get("kipple-static")!.put("/assets/f.woff2", page());
+    w.setNetwork((u) => new Response(`body of ${u}`));
+    await w.lifecycle("install");
+    await w.lifecycle("activate");
+    expect(await (await w.fetch("/assets/a.js"))!.text()).toBe(`body of ${ORIGIN}/assets/a.js`);
+    expect(await (await w.fetch("/assets/f.woff2"))!.text()).toBe(`body of ${ORIGIN}/assets/f.woff2`);
+  });
+
+  it("activate carries an earlier worker's good assets into the new static cache and drops pages kept under asset names", async () => {
+    const w = setup(["/assets/a.js"]);
+    w.stores.set("kipple-static", fakeCache());
+    const old = w.stores.get("kipple-static")!;
+    await old.put("/assets/f.woff2", new Response("font", { headers: { "Content-Type": "font/woff2" } }));
+    await old.put("/assets/g.woff2", new Response("<p>sign in</p>", { headers: { "Content-Type": "text/html; charset=utf-8" } }));
+    await old.put("/assets/h.woff2", Object.defineProperty(new Response("moved"), "redirected", { value: true }));
+    await old.put("/assets/i.woff2", new Response("gone", { status: 404 }));
+    w.setNetwork((u) => new Response(`body of ${u}`));
+    await w.lifecycle("install");
+    await w.lifecycle("activate");
+    expect(w.stores.has("kipple-static")).toBe(false);
+    expect((await w.stores.get("kipple-static-2")!.keys()).map((k) => k.url)).toEqual([`${ORIGIN}/assets/f.woff2`]);
+    w.setNetwork(() => {
+      throw new TypeError("offline");
+    });
+    expect(await (await w.fetch("/assets/f.woff2"))!.text()).toBe("font");
+    await expect(w.fetch("/assets/g.woff2")).rejects.toThrow();
+  });
+
+  it("activates even when carrying the earlier static cache over fails", async () => {
+    const w = setup(["/assets/a.js"]);
+    w.stores.set("kipple-static", fakeCache());
+    w.stores.get("kipple-static")!.keys = async () => {
+      throw new Error("broken cache");
+    };
+    w.setNetwork((u) => new Response(`body of ${u}`));
+    await w.lifecycle("install");
+    await w.lifecycle("activate");
+    expect(w.stores.has("kipple-static")).toBe(false);
+  });
+
+  it("reaches the page on a navigation and an API read, and is not kept", async () => {
+    const w = setup();
+    w.stores.set(SHELL, fakeCache());
+    await w.stores.get(SHELL)!.put("/", new Response("shell"));
+    w.setNetwork(() => opaque());
+    expect((await w.fetch("/l/unread", { mode: "navigate" }))!.type).toBe("opaqueredirect");
+    expect((await w.fetch("/api/bootstrap"))!.type).toBe("opaqueredirect");
+    expect(await w.stores.get("kipple-data")!.keys()).toEqual([]);
+  });
+});
+
+describe("the same worker installed again", () => {
+  const SHELL = "kipple-shell-0000000000001-aaaa";
+
+  it("keeps the shell it filled and fetches nothing, so a failing network cannot take it away", async () => {
+    const w = setup(["/", "/assets/a.js"]);
+    w.setNetwork((u) => new Response("body of " + u));
+    await w.lifecycle("install");
+    w.asked.length = 0;
+    w.setNetwork(() => {
+      throw new TypeError("offline");
+    });
+    await w.lifecycle("install");
+    expect(w.asked).toEqual([]);
+    expect(await (await w.stores.get(SHELL)!.match("/assets/a.js"))!.text()).toBe(`body of ${ORIGIN}/assets/a.js`);
+  });
+
+  it("fetches a shell that was left half filled", async () => {
+    const w = setup(["/", "/assets/a.js"]);
+    w.stores.set(SHELL, fakeCache());
+    await w.stores.get(SHELL)!.put("/", new Response("old"));
+    w.setNetwork((u) => new Response("body of " + u));
+    await w.lifecycle("install");
+    expect(await w.stores.get(SHELL)!.keys()).toHaveLength(2);
+  });
+});
+
+describe("which build it is", () => {
+  it("answers on the port it is handed with its web build id, and ignores a question with no port", async () => {
+    const w = setup();
+    const postMessage = vi.fn();
+    await w.message({ type: "build" }, [{ postMessage }]);
+    expect(postMessage).toHaveBeenCalledWith(WEB);
+    await w.message({ type: "build" });
+  });
+
+  it("carries the markers the build fills", () => {
+    for (const marker of ['/*BUILD*/ "dev"', '/*WEB*/ "dev"', "/*PRECACHE*/ []"]) expect(swSource.split(marker)).toHaveLength(2);
   });
 });
 
@@ -394,6 +527,33 @@ describe("slow and failing networks", () => {
     }
   });
 
+  it("a read that must be live waits for the network and gets its answer, a server error too, never the copy", async () => {
+    vi.useFakeTimers();
+    try {
+      const w = setup();
+      w.setNetwork(() => json({ v: 1 }));
+      await w.fetch("/api/items?view=all");
+      const fresh = { headers: { "X-Kipple-Fresh": "1" } };
+      w.setNetwork(() => new Promise<Response>((resolve) => setTimeout(() => resolve(json({ v: 2 })), 8000)));
+      const pending = w.fetch("/api/items?view=all", fresh);
+      await vi.advanceTimersByTimeAsync(9000);
+      const res = (await pending)!;
+      expect(res.headers.get("X-Kipple-Cache")).toBeNull();
+      expect(await res.json()).toEqual({ v: 2 });
+      w.setNetwork(() => json({ error: "internal" }, 500));
+      const failed = (await w.fetch("/api/items?view=all", fresh))!;
+      expect(failed.status).toBe(500);
+      expect(failed.headers.get("X-Kipple-Cache")).toBeNull();
+      // What it brought is the copy kept for the list.
+      w.setNetwork(() => {
+        throw new TypeError("offline");
+      });
+      expect(await (await w.fetch("/api/items?view=all"))!.json()).toEqual({ v: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("searches being typed are not kept", async () => {
     const w = setup();
     w.setNetwork(() => json({ n: 1 }));
@@ -414,6 +574,15 @@ describe("slow and failing networks", () => {
       throw new TypeError("offline");
     });
     expect(await (await w.fetch("/manifest.webmanifest"))!.text()).toBe("old");
+  });
+
+  it("offline, a root file comes from this build's shell before an older one that kept a sign-in page", async () => {
+    const w = setup(["/manifest.webmanifest"]);
+    w.stores.set("kipple-shell-0000000000000-old", fakeCache());
+    await w.stores.get("kipple-shell-0000000000000-old")!.put("/manifest.webmanifest", new Response("<p>sign in</p>", { headers: { "Content-Type": "text/html" } }));
+    w.stores.set("kipple-shell-0000000000001-aaaa", fakeCache());
+    await w.stores.get("kipple-shell-0000000000001-aaaa")!.put("/manifest.webmanifest", new Response("manifest"));
+    expect(await (await w.fetch("/manifest.webmanifest"))!.text()).toBe("manifest");
   });
 
   it("an image the cache cannot store still loads, and a partial response is not stored", async () => {

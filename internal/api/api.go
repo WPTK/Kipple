@@ -127,6 +127,8 @@ type Options struct {
 	CountsInterval time.Duration
 	// PreviewBudget bounds one filter preview scan (default 5 s); tests shorten it.
 	PreviewBudget time.Duration
+	// ExtractBudget bounds one on-demand full-text extraction (default 15 s); tests shorten it.
+	ExtractBudget time.Duration
 	// Now defaults to the wall clock. Heartbeat defaults to 15 s.
 	Now       func() time.Time
 	Heartbeat time.Duration

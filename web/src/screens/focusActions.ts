@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { focusFromScript } from "@/lib/lastInput";
 
 /**
  * Put the focus on the element with this id, and keep trying for a moment: after a move or a delete the row re-mounts
@@ -12,8 +13,8 @@ export function focusActionsButton(id: string): () => void {
   const tick = () => {
     const el = document.getElementById(id);
     const now = document.activeElement;
-    const adrift = !now || now === document.body || !now.isConnected || (now instanceof HTMLElement && now.dataset.folderActions !== undefined);
-    if (el && now !== el && adrift) el.focus();
+    const adrift = !now || now === document.body || !now.isConnected || (now instanceof HTMLElement && now.dataset.rowActions !== undefined);
+    if (el && now !== el && adrift) focusFromScript(el);
     if (!stopped && ++tries < 20) timer = setTimeout(tick, 50);
   };
   timer = setTimeout(tick, 0);

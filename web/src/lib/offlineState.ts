@@ -9,7 +9,10 @@ export interface OfflineState {
   online: boolean;
   /** Changes made offline that wait for the server (lib/offline.ts holds them). */
   pending: number;
-  /** The server speaks a newer web API than this page was built for, or a new build is waiting: reload. */
+  /**
+   * The server speaks a newer web API than this page was built for: the page is too old to talk to it, and only a
+   * reload into the new build helps. A newer build alone does not set it (lib/quietUpdate.ts takes that quietly).
+   */
   updateReady: boolean;
   /**
    * The sign-in in front of Kipple (an access proxy such as Cloudflare Access) expired: API calls are answered with
@@ -37,9 +40,12 @@ export function setPending(pending: number): void {
   offlineStore.set((s) => (s.pending === pending ? s : { ...s, pending }));
 }
 
-export function setUpdateReady(): void {
+function setUpdateReady(): void {
   offlineStore.set((s) => (s.updateReady ? s : { ...s, updateReady: true }));
 }
+
+/** How many times a service worker took control with the same web build as the one it replaced, since this page loaded (lib/offline.ts counts them). */
+export const sameBuildReinstallsStore = createStore<number>(0);
 
 /** The web API contract this build speaks; the server announces its own in X-Kipple-API (internal/httpx). Keep it a plain `export const API_VERSION = N;`: internal/httpx/headers_test.go reads it from this source. */
 export const API_VERSION = 2;

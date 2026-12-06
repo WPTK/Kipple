@@ -30,12 +30,14 @@ import {
   resetPrefetchForTests,
   setOfflineBackendForTests,
   supersede,
-  watchForUpdates,
+  watchController,
   wipeOfflineData,
 } from "./offline";
 import { devicePrefsStore } from "./devicePrefs";
+import { BUNDLE, noteServerBuild, serverBuildStore } from "./buildInfo";
+import { RELOADED_FOR } from "./quietUpdate";
 import * as toasts from "@/shell/toasts";
-import { API_VERSION, offlineStore, setBrowserOnline, setOnline, setPending } from "./offlineState";
+import { API_VERSION, sameBuildReinstallsStore, offlineStore, setBrowserOnline, setOnline, setPending } from "./offlineState";
 
 /** The browser's own network state: what navigator.onLine says and what the app's store holds (it follows the events). */
 function browser(on: boolean) {
@@ -604,7 +606,7 @@ describe("<OfflineNotice />", () => {
     expect(screen.getByTestId("offline-notice")).not.toHaveClass("sr-only-live");
     act(() => offlineStore.set((s) => ({ ...s, updateReady: true })));
     expect(screen.getByRole("status")).toBe(region);
-    expect(region).toHaveTextContent("A newer version of Kipple is ready.");
+    expect(region).toHaveTextContent("This page is too old for the server. Reload Kipple to update it.");
     expect(within(region).queryByRole("button")).toBeNull();
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
@@ -655,14 +657,15 @@ describe("<OfflineNotice />", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Sending 2 changes");
   });
 
-  it("offers a reload when a newer version is ready", () => {
+  it("offers a reload, and says to reload, when the page is too old for the server", () => {
     offlineStore.set((s) => ({ ...s, updateReady: true }));
     render(<OfflineNotice />);
+    expect(screen.getByRole("status")).toHaveTextContent("This page is too old for the server. Reload Kipple to update it.");
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
 });
 
-describe("new builds", () => {
+describe("the controlling worker", () => {
   function fakeContainer(controller: object | null) {
     const listeners = new Set<() => void>();
     const sw = {
@@ -677,21 +680,123 @@ describe("new builds", () => {
     return sw;
   }
 
-  it("a page that was controlled offers a reload when the controller changes", () => {
-    const sw = fakeContainer({});
-    watchForUpdates(sw as unknown as ServiceWorkerContainer);
-    sw.change({});
-    expect(offlineStore.get().updateReady).toBe(true);
+  /** A worker that answers the page's `build` message the way web/sw/sw.js does. */
+  const worker = (build: string) => ({ postMessage: (m: { type: string }, ports: MessagePort[]) => m.type === "build" && ports[0]!.postMessage(build) });
+
+  it("counts a change only when the new worker reports the same build as the one it replaced, and raises nothing", async () => {
+    sameBuildReinstallsStore.set(0);
+    const sw = fakeContainer(worker("aaaaaaaaaa"));
+    const stop = watchController(sw as unknown as ServiceWorkerContainer);
+    const before = offlineStore.get();
+    sw.change(worker("aaaaaaaaaa")); // the same build installed again
+    await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(1));
+    sw.change(worker("bbbbbbbbbb")); // an update
+    sw.change(worker("bbbbbbbbbb"));
+    await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(2));
+    sw.change({}); // a worker that does not report its build
+    sw.change(worker("bbbbbbbbbb"));
+    sw.change(worker("bbbbbbbbbb"));
+    await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(3));
+    expect(offlineStore.get()).toBe(before);
+    render(<OfflineNotice />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    stop();
   });
 
-  it("a tab opened before any worker: the first controller is the install, the next change is an update", () => {
+  it("does not count the first worker to take control of a tab opened before any", async () => {
+    sameBuildReinstallsStore.set(0);
     const sw = fakeContainer(null);
-    const stop = watchForUpdates(sw as unknown as ServiceWorkerContainer);
-    sw.change({}); // the first worker claims the page
-    expect(offlineStore.get().updateReady).toBe(false);
-    sw.change({}); // a new build takes over later
-    expect(offlineStore.get().updateReady).toBe(true);
+    const stop = watchController(sw as unknown as ServiceWorkerContainer);
+    sw.change(worker("aaaaaaaaaa"));
+    sw.change(worker("aaaaaaaaaa")); // only this one is a reinstall
+    await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(1));
     stop();
+  });
+
+  it("is registered, and its changes counted, from the app's start in a production build", async () => {
+    vi.stubEnv("PROD", true);
+    const register = vi.fn().mockResolvedValue({});
+    const sw = Object.assign(fakeContainer(worker("aaaaaaaaaa")), { register });
+    Object.defineProperty(navigator, "serviceWorker", { value: sw, configurable: true });
+    sameBuildReinstallsStore.set(0);
+    const stop = initOffline(new QueryClient());
+    try {
+      expect(register).toHaveBeenCalledWith("/sw.js", { scope: "/" });
+      sw.change(worker("aaaaaaaaaa"));
+      await waitFor(() => expect(sameBuildReinstallsStore.get()).toBe(1));
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, "serviceWorker");
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("is not asked to check for a new script when the tab comes back", async () => {
+    const update = vi.fn();
+    const getRegistration = vi.fn().mockResolvedValue({ update });
+    Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration }, configurable: true });
+    const stop = initOffline(new QueryClient());
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      Reflect.deleteProperty(navigator, "serviceWorker");
+    }
+  });
+});
+
+describe("a newer web build, from the app's start", () => {
+  const realBuild = BUNDLE.build;
+  const reload = vi.fn();
+  const unanswered: Array<(e: Error) => void> = [];
+  let stop = () => {};
+  beforeEach(() => {
+    BUNDLE.build = "page000000";
+    serverBuildStore.set(null);
+    sessionStorage.removeItem(RELOADED_FOR);
+    reload.mockClear();
+    vi.stubGlobal("location", { ...window.location, pathname: "/l/unread", reload });
+    // No answer while the test runs: a queued change stays queued, and the app is not told it is offline.
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((_resolve, reject) => unanswered.push(reject))));
+  });
+  afterEach(async () => {
+    stop();
+    // Let the send that is still waiting end, or the next flush would queue up behind it.
+    unanswered.splice(0).forEach((reject) => reject(new TypeError("offline")));
+    await flushQueue();
+    BUNDLE.build = realBuild;
+    vi.unstubAllGlobals();
+  });
+
+  it("is reloaded into", async () => {
+    stop = initOffline(new QueryClient());
+    noteServerBuild("server0001");
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  it("waits while a change left by an earlier session has still to be sent", async () => {
+    // Every read of the queue is kept, so the test can wait until the queue has been read and acted on.
+    const mem = memoryBackendForTests();
+    const reads: ReturnType<typeof mem.all>[] = [];
+    setOfflineBackendForTests({ ...mem, all: () => reads[reads.push(mem.all()) - 1]! });
+    const readsSettle = async () => {
+      for (let n = -1; n !== reads.length; ) {
+        n = reads.length;
+        await Promise.all(reads);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    };
+    await queueStar("1001", true);
+    stop = initOffline(new QueryClient());
+    await readsSettle();
+    setPending(0); // as at a launch, before the queue has been counted
+    const before = reads.length;
+    noteServerBuild("server0001");
+    await readsSettle();
+    expect(reads.length).toBeGreaterThan(before);
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 

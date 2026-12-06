@@ -71,9 +71,10 @@
     "unread-dot-forced.mjs",
     "header-contract.mjs",
     "kit-adopt.mjs",
+    "focus-ring.mjs",
     "row.mjs"
   ],
-  "webkit": ["feeds.mjs", "states.mjs", "downloads.mjs", "images.mjs", "row-name.mjs", "wrapping.mjs", "touch-menus.mjs", "stats.mjs", "stats-tiles.mjs", "rotate.mjs", "phone-header.mjs", "gazette-place.mjs", "nav.mjs", "layout-walk.mjs"],
+  "webkit": ["feeds.mjs", "states.mjs", "downloads.mjs", "images.mjs", "row-name.mjs", "wrapping.mjs", "touch-menus.mjs", "stats.mjs", "stats-tiles.mjs", "rotate.mjs", "phone-header.mjs", "gazette-place.mjs", "nav.mjs", "layout-walk.mjs", "focus-ring.mjs"],
   "firefox": ["stats.mjs", "row-name.mjs", "gazette-place.mjs"],
   "excluded": {
     "all.mjs": "this runner",

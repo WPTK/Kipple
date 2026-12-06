@@ -17,6 +17,8 @@ const SNAP_EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 /** Only one row rests open at a time. */
 let openRow: { id: string; close: () => void } | null = null;
+/** Whether a row rests open on its trailing actions: the reader has it in hand. */
+export const rowRestsOpen = (): boolean => openRow !== null;
 
 interface Props {
   item: Card;

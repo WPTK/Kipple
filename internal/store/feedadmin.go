@@ -98,6 +98,9 @@ type FeedPatch struct {
 	Cols    map[string]any
 	URL     *string
 	Enabled *bool
+	// TextMode, when set, is the feed's full text choice (TextAdapt, TextWeb or TextFeed): see
+	// SetFeedTextMode.
+	TextMode *string
 	// ExpectURL, when set, refuses the patch (ErrURLChanged) unless the feed still has exactly this address: a
 	// grant given on what a report showed must not land on an address that discovery, a redirect or an edit has
 	// replaced since.
@@ -107,7 +110,7 @@ type FeedPatch struct {
 // patchable is the whitelist of plain columns. Values are validated by the caller.
 var patchable = map[string]bool{
 	"custom_title": true, "folder_id": true, "position": true, "interval_minutes": true, "retention": true, "auto_read_days": true,
-	"fulltext": true, "dedup_mode": true, "user_agent": true, "http_auth": true, "ignore_http_cache": true,
+	"dedup_mode": true, "user_agent": true, "http_auth": true, "ignore_http_cache": true,
 	"disable_http2": true, "allow_insecure_tls": true, "allow_private_net": true,
 }
 
@@ -291,6 +294,16 @@ func (d *DB) PatchFeed(ctx context.Context, id int64, p FeedPatch) (PatchResult,
 				sets = append(sets, "enabled = 0", "disabled_reason = 'user'")
 			}
 			if *p.Enabled || enabled == 1 || reason.String == "gone" {
+				res.Changed, res.Notify = true, true
+			}
+		}
+
+		if p.TextMode != nil {
+			changed, err := SetFeedTextMode(ctx, tx, id, *p.TextMode)
+			if err != nil {
+				return err
+			}
+			if changed {
 				res.Changed, res.Notify = true, true
 			}
 		}

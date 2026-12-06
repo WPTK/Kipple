@@ -37,12 +37,15 @@ type StreamFilter struct {
 // is its crawl time in microseconds, so "younger" is id > :hold_cut. Bind
 // :hold_cut and :pending (see DB.HoldPending) with sql.Named. Evaluated in SQL so paging and LIMIT stay correct.
 //
-// all is fetch.fulltext_all (see FulltextModeSQL).
-func HeldSQL(all bool) string {
-	return `(items.id > :hold_cut
-  AND NOT EXISTS (SELECT 1 FROM item_fulltext WHERE item_fulltext.item_id = items.id)
-  AND items.id IN (SELECT value FROM json_each(:pending))
-  AND ` + FulltextModeSQL("items.fulltext_mode", "(SELECT feeds.fulltext FROM feeds WHERE feeds.id = items.feed_id)", all) + ` = 1)`
+// all is fetch.fulltext_all (see WantsWebSQL).
+func HeldSQL(all bool) string { return heldSQL("items.", all) }
+
+// heldSQL is HeldSQL for an items row under another name (item prefixes its columns).
+func heldSQL(item string, all bool) string {
+	return `(` + item + `id > :hold_cut
+  AND NOT EXISTS (SELECT 1 FROM item_fulltext WHERE item_fulltext.item_id = ` + item + `id)
+  AND ` + item + `id IN (SELECT value FROM json_each(:pending))
+  AND ` + WantsWebSQL(item, all) + ` = 1)`
 }
 
 func intPreds(col string, vs []int) string {
@@ -215,7 +218,7 @@ type ContentRow struct {
 	FeedTitle    string
 	SiteURL      string
 	Folder       string         // "" for an archived item: the archive feed is in no folder a client sees
-	UseFulltext  bool           // EffectiveFulltext = 1
+	UseFulltext  bool           // the extracted text is what is shown (showsWebSQL)
 	FulltextHTML sql.NullString // extracted text, when one exists
 }
 
@@ -250,14 +253,14 @@ func (d *DB) StreamItems(ctx context.Context, ids []int64, asc bool, holdCut int
 	held := ""
 	var heldArgs []any
 	if holdCut > 0 {
-		held = " AND NOT " + strings.ReplaceAll(HeldSQL(all), "items.", "i.")
+		held = " AND NOT " + heldSQL("i.", all)
 		heldArgs = d.holdArgs(holdCut)
 	}
 	query := `
 SELECT i.id, i.feed_id, i.url, i.title, i.author, c.content_html, i.published_at, i.updated_at,
        i.read, i.starred, c.enclosures_json, i.origin_title,
        ` + feedTitleSQL("f") + `, f.site_url, CASE WHEN f.disabled_reason IS 'archive' THEN '' ELSE COALESCE(fo.path, '') END,
-       ` + FulltextModeSQL("i.fulltext_mode", "f.fulltext", all) + `, ft.content_html
+       ` + showsWebSQL("i.", all) + `, ft.content_html
 FROM items i JOIN item_content c ON c.item_id = i.id
 JOIN feeds f ON f.id = i.feed_id LEFT JOIN folder_paths fo ON fo.id = f.folder_id
 LEFT JOIN item_fulltext ft ON ft.item_id = i.id

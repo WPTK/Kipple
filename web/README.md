@@ -77,9 +77,12 @@ toast holds it; the header menu's Undo does
 the same. Rows leaving the Unread list collapse over
 180 ms and the first still-visible row stays put on screen (`src/lib/collapse.ts`).
 
-**Live updates.** The list is a snapshot (SSE refetches it only on `resync`). New arrivals, and what a manual refresh found, show an "n new articles" pill; at the top of the list with no article open they load by themselves,
-counted only for feeds in the current list (a feed, a folder's feeds, or everything; never on Starred, Muted, search or
-an oldest-first list); the pill is always mounted and moves on transform and opacity only, so it never reflows the list.
+**Live updates.** The list is a snapshot (SSE refetches it only on `resync`). Articles that arrive for the open list
+load by themselves while the reader is at its top with nothing in hand. Anywhere else no row moves: the title bar says
+how many sort above the reader ("12 new"), and a press on the title goes to the newest article and loads them
+(`screens/useNewArrivals.ts`). Nothing is new to Starred, Muted, a search, a length filter or an oldest-first list. A
+page hidden for 5 minutes or more comes back at the newest articles, and a fresh load restores the remembered place only
+if it was left less than 5 minutes before (`lib/away.ts`, `lib/listPlace.ts`).
 The app owns event-stream reconnection. It closes the `EventSource` on every error, so the browser's own retry (every
 `retry: 3000` ms with no backoff, forever) never runs, and schedules exactly one attempt per backoff step (1 s doubling
 to 30 s with jitter). The backoff restarts only after a delivered message or a stream that stayed open 10 s. While the
@@ -105,8 +108,8 @@ Advanced (`advanced`: the Advanced group). At 900 px and up a rail of the groups
 interval and statistics state under theirs) and a group opens as its own page with a back button. Each group page has
 its own loading and error state for the server settings. Keys the screen draws itself
 (`ui.mark_read_on_scroll` sits in Accessibility; the one font choice, `ui.font_body`, is drawn as "Reading font") are left out of the generic list. `fetch.fulltext_all` (fetch the full article for every
-feed, with its note about bandwidth and refresh time) appears under Library like any other bool; while it is on, the
-feed editor shows that feed's own switch as "On for all feeds". The screen is capped at 720 px wide.
+feed, with its note about bandwidth and refresh time) appears under Library like any other bool; a feed set to Web page or
+Feed text in its editor keeps that choice. The screen is capped at 720 px wide.
 
 **Reading appearance** (the "Aa" button in every list header, Search included, and the article toolbar, and Settings > Appearance):
 theme (including "Follow system" and "On a schedule", both with any day and night

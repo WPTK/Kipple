@@ -13,12 +13,13 @@
 //   P4  Unread with mark as read on scroll on, scrolled and reloaded: back at the place, and the restore itself marks
 //       nothing read (the unread count is the same before and after);
 //   P5  the Gazette with mark as read on scroll on, reloaded back to its remembered place: scrolling on from there still
-//       marks the stories it passes.
+//       marks the stories it passes;
+//   P6  scrolled down and left more than five minutes ago, then opened again: the list starts at the top.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 15);
+const t = await start(import.meta.url, 16);
 const { check, step } = t;
 
 const scroller = (page) => page.getByTestId("list-scroll");
@@ -204,6 +205,31 @@ await t.eachViewport(async (page, vp) => {
     } finally {
       await patch({ "ui.mark_read_on_scroll": null, "client.layout": null });
     }
+  });
+
+  await step(`${tag} P6`, async () => {
+    await page.goto("/l/all", { waitUntil: "load" });
+    await ready(page);
+    await readerScroll(page, 2400);
+    // A page of the same origin that is not the app: leaving for it stamps the place, and the stamp is then aged.
+    await page.goto("/healthz", { waitUntil: "load" });
+    const aged = await page.evaluate(
+      ([k, ms]) => {
+        const all = JSON.parse(localStorage.getItem(k) ?? "{}");
+        for (const p of Object.values(all)) {
+          p.at -= ms;
+          if (p.left) p.left -= ms;
+        }
+        localStorage.setItem(k, JSON.stringify(all));
+        return !!all.all?.left;
+      },
+      [LIST_PLACE_KEY, 6 * 60_000],
+    );
+    if (!aged) return t.fail(`${tag} P6 setup`, "leaving the list did not stamp its place");
+    await page.goto("/l/all", { waitUntil: "load" });
+    await ready(page);
+    const now = await waitForStillFor(page, 1500, () => topOf(page), { label: "the top row of a list left long ago to stop changing" }); // nothing may bring the old place back (a negative, so time-bound)
+    check(now.scrollTop === 0, `${tag} P6`, "a list left more than five minutes ago starts at the top", `the list starts scrolled ${now.scrollTop} px`);
   });
 });
 

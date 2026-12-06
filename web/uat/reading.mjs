@@ -256,10 +256,12 @@ try {
       const back = await small();
       check(!before.over && before.tab === null && grown.over && grown.tab === "0" && back.tab === null, `${tag} R4 text size`, "a table that overflows only at a larger text size takes focus then, and lets go when the text is smaller", JSON.stringify({ before, grown, back }));
       if (regions.pre.over) {
-        await page.keyboard.press("Shift"); // the last input was the keyboard, so :focus-visible applies
+        // The ring is the keyboard's: leave the block and come back with Tab.
         await body.locator("pre").focus();
-        const ring = await body.locator("pre").evaluate((el) => getComputedStyle(el).outlineStyle);
-        check(ring !== "none", `${tag} R4 ring`, "a focused code block shows a focus ring", `outline-style ${ring}`);
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
+        const ring = await body.locator("pre").evaluate((el) => (el === document.activeElement ? getComputedStyle(el).outlineStyle : "not focused"));
+        check(ring !== "none" && ring !== "not focused", `${tag} R4 ring`, "a code block reached with Tab shows a focus ring", `outline-style ${ring}`);
       }
       await page.evaluate(AXE); // evaluated, not injected as a script tag: the page's CSP forbids inline scripts
       const axeFindings = await page.evaluate(async () => {

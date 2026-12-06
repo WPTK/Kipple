@@ -181,12 +181,14 @@ export const patchFolder = (id: string, body: { name?: string; position?: number
   api<Folder>(`/api/folders/${id}`, { method: "PATCH", body });
 export const deleteFolder = (id: string) => api(`/api/folders/${id}`, { method: "DELETE" });
 
-export const invalidateFeeds = (qc: QueryClient) => {
-  void qc.invalidateQueries({ queryKey: keys.bootstrap });
+/** Fetch the feeds and folders anew; settles once the bootstrap is back, for a caller that acts on the redrawn list. */
+export const refetchFeeds = async (qc: QueryClient) => {
   // Saved searches that lost a deleted feed or folder as their scope are refetched on the server's
   // feed.changed / folder.changed events (api/events.ts), not here.
   void qc.invalidateQueries({ queryKey: ["health"] });
+  await qc.invalidateQueries({ queryKey: keys.bootstrap });
 };
+export const invalidateFeeds = (qc: QueryClient) => void refetchFeeds(qc);
 
 /** A new feed that needs the private-network exception; `enabled` is false when the file turned it off. */
 export interface PrivateFeed {

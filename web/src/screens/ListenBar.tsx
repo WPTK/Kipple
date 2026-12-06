@@ -13,7 +13,16 @@ import { announce } from "@/shell/toasts";
  * the browser has no speech synthesis or the Accessibility setting "Listen to articles" is off. The article
  * stops when you leave it.
  */
-export function ListenBar({ bodyRef, articleId }: { bodyRef: RefObject<HTMLElement | null>; articleId: string }) {
+export function ListenBar({
+  bodyRef,
+  articleId,
+  body,
+}: {
+  bodyRef: RefObject<HTMLElement | null>;
+  articleId: string;
+  /** The body's markup: reading stops when it is replaced (the web page arriving), so it never reads text that is gone. */
+  body?: string;
+}) {
   const prefs = useStore(prefsStore);
   const st = useStore(narratorStore);
   const [n] = useState(() => new Narrator());
@@ -28,6 +37,26 @@ export function ListenBar({ bodyRef, articleId }: { bodyRef: RefObject<HTMLEleme
   }, [prefs.rate, prefs.voice, n]);
 
   useEffect(() => () => n.stop(), [articleId, n]);
+  // The same article's text replaced while it is read: reading stops, and is said to, since the controls change under the reader.
+  const lastBody = useRef(body);
+  useEffect(() => {
+    if (lastBody.current === body) return;
+    lastBody.current = body;
+    if (narratorStore.get().status === "idle") return;
+    n.stop();
+    announce("Reading stopped: the article text changed");
+  }, [body, n]);
+
+  // The first control is one button throughout (Listen, Pause, Resume), so focus on it stays when reading starts and
+  // ends. When reading stops (Stop, the end, the text replaced), the other controls are gone: one that had focus hands
+  // it to the first control, without scrolling the page to the bar.
+  const groupRef = useRef<HTMLDivElement>(null);
+  const focusInside = useRef(false);
+  useEffect(() => {
+    if (st.status !== "idle" || !focusInside.current) return;
+    const at = document.activeElement;
+    if (!at || at === document.body || !at.isConnected) groupRef.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [st.status]);
 
   // Turning "Listen to articles" off mid-playback hides the bar: the speech must stop with it.
   useEffect(() => {
@@ -47,26 +76,23 @@ export function ListenBar({ bodyRef, articleId }: { bodyRef: RefObject<HTMLEleme
   };
 
   return (
-    <div role="group" aria-label="Listen to this article" className="kp-ui mx-auto mb-4 flex max-w-[min(var(--kp-col),100%)] flex-col gap-2 rounded-xl border border-line bg-surface px-3 py-2">
+    <div
+      ref={groupRef}
+      role="group"
+      aria-label="Listen to this article"
+      onFocus={() => (focusInside.current = true)}
+      // A control removed while focused may leave without a next target: that is not leaving the bar.
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) focusInside.current = false;
+      }}
+      className="kp-ui mx-auto mb-4 flex max-w-[min(var(--kp-col),100%)] flex-col gap-2 rounded-xl border border-line bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-1">
-        {idle ? (
-          <Button onClick={play}>
-            <Headphones aria-hidden="true" />
-            Listen
-          </Button>
-        ) : (
+        <Button onClick={idle ? play : st.status === "playing" ? () => n.pause() : () => n.resume()}>
+          {idle ? <Headphones aria-hidden="true" /> : st.status === "playing" ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+          {idle ? "Listen" : st.status === "playing" ? "Pause" : "Resume"}
+        </Button>
+        {idle ? null : (
           <>
-            {st.status === "playing" ? (
-              <Button onClick={() => n.pause()}>
-                <Pause aria-hidden="true" />
-                Pause
-              </Button>
-            ) : (
-              <Button onClick={() => n.resume()}>
-                <Play aria-hidden="true" />
-                Resume
-              </Button>
-            )}
             <Button variant="ghost" size="icon" aria-label="Previous paragraph" disabled={st.index === 0} onClick={() => n.skip(-1)}>
               <SkipBack aria-hidden="true" />
             </Button>

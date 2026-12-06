@@ -157,9 +157,9 @@ describe("Unread list (Magazine)", () => {
     expect(emptyCopy({ view: "all", folder: "9" }, 0, undefined, 2).title).toBe("No articles yet");
   });
 
-  it("unread empty copy reflects new articles already waiting, instead of contradicting the pill", () => {
-    expect(emptyCopy({ view: "unread" }, 1).body).toBe("1 new article arrived. Load it above to continue reading.");
-    expect(emptyCopy({ view: "unread" }, 3).body).toBe("3 new articles arrived. Load them above to continue reading.");
+  it("unread empty copy reflects new articles already waiting, instead of contradicting the title bar", () => {
+    expect(emptyCopy({ view: "unread" }, 1).body).toBe("1 new article arrived. Tap the title to load it.");
+    expect(emptyCopy({ view: "unread" }, 3).body).toBe("3 new articles arrived. Tap the title to load them.");
   });
 
   it("shows a retryable error when the list fails", async () => {
@@ -232,9 +232,12 @@ describe("Article view", () => {
     expect(window.history.length).toBe(before);
   });
 
-  it("full text toggle posts mode 1 and swaps the content", async () => {
+  it("full text toggle posts the choice for the article and its feed, and swaps the content", async () => {
     const { calls } = routes({
-      "POST /api/items/1001/fulltext": () => json({ mode: 1, effective: 1, status: "ok", content_html: "<p>The whole article</p>", word_count: 900, error: null }),
+      "POST /api/items/1001/fulltext": () => {
+        const fulltext = { mode: 1, effective: 1, available: true, error: null, showing: "web", feed_mode: "web", source: "article" };
+        return json({ ...fulltext, status: "ok", content_html: "<p>The whole article</p>", word_count: 900, reading_minutes: 4, fulltext });
+      },
     });
     go("/i/1001?from=unread");
     await screen.findByTestId("article-body");
@@ -247,7 +250,7 @@ describe("Article view", () => {
     // On and off differ in more than color: the glyph changes with aria-pressed (#563).
     await waitFor(() => expect(screen.getByRole("button", { name: "Full text" })).toHaveAttribute("aria-pressed", "true"));
     expect(glyph()).toContain("lucide-file-check");
-    expect(JSON.parse(String(calls.find((c) => c.url.pathname.endsWith("/fulltext"))?.init?.body))).toEqual({ mode: 1 });
+    expect(JSON.parse(String(calls.find((c) => c.url.pathname.endsWith("/fulltext"))?.init?.body))).toEqual({ mode: 1, feed_mode: "web" });
   });
 
   it("letter and symbol keys do nothing: there are no single-key shortcuts", async () => {

@@ -485,8 +485,8 @@ func TestManualRunAttachesToInFlightFetches(t *testing.T) {
 	require.Equal(t, fmt.Sprint(info.RunID), r.events("run.done")[0]["run_id"])
 }
 
-// A scheduled fetch a manual refresh joins must not report "scheduled" in its fetch.done: the client's pill and
-// screen-reader announcement key off the trigger, and "scheduled" means silently skip both, which is wrong for
+// A scheduled fetch a manual refresh joins must not report "scheduled" in its fetch.done: the client's
+// announcement keys off the trigger, and "scheduled" means stay silent, which is wrong for
 // new items a person explicitly asked to see (issue found in code review of #56).
 func TestManualJoinReportsManualTrigger(t *testing.T) {
 	t.Parallel()
@@ -544,8 +544,8 @@ func TestSingleFeedJoinReportsFeedManualTrigger(t *testing.T) {
 }
 
 // Only a person's own refresh counts as manual. An OPML import run or a subscribe-time fetch that joins a scheduled
-// fetch already in flight must stay "scheduled", or the new feed's first items would raise the "N new articles" pill
-// (found in an independent review of the fix above).
+// fetch already in flight must stay "scheduled", or a client would take the new feed's first items for the result of the
+// reader's refresh (found in an independent review of the fix above).
 func TestImportAndSubscribeJoinsStayScheduled(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

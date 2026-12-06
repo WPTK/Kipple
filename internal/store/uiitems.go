@@ -131,24 +131,34 @@ type CardQuery struct {
 // ReadingWhere is the SQL for the reading-time filters on column col
 // (word_count), or "" when none is set. Minutes m means word_count in
 // ((m-1)*230, m*230]; unknown keeps the items with no words at all, the ones
-// no minutes range holds.
-func ReadingWhere(col string, minM, maxM int, unknown bool) (string, []any) {
+// no minutes range holds. The bounds are numbers worked out here, so they are
+// written into the SQL.
+func ReadingWhere(col string, minM, maxM int, unknown bool) string {
 	if unknown {
-		return col + " = 0", nil
+		return col + " = 0"
 	}
 	if minM <= 0 && maxM <= 0 {
-		return "", nil
+		return ""
 	}
-	sqlText, args := col+" > 0", []any(nil)
-	if minM > 1 {
-		sqlText += " AND " + col + " > ?"
-		args = append(args, int64(minM-1)*wordsPerMinute)
+	// col is named once: it can be an expression that has to read the entry.
+	low := int64(max(minM-1, 0)) * wordsPerMinute
+	if maxM <= 0 {
+		return fmt.Sprintf("%s > %d", col, low)
 	}
-	if maxM > 0 {
-		sqlText += " AND " + col + " <= ?"
-		args = append(args, int64(maxM)*wordsPerMinute)
+	return fmt.Sprintf("%s BETWEEN %d AND %d", col, low+1, int64(maxM)*wordsPerMinute)
+}
+
+// shownReadingWhere is ReadingWhere on the words of the text shown (shownWordsSQL) for an item (prefix "i." or
+// "items."). Saying which text an adapting article shows takes reading its entry, so that is asked only where the
+// filter answers differently for the feed's count and the stored page's: where they agree, either text gives the
+// same answer.
+func shownReadingWhere(prefix string, minM, maxM int, unknown, all bool) string {
+	own := ReadingWhere(prefix+"word_count", minM, maxM, unknown)
+	if own == "" {
+		return ""
 	}
-	return sqlText, args
+	agree := "(" + ReadingWhere("ft.word_count", minM, maxM, unknown) + ") = (" + own + ")"
+	return ReadingWhere(shownWordsSQL(prefix, all, agree), minM, maxM, unknown)
 }
 
 // keysetOp is the row-value comparison that selects the rows after a cursor.
@@ -230,12 +240,10 @@ func ParseCursor(s string) (Cursor, error) {
 	return Cursor{SortAt: sortAt, ID: id, Asc: asc, Fallback: fb}, nil
 }
 
-// readWordsSQL is the word count of the text the reader shows for an item (prefix "i." or "items."): the
-// stored extraction's while the item's effective full-text mode is 1 and an extraction succeeded (the test
-// GetItem uses to pick content_html), else the feed's own. all is fetch.fulltext_all (see FulltextModeSQL).
+// readWordsSQL is the word count of the text the reader shows for an item (prefix "i." or "items."):
+// shownWordsSQL, the same statement GetItem uses to pick content_html. all is fetch.fulltext_all.
 func readWordsSQL(prefix string, all bool) string {
-	mode := FulltextModeSQL(prefix+"fulltext_mode", "(SELECT fulltext FROM feeds WHERE id = "+prefix+"feed_id)", all)
-	return "COALESCE((SELECT ft.word_count FROM item_fulltext ft WHERE ft.item_id = " + prefix + "id AND ft.content_html IS NOT NULL AND " + mode + " = 1), " + prefix + "word_count)"
+	return shownWordsSQL(prefix, all, "")
 }
 
 func cardCols(all bool) string {
@@ -368,9 +376,8 @@ func listCardsSQL(q CardQuery, all bool) (string, []any, int, error) {
 			where = append(where, inFolderTreeSQL("i.feed_id", "?"))
 			args = append(args, q.FolderID)
 		}
-		if w, a := ReadingWhere(readWordsSQL("i.", all), q.MinMinutes, q.MaxMinutes, q.UnknownLength); w != "" {
+		if w := shownReadingWhere("i.", q.MinMinutes, q.MaxMinutes, q.UnknownLength, all); w != "" {
 			where = append(where, w)
-			args = append(args, a...)
 		}
 		if q.AfterID > 0 {
 			where = append(where, "i.id > ?")
@@ -415,9 +422,12 @@ type ItemFeed struct {
 // Fulltext is an item's extraction state (design §7.5).
 type Fulltext struct {
 	Mode      *int    `json:"mode"`      // items.fulltext_mode: 1, 0 or null (follow the feed)
-	Effective int     `json:"effective"` // EffectiveFulltext(mode, feeds.fulltext, fetch.fulltext_all)
+	Effective int     `json:"effective"` // 1 when the article is to be read as its web page (WantsWebSQL)
 	Available bool    `json:"available"` // a successful extraction is stored
 	Error     *string `json:"error"`
+	Showing   string  `json:"showing"`   // the text in content_html: ShowingFeed or ShowingWeb
+	FeedMode  string  `json:"feed_mode"` // the feed's choice: TextAdapt, TextWeb or TextFeed
+	Source    string  `json:"source"`    // what decided effective: SourceArticle, SourceFeed, SourceSetting or SourceAdapt
 }
 
 // ItemDetail is GET /api/items/{id}. Trimmed is true for a restore stub.
@@ -436,19 +446,22 @@ type ItemDetail struct {
 func (d *DB) GetItem(ctx context.Context, id, now int64) (det ItemDetail, ok bool, err error) {
 	var text string
 	var img, enc, ftHTML, ftErr, origin, feedTitle, mutedName sql.NullString
-	var mutedBy sql.NullInt64
+	var mutedBy, ftAt sql.NullInt64
 	var read, starred int
 	var mode sql.NullInt64
-	var ftEff int
+	var ftClass sql.NullString
+	var ftEff, ftShows int
 	var ftRow sql.NullInt64
 	all := d.FulltextAll(ctx)
 	err = d.reader.QueryRowContext(ctx, `SELECT `+cardCols(all)+`, COALESCE(c.content_html, ''), c.enclosures_json,
-			f.id, `+feedTitleSQL("f")+`, f.site_url,
-			i.fulltext_mode, `+FulltextModeSQL("i.fulltext_mode", "f.fulltext", all)+`, ft.item_id, ft.content_html, ft.error
+			f.id, `+feedTitleSQL("f")+`, `+siteURLSQL("f")+`,
+			i.fulltext_mode, `+WantsWebSQL("i.", all)+`, `+showsWebSQL("i.", all)+`, `+FeedTextModeSQL("f")+`, ft.item_id, ft.content_html, ft.error,
+			ft.error_class, ft.extracted_at
 		FROM items i LEFT JOIN item_content c ON c.item_id = i.id JOIN feeds f ON f.id = i.feed_id
 		LEFT JOIN item_fulltext ft ON ft.item_id = i.id WHERE i.id = ?`, id).
 		Scan(&det.ID, &det.FeedID, &det.Title, &det.URL, &det.Author, &text, &img, &det.PublishedAt, &det.SortAt, &read, &starred, &det.WordCount, &origin, &feedTitle, &mutedBy, &mutedName,
-			&det.ContentHTML, &enc, &det.Feed.ID, &det.Feed.Title, &det.Feed.SiteURL, &mode, &ftEff, &ftRow, &ftHTML, &ftErr)
+			&det.ContentHTML, &enc, &det.Feed.ID, &det.Feed.Title, &det.Feed.SiteURL, &mode, &ftEff, &ftShows, &det.Fulltext.FeedMode, &ftRow, &ftHTML, &ftErr,
+			&ftClass, &ftAt)
 	switch {
 	case err == nil:
 		det.setSource(origin, feedTitle)
@@ -460,10 +473,12 @@ func (d *DB) GetItem(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 			det.Fulltext.Mode = &m
 		}
 		det.Fulltext.Available = ftRow.Valid && ftHTML.Valid
-		if ftErr.Valid {
+		// A transient failure the next request retries is not reported, so opening the article asks again.
+		if ftErr.Valid && !RetriesTransient(ftClass.String == "transient", ftAt.Int64, now) {
 			det.Fulltext.Error = &ftErr.String
 		}
-		if ftEff == 1 && ftHTML.Valid {
+		det.Fulltext.Showing, det.Fulltext.Source = showing(ftShows), textSource(det.Fulltext.Mode, det.Fulltext.FeedMode, all)
+		if ftShows == 1 {
 			det.ContentHTML = ftHTML.String
 		}
 	case errors.Is(err, sql.ErrNoRows):
@@ -492,15 +507,16 @@ func (d *DB) getStub(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 	var text string
 	var img, enc, origin sql.NullString
 	var read int
-	var feedFT int
 	var mode sql.NullInt64
+	all := d.FulltextAll(ctx)
+	cutShort := cutShortFunc + "(c.content_html, c.url, c.title, f.site_url, f.url, c.enclosures_json)"
 	err = d.reader.QueryRowContext(ctx, `SELECT t.id, t.feed_id, c.title, c.url, c.author, substr(c.content_text, 1, 1200), c.image_url,
 			c.published_at, c.sort_at, t.read, c.word_count, c.origin_title, c.content_html, c.enclosures_json,
-			f.id, `+feedTitleSQL("f")+`, f.site_url, c.fulltext_mode, f.fulltext
+			f.id, `+feedTitleSQL("f")+`, `+siteURLSQL("f")+`, c.fulltext_mode, `+wantsWebSQL("c.fulltext_mode", "t.feed_id", cutShort, all)+`, `+FeedTextModeSQL("f")+`
 		FROM trimmed_items t JOIN trimmed_content c ON c.id = t.id JOIN feeds f ON f.id = t.feed_id
 		WHERE t.id = ? AND t.trimmed_at >= ?`, id, cutoff).
 		Scan(&det.ID, &det.FeedID, &det.Title, &det.URL, &det.Author, &text, &img, &det.PublishedAt, &det.SortAt, &read, &det.WordCount, &origin,
-			&det.ContentHTML, &enc, &det.Feed.ID, &det.Feed.Title, &det.Feed.SiteURL, &mode, &feedFT)
+			&det.ContentHTML, &enc, &det.Feed.ID, &det.Feed.Title, &det.Feed.SiteURL, &mode, &det.Fulltext.Effective, &det.Fulltext.FeedMode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return det, false, nil
 	}
@@ -513,12 +529,8 @@ func (d *DB) getStub(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 		m := int(mode.Int64)
 		det.Fulltext.Mode = &m
 	}
-	var stubMode *int
-	if mode.Valid {
-		m := int(mode.Int64)
-		stubMode = &m
-	}
-	det.Fulltext.Effective = EffectiveFulltext(stubMode, feedFT == 1, d.FulltextAll(ctx))
+	// A stub keeps no extraction: it shows the feed's text.
+	det.Fulltext.Showing, det.Fulltext.Source = ShowingFeed, textSource(det.Fulltext.Mode, det.Fulltext.FeedMode, all)
 	det.finish(text, img, enc)
 	return det, true, nil
 }
@@ -657,11 +669,7 @@ func markSelectSQL(scope MarkScope, f MarkFilter, maxID int64, match string, pro
 		extra += " AND id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH :match)"
 		args = append(args, sql.Named("match", match))
 	}
-	if w, a := ReadingWhere(readWordsSQL("items.", all), f.MinMinutes, f.MaxMinutes, f.UnknownLength); w != "" {
-		for i, v := range a {
-			w = strings.Replace(w, "?", fmt.Sprintf(":wc%d", i), 1)
-			args = append(args, sql.Named(fmt.Sprintf("wc%d", i), v))
-		}
+	if w := shownReadingWhere("items.", f.MinMinutes, f.MaxMinutes, f.UnknownLength, all); w != "" {
 		extra += " AND " + w
 	}
 	if probe {

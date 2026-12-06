@@ -29,12 +29,21 @@ export interface Card {
   muted_by_name: string | null;
 }
 
-interface Fulltext {
-  /** 1, 0, or null (follow the feed). */
+/** A feed's full text choice: decide article by article, always the web page, or always the feed's own text. */
+export type FeedTextMode = "adapt" | "web" | "feed";
+
+export interface Fulltext {
+  /** This article's own choice: 1, 0, or null (follow the feed). */
   mode: 0 | 1 | null;
+  /** Whether this article asks for its web page. */
   effective: 0 | 1;
   available: boolean;
   error: string | null;
+  /** The text `content_html` is. This and the next two are absent from a server older than 1.8.1. */
+  showing?: "feed" | "web";
+  feed_mode?: FeedTextMode;
+  /** What decided `effective`. */
+  source?: "article" | "feed" | "setting" | "adapt";
 }
 
 export interface ItemDetail extends Card {
@@ -86,8 +95,10 @@ export interface Feed {
   icon: string | null;
   unread: number;
   status: string;
-  /** The feed's own "fetch full article" flag (what the feed editor edits). */
+  /** True when the feed is set to always show the web page. */
   fulltext: boolean;
+  /** The feed's full text choice; `fulltext` is true for "web" alone. Absent from a server older than 1.8.1. */
+  fulltext_mode?: FeedTextMode;
   retention: number | null;
   interval_minutes: number | null;
   /** This feed's own auto-read threshold: null follows the global setting, 0 is off, 1 to 365 is its own (docs/design.md 7.1d). */
@@ -195,13 +206,18 @@ export interface OpenResponse {
   item: ItemDetail;
 }
 
-export interface FulltextResponse {
-  mode: 0 | 1 | null;
-  effective: 0 | 1;
+export interface FulltextResponse extends Pick<Fulltext, "mode" | "effective" | "error" | "showing" | "feed_mode" | "source"> {
   status: "ok" | "error" | "skipped";
+  /**
+   * The article's text as it now reads, with the fields up to `fulltext`: sent when that is the web page, and whenever
+   * the request stored a choice.
+   */
   content_html: string | null;
   word_count: number;
-  error: string | null;
+  reading_minutes: number | null;
+  fulltext?: Fulltext;
+  /** Set when the request changed the feed's choice: what the article and the feed had before. */
+  replaced?: { mode: 0 | 1 | null; feed_mode: FeedTextMode };
 }
 
 export interface MarkReadResponse {

@@ -5,6 +5,7 @@ import { Link, Navigate, useMatch, useNavigate, useSearchParams } from "react-ro
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, RefreshCw, Timer, Undo2, X } from "lucide-react";
 import { MarkAllIcon, MoreIcon, markAllLabel, markAllReach } from "@/lib/itemActionTable";
 import { useMarkAllConfirm } from "./MarkAllConfirm";
+import { FeedMenuItems, useFeedMenu } from "./feeds/feedMenu";
 import { errorMessage } from "@/api/client";
 import { keys, scopeKey, useBootstrap, useFolderTree } from "@/api/queries";
 import { PATH_SEP, feedOrder, folderTree, parentPath, subtreeFeeds } from "@/lib/folderTree";
@@ -34,6 +35,7 @@ import { listLimit, useColumnNeeds, useRemPx, useViewportWidth, useWidth, wanted
 import { DESTINATIONS, LISTS } from "@/lib/destinations";
 import { NEW_VIEW, listTo, newTo, scopeFromList, scopeFromSearch } from "@/lib/routes";
 import { useCatchupVisit, visitStore } from "@/lib/catchup";
+import { showingPlaceList } from "@/lib/listPlace";
 import { useStore } from "@/lib/store";
 import { NOTHING_TO_UNDO, undoLast, undoStore } from "@/lib/undo";
 import { Button, buttonVariants } from "@/ui/button";
@@ -106,6 +108,10 @@ export function scopeUnread(scope: Scope, boot: Bootstrap | undefined): number |
 /** Why Mark all as read is off in a list with nothing unread. */
 const NOTHING_UNREAD = "Nothing unread here";
 
+/** What describes the list title's button: how many articles wait above the reader, and where a press goes. */
+const ARRIVALS_ID = "list-arrivals";
+const TOP_HINT_ID = "list-top-hint";
+
 function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: ListControls; beside?: boolean }) {
   const { title, above } = useScopeTitle(scope);
   const refresh = useRefreshAll();
@@ -118,6 +124,8 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   const { layout, ctx } = useResolvedLayout(scope);
   const setListOverride = useSetListOverride();
   const oldest = scope.order === "oldest";
+  // Where a press on the title goes: the start of the list, in its order.
+  const topHint = scope.q ? "Go to the top of the list" : oldest ? "Go to the oldest articles" : "Go to the newest articles";
   const orderWhy = orderLockReason(layout.id);
   // The order is the list's resolved one (readerScope). On a feed or folder list the toggle sets that list's own order,
   // and dropping back to what it would inherit clears its override; elsewhere it sets the device default.
@@ -147,6 +155,9 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   const nothingUnread = unreadHere === 0;
   const markAllText = markAllLabel(scope, unreadHere);
   const markAll = useMarkAllConfirm();
+  // On one feed's list the actions menu holds the feed's own menu too. A deleted feed has no list: go to Unread.
+  const feed = scope.feed ? visibleFeeds(boot.data?.feeds).find((f) => f.id === scope.feed) : undefined;
+  const feedMenu = useFeedMenu({ onDeleted: () => navigate(listTo({ view: "unread" }), { replace: true }) });
   const refreshBusy = refreshing || refresh.isPending;
   // A short phone screen (landscape) has no height to spare for a second header row: the Show pills and the feed
   // switch sit on the title row, after the title (#420).
@@ -212,8 +223,8 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   return (
     // A wide screen has the sidebar on its left (which takes the left inset) and the main area on the right (which takes the
     // right one), so this header pads by 1rem there. With a notch on both sides it would otherwise take the inset a second time.
-    // A tap on the header outside its controls goes back to the newest stories, as the status bar does in a native app.
-    // A pointer shortcut only, like the status bar: the header itself is not a control.
+    // The title is the way back to the start of the list (its button fills the title's share of the row), and a tap on the
+    // header's gaps does the same, as the status bar does in a native app.
     <header
       className={cn("pt-safe relative shrink-0 border-b border-line bg-bg", wide ? "px-4" : "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]", compact ? "pb-1" : "pb-2")}
       onClick={(e) => {
@@ -235,6 +246,8 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
           label={above ? `${above}${PATH_SEP}${title}` : undefined}
           className={compact ? "pt-1" : undefined}
           tight={asSelect}
+          press={{ onPress: () => controls?.toTop(), describedBy: `${ARRIVALS_ID} ${TOP_HINT_ID}`, tip: topHint }}
+          status={{ id: ARRIVALS_ID, text: controls?.arrivals ?? "", short: compact }}
           middle={
             compact ? (
               <>
@@ -302,7 +315,10 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   disabled={!controls || scope.view === "muted" || !!scope.typing || nothingUnread}
-                  onSelect={() => markAll.ask(markAllText, markAllReach(scope, scope.feed || scope.folder ? title : undefined), () => controls?.markAllRead())}
+                  onSelect={() => {
+                    const mark = controls?.prepareMarkAll();
+                    markAll.ask(markAllText, markAllReach(scope, scope.feed || scope.folder ? title : undefined), () => mark?.());
+                  }}
                 >
                   <Icon of={MarkAllIcon} />
                   <span className="flex flex-col">
@@ -318,10 +334,21 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
                     {canUndo ? null : <span className="text-xs text-fg2">{NOTHING_TO_UNDO}</span>}
                   </span>
                 </DropdownMenu.Item>
+                {feed ? (
+                  <>
+                    <DropdownMenu.Separator className="my-1 h-px bg-line" />
+                    <DropdownMenu.Label className="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-fg2 uppercase">This feed</DropdownMenu.Label>
+                    {/* The list's Mark all is above; the feed's own is repeated here only where the list is narrower than the feed (Starred, Muted, a length, a search, New). */}
+                    <FeedMenuItems feed={feed} actions={feedMenu.actions} markAll={!((scope.view === "unread" || scope.view === "all") && !scope.length && !scope.q && !scope.after)} />
+                  </>
+                ) : null}
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>}
         </TitleRow>
+        <span id={TOP_HINT_ID} className="sr-only">
+          {topHint}
+        </span>
         {compact ? null : (
           <div className="mt-1 flex max-w-[25rem] items-center gap-1">
             {pills}
@@ -349,6 +376,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
       {/* A refresh is running: a thin line under the header, so the menu button does not change under the thumb. */}
       {refreshing ? <div role="progressbar" aria-label="Refreshing" data-testid="refresh-line" className="kp-refresh-line absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-line" /> : null}
       {markAll.dialog}
+      {feedMenu.dialogs}
     </header>
   );
 }
@@ -366,6 +394,10 @@ function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; ar
   const fills = !!layout.grid || !!pageOf(layout, scope);
   const listOnly = wide && fills && !articleId;
   const listKey = scopeKey(scope);
+  // The list an article covers on a phone is still the reader's place (lib/listPlace): it is named here, as the list
+  // names itself, so leaving the page from the article stamps it.
+  const covered = !wide && !!articleId;
+  useEffect(() => showingPlaceList(scope.q ? null : listKey, covered ? listKey : null), [listKey, scope.q, covered]);
   // An article opened from a search draws the words of that search (on a phone no list is mounted to do it).
   const qc = useQueryClient();
   // Reactive (the list's page may load after this renders) and remembered: once the list's cache entry is collected
@@ -501,6 +533,8 @@ function readerScope(base: Scope, order: OrderPref): Scope {
  * list, so hidden rows, ticks, scroll and focus survive on a wide screen.
  */
 export function ReaderRoute() {
+  // Leaving the list and its articles for another screen is leaving the list (lib/listPlace).
+  useEffect(() => () => showingPlaceList(null), []);
   const item = useMatch("/i/:id");
   const list = useMatch("/l/:view");
   const [sp] = useSearchParams();

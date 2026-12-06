@@ -471,7 +471,7 @@ on a first run, unless a zone is already chosen (an explicit `UTC` counts as cho
 ## About, debug info and versions
 
 Settings > About shows the version, commit, build date, Go version, platform, database schema, uptime, whether the data
-directory is writable, the time zone, the sign-in mode and whether a public URL is set, and a **Copy debug info** button
+directory is writable, the time zone, the sign-in mode, whether a public URL is set, the web build of this page and of the server (with a **Reload** button when they differ), the service worker's state, and a **Copy debug info** button
 that shows the text before copying it. It contains no user name, host names, URLs, paths or secrets, so it is safe to
 paste into an issue. Nothing on it contacts GitHub or anything else: Kipple never checks for updates.
 
@@ -479,8 +479,8 @@ On the host: `docker exec kipple /kipple version` prints the version alone; `doc
 adds the commit, build date, Go version, platform, schema and web build id. The image digest is not knowable from
 inside (it is computed after the build); read it from the host with
 `docker image inspect --format '{{index .RepoDigests 0}}' "$(docker inspect -f '{{.Image}}' kipple)"`. The release notes of each version name its digest. After an
-upgrade Kipple shows what changed once ("What's new"), and an open browser tab that is running an older build shows
-"Kipple was updated. Reload".
+upgrade Kipple shows what changed once ("What's new"). An open browser tab that is running an older build loads the new
+one by itself when it is opened, or shown again after five minutes, as long as nothing is being read or typed.
 
 ## The published image
 
@@ -489,6 +489,8 @@ version on the [releases page](https://github.com/WPTK/Kipple/releases) (`docker
 repository is the ready file). `latest` is the newest stable release; `X.Y` and `X` follow the newest release of that line. Verify a pull with cosign (below, and in each release's notes). Upgrade by changing the tag and
 `docker compose pull kipple && docker compose up -d kipple` (name the service). To go back across a migration, start the
 previous tag's image only after restoring the pre-migration snapshot (see below).
+
+After going back to an earlier version, let it run for a few minutes before updating again: it re-cleans stored articles in the background and logs nothing when it finds nothing to change.
 
 To check the build provenance and read the software bill of materials (needs the GitHub CLI and Docker):
 
@@ -558,8 +560,8 @@ service worker (`/sw.js`) needs HTTPS or `127.0.0.1`. If the site sits behind an
 worker script are fetched with the session cookie, so a signed-in browser is fine; a proxy that answers those two
 files with a login page would stop installation and offline support, not reading. Offline, the app opens from its
 cache, shows what it kept (the first page of Unread, and anything you opened) and queues stars and read marks until
-the connection returns. Signing out clears all of it. A new build is picked up the next time the app is opened or
-comes to the front, and a banner offers the reload.
+the connection returns. Signing out clears all of it. A new build is picked up the next time the app is opened, or shown again after five minutes away, and the page reloads
+itself when it is safe to (see About, debug info and versions).
 
 ## Reset the web password
 

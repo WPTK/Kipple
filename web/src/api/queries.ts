@@ -1,9 +1,13 @@
 import {
+  hashKey,
+  matchMutation,
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type Query,
   type QueryClient,
 } from "@tanstack/react-query";
 import { api, ApiError, failed, signingOutStore } from "./client";
@@ -11,6 +15,8 @@ import type {
   Bootstrap,
   Card,
   FeedLatest,
+  FeedTextMode,
+  Fulltext,
   FulltextResponse,
   ItemDetail,
   ItemsPage,
@@ -28,12 +34,12 @@ import {
   retryRead,
   supersede,
 } from "@/lib/offline";
-import { serverRebuilt } from "@/lib/buildInfo";
+import { noteServerBuild } from "@/lib/buildInfo";
+import { offlineStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
 import { useMemo } from "react";
-import { setUpdateReady } from "@/lib/offlineState";
-import { settleToasts, toast } from "@/shell/toasts";
+import { dismissToast, settleToasts, toast } from "@/shell/toasts";
 import { PAGE_SIZE, itemsParams, keys, patchItems, undoKept } from "./queryKeys";
 
 export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, undoKept, type ItemPatch } from "./queryKeys";
@@ -50,6 +56,18 @@ export function changeError(e: unknown, action: string): string {
  */
 export type BootstrapAnswer = Bootstrap & { fromCache?: true };
 
+/** One read of the bootstrap, as the bootstrap query makes it. `fresh`: from the server itself, never the worker's stored copy. */
+export async function readBootstrap(qc: QueryClient, signal?: AbortSignal, opts: { fresh?: boolean; quiet?: boolean } = {}): Promise<BootstrapAnswer> {
+  const meta: { cached?: boolean } = {};
+  const headers = opts.fresh ? { "X-Kipple-Fresh": "1" } : undefined;
+  const b = await api<Bootstrap>("/api/bootstrap", { signal, meta, headers, quiet: opts.quiet });
+  // Only an answer from the network says anything about the server: the worker's stored copy is old by design.
+  if (!meta.cached) noteServerBuild(b.web_build);
+  // While changes wait to be sent, the answer may not have them yet: the badges keep counting them (lib/offline.ts).
+  const shown = await countsForAnswer(b, !meta.cached, { shown: qc.getQueryData<Bootstrap>(keys.bootstrap), busy: qc.isMutating() > 0 });
+  return meta.cached ? { ...shown, fromCache: true } : shown;
+}
+
 /**
  * The bootstrap. It is never asked for while a sign-out you chose is under way, whoever holds it: the sign-out clears
  * the cache, and a holder that renders again before the sign-in screen would otherwise ask the server, which has
@@ -60,15 +78,7 @@ export function useBootstrap(enabled = true) {
   const signingOut = useStore(signingOutStore);
   return useQuery({
     queryKey: keys.bootstrap,
-    queryFn: async ({ signal }): Promise<BootstrapAnswer> => {
-      const meta: { cached?: boolean } = {};
-      const b = await api<Bootstrap>("/api/bootstrap", { signal, meta });
-      // Only an answer from the network says anything about the server: the worker's stored copy is old by design.
-      if (!meta.cached && serverRebuilt(b.web_build)) setUpdateReady();
-      // While changes wait to be sent, the answer may not have them yet: the badges keep counting them (lib/offline.ts).
-      const shown = await countsForAnswer(b, !meta.cached, { shown: qc.getQueryData<Bootstrap>(keys.bootstrap), busy: qc.isMutating() > 0 });
-      return meta.cached ? { ...shown, fromCache: true } : shown;
-    },
+    queryFn: ({ signal }) => readBootstrap(qc, signal),
     enabled: enabled && !signingOut,
     retry: retryRead,
     staleTime: 60_000,
@@ -85,6 +95,25 @@ export function useFolderTree(): FolderTree {
 export const LIST_KEEP_MS = 30 * 60_000;
 
 /**
+ * One page of a list (`cursor` "" for its first), and whether the service worker answered with its stored copy: such a
+ * page has the changes still waiting on this device shown over it. `fresh`: only the server's answer will do, however
+ * long it takes (the caller sets the time limit), and the worker does not stand in for it. `quiet`: a read nobody asked
+ * for, whose failure says nothing about the connection.
+ */
+export async function readItems(
+  scope: Scope,
+  cursor: string,
+  limit: number,
+  signal?: AbortSignal,
+  opts: { fresh?: boolean; quiet?: boolean } = {},
+): Promise<{ page: ItemsPage; cached: boolean }> {
+  const meta: { cached?: boolean } = {};
+  const headers = opts.fresh ? { "X-Kipple-Fresh": "1" } : undefined;
+  const page = await api<ItemsPage>("/api/items", { params: itemsParams(scope, cursor || undefined, limit), signal, meta, headers, quiet: opts.quiet });
+  return meta.cached ? { page: { ...page, items: await overlayPending(page.items) }, cached: true } : { page, cached: false };
+}
+
+/**
  * The options of a cursor-paged item list (design 7.1: keyset cursor, limit at most 100): the list `scope` names, kept
  * under `queryKey` and read `limit` articles at a time. The one place a list's request and caching are decided, for
  * the list itself (useItems) and for a Digest section (keys.section), which is a list of its own.
@@ -92,11 +121,7 @@ export const LIST_KEEP_MS = 30 * 60_000;
 export function itemsQuery(scope: Scope, queryKey: readonly unknown[], limit = PAGE_SIZE) {
   return {
     queryKey,
-    queryFn: async ({ pageParam, signal }: { pageParam: string; signal: AbortSignal }) => {
-      const meta: { cached?: boolean } = {};
-      const page = await api<ItemsPage>("/api/items", { params: itemsParams(scope, pageParam || undefined, limit), signal, meta });
-      return meta.cached ? { ...page, items: await overlayPending(page.items) } : page;
-    },
+    queryFn: async ({ pageParam, signal }: { pageParam: string; signal: AbortSignal }) => (await readItems(scope, pageParam, limit, signal)).page,
     initialPageParam: "",
     getNextPageParam: (last: ItemsPage) => last.next_cursor ?? undefined,
     // A search the server refuses (422 too broad) or a cursor it no longer takes (400) will not get better by asking again.
@@ -104,7 +129,7 @@ export function itemsQuery(scope: Scope, queryKey: readonly unknown[], limit = P
     // A list is a snapshot: rows read in place stay visible (dimmed) until the
     // user refreshes or leaves. SSE does not refetch it behind the user's back (except when the server says it cannot
     // replay what was missed); a refresh the user asked for only makes the lists nothing shows stale, and the open list
-    // offers what arrived in its pill (events.ts).
+    // loads or counts what arrived (screens/useNewArrivals.ts).
     staleTime: Infinity,
     gcTime: LIST_KEEP_MS,
   };
@@ -264,11 +289,12 @@ export function useOpenItem() {
       }
     },
     onMutate: ({ id }) => {
+      const text = qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext;
       const cached = findCached(qc, id);
-      if (!cached || cached.read) return { bumped: null as string | null };
+      if (!cached || cached.read) return { bumped: null as string | null, text };
       patchItems(qc, [id], { read: true });
       bumpUnread(qc, cached.feed_id, -1);
-      return { bumped: cached.feed_id as string | null };
+      return { bumped: cached.feed_id as string | null, text };
     },
     onError: (e, { id }, ctx) => {
       // The article itself is still on screen (it is held on the device); only the read could not be kept.
@@ -277,8 +303,12 @@ export function useOpenItem() {
       patchItems(qc, [id], { read: false });
       bumpUnread(qc, ctx.bumped, 1);
     },
-    onSuccess: (res, { id }) => {
-      qc.setQueryData(keys.item(id), (old: ItemDetail | undefined) => ({ ...(old ?? res.item), ...res.item }));
+    onSuccess: (res, { id }, ctx) => {
+      qc.setQueryData(keys.item(id), (old: ItemDetail | undefined) => {
+        // The text changed while the read was being recorded (a switch, or the web page arriving): what is held is newer.
+        if (old && ctx.text && old.fulltext !== ctx.text) return { ...old, read: res.item.read };
+        return { ...(old ?? res.item), ...res.item };
+      });
       patchItems(qc, [id], { read: true });
     },
   });
@@ -310,33 +340,230 @@ export function useToggleStar() {
   });
 }
 
+/** Whether an article's `content_html` is its web page. A server older than 1.8.1 does not say; it sent the page when it had one. */
+export const showsWebPage = (t: Fulltext): boolean => (t.showing ? t.showing === "web" : t.effective === 1 && t.available);
+
+/** The key of every request about an article's text, so that each article knows its own. */
+const TEXT_REQUEST = ["fulltext"] as const;
+
+/** One request about an article's text. */
+interface TextRequest {
+  id: string;
+  /** The article's own choice to store: absent stores nothing, null clears it. */
+  mode?: 0 | 1 | null;
+  /** The feed's choice to store with it. */
+  feed_mode?: FeedTextMode;
+  /** Fetch the page again, after a failure. */
+  refresh?: boolean;
+  /** The article's feed, on a switch made by hand: a change of the feed's choice is then said, with the ways back. */
+  feedId?: string;
+  /** A fetch nobody asked for: its failure says nothing. */
+  quiet?: boolean;
+}
+
+const postText = ({ id, mode, feed_mode, refresh }: TextRequest) =>
+  api<FulltextResponse>(`/api/items/${id}/fulltext`, { method: "POST", body: { mode, feed_mode }, params: refresh ? { refresh: 1 } : undefined });
+
+/**
+ * Puts an answer on screen. One that carries the article's text (the web page, or whatever a stored choice shows) is
+ * shown from the answer itself: asked for again, a slow link could be answered with the copy the service worker kept
+ * from before. Any other is read again, and the promise waits for that.
+ */
+async function showText(qc: QueryClient, id: string, res: FulltextResponse): Promise<void> {
+  const key = keys.item(id);
+  // A read that started before this answer must not land on top of it.
+  await qc.cancelQueries({ queryKey: key });
+  const { content_html, word_count, reading_minutes, fulltext } = res;
+  if (content_html == null || !fulltext || !qc.getQueryData(key)) {
+    // One left meanwhile is dropped, so coming back never shows the text it was switched from.
+    qc.removeQueries({ queryKey: key, type: "inactive" });
+    return qc.invalidateQueries({ queryKey: key });
+  }
+  qc.setQueryData<ItemDetail>(key, (old) => (old ? { ...old, content_html, word_count, reading_minutes, fulltext } : old));
+  // The copy kept for a slow or missing network follows: this read is only for the service worker to store.
+  void api(`/api/items/${id}`).catch(() => {});
+}
+
+/**
+ * Every article held for a feed was read under the feed's earlier full text choice: those off screen are dropped, so
+ * opening one reads it again, and those on screen are asked for again. `keep` is an article already brought up to date.
+ */
+export function forgetFeedText(qc: QueryClient, feedId: string, keep?: string): void {
+  const held = { queryKey: ["item"], predicate: (q: Query) => q.queryKey[1] !== keep && (q.state.data as ItemDetail | undefined)?.feed_id === feedId };
+  qc.removeQueries({ ...held, type: "inactive" });
+  void qc.invalidateQueries({ ...held, type: "active" });
+  void qc.invalidateQueries({ queryKey: keys.bootstrap });
+}
+
+/**
+ * After a request that may have changed the feed's choice failed, reads the article to learn the feed's choice the
+ * server holds, puts the article's text from that answer on screen and hands the choice to `act`. Only an answer from
+ * the server counts: the service worker's stored copy is from before the request, and a failed read changes nothing.
+ * Without one, the article is read again when the connection comes back or the article is read again by the page,
+ * while it stays open; leaving it, or a newer request about it, drops the question.
+ */
+function whenServerHolds(qc: QueryClient, id: string, act: (feedMode: FeedTextMode | undefined) => void): void {
+  const key = keys.item(id);
+  const cache = qc.getQueryCache();
+  const offs: (() => void)[] = [];
+  let done = false;
+  let reading = false;
+  // A reason to read that came while a read was on its way: read once more after it.
+  let again = false;
+  const stop = () => {
+    done = true;
+    offs.forEach((off) => off());
+  };
+  const read = async () => {
+    if (done) return;
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    const meta: { cached?: boolean } = {};
+    // Past the service worker's copy, which is from before the request; such a read is timed by the page.
+    const d = await api<ItemDetail>(`/api/items/${id}`, {
+      meta,
+      quiet: true,
+      headers: { "X-Kipple-Fresh": "1" },
+      signal: AbortSignal.timeout(ITEM_DEADLINE_MS),
+    }).catch(() => undefined);
+    reading = false;
+    if (done) return;
+    if (!d || meta.cached) {
+      if (again) {
+        again = false;
+        return read();
+      }
+      if (!cache.find({ queryKey: key, exact: true })?.isActive()) stop();
+      return;
+    }
+    stop();
+    const { content_html, word_count, reading_minutes, fulltext } = d;
+    qc.setQueryData<ItemDetail>(key, (old) => (old ? { ...old, content_html, word_count, reading_minutes, fulltext } : old));
+    act(fulltext.feed_mode);
+  };
+  let online = offlineStore.get().online;
+  offs.push(
+    offlineStore.subscribe(() => {
+      const was = online;
+      online = offlineStore.get().online;
+      if (online && !was) void read();
+    }),
+    cache.subscribe((e) => {
+      if (e.query.queryHash !== hashKey(key)) return;
+      if (e.type === "observerRemoved" && !e.query.isActive()) stop();
+      else if (e.type === "updated" && e.action.type === "success") void read();
+    }),
+    qc.getMutationCache().subscribe((e) => {
+      if (
+        e.type === "updated" &&
+        e.action.type === "pending" &&
+        matchMutation({ mutationKey: TEXT_REQUEST }, e.mutation) &&
+        (e.mutation.state.variables as TextRequest | undefined)?.id === id
+      )
+        stop();
+    }),
+  );
+  void read();
+}
+
+/**
+ * Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. Said
+ * only while the article is open, and taken away when it is left: the ways back act on that article.
+ */
+function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedTextMode, before: NonNullable<FulltextResponse["replaced"]>): void {
+  const cache = qc.getQueryCache();
+  const article = cache.find({ queryKey: keys.item(id), exact: true });
+  if (!article?.isActive()) return;
+  const back = (r: TextRequest) => () => {
+    // Through the mutation cache, so the article counts it among its requests while it runs.
+    void qc
+      .getMutationCache()
+      .build(qc, {
+        mutationKey: TEXT_REQUEST,
+        mutationFn: postText,
+        onSuccess: (res: FulltextResponse) => {
+          forgetFeedText(qc, feedId, id);
+          return showText(qc, id, res);
+        },
+        onError: (e: Error) => {
+          toast(failed("change that back", e), "error");
+          // The server may have stored it before its answer was lost: both ways back are offered again only while
+          // the switch still stands.
+          whenServerHolds(qc, id, (held) => {
+            if (held === now) sayFeedSwitched(qc, id, feedId, now, before);
+            else if (held === before.feed_mode) {
+              forgetFeedText(qc, feedId, id);
+              toast("Changed back.", "info");
+            }
+          });
+        },
+      })
+      .execute(r)
+      .catch(() => {}); // said above
+  };
+  const said = toast(
+    now === "web" ? "This feed now opens on the web page." : "This feed now opens on its feed text.",
+    "info",
+    { label: "Undo", run: back({ id, mode: before.mode, feed_mode: before.feed_mode }) },
+    undefined,
+    { label: "Just this article", run: back({ id, feed_mode: before.feed_mode }) },
+  );
+  const off = cache.subscribe((e) => {
+    if (e.query !== article || e.type !== "observerRemoved" || article.isActive()) return;
+    off();
+    dismissToast(said);
+  });
+}
+
 export function useFulltext() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, mode, refresh }: { id: string; mode?: 0 | 1 | null; refresh?: boolean }) =>
-      api<FulltextResponse>(`/api/items/${id}/fulltext`, {
-        method: "POST",
-        body: mode === undefined ? {} : { mode },
-        params: refresh ? { refresh: 1 } : undefined,
-      }),
-    onSuccess: (res, { id }) => {
-      if (res.status === "ok" && res.effective === 1 && res.content_html != null) {
-        qc.setQueryData<ItemDetail>(keys.item(id), (old) =>
-          old
-            ? {
-                ...old,
-                content_html: res.content_html as string,
-                fulltext: { mode: res.mode, effective: 1, available: true, error: null },
-              }
-            : old,
-        );
-      } else {
-        // Feed version (mode 0), skipped or failed: let the server say what to show.
-        void qc.invalidateQueries({ queryKey: keys.item(id) });
+    mutationKey: TEXT_REQUEST,
+    mutationFn: postText,
+    // The choices as they were, for the ways back when the answer is lost.
+    onMutate: ({ id }) => ({ was: qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext }),
+    onSuccess: (res, { id, mode, feedId, quiet }, ctx) => {
+      // What the feed's choice was before: as the server replaced it, or, when this request replaced nothing (an earlier
+      // one whose answer was lost was stored), as the page held it.
+      const was = ctx?.was;
+      const before =
+        res.replaced ?? (was?.feed_mode && res.feed_mode && res.feed_mode !== was.feed_mode ? { mode: was.mode, feed_mode: was.feed_mode } : undefined);
+      if (feedId && res.feed_mode && before) {
+        forgetFeedText(qc, feedId, id);
+        sayFeedSwitched(qc, id, feedId, res.feed_mode, before);
       }
+      // A stored choice whose page could not be fetched, with no failure stored (the site was busy): no banner says
+      // so, so the failure is said here. One with a failure stored is said by the banner under the header.
+      if (res.status === "error" && !quiet && res.fulltext && !res.fulltext.error) {
+        toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", new Error(res.error ?? "")), "error");
+      }
+      // Pending until the text it asked for is on screen.
+      return showText(qc, id, res);
     },
-    onError: (e) => toast(failed("load the full article", e), "error"),
+    // Ends the request at once: what the server holds is found out apart from it, so the article is free meanwhile.
+    onError: (e, { id, mode, feed_mode, feedId, quiet }, ctx) => {
+      if (!quiet) toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error");
+      const before = ctx?.was;
+      const was = before?.feed_mode;
+      if (!feedId || !feed_mode || !before || !was) return;
+      // The server may have stored the switch before its answer was lost. When the feed's choice did change, what is
+      // held for the feed is read again; when it changed to what this request asked, that is said with the ways back.
+      whenServerHolds(qc, id, (now) => {
+        if (!now || now === was) return;
+        forgetFeedText(qc, feedId, id);
+        if (now === feed_mode) sayFeedSwitched(qc, id, feedId, now, { mode: before.mode, feed_mode: was });
+      });
+    },
   });
+}
+
+/** The request about this article's text that is on its way, if one is, whoever made it. */
+export function useTextRequest(id: string): TextRequest | undefined {
+  const pending = useMutationState({ filters: { mutationKey: TEXT_REQUEST, status: "pending" }, select: (m) => m.state.variables as TextRequest });
+  return pending.find((r) => r.id === id);
 }
 
 /**

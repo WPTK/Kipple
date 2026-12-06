@@ -187,7 +187,7 @@ await t.eachViewport(async (page, vp) => {
     if ((await t.boot(page)).counts.starred === 0) {
       await open("/l/starred");
       const starred = page.getByRole("status").filter({ has: page.getByRole("heading", { level: 2, name: "No starred articles" }) });
-      check(await starred.isVisible({ timeout: 8000 }).catch(() => false), `${tag} C4 starred`, "Starred, empty, is the shared empty block", "Starred shows no empty block");
+      check(await starred.waitFor({ timeout: 8000 }).then(() => true, () => false), `${tag} C4 starred`, "Starred, empty, is the shared empty block", "Starred shows no empty block");
       await t.shot(page, `${tag}-empty-starred`);
     }
   });

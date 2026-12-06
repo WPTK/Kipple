@@ -5,7 +5,7 @@ import { api, authStore } from "./client";
 import { filtersKey } from "./filters";
 import { wasFilterTouched } from "./filterEdits";
 import { countsBumps, countsGuardLeft, dropFromLists, invalidateLists, keys, patchItems, resetCountsGuard as resetBumpWindow, type BootstrapAnswer, type ItemPatch } from "./queries";
-import { PAGE_SIZE, SECTION_SUFFIX, itemsParams } from "./queryKeys";
+import { SECTION_SUFFIX } from "./queryKeys";
 import { SAVED_COUNTS_MIN_MS, invalidateSavedSearches, refreshSavedSearchCounts, resetSavedSearchCounts } from "./savedSearches";
 import { offlineStore } from "@/lib/offlineState";
 import { announce } from "@/shell/toasts";
@@ -14,10 +14,9 @@ import { feedsInFolder, folderTree, rollUp } from "@/lib/folderTree";
 import {
   SERVER_EVENT_TYPES,
   type Bootstrap,
+  type Card,
   type CountsEvent,
   type RunStatus,
-  type ItemsPage,
-  type Scope,
   type ServerEvent,
   type StatusResponse,
 } from "./types";
@@ -25,7 +24,7 @@ import {
 // ---- Live state: what the UI shows about background activity ----------------
 
 export interface LiveState {
-  /** New items fetched since the visible list loaded, by feed id (drives the "n new" pill). */
+  /** New items fetched since the visible list loaded, by feed id: what is waiting to be loaded into it. */
   pendingByFeed: Record<string, number>;
   /** The new item ids behind `pendingByFeed`, when the server sent them: an id the list already has is not "new". */
   pendingIds: Record<string, string[]>;
@@ -51,7 +50,7 @@ export interface LiveState {
   finished: Record<string, FinishedRun>;
   /**
    * How many manual refreshes have ended (by `run.done`, or by a status answer that stopped listing the run; a run
-   * counts once). The open list reacts to a change by asking whether articles arrived since it loaded.
+   * counts once). The open list reacts to a change by looking whether articles arrived since it loaded.
    */
   refreshes: number;
   /**
@@ -61,6 +60,8 @@ export interface LiveState {
   arrivals: Record<string, number>;
   /** The arrivals (summed over a list's feeds) each list, by its scope, has already reloaded for or loaded with. Kept here so it outlives the pane. */
   arrivalsHandled: Record<string, number>;
+  /** Ids in `pendingIds` read since they were counted, here or on another device: a list of unread ones no longer counts them. */
+  readArrivals: Record<string, true>;
   transport: "connecting" | "open" | "fallback";
 }
 
@@ -95,6 +96,7 @@ export const initialLive: LiveState = {
   refreshes: 0,
   arrivals: {},
   arrivalsHandled: {},
+  readArrivals: {},
   transport: "connecting",
 };
 
@@ -104,7 +106,7 @@ export const liveStore = createStore<LiveState>(initialLive);
  * An event id from the wire (the SSE `id:`, or the `event_id` of an answer) as a number. The server's ids are
  * microsecond-based and stay under 2^53. Absent or unreadable is 0: the oldest, which ends and updates nothing.
  */
-function eventSeq(v: string | number | undefined | null): number {
+export function eventSeq(v: string | number | undefined | null): number {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -210,9 +212,9 @@ function reduceRun(s: LiveState, ev: ServerEvent, at: number): LiveState {
       const feed = String(ev.data.feed_id);
       // Every fetch that brings articles in counts as an arrival (a Muted list may show muted ones).
       const arrivals = { ...s.arrivals, [feed]: (s.arrivals[feed] ?? 0) + 1 };
-      // Muted articles are read and in no list but Muted: only the rest can raise the pill.
+      // Muted articles are read and in no list but Muted: only the rest is waiting for a list, whatever fetched it.
       const eligible = ev.data.new_items - (ev.data.muted_items ?? 0);
-      if (!(eligible > 0) || !raisesPill(ev.data.trigger) || joinedImport(s, ev.data)) return { ...s, arrivals };
+      if (!(eligible > 0)) return { ...s, arrivals };
       const ids = (ev.data.new_item_ids ?? []).map(String);
       return {
         ...s,
@@ -228,22 +230,24 @@ function reduceRun(s: LiveState, ev: ServerEvent, at: number): LiveState {
     case "filters.changed":
     case "saved_searches.changed":
     case "folder.changed":
-    case "items.state":
     case "counts":
       return s; // cache-only events
+    case "items.state": {
+      const { ids, read } = ev.data;
+      const known = new Set(Object.values(s.pendingIds).flat());
+      const counted = read === undefined ? [] : ids.filter((id) => known.has(id) && !!s.readArrivals[id] !== read);
+      if (counted.length === 0) return s;
+      const readArrivals = { ...s.readArrivals };
+      for (const id of counted) {
+        if (read) readArrivals[id] = true;
+        else delete readArrivals[id];
+      }
+      return { ...s, readArrivals };
+    }
   }
 }
 
 const PENDING_IDS_CAP = 500;
-
-/**
- * Whether a fetch counted for an OPML import run too: a scheduled fetch that an import run joined keeps its trigger and
- * lists the run among its `run_ids`. An import's articles arrive silently, like the import itself.
- */
-function joinedImport(s: LiveState, d: { trigger?: string; run_ids?: (string | number)[] }): boolean {
-  if (d.trigger !== "scheduled") return false;
-  return (d.run_ids ?? []).some((r) => (s.runs[String(r)]?.kind ?? s.finished[String(r)]?.kind) === "import");
-}
 
 /** Run kinds that are housekeeping or a rule at work, not a refresh; "unknown" is a run whose start was never seen. */
 const QUIET_KINDS: readonly string[] = ["retention", "filter_apply", "auto_read", "unknown"];
@@ -251,20 +255,11 @@ const QUIET_KINDS: readonly string[] = ["retention", "filter_apply", "auto_read"
 /** Only refresh-like runs (manual, import) are "refreshing"; the retention sweep, a filter apply and auto-read are not. */
 export const isRefreshKind = (kind: string): boolean => !QUIET_KINDS.includes(kind);
 
-/**
- * The "N new articles" pill is raised by every fetch that brings in articles the open list may not hold: a manual
- * refresh (all feeds or one feed), a scheduled poll and a newly subscribed feed's first fetch. Only the manual ones
- * announce (`announcementFor`): the others raise the pill quietly, and nothing in the list moves until it is pressed.
- * An OPML import brings in a whole library at once and a retention-only trim removes articles: neither raises it.
- */
-const raisesPill = (trigger: string | undefined): boolean => trigger === "manual" || trigger === "feed_manual" || trigger === "scheduled" || trigger === "subscribe";
-
 type FolderRef = { id: string; name: string; parent_id?: string | null };
 
 /**
  * New items that would appear in this list: the feeds the scope includes (a feed, the feeds of a folder
- * and its subfolders, or all). Starred and search lists never show a pill (their membership is not "new
- * arrivals"), and an oldest-first list gets new items at its far end, so a jump-to-top pill would mislead.
+ * and its subfolders, or all). None for a list that takes no arrivals (`takesArrivals`).
  */
 export function pendingFor(
   pending: Record<string, number>,
@@ -274,8 +269,7 @@ export function pendingFor(
   /** Ids the list already holds (with `ids`, the pending ids per feed): those are not new to it. */
   loaded?: { ids: ReadonlySet<string>; pendingIds: Record<string, string[]> },
 ): number {
-  // A search or an article length filter may not take a new article in: nothing is promised.
-  if (!showsPill(scope)) return 0;
+  if (!takesArrivals(scope)) return 0;
   const count = (id: string): number => {
     const n = pending[id] ?? 0;
     if (!loaded || n === 0) return n;
@@ -288,7 +282,7 @@ export function pendingFor(
     for (const f of feedsInFolder(scope.folder, feeds, folders)) n += count(f.id);
     return n;
   }
-  // A feed the bootstrap does not list is gone (deleted): what the pill holds for it is not counted.
+  // A feed the bootstrap does not list is gone (deleted): what is held for it is not counted.
   for (const f of feeds) n += count(f.id);
   return n;
 }
@@ -339,7 +333,7 @@ export function announcementFor(ev: ServerEvent, runKind?: string): string | nul
   // fetch too (its run_ids is not empty). A "Refresh all" run's own per-feed fetches ("manual", never
   // "feed_manual") do not announce here: every one of them belongs to a run by construction, and that run's
   // own run.done announces the total once, not once per feed. A scheduled poll, a new feed's first fetch, an
-  // import or a retention trim never announce either (a poll and a first fetch raise the pill quietly).
+  // import or a retention trim never announce either.
   if (ev.type === "fetch.done" && ev.data.new_items > 0 && ev.data.trigger === "feed_manual") {
     return plural(ev.data.new_items);
   }
@@ -533,9 +527,9 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
       for (const id of ev.data.ids) void qc.invalidateQueries({ queryKey: keys.item(id) });
       break;
     case "run.done":
-      // A refresh the reader asked for makes the lists that are not on screen stale, whatever fetched the articles: a
-      // scheduled poll's arrivals raise no pill. The list on screen is the reader's snapshot: it asks for itself (the
-      // live state's `refreshes`). `ev.data.kind` covers a run the live state never knew (the server always sends it).
+      // A refresh the reader asked for makes the lists that are not on screen stale, whatever fetched the articles. The
+      // list on screen is the reader's snapshot: it looks for itself (the live state's `refreshes`). `ev.data.kind`
+      // covers a run the live state never knew (the server always sends it).
       if (!already && (runKind ?? ev.data.kind) === "manual") staleOffScreenLists(qc);
       break;
     case "resync":
@@ -628,27 +622,27 @@ function staleOffScreenLists(qc: QueryClient): void {
   });
 }
 
-/** Whether a list of this scope shows the "n new" pill (see `pendingFor`). */
-const showsPill = (scope: { view: string; q?: string; order?: string; length?: string }): boolean =>
+/**
+ * Whether what is fetched can be new to a list of this scope. Not to Starred or Muted (their membership is not new
+ * arrivals), a search or an article length filter (a new article may not belong), or an oldest-first list (new articles
+ * are at its far end).
+ */
+export const takesArrivals = (scope: { view: string; q?: string; order?: string; length?: string }): boolean =>
   !(scope.view === "starred" || scope.view === "muted" || scope.q || scope.length || scope.order === "oldest");
 
 /** Whether article id `a` is newer than `bound`: ids only increase, and are numbers written as strings. */
-const idAfter = (a: string, b: string): boolean => (a.length !== b.length ? a.length > b.length : a > b);
-
-/** How long the look for arrivals may take: a pill is a convenience, not a reason to wait on a slow server. */
-const ARRIVALS_TIMEOUT_MS = 3000;
+export const idAfter = (a: string, b: string): boolean => (a.length !== b.length ? a.length > b.length : a > b);
 
 /**
- * Ask whether articles arrived since a list loaded, and count them as pending (the "n new" pill). The newest page of the
- * scope is read; an article is new when its id is above the list's own `asOf` (the newest id when it loaded) and the
- * list does not hold it. Older articles that merely entered the scope (an unread one after the loaded ones were read)
- * are not new. Those the pill already counts are not counted twice, and a count that came without ids is not added to.
- * Returns how many arrived, 0 for a scope with no pill.
+ * The articles of a list's start that arrived since the list loaded: their id is above its own `asOf` (the newest id
+ * when it loaded) and the list does not hold them. Older articles that merely entered the scope (an unread one after the
+ * loaded ones were read) are not new.
  */
-export async function noteArrivals(scope: Scope, loaded: ReadonlySet<string>, asOf: string | undefined): Promise<number> {
-  if (!showsPill(scope)) return 0;
-  const page = await api<ItemsPage>("/api/items", { params: itemsParams(scope, undefined, PAGE_SIZE), signal: AbortSignal.timeout(ARRIVALS_TIMEOUT_MS) });
-  const fresh = page.items.filter((c) => !loaded.has(c.id) && idAfter(c.id, asOf ?? "0"));
+export const arrivalsAmong = (cards: readonly Card[], loaded: ReadonlySet<string>, asOf: string | undefined): Card[] =>
+  cards.filter((c) => !loaded.has(c.id) && idAfter(c.id, asOf ?? "0"));
+
+/** Count `fresh` as pending. Those already counted are not counted twice, and a count that came without ids is not added to. */
+export function noteArrivals(fresh: readonly Card[]): void {
   liveStore.set((s) => {
     const known = new Set(Object.values(s.pendingIds).flat());
     const add = fresh.filter((c) => !known.has(c.id));
@@ -660,7 +654,6 @@ export async function noteArrivals(scope: Scope, loaded: ReadonlySet<string>, as
     for (const f of new Set(add.map((c) => c.feed_id))) pendingByFeed[f] = Math.max(pendingByFeed[f] ?? 0, pendingIds[f]!.length);
     return { ...s, pendingByFeed, pendingIds };
   });
-  return fresh.length;
 }
 
 /**
@@ -686,7 +679,7 @@ export async function pollStatus(qc: QueryClient): Promise<StatusResponse> {
 
 /**
  * After a gap in the stream: reconcile runs and counts from the server instead of trusting events that
- * were never delivered. Lists are not refetched here (a list is a snapshot; the "n new" pill tells the user)
+ * were never delivered. Lists are not refetched here (a list is a snapshot)
  * unless a manual refresh ended in the gap; only counts and the feed tree refresh otherwise.
  */
 async function reconcile(qc: QueryClient): Promise<void> {

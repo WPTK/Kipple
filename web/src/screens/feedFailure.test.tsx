@@ -46,7 +46,7 @@ describe("a failing feed", () => {
     expect(emptyCopy({ view: "all", feed: "1" }, 0, { ...failing, status: "dead", last_error: "HTTP 410" }).title).toBe("This feed is gone");
     expect(emptyCopy({ view: "all", feed: "1" }, 0, { ...failing, status: "failing" }).title).toBe("Kipple can't fetch this feed");
     // New articles waiting mean a fetch worked since: the list says so, not the old failure.
-    expect(emptyCopy({ view: "unread", feed: "1" }, 2, failing).body).toBe("2 new articles arrived. Load them above to continue reading.");
+    expect(emptyCopy({ view: "unread", feed: "1" }, 2, failing).body).toBe("2 new articles arrived. Tap the title to load them.");
   });
 
   it("keeps the usual copy for a working feed, a search and the starred list", () => {

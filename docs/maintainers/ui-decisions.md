@@ -67,7 +67,7 @@ what people see.
   `web/uat/controls.mjs` measures the card (K7).
 - **A toggle's state never rests on color alone** (#563). A button with `aria-pressed` also changes its glyph or shows a mark: the
   star fills, Oldest first swaps its arrow, a suggestion chip gains a check, Full text swaps the plain page for a page with a check
-  mark. Its name stays the same (the state is `aria-pressed`, not a renamed label). A tint may back the glyph up; it is never
+  mark (pressed only while the web page is shown; see Phone fixes (1.8.1, #965 to #971)). Its name stays the same (the state is `aria-pressed`, not a renamed label). A tint may back the glyph up; it is never
   the only cue.
 
 ## Layout
@@ -336,7 +336,8 @@ builds them unless the owner reopens one.
   44% of a 375 px screen to about 28%. Rejected: a navigation rail down the left edge, which frees the most height but
   changes the geometry that the menus, the toasts and the safe areas measure from.
 - **A phone's list header has at most four controls and a wide screen's at most five**: Article length, Show and sort, Aa
-  and the actions menu (and Oldest first on a wide screen). Refresh is the pull on the list and the first item of the
+  and the actions menu (and Oldest first on a wide screen). The title is also a button (the way to the top) and is not
+  counted; see Phone fixes (1.8.1, #965 to #971). Refresh is the pull on the list and the first item of the
   actions menu at every width; there is no Settings icon in the header (the sidebar and the tab bar lead there). Rejected: one "View" sheet holding every list control, which adds a tap to each of them and waits on the
   bottom-sheet menus.
 - **One way back**: a chevron before the title of any screen inside another (a Settings group, Feed health, Your year).
@@ -379,7 +380,9 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
   mode needs them. The header is Edit, Add feed and the Feed actions menu; Select feeds, Show only unread feeds, New
   folder, OPML and move buttons are in that menu. The top of the screen lists only the Feed index and Feed health (the
   whole-library lists are the Articles tab's pills, so the Feeds screen does not repeat them; Settings > Sync & Feeds also
-  links to Feed health), and the star stays on every row (the Feeds screen is where favorites are made).
+  links to Feed health), and the star stays on every row (the Feeds screen is where favorites are made). Since 1.8.1
+  every feed row on the Feeds screen also has a visible menu button (the sidebar tree does not); see Phone fixes
+  (1.8.1, #965 to #971).
 - **Show only unread feeds** is a view of this screen for this visit, not a device setting. Edit and Select always show
   every feed, because a reorder is saved against the whole tree.
 - **Mark all as read** is in each folder's menu (the folder and its subfolders), shown only when the folder has unread
@@ -391,7 +394,7 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
 - **Find a feed** is offered when there are more than 12 feeds (`FIND_MIN_FEEDS`). Below that the whole list fits a screen and a field is one more thing to skip. On the Feeds screen it is a field at the top; in the sidebar it is a button beside the Feeds label that opens the field, and Escape on an empty field closes it and returns to the button. It keeps feeds whose title or short address holds the text, and every feed under a folder whose name holds it; folders with no match go, the ones with a match stay. It works over what is loaded (no request per keystroke). While there is text, collapsed folders draw open so a match is never hidden, and what is saved is not changed. The count is announced politely in Feed health's words ("Showing 3 of 137 feeds"). Escape clears the text.
 - **Collapse all folders** and **Expand all folders** sit in the Feeds screen's Feed actions menu and as one button beside the sidebar's Feeds label. They write the same per-device list as a single folder's chevron. Neither is offered with one folder or fewer, and the Feeds screen's item is left out while a find is active.
 - **Badge numbers.** A folder or feed badge shows the number, and `1.2k`, `13k`, `1.2m` above 999 (the sidebar's Muted count keeps its 99+), instead of stopping at 99+. The accessible name is always the exact figure ("1,234 unread"). The tab bar keeps its 99+ cap, where the room is a few characters. The header's count is unchanged. Dot only and Off are unchanged and no stored choice is migrated. Rejected: a higher cap (999+), which loses the size of a backlog exactly where it is large.
-- **Feed index.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
+- **Feed index.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Amended in 1.8.1: every block has the feed menu, and the item reads "Mark all N as read" (Phone fixes (1.8.1, #965 to #971)). Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
 
 ## Item actions (design review 1.5, issue #613)
 
@@ -400,6 +403,9 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
 - Row menu order: Star, Mark as read, Mark above, Mark below, Mute similar, then Edit feed, Open original, Copy link and
   Share. Share appears only where the browser can share; Copy link always does. The menu's Star fills while the article is starred.
 - The open article's More menu: Mark as read, Mute similar, Edit feed, Open original.
+- Amended in 1.8.1: these items are unchanged, but the menu is no longer the only way to the original. The article's
+  title links to it, and Open original repeats after the text; a line under the byline opens the site's home page
+  (Phone fixes (1.8.1, #965 to #971)).
 - Icons come in two sizes through the `Icon` wrapper (16 and 20 px). The star marks starred articles and favorite
   feeds and folders; a pin or heart for favorites is declined (#629).
 
@@ -607,3 +613,65 @@ each can be reopened by one.
 
 The hygiene report script is not built. The checks it would have run are three commands in
 [handover.md](handover.md#routine-repository-checks).
+
+## Phone fixes (1.8.1, #965 to #971)
+
+Newest rule wins over the earlier sections it names.
+
+### A list opens where the reader left it (#965, #966)
+- **An open article holds the list's place,** however long the absence, in a living tab and after a reload alike. The
+  title bar's count and one press on the title reach the newest.
+- **A list that was not on screen while the page was hidden for 5 minutes or more,** and that no open article covers,
+  opens at its newest article. A shorter absence keeps the place.
+- **The title is the way to the top.** It is one button over its share of the header and is not counted among the
+  header's controls, so the four and five of "Phone header and back buttons" stay as they were.
+- **New articles load by themselves only while the reader is at the top with nothing in hand.** Anywhere else no row
+  moves, and the title bar counts the ones above ("12 new") in the padding over the title.
+- **No floating pill, nothing over the first row.** Replaces any earlier rule that put a "new articles" pill over the list.
+
+### A new version is taken without a notice (#967)
+- **No "newer version" notice.** A web build that differs from the server's is loaded by the page reloading itself, at
+  launch or on return after 5 minutes away, once per server build.
+- **Never where something would be lost:** an open article, typing, a dialog or menu, a message still offering Undo, an unsent change, no connection or an expired sign-in.
+- **The one notice left** says the page is too old for the server.
+- **Settings > About** shows both builds, Reload when they differ, the service worker's state and "Same-build
+  reinstalls since this page loaded". A change of service worker says nothing on its own.
+- The design is in design.md, section 7.9.
+
+### The full text of an article (#970)
+- **Three choices per feed:** Automatic (the default), Web page or Feed text. The order is the article's own choice,
+  then the feed's, then "Fetch the full article for every feed". Automatic opens an entry that looks cut short on its web page.
+- **A shorter web page never replaces the feed's text,** with one exception: an article the reader switched to the web
+  page shows it whatever its length.
+- **A line under the byline** names the text on screen ("Web page text" or "Feed text") and offers the other. The
+  toolbar's "Full text" button is pressed only while the web page is shown.
+- **Switching changes the article and its feed.** The message offers Undo and "Just this article".
+- The design is in design.md, section 7.5.
+
+### Feed menu and article links (#968, #969)
+- **Every action on an object is at most two taps from wherever the object is shown,** through one visible menu button
+  with the same menu (#969 states this for every object). 1.8.1 applies it to feeds: the Feeds screen rows, the Feed
+  index blocks and a single feed's list. The feed menu: Edit feed, Refresh now, Mark all N as read (while something is
+  unread), Open website (when the feed has a site address and the device is online), Move to folder, a separator, then
+  Delete feed. Feed health keeps its own menu; whether it takes the shared one is not ruled on yet.
+- **The destructive item is last,** in the danger style, and its confirmation names the outcome. A long press or a right
+  click is a shortcut to the menu, never the only way to it.
+- **The sidebar tree gets no button.** Its items stay the only Tab stops (the tree's tab-stop rule above).
+  A right click there is not built yet.
+- **"Mark feed as read" is now "Mark all N as read"** in the feed menu, still asked first (the question names no count),
+  with an Undo.
+- **An article's title links to the original page,** marked with a small arrow, and its name says it opens the original.
+  A line under the byline names the site and opens its home page. "Open original" repeats after the text.
+- **All of these are real links,** so the browser's link menu works. They follow "Open links in" and are not offered offline.
+
+### Shape and focus ring (#971)
+- **One radius for controls, one for containers that hold controls,** and pills only for pill-shaped things.
+- **A ring, selected or focused, takes the shape of its control,** and neither replaces the other. No parent clips a
+  control into another shape: a container leaves room and its children are concentric with it.
+- **The focus ring is the keyboard's.** A tap or a click on a button, choice, switch or stepper leaves none. A field that
+  is typed into keeps it. A pen counts as a finger: after a pen or finger tap in a field, a hardware keyboard's Enter
+  puts no ring where focus goes back until the next Tab, arrow key or Escape.
+- **The app tracks whether a key or a press came last** (`lib/lastInput.ts`) instead of trusting the browser. Script that
+  puts focus back uses `focusFromScript`.
+- **Not keyboard use:** typing on a phone's own keyboard, and a modifier held alone. A radio rings on `:focus`. Every ring
+  rule carries the `data-pointer-focus` condition.

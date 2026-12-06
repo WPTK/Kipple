@@ -92,3 +92,83 @@ func TestStoredHTMLCleaningCoversRestoreStubsAndRecountsWords(t *testing.T) {
 	require.EqualValues(t, 1, scalar[int64](t, db.Reader(), "SELECT word_count FROM trimmed_content WHERE id = 8"))
 	require.EqualValues(t, 1, scalar[int64](t, db.Reader(), "SELECT word_count FROM items WHERE id = 7"))
 }
+
+// Rows stored under an older word counter are counted again even though their HTML is already clean, and only
+// those are written.
+func TestStoredRowsAreRecountedUnderANewPolicyVersion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, _ := openTest(t)
+	seedStoredHTML(t, db, `<p>日本語の文章</p>`)
+	require.NoError(t, db.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		for _, q := range []string{
+			`UPDATE item_content SET content_text = '日本語の文章' WHERE item_id = 7`,
+			`UPDATE item_fulltext SET content_text = '日本語の文章', word_count = 1 WHERE item_id = 7`,
+			`UPDATE items SET word_count = 1 WHERE id = 7`,
+		} {
+			if _, err := tx.ExecContext(ctx, q); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+
+	n, err := db.EnsureContentPolicy(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, n, "the article's count and its page's")
+	require.EqualValues(t, 6, scalar[int64](t, db.Reader(), "SELECT word_count FROM items WHERE id = 7"))
+	require.EqualValues(t, 6, scalar[int64](t, db.Reader(), "SELECT word_count FROM item_fulltext WHERE item_id = 7"))
+	require.Equal(t, `<p>日本語の文章</p>`, scalar[string](t, db.Reader(), "SELECT content_html FROM item_content WHERE item_id = 7"))
+
+	require.NoError(t, db.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, SettingContentPolicy)
+		return err
+	}))
+	n, err = db.EnsureContentPolicy(ctx)
+	require.NoError(t, err)
+	require.Zero(t, n, "counted rows are not written again")
+}
+
+// A pass that has recounted only the first table (still running, or stopped there) keeps a stored page
+// shown: the page's count rises before the entry's, so it is never read as shorter than its teaser.
+func TestRecountStoppedAfterTheFirstTableKeepsTheStoredPageShown(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, _ := openTest(t)
+	seedStoredHTML(t, db, `<p>日本語の文章</p>`)
+	require.NoError(t, db.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		// Counted by the earlier counter, which saw each run without spaces as one word.
+		for _, q := range []string{
+			`UPDATE item_content SET content_text = '日本語' WHERE item_id = 7`,
+			`UPDATE item_fulltext SET content_text = '日本語の文章', word_count = 1 WHERE item_id = 7`,
+			`UPDATE items SET word_count = 1 WHERE id = 7`,
+		} {
+			if _, err := tx.ExecContext(ctx, q); err != nil {
+				return err
+			}
+		}
+		_, err := SetFeedTextMode(ctx, tx, scalar[int64](t, db.Reader(), "SELECT feed_id FROM items WHERE id = 7"), TextWeb)
+		return err
+	}))
+	showing := func() string {
+		det, ok, err := db.GetItem(ctx, 7, 1)
+		require.NoError(t, err)
+		require.True(t, ok)
+		return det.Fulltext.Showing
+	}
+	require.Equal(t, ShowingWeb, showing())
+
+	first := contentTables[0]
+	for after := int64(0); ; {
+		_, last, done, err := db.cleanBatch(ctx, first.table, first.idCol, first.extra, first.count, first.words, after)
+		require.NoError(t, err)
+		if after = last; done {
+			break
+		}
+	}
+	require.Equal(t, ShowingWeb, showing(), "after recounting %s only", first.table)
+
+	_, err := db.EnsureContentPolicy(ctx)
+	require.NoError(t, err)
+	require.Equal(t, ShowingWeb, showing())
+}

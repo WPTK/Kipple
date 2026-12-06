@@ -163,6 +163,8 @@ describe("stale scroll offset over refetched data", () => {
       await qc.invalidateQueries({ queryKey: keys.items({ view: "unread" }), refetchType: "none" });
     });
     asOf = "200";
+    // The place the device holds for the list, as the reader left it.
+    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: cards[9]!.id, at: Date.now() } }));
 
     // Element.prototype.scrollTo is a no-op stub in jsdom (src/test/setup.ts), so a real scrollTop pixel check
     // can't tell a restored offset from a reset one; spying on it directly proves whether the list asked to
@@ -177,6 +179,8 @@ describe("stale scroll offset over refetched data", () => {
     await waitFor(() => {
       expect(scrollTo.mock.calls.some((c) => (c[0] as { top?: number })?.top === 0)).toBe(true);
     });
+    // At its top the list has no place to come back to: one kept would be stamped as fresh when the page is left.
+    expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY) ?? "{}").unread).toBeUndefined();
   });
 
   it("does not throw a reader back to the top when the list's data changes later in the visit", async () => {
@@ -445,6 +449,30 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     expect(marked.filter((id) => cards.findIndex((c) => c.id === id) >= topIndex)).toEqual([]);
   });
 
+  it("marks none of the rows above a place restored within the first screenful", async () => {
+    updatePrefs({ markReadOnScroll: true });
+    const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
+    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: cards[2]!.id, at: Date.now() - 60_000 } }));
+    // As a browser does: the scroll position moves at once, and its scroll event comes a frame later.
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = opts.top;
+      setTimeout(() => this.dispatchEvent(new Event("scroll")), 16);
+    });
+    const { calls } = mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": (_u, init) => json({ changed: JSON.parse(String(init?.body)).ids, restored: [] }),
+    });
+    go("/l/unread");
+    await screen.findByText("Article number 1");
+    await waitFor(() => expect(screen.getByTestId("list-scroll").scrollTop).toBeGreaterThan(0));
+    await wait(900);
+    const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
+    expect(marked).not.toContain(cards[0]!.id);
+    expect(marked).not.toContain(cards[1]!.id);
+  });
+
   it("comes back to the same article when the list it replaces saves its heights only after the new one mounted", async () => {
     const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
     mockFetch({ "GET /api/bootstrap": () => json(bootstrap), "GET /api/items": () => json(pageOf(cards, null, "100")) });
@@ -533,7 +561,7 @@ describe("turning mark-read-on-scroll off", () => {
 
 describe("the remembered place when a list is left (#578)", () => {
   it("a list that is gone from the page when its place timer fires does not forget the place", async () => {
-    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: "1007", at: 1 } }));
+    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: "1007", at: Date.now() } }));
     const cards = Array.from({ length: 30 }, (_, i) => card(i + 1));
     mockFetch({
       "GET /api/bootstrap": () => json(bootstrap),

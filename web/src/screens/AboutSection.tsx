@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/api/client";
 import { useAbout } from "@/api/about";
-import { aboutRows, debugText, readClientFacts, type ClientFacts } from "@/lib/aboutText";
-import { BUNDLE } from "@/lib/buildInfo";
+import { aboutRows, clientRows, debugText, readClientFacts, type ClientFacts } from "@/lib/aboutText";
+import { BUNDLE, reloadForUpdate, serverRebuilt } from "@/lib/buildInfo";
+import { sameBuildReinstallsStore } from "@/lib/offlineState";
+import { useStore } from "@/lib/store";
 import { Button } from "@/ui/button";
 import { Notice, Skeleton } from "@/ui/kit";
 import { openWhatsNew } from "@/shell/WhatsNew";
@@ -45,9 +47,30 @@ function KeyboardList() {
 }
 
 /**
- * Settings > About: the version and build of the server and of this page, and a "Copy debug info" button that
- * builds a plain-text block for a bug report, shows it, and copies it. The block holds no username, address or path.
- * Nothing on this screen contacts anything outside Kipple.
+ * Label and value pairs. In a narrow pane (a phone) each label stands over its value, so a value has the whole width; from
+ * 28rem the two sit side by side, the labels' column no wider than 40%. A value wraps at its spaces and breaks inside a word
+ * only when the word is longer than its line.
+ */
+function Rows({ rows }: { rows: readonly { label: string; value: string }[] }) {
+  return (
+    <div className="@container">
+      <dl className="flex flex-col gap-2 text-sm @[28rem]:grid @[28rem]:grid-cols-[fit-content(40%)_1fr] @[28rem]:gap-x-4">
+        {rows.map((r) => (
+          <div key={r.label} className="flex flex-col @[28rem]:contents">
+            <dt className="text-fg2">{r.label}</dt>
+            <dd className="min-w-0 font-medium break-words">{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * Settings > About: the version and build of the server and of this page (with Reload when the two web builds differ),
+ * the state of the service worker, and a "Copy debug info" button that builds a plain-text block for a bug report,
+ * shows it, and copies it. The block holds no username, address or path. Nothing on this screen contacts anything
+ * outside Kipple.
  */
 export function AboutSection() {
   const about = useAbout();
@@ -56,19 +79,31 @@ export function AboutSection() {
   const [copy, setCopy] = useState<CopyState>("idle");
   const area = useRef<HTMLTextAreaElement>(null);
 
+  const sameBuildReinstalls = useStore(sameBuildReinstallsStore);
+  // A new controller (another build taking over, or the same one installed again) changes the worker row: read it again.
+  const [controllerChanges, setControllerChanges] = useState(0);
+  useEffect(() => {
+    const sw = navigator.serviceWorker;
+    if (!sw) return;
+    const changed = () => setControllerChanges((n) => n + 1);
+    sw.addEventListener("controllerchange", changed);
+    return () => sw.removeEventListener("controllerchange", changed);
+  }, []);
   useEffect(() => {
     let live = true;
-    void readClientFacts(BUNDLE).then((c) => live && setClient(c));
+    void readClientFacts(BUNDLE, sameBuildReinstalls).then((c) => live && setClient(c));
     return () => {
       live = false;
     };
-  }, []);
+  }, [sameBuildReinstalls, controllerChanges]);
 
   if (about.isPending || !client) return <Skeleton rows={6} label="Loading" />;
   if (about.isError) {
+    // What this browser knows still shows; the Reload comparison and the debug block need the server's answer.
     return (
       <>
         <Notice tone="error">{`Couldn't load the version details: ${errorMessage(about.error)}`}</Notice>
+        <Rows rows={clientRows(client)} />
         <KeyboardList />
       </>
     );
@@ -91,14 +126,13 @@ export function AboutSection() {
 
   return (
     <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-        {rows.map((r) => (
-          <div key={r.label} className="contents">
-            <dt className="text-fg2">{r.label}</dt>
-            <dd className="min-w-0 font-medium break-words">{r.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <Rows rows={rows} />
+      {serverRebuilt(a.web_build, client.bundleBuild) ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <p>This page and the server have different web builds.</p>
+          <Button variant="solid" onClick={() => void reloadForUpdate()}>Reload</Button>
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button variant="solid" onClick={() => void copyDebug()}>Copy debug info</Button>
         <Button onClick={openWhatsNew}>

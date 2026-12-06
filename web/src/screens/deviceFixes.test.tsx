@@ -17,7 +17,7 @@ import { DEFAULT_PREFS, applyPrefs, prefsStore } from "@/lib/prefs";
 import { resetUndo, undoLast } from "@/lib/undo";
 import { INFO_MS, ACTION_MS, clearToasts, toast, toastMs, Toasts } from "@/shell/toasts";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
-import { AWAY_MS, clearListMemory, NewArticlesPill } from "./ListPane";
+import { clearListMemory } from "./ListPane";
 
 /** Select mode starts from the Feed actions menu. */
 async function startSelect(user: ReturnType<typeof userEvent.setup>) {
@@ -101,36 +101,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the "N new articles" pill', () => {
-  it("stays mounted and only toggles its state, keeping the last count while it fades", () => {
-    const click = vi.fn();
-    const { rerender } = render(<NewArticlesPill count={2} onClick={click} />);
-    const pill = screen.getByRole("button", { name: "2 new articles" });
-    expect(pill).toHaveAttribute("data-open", "true");
-    rerender(<NewArticlesPill count={0} onClick={click} />);
-    // Same node (no unmount, no layout change), hidden from assistive tech and the tab order, text kept for the fade.
-    const hidden = screen.getByText("2 new articles");
-    expect(hidden).toBe(pill);
-    expect(hidden).toHaveAttribute("data-open", "false");
-    expect(hidden).toHaveAttribute("aria-hidden", "true");
-    expect(hidden).toHaveAttribute("tabindex", "-1");
-    rerender(<NewArticlesPill count={1} onClick={click} />);
-    expect(screen.getByRole("button", { name: "1 new article" })).toBe(pill);
-  });
-});
-
 describe("back to the newest stories", () => {
   const listScroll = () => screen.getByTestId("list-scroll");
   const spyScroll = () => vi.spyOn(listScroll(), "scrollTo");
-  const setVisibility = (state: "visible" | "hidden") => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-  };
-  afterEach(() => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
-  });
 
   it("a tap on the list header scrolls the list to the top; a tap on a header control does not", async () => {
     routes();
@@ -160,20 +133,18 @@ describe("back to the newest stories", () => {
     expect(scroll).not.toHaveBeenCalled();
   });
 
-  it("coming back after half an hour away starts at the top; a short break keeps the place", async () => {
+  it("the list title is a button over the title's share of the header: a press goes to the top", async () => {
     routes();
     go("/l/unread");
     await screen.findByText("Article number 1");
     const scroll = spyScroll();
-    let now = 1_000_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
-    setVisibility("hidden");
-    now += 5 * 60 * 1000;
-    setVisibility("visible");
-    expect(scroll).not.toHaveBeenCalled();
-    setVisibility("hidden");
-    now += AWAY_MS;
-    setVisibility("visible");
+    const heading = screen.getByRole("heading", { level: 1, name: "Unread" });
+    const title = within(heading).getByRole("button", { name: "Unread" });
+    expect(title).toHaveAccessibleDescription(/Go to the newest articles/);
+    // The target is the button stretched over the box around the heading, which is as tall as the title row.
+    expect(title.className).toContain("after:absolute");
+    expect(heading.closest("[data-title-target]")?.className).toContain("self-stretch");
+    fireEvent.click(title);
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
 });
@@ -878,25 +849,24 @@ describe("manage feeds", () => {
     }
   });
 
-  it("the feed editor says 'On for all feeds' when the global full-text switch is on", async () => {
+  it("the feed editor offers Automatic, Web page and Feed text, also while every feed is set to be fetched, and saves the choice", async () => {
     const boot = { ...boot3, settings: { "fetch.fulltext_all": true } };
-    routes(
-      {
-        "GET /api/feeds/1": () =>
-          json({ ...boot.feeds[0], url: "https://a.example/feed", url_original: null, custom_title: null, position: 0, enabled: true, disabled_reason: null, dedup_mode: "auto", rekey_pending: false, user_agent: null, has_http_auth: false, ignore_http_cache: false, disable_http2: false, allow_insecure_tls: false, allow_private_net: false, next_fetch_at: 0 }),
-      },
-      boot,
-    );
+    const feed = { ...boot.feeds[0], fulltext_mode: "adapt", url: "https://a.example/feed", url_original: null, custom_title: null, position: 0, enabled: true, disabled_reason: null, dedup_mode: "auto", rekey_pending: false, user_agent: null, has_http_auth: false, ignore_http_cache: false, disable_http2: false, allow_insecure_tls: false, allow_private_net: false, next_fetch_at: 0 };
+    const { calls } = routes({ "GET /api/feeds/1": () => json(feed), "PATCH /api/feeds/1": () => json({ ...feed, fulltext_mode: "feed" }) }, boot);
     go("/feeds");
     await screen.findByText("Alpha");
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Edit" }));
     await user.click(screen.getByRole("button", { name: "Edit Alpha" }));
     const dlg = await screen.findByRole("dialog", { name: "Edit feed" });
-    const sw = await within(dlg).findByRole("checkbox", { name: /Fetch full article text/ });
-    expect(sw).toBeChecked();
-    expect(sw).toBeDisabled();
-    expect(within(dlg).getByText(/On for all feeds/)).toBeInTheDocument();
+    const choice = await within(dlg).findByRole("group", { name: "Full text" });
+    expect(within(choice).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Automatic", "Web page", "Feed text"]);
+    expect(within(choice).getByRole("radio", { name: "Automatic" })).toBeChecked();
+    expect(within(choice).getByRole("radio", { name: "Feed text" })).toBeEnabled();
+    expect(within(dlg).getByText(/Automatic follows "Fetch the full article for every feed"/)).toBeInTheDocument();
+    await user.click(within(choice).getByRole("radio", { name: "Feed text" }));
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(String(c.init?.body)))).toEqual([{ fulltext_mode: "feed" }]));
   });
 });
 

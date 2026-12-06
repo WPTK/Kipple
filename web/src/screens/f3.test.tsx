@@ -565,13 +565,13 @@ describe("Feed editor", () => {
 
   it("diffForm produces a minimal PATCH", () => {
     const d = feedDetail() as never;
-    expect(diffForm(d, { title: "", url: "https://example.com/feed.xml", folder: "1", interval: "", retention: "", autoRead: "", fulltext: false, enabled: true, dedup: "auto", userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: false, privateNet: false, keepGrants: false })).toEqual({});
-    expect(diffForm(d, { title: "Mine", url: "https://example.com/feed.xml", folder: "1", interval: "60", retention: "0", autoRead: "90", fulltext: true, enabled: false, dedup: "link", userAgent: "x", auth: "u:p", clearAuth: false, ignoreCache: true, noHttp2: true, insecureTls: true, privateNet: true, keepGrants: false })).toEqual({
+    expect(diffForm(d, { title: "", url: "https://example.com/feed.xml", folder: "1", interval: "", retention: "", autoRead: "", text: "adapt", enabled: true, dedup: "auto", userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: false, privateNet: false, keepGrants: false })).toEqual({});
+    expect(diffForm(d, { title: "Mine", url: "https://example.com/feed.xml", folder: "1", interval: "60", retention: "0", autoRead: "90", text: "web", enabled: false, dedup: "link", userAgent: "x", auth: "u:p", clearAuth: false, ignoreCache: true, noHttp2: true, insecureTls: true, privateNet: true, keepGrants: false })).toEqual({
       custom_title: "Mine",
       interval_minutes: 60,
       retention: 0,
       auto_read_days: 90,
-      fulltext: true,
+      fulltext_mode: "web",
       enabled: false,
       dedup_mode: "link",
       user_agent: "x",
@@ -583,9 +583,26 @@ describe("Feed editor", () => {
     });
   });
 
+  it("diffForm sends the on/off flag to a server that names no full text choice", () => {
+    const d = feedDetail({ fulltext_mode: undefined }) as never;
+    expect(diffForm(d, { title: "", url: "https://example.com/feed.xml", folder: "1", interval: "", retention: "", autoRead: "", text: "web", enabled: true, dedup: "auto", userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: false, privateNet: false, keepGrants: false })).toEqual({ fulltext: true });
+  });
+
+  it("offers a server that names no full text choice only the two it can store, its off shown as Feed text", async () => {
+    base({ "GET /api/feeds/1": () => json(feedDetail({ fulltext: false, fulltext_mode: undefined })) });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Edit Example Feed" }));
+    const group = await screen.findByRole("group", { name: "Full text" });
+    expect(within(group).getByRole("radio", { name: "Feed text" })).toBeChecked();
+    expect(within(group).queryByRole("radio", { name: "Automatic" })).toBeNull();
+    expect(within(group).queryByText(/Automatic/)).toBeNull();
+  });
+
   it("a new address keeps the unsafe options only when asked to, and says when the server turned them off", () => {
     const d = feedDetail({ allow_private_net: true, allow_insecure_tls: true }) as never;
-    const base = { title: "", folder: "1", interval: "", retention: "", autoRead: "", fulltext: false, enabled: true, dedup: "auto" as const, userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: true, privateNet: true };
+    const base = { title: "", folder: "1", interval: "", retention: "", autoRead: "", text: "adapt" as const, enabled: true, dedup: "auto" as const, userAgent: "", auth: "", clearAuth: false, ignoreCache: false, noHttp2: false, insecureTls: true, privateNet: true };
     // Left to the server: kept on a move within the feed's site, cleared on a move to another site.
     expect(diffForm(d, { ...base, url: "http://nas.lan/feed", keepGrants: false })).toEqual({ url: "http://nas.lan/feed" });
     // Kept: both are sent as shown, so a URL-only edit of a LAN feed keeps its grant wherever it points.
@@ -1160,8 +1177,9 @@ describe("Feed health", () => {
     await user.click(await screen.findByRole("button", { name: "Keep both" }));
     await waitFor(() => expect(kept).toBe(1));
     await user.click(screen.getByRole("button", { name: "Delete this feed" }));
-    const dlg = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
-    expect(within(dlg).getByText(/Moved Site/)).toBeInTheDocument();
+    const dlg = await screen.findByRole("dialog", { name: "Delete Moved Site?" });
+    // The title names the one feed: no list repeats it.
+    expect(within(dlg).queryByRole("list", { name: "Feeds to delete" })).toBeNull();
   });
 
   it("Keep both on a card whose redirect is no longer pending says so and refreshes the list", async () => {
@@ -1190,7 +1208,7 @@ describe("Feed health", () => {
     await user.click(await screen.findByRole("button", { name: "Delete this feed" }));
     // The toast is announced as well as shown, so the text can be on the page more than once.
     expect((await screen.findAllByText("Your feeds are still loading. Try again in a moment.")).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("dialog", { name: "Delete 1 feed?" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /^Delete / })).toBeNull();
   });
 
   it("names a fetch's outcome in words", async () => {
@@ -1313,7 +1331,7 @@ describe("Feed health", () => {
     await user.type(screen.getByRole("searchbox", { name: "Search feeds" }), "zed");
     expect(screen.getByText("1 selected")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete" }));
-    const dlg = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dlg = await screen.findByRole("dialog", { name: "Delete Zed Blog?" });
     await user.click(within(dlg).getByRole("button", { name: "Delete feed" }));
     await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/feeds/delete")).toBe(true));
     expect(calls.filter((c) => c.url.pathname === "/api/feeds/delete").map((c) => JSON.parse(String(c.init?.body)).ids)).toEqual([["1"]]);
@@ -1333,7 +1351,7 @@ describe("Feed health", () => {
     await user.type(screen.getByRole("searchbox", { name: "Search feeds" }), "zed");
     await user.click(screen.getByRole("checkbox", { name: "Select Zed Blog" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
-    const dlg = await screen.findByRole("dialog", { name: "Delete 1 feed?" });
+    const dlg = await screen.findByRole("dialog", { name: "Delete Zed Blog?" });
     await user.click(within(dlg).getByRole("button", { name: "Delete feed" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // Same as Turn on/off: Select mode is over, so no selection bar is left for the toast to cover.

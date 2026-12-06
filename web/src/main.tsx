@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "virtual:kipple-themes.css";
 import "./index.css";
 import App, { makeQueryClient } from "./App";
+import { trackLastInput } from "./lib/lastInput";
 import { initOffline } from "./lib/offline";
 import { initPrefs } from "./lib/prefs";
 import { initStatsQueue } from "./lib/statsSender";
@@ -16,6 +17,8 @@ stripSignInReload();
 // set data-theme in <head>; this wires live updates and meta theme-color).
 initTheme();
 initPrefs();
+// Which input put focus where it is, so a press draws no ring.
+trackLastInput();
 const queryClient = makeQueryClient();
 initOffline(queryClient);
 initStatsQueue(queryClient);

@@ -1,20 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
 import type { About } from "@/api/about";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore } from "@/api/events";
-import { BUNDLE } from "@/lib/buildInfo";
+import { BUNDLE, serverBuildStore } from "@/lib/buildInfo";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
-import { offlineStore } from "@/lib/offlineState";
+import { sameBuildReinstallsStore, offlineStore } from "@/lib/offlineState";
+import { RELOADED_FOR, startQuietUpdates } from "@/lib/quietUpdate";
 import type { Release } from "@/lib/whatsNewParse";
 import { DEFAULT_THEME_SETTINGS } from "@/theme/settings";
 import { themeStore } from "@/theme/theme";
 import { bootstrap, card, json, mockFetch, pageOf } from "@/test/mockApi";
 
-// Build info in the UI: Settings > About and its debug text, the "Kipple was updated" banner, and What's new.
+// Build info in the UI: Settings > About and its debug text, what a newer web build on the server does, and What's new.
 
 vi.mock("@/lib/whatsNewData", () => ({
   loadReleases: async (): Promise<Release[]> => [
@@ -76,11 +77,15 @@ beforeEach(() => {
   prefsStore.set({ ...DEFAULT_PREFS });
   themeStore.set({ ...DEFAULT_THEME_SETTINGS });
   offlineStore.set({ online: true, pending: 0, updateReady: false, sessionExpired: false });
+  serverBuildStore.set(null);
+  sameBuildReinstallsStore.set(0);
+  sessionStorage.removeItem(RELOADED_FOR);
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
   Object.assign(BUNDLE, realBundle);
   Reflect.deleteProperty(navigator, "clipboard");
+  Reflect.deleteProperty(navigator, "serviceWorker");
   vi.unstubAllGlobals();
 });
 
@@ -94,6 +99,22 @@ describe("Settings > About", () => {
     expect(screen.getByText("Database schema")).toBeInTheDocument();
     expect(screen.getByText("Web build in this page")).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("stacks each label over its value in a narrow pane, and gives the values at least 60% of a wide one", async () => {
+    routes();
+    go("/settings/about");
+    const label = await screen.findByText("Web build in this page");
+    const row = label.parentElement!;
+    const dl = row.parentElement!;
+    // jsdom applies no container query: the classes are the layout. Narrow: one column, the row a column of its own.
+    expect(row.className).toMatch(/(^| )flex-col( |$)/);
+    expect(dl.parentElement!.className).toMatch(/(^| )@container( |$)/);
+    expect(dl.className).not.toMatch(/(^| )grid-cols-\[auto/);
+    // Wide: two columns, the label's no wider than 40%, and a value breaks inside a word only when the word is longer than its line.
+    expect(dl.className).toContain("@[28rem]:grid-cols-[fit-content(40%)_1fr]");
+    expect(row.className).toContain("@[28rem]:contents");
+    expect(label.nextElementSibling!.className).toMatch(/(^| )break-words( |$)/);
   });
 
   it("lists the keys, the arrow keys, Home, End, Page up and down, Enter and Esc, and none that is a single letter", async () => {
@@ -178,42 +199,141 @@ describe("Settings > About", () => {
   });
 });
 
-describe("the update banner", () => {
-  it("appears when the network bootstrap names a different web build than this bundle carries", async () => {
+describe("a newer web build on the server", () => {
+  const served = (web_build: string, headers: Record<string, string> = {}) => routes({ "GET /api/bootstrap": () => json({ ...bootstrap, web_build }, 200, headers) });
+
+  /** One life of the page: the app, with the quiet updates running. */
+  function launch(reload: () => void) {
+    serverBuildStore.set(null);
+    const client = makeQueryClient({ retry: false });
+    const stop = startQuietUpdates(client, { unsent: async () => false, reload });
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    const view = render(<App client={client} />);
+    return () => {
+      stop();
+      view.unmount();
+    };
+  }
+
+  it("reloads the launch once, says nothing, and does not reload again when it lands on the same old page", async () => {
     BUNDLE.build = "aaaaaaaaaa";
-    routes({ "GET /api/bootstrap": () => json({ ...bootstrap, web_build: "bbbbbbbbbb" }) });
-    go("/");
-    await waitFor(() => expect(screen.getByTestId("offline-notice")).toHaveTextContent("A newer version of Kipple is ready."));
-    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    served("bbbbbbbbbb");
+    const reload = vi.fn();
+    const end = launch(reload);
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+    expect(offlineStore.get().updateReady).toBe(false);
+    end();
+
+    const again = launch(reload); // the reload came back with the old shell
+    await screen.findByRole("main");
+    await waitFor(() => expect(serverBuildStore.get()?.newer).toBe("bbbbbbbbbb"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reload).toHaveBeenCalledOnce();
+    again();
   });
 
-  it("stays away when the builds match, when the server reports none, and for a development bundle", async () => {
+  it("is not seen when the builds match, when the server reports none, or by a development bundle", async () => {
     BUNDLE.build = "aaaaaaaaaa";
-    routes({ "GET /api/bootstrap": () => json({ ...bootstrap, web_build: "aaaaaaaaaa" }) });
+    served("aaaaaaaaaa");
     const first = go("/");
-    await screen.findByRole("main");
-    await waitFor(() => expect(offlineStore.get().updateReady).toBe(false));
+    await waitFor(() => expect(serverBuildStore.get()).toEqual({ newer: null }));
     first.unmount();
 
+    serverBuildStore.set(null);
     routes({ "GET /api/bootstrap": () => json(bootstrap) }); // an older server: no web_build
     const second = go("/");
-    await screen.findByRole("main");
-    expect(offlineStore.get().updateReady).toBe(false);
+    await waitFor(() => expect(serverBuildStore.get()).toEqual({ newer: null }));
     second.unmount();
 
+    serverBuildStore.set(null);
     BUNDLE.build = "dev";
-    routes({ "GET /api/bootstrap": () => json({ ...bootstrap, web_build: "bbbbbbbbbb" }) });
+    served("bbbbbbbbbb");
     go("/");
-    await screen.findByRole("main");
-    expect(offlineStore.get().updateReady).toBe(false);
+    await waitFor(() => expect(serverBuildStore.get()).toEqual({ newer: null }));
   });
 
-  it("ignores the worker's stored copy of the bootstrap", async () => {
+  it("is not read from the worker's stored copy of the bootstrap", async () => {
     BUNDLE.build = "aaaaaaaaaa";
-    routes({ "GET /api/bootstrap": () => json({ ...bootstrap, web_build: "bbbbbbbbbb" }, 200, { "X-Kipple-Cache": "1" }) });
+    served("bbbbbbbbbb", { "X-Kipple-Cache": "1" });
     go("/");
     await screen.findByRole("main");
-    expect(offlineStore.get().updateReady).toBe(false);
+    expect(serverBuildStore.get()).toBeNull();
+  });
+});
+
+describe("Settings > About, builds and the worker", () => {
+  const about = (web_build: string) => routes({ "GET /api/about": () => json({ ...ABOUT, web_build }) });
+
+  const controllerOf = (build: string | null) =>
+    build === null ? null : { postMessage: (m: { type: string }, ports: MessagePort[]) => m.type === "build" && ports[0]!.postMessage(build) };
+
+  function worker(controllerBuild: string | null, registration: object = {}) {
+    const sw = Object.assign(new EventTarget(), { controller: controllerOf(controllerBuild), getRegistration: async () => registration });
+    Object.defineProperty(navigator, "serviceWorker", { value: sw, configurable: true });
+    return sw;
+  }
+
+  it("offers Reload when the server's web build differs from the page's, and reloads on it", async () => {
+    BUNDLE.build = "aaaaaaaaaa";
+    about("bbbbbbbbbb");
+    const postMessage = vi.fn();
+    worker(null, { waiting: { postMessage } });
+    go("/settings/about");
+    expect(await screen.findByText("This page and the server have different web builds.")).toBeInTheDocument();
+    expect(screen.getByText("bbbbbbbbbb")).toBeInTheDocument();
+    expect(screen.getByText(/\(aaaaaaaaaa\)/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(postMessage).toHaveBeenCalledWith({ type: "skip-waiting" });
+  });
+
+  it("still shows this page's build and the worker when the version details cannot be loaded", async () => {
+    BUNDLE.build = "aaaaaaaaaa";
+    worker("aaaaaaaaaa");
+    routes({ "GET /api/about": () => json({ error: "boom", message: "boom" }, 500) });
+    go("/settings/about");
+    expect(await screen.findByText(/Couldn't load the version details/)).toBeInTheDocument();
+    expect(await screen.findByText("Web build in this page")).toBeInTheDocument();
+    expect(screen.getByText(/\(aaaaaaaaaa\)/)).toBeInTheDocument();
+    expect(screen.getByText(/In control: build aaaaaaaaaa\./)).toBeInTheDocument();
+    expect(screen.queryByText("Web build on the server")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy debug info" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  });
+
+  it("offers none when they are the same", async () => {
+    BUNDLE.build = "aaaaaaaaaa";
+    about("aaaaaaaaaa");
+    go("/settings/about");
+    await screen.findByText("Web build in this page");
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  });
+
+  it("shows the worker in control, what is waiting or installing, and the same-build reinstalls since the page loaded", async () => {
+    worker("aaaaaaaaaa", { waiting: {}, installing: null });
+    routes();
+    go("/settings/about");
+    expect(await screen.findByText("In control: build aaaaaaaaaa. Installing: no. Waiting: yes.")).toBeInTheDocument();
+    const reinstalls = screen.getByText("Same-build reinstalls since this page loaded").nextElementSibling;
+    expect(reinstalls).toHaveTextContent("0");
+    act(() => sameBuildReinstallsStore.set(2));
+    await waitFor(() => expect(screen.getByText("Same-build reinstalls since this page loaded").nextElementSibling).toHaveTextContent("2"));
+  });
+
+  it("reads the worker again when another build takes control, without counting it as a reinstall", async () => {
+    const sw = worker("aaaaaaaaaa", { installing: {} });
+    routes();
+    go("/settings/about");
+    expect(await screen.findByText("In control: build aaaaaaaaaa. Installing: yes. Waiting: no.")).toBeInTheDocument();
+    sw.controller = controllerOf("bbbbbbbbbb");
+    sw.getRegistration = async () => ({});
+    act(() => void sw.dispatchEvent(new Event("controllerchange")));
+    expect(await screen.findByText("In control: build bbbbbbbbbb. Installing: no. Waiting: no.")).toBeInTheDocument();
+    expect(screen.getByText("Same-build reinstalls since this page loaded").nextElementSibling).toHaveTextContent("0");
   });
 });
 

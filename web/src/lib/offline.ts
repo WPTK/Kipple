@@ -4,7 +4,9 @@ import { itemsParams, keys, PAGE_SIZE, patchItems, undoKept } from "@/api/queryK
 import { toast } from "@/shell/toasts";
 import { devicePrefsStore, resolveOrder } from "./devicePrefs";
 import type { Bootstrap, MarkReadResponse } from "@/api/types";
-import { offlineStore, setOnline, setPending, setUpdateReady } from "./offlineState";
+import { sameBuildReinstallsStore, offlineStore, setOnline, setPending } from "./offlineState";
+import { startQuietUpdates } from "./quietUpdate";
+import { askBuild } from "./aboutText";
 import { wipeStatsQueue } from "./statsSender";
 
 /**
@@ -573,7 +575,7 @@ export function resetPrefetchForTests(): void {
 
 /**
  * Register the service worker (production builds only) and wire the online/offline events, the queue flush and
- * the update check. Called once from main.tsx. Returns a cleanup for tests.
+ * the quiet updates (lib/quietUpdate.ts). Called once from main.tsx. Returns a cleanup for tests.
  */
 export function initOffline(qc: QueryClient): () => void {
   const cleanups: Array<() => void> = [mirrorCounts(qc)];
@@ -594,13 +596,10 @@ export function initOffline(qc: QueryClient): () => void {
     if (document.visibilityState !== "visible") return;
     void flushQueue(qc);
     if (authStore.get() === "in") void prefetchUnread();
-    void navigator.serviceWorker
-      ?.getRegistration()
-      .then((r) => r?.update())
-      .catch(() => {});
   };
   document.addEventListener("visibilitychange", onVisible);
   cleanups.push(() => document.removeEventListener("visibilitychange", onVisible));
+  cleanups.push(startQuietUpdates(qc, { unsent: async () => !(await queueIsEmpty()) }));
   // A queue left by an earlier session is sent once the launch is signed in; while changes wait, try again now and then.
   void refreshCount().then(() => flushQueue(qc));
   let wasIn = authStore.get() === "in";
@@ -633,25 +632,37 @@ export function initOffline(qc: QueryClient): () => void {
   });
   cleanups.push(unsubNet);
 
+  // The page never calls registration.update(): a navigation checks for a new script by itself. On Apple devices a
+  // check the page asks for can see an older certificate (kept with the HTTP cache) than the navigation's check does,
+  // and the two then replace the same worker in turn. A worker that fails to install, or an update check the sign-in
+  // proxy answers, is the same as no network: nothing is said, and the worker in control stays.
   if (import.meta.env.PROD && "serviceWorker" in navigator) {
-    cleanups.push(watchForUpdates(navigator.serviceWorker));
+    cleanups.push(watchController(navigator.serviceWorker));
     void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
   }
   return () => cleanups.forEach((f) => f());
 }
 
 /**
- * The new worker skips waiting and takes over, so a controller change on a page that was already controlled means
- * new code is ready; reloading is the user's call, so a banner offers it. Whether the page was controlled is read
- * when each change happens, not once at launch: a tab opened before any worker existed gets its first controller
- * (that is the install, not an update), and every change after that is an update.
+ * Count, for Settings > About, the changes of the controlling worker to one that reports the same web build as the
+ * worker it replaced: the browser installed the same script again. The first worker to take control of a tab, a change
+ * to another build (an update), and a worker that does not report its build are not counted.
  */
-export function watchForUpdates(sw: Pick<ServiceWorkerContainer, "controller" | "addEventListener" | "removeEventListener">): () => void {
-  let controlled = !!sw.controller;
+export function watchController(sw: Pick<ServiceWorkerContainer, "controller" | "addEventListener" | "removeEventListener">): () => void {
+  let live = true;
+  const buildOf = (w: ServiceWorker | null): Promise<string | null> => (w ? askBuild(w).catch(() => "") : Promise.resolve(null));
+  // Each change is judged against the worker it replaced, asked when that one took control.
+  let last = buildOf(sw.controller);
   const onChange = () => {
-    if (controlled) setUpdateReady();
-    controlled = !!sw.controller || controlled;
+    const before = last;
+    last = buildOf(sw.controller);
+    void Promise.all([before, last]).then(([was, is]) => {
+      if (live && was && is === was) sameBuildReinstallsStore.set((n) => n + 1);
+    });
   };
   sw.addEventListener("controllerchange", onChange);
-  return () => sw.removeEventListener("controllerchange", onChange);
+  return () => {
+    live = false;
+    sw.removeEventListener("controllerchange", onChange);
+  };
 }

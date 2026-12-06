@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { deleteFeeds, deleteFolder, invalidateFeeds, patchFeed, reorder as reorderApi, useDeleteArticleCount } from "@/api/admin";
+import { deleteFeeds, deleteFolder, invalidateFeeds, patchFeed, refetchFeeds, reorder as reorderApi, useDeleteArticleCount } from "@/api/admin";
 import { errorMessage } from "@/api/client";
 import type { Feed, Folder } from "@/api/types";
 import { Button } from "@/ui/button";
 import { Checkbox, Field, Modal, Notice, RadioRow, inputCls } from "@/ui/kit";
 import { FolderSelect } from "@/ui/FolderSelect";
+import { feedName } from "@/lib/feedStatus";
 import { folderPath, folderTree } from "@/lib/folderTree";
 import { announce, toast } from "@/shell/toasts";
 
@@ -77,13 +78,16 @@ export function MoveDialog({
   folders: Folder[];
   allFeeds: Feed[];
   onClose: () => void;
-  onDone: () => void;
+  /** Called once the feeds are in their new folder. */
+  onDone: (folder: string) => void;
 }) {
   const qc = useQueryClient();
   // No folder is chosen at first: one tap on Move must not file the feeds somewhere the person did not pick.
   const [dest, setDest] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // One feed (the feed menu's Move to folder) is named; several are counted.
+  const what = feeds.length === 1 ? feedName(feeds[0]!) : `${feeds.length} feeds`;
   const run = async () => {
     const target = folders.find((f) => f.id === dest);
     if (!target) return;
@@ -94,9 +98,10 @@ export function MoveDialog({
       // The destination's own feeds keep their order; the moved ones go to the end in the order they are listed.
       const keep = allFeeds.filter((f) => f.folder_id === dest && !f.is_archive && !moved.has(f.id)).map((f) => f.id);
       await reorderApi({ feeds: [{ folder_id: dest, ids: [...keep, ...allFeeds.filter((f) => moved.has(f.id)).map((f) => f.id)] }] });
-      invalidateFeeds(qc);
-      toast(`Moved ${feeds.length} feed${feeds.length === 1 ? "" : "s"} to ${folderPath(folderTree(folders), target.id)}`);
-      onDone();
+      // The dialog stays (Moving) until the list is drawn anew, so the caller's focus finds the feed's new row.
+      await refetchFeeds(qc);
+      toast(`Moved ${what} to ${folderPath(folderTree(folders), target.id)}`);
+      onDone(target.id);
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -107,7 +112,7 @@ export function MoveDialog({
     <Modal
       open
       onOpenChange={(o) => !o && !busy && onClose()}
-      title={`Move ${feeds.length} feed${feeds.length === 1 ? "" : "s"}`}
+      title={`Move ${what}`}
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>
@@ -259,6 +264,7 @@ function FeedsToDelete({
   onAlsoStarred,
   disabled,
   noneNote,
+  listed = true,
 }: {
   feeds: readonly Feed[];
   starred: number;
@@ -266,6 +272,8 @@ function FeedsToDelete({
   onAlsoStarred: (v: boolean) => void;
   disabled: boolean;
   noneNote?: boolean;
+  /** Whether to list the feeds: not when the title already names the one feed and no address tells it apart. */
+  listed?: boolean;
 }) {
   const copy = deleteCopy(feeds.length, starred);
   return (
@@ -275,14 +283,16 @@ function FeedsToDelete({
       ) : noneNote ? (
         <p className="text-sm text-fg2">{copy.noStarred}</p>
       ) : null}
-      <ul className="max-h-40 overflow-y-auto text-sm text-fg2" aria-label="Feeds to delete">
-        {feeds.map((f) => (
-          <li key={f.id} className="truncate">
-            {f.title}
-            {f.address_hint ? <span className="text-xs"> ({f.address_hint})</span> : null}
-          </li>
-        ))}
-      </ul>
+      {listed ? (
+        <ul className="max-h-40 overflow-y-auto text-sm text-fg2" aria-label="Feeds to delete">
+          {feeds.map((f) => (
+            <li key={f.id} className="truncate">
+              {f.title}
+              {f.address_hint ? <span className="text-xs"> ({f.address_hint})</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </>
   );
 }
@@ -356,7 +366,8 @@ export function DeleteDialog({
     <Modal
       open
       onOpenChange={(o) => !o && !busy && onClose()}
-      title={`Delete ${count} ${copy.feeds}?`}
+      // One feed is named, as in the feed editor; several are counted.
+      title={`Delete ${count === 1 ? feedName(feeds[0]!) : `${count} ${copy.feeds}`}?`}
       description={copy.consequence}
       footer={
         <>
@@ -371,7 +382,7 @@ export function DeleteDialog({
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
       <NotDrawnNote count={notDrawn} />
-      <FeedsToDelete feeds={feeds} starred={starred} alsoStarred={alsoStarred} onAlsoStarred={setAlsoStarred} disabled={busy} noneNote />
+      <FeedsToDelete feeds={feeds} starred={starred} alsoStarred={alsoStarred} onAlsoStarred={setAlsoStarred} disabled={busy} noneNote listed={count !== 1 || !!feeds[0]?.address_hint} />
       {busy ? <DeleteWorking count={count} /> : null}
     </Modal>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/ui/button";
 import { useLatestRef } from "@/lib/useLatestRef";
+import { focusFromScript } from "@/lib/lastInput";
 
 /** How many rows a long feed tree draws at first, and how many more each time its end comes near (issue #463). */
 export const REVEAL_STEP = 300;
@@ -50,7 +51,7 @@ export function useReveal(keys: readonly string[]): Reveal {
     const k = focusKey.current;
     if (!k) return;
     focusKey.current = null;
-    document.querySelector<HTMLElement>(`[data-reveal-key="${CSS.escape(k)}"]`)?.focus();
+    focusFromScript(document.querySelector<HTMLElement>(`[data-reveal-key="${CSS.escape(k)}"]`));
   }, [limit]);
   // A held row ends its hold once it was on screen and the reader has scrolled up above every row the hold draws (the
   // first of them is below the view), so the rows that go are none the reader is looking at and nothing on screen moves.

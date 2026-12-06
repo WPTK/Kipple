@@ -165,12 +165,18 @@ func (s *shielded) unshield(out string) string {
 	}
 }
 
-// WordCount counts whitespace-separated words in plain text. It equals
-// len(strings.Fields(text)) (unicode.IsSpace) without building the slice.
+// WordCount counts the words of plain text: runs of characters between spaces, and each Chinese or
+// Japanese character (Han, Hiragana, Katakana) on its own, since those scripts put no spaces between
+// words. Korean puts spaces between words and counts by them. Punctuation from U+3000 on separates
+// like a space. Text in other scripts counts as len(strings.Fields(text)) (unicode.IsSpace) without
+// building the slice.
 func WordCount(text string) int {
 	n, inWord := 0, false
 	for _, r := range text {
-		if unicode.IsSpace(r) {
+		if r >= 0x1100 && countsPerChar(r) { // none of them is below U+1100
+			inWord = false
+			n++
+		} else if unicode.IsSpace(r) || r >= 0x3000 && unicode.IsPunct(r) {
 			inWord = false
 		} else if !inWord {
 			inWord = true
@@ -180,10 +186,21 @@ func WordCount(text string) int {
 	return n
 }
 
-// PolicyVersion names the feed policy and pipeline above. Stored article HTML is cleaned again, once,
-// when a database was last cleaned under a different version (a restored backup, or this number raised
-// after the policy changed), so old rows never keep a weaker policy than new ones.
-const PolicyVersion = 2
+// countsPerChar reports a character WordCount counts as a word on its own: Han or Kana.
+func countsPerChar(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana)
+}
+
+// IsCJK reports a Han, Kana or Hangul character.
+func IsCJK(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+}
+
+// PolicyVersion names the feed policy and pipeline above, and WordCount. Stored article HTML is cleaned
+// again, and its words counted again, once, when a database was last cleaned under a different version (a
+// restored backup, or this number raised after the policy or the counter changed), so old rows never keep
+// a weaker policy or an older count than new ones. 3: WordCount counts each Han and Kana character.
+const PolicyVersion = 3
 
 // Resanitize cleans stored article HTML again with the current policy. HTML the pipeline already
 // produced comes back unchanged.

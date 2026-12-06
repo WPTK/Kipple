@@ -231,7 +231,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | clsx | 2.1.1 | MIT |
 | cookie-es | 3.1.1 | MIT |
 | detect-node-es | 1.1.0 | MIT |
-| dompurify | 3.4.17 | (MPL-2.0 OR Apache-2.0) |
+| dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
 | get-nonce | 1.0.1 | MIT |
 | lucide-react | 1.70.0 | MIT |
 | radix-ui | 1.8.1 | MIT |

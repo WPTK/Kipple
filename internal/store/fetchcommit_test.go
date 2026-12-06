@@ -773,6 +773,25 @@ func TestCommitKeepsSiteURLWhenFeedHasNoLink(t *testing.T) {
 	require.Equal(t, "https://kept.example/", scalar[string](t, e.db.Reader(), "SELECT site_url FROM feeds WHERE id=?", id))
 }
 
+// A channel whose link is its own feed file names no site: the web app is never handed the feed file as one.
+func TestSiteURLThatIsTheFeedIsNotOffered(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("https://a.example/feed.xml")
+	body := []byte(`<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title><link>https://a.example/feed.xml</link>` +
+		`<item><guid>x</guid><title>t</title><link>https://a.example/post</link><description>d</description></item></channel></rss>`)
+	info := e.fetchBody(id, body)
+	require.Len(t, info.NewIDs, 1)
+	feeds, err := e.db.UIFeeds(e.ctx, StatusEnv{Now: e.clk.Now()})
+	require.NoError(t, err)
+	require.Len(t, feeds, 1)
+	require.Equal(t, "", feeds[0].SiteURL)
+	det, ok, err := e.db.GetItem(e.ctx, info.NewIDs[0], e.clk.Now().Unix())
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "", det.Feed.SiteURL)
+}
+
 func TestChunkedCommitFailureReportsCommittedChunks(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

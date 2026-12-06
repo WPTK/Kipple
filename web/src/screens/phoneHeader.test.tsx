@@ -84,7 +84,12 @@ afterEach(() => {
 });
 
 const header = () => screen.getByRole("banner");
-const buttonNames = () => within(header()).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+/** The header's controls. The list's title is a button too (#966): the title's own target, not a control beside it. */
+const buttonNames = () =>
+  within(header())
+    .getAllByRole("button")
+    .filter((b) => !b.closest("[data-title-target]"))
+    .map((b) => b.getAttribute("aria-label") ?? b.textContent);
 
 const showPills = () => within(header()).getByRole("navigation", { name: "Show" });
 const titleRow = () => within(header()).getByRole("heading", { level: 1 }).closest("[data-title-row]");
@@ -102,10 +107,11 @@ describe("the list header on a phone (#422)", () => {
     await vi.waitFor(() => expect(refreshes).toBe(1));
   });
 
-  it("keeps at most four controls", async () => {
+  it("keeps at most four controls, beside the title that is itself one button", async () => {
     go("/l/unread");
     await screen.findByText("Article number 1");
     expect(buttonNames().length).toBeLessThanOrEqual(4);
+    expect(header().querySelectorAll("[data-title-target] button")).toHaveLength(1);
   });
 
   it("has no Refresh button on a wide screen either: it is in the menu, and five controls at most", async () => {

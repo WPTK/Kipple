@@ -199,6 +199,10 @@ func TestUnreadLengthPerf(t *testing.T) {
 		e.addFeed(fmt.Sprintf("https://a.example/%d", f))
 	}
 	seedUnreadItems(e, 600_000)
+	// Stored pages of about 8 KB on one item in 30 (20,000), on feeds that adapt: reading a page's
+	// word_count walks past its markup, and an adapting article's filter may read its entry too.
+	e.exec(`INSERT INTO item_fulltext (item_id, content_html, content_text, word_count, extracted_at)
+		SELECT id, '<p>' || replace(hex(zeroblob(1600)), '00', 'word ') || '</p>', 'text', 1600, 1 FROM items WHERE id % 30 = 0`)
 	e.exec("ANALYZE")
 	best := func(q pickQuery, want int) time.Duration {
 		var b time.Duration

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, authStore, busyMessage, CAUSE_PHRASE, chooseSignOut, errorMessage, failed, SIGN_OUT_MS, SIGN_OUT_PATH } from "@/api/client";
 import { changePassword, exportBackup, fetchMe, removePassword, useHealth, type BackupInfo } from "@/api/admin";
 import { useBootstrap } from "@/api/queries";
@@ -14,6 +14,7 @@ import { announce, toast } from "@/shell/toasts";
 import { useSetupActions } from "@/setup/actions";
 import { MIN_PASSWORD_LEN } from "@/setup/api";
 import { ResetSection, RestoreRow } from "./ResetSection";
+import { focusFromScript } from "@/lib/lastInput";
 
 /** Message for a failed account or backup call. */
 export function accountError(e: unknown): string {
@@ -150,7 +151,7 @@ function BackupDialog({ ready, onClose }: { ready: BackupInfo | null; onClose: (
   const built = useRef(false);
   useEffect(() => {
     if (!info || !built.current) return;
-    link.current?.focus();
+    focusFromScript(link.current);
     announce("Backup ready to download");
   }, [info]);
   const build = async () => {
@@ -349,24 +350,19 @@ export function BackupSection() {
   const setupActions = useSetupActions();
   const [dialog, setDialog] = useState<"backup" | null>(null);
   const [backup, setBackup] = useState<BackupInfo | null>(null);
-  const [busy, setBusy] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
+  // A mutation, so the page counts the export as a change under way and a quiet update does not reload over it.
+  const exporting = useMutation({ mutationFn: () => exportBackup(), onSuccess: setBackup, onError: (e) => setBackupError(accountError(e)) });
+  const busy = exporting.isPending;
 
-  const doBackup = async () => {
+  const doBackup = () => {
     if (busy) return;
     setBackupError(null);
     if (hasPassword) {
       setDialog("backup");
       return;
     }
-    setBusy(true);
-    try {
-      setBackup(await exportBackup());
-    } catch (e) {
-      setBackupError(accountError(e));
-    } finally {
-      setBusy(false);
-    }
+    exporting.mutate();
   };
 
   return (
@@ -374,7 +370,7 @@ export function BackupSection() {
       <StorageFigures />
       <div>
         {/* aria-disabled, not disabled: a disabled button drops the keyboard's place, so the dialog it opens would have nothing to return focus to. */}
-        <Button aria-disabled={busy || undefined} onClick={() => void doBackup()}>
+        <Button aria-disabled={busy || undefined} onClick={doBackup}>
           {busy ? "Preparing backup" : "Export backup"}
         </Button>
         <p className="mt-1 text-xs text-fg2">Your feeds, articles, read and starred state, and settings, in one file.</p>

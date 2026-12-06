@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type MouseEvent, type PointerEvent } from "react";
+import { lastInputWas } from "@/lib/lastInput";
 import { useLatestRef } from "@/lib/useLatestRef";
 import { openRowMenu } from "./rowMenu";
 import { LongPress } from "./tracking";
@@ -74,7 +75,8 @@ export function useLongPressMenu(id: string) {
       onContextMenu(e: MouseEvent) {
         // Touch: the long press opens our menu, not the browser's. Mouse and pen: the context menu is ours too.
         e.preventDefault();
-        if (!touch.current) openRowMenu(idRef.current);
+        // The context-menu key (or Shift-F10) opens it from the focused story; a mouse's right button does not.
+        if (!touch.current) openRowMenu(idRef.current, lastInputWas() === "key");
       },
     }),
     [idRef],

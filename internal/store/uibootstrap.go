@@ -240,16 +240,18 @@ func (d *DB) UIFolders(ctx context.Context) ([]UIFolder, error) {
 // UIFeed is a feed as GET /api/bootstrap lists it. Status is the disabled
 // reason, "failing" while consecutive_failures > 0, else "ok".
 type UIFeed struct {
-	ID              int64   `json:"id,string"`
-	FolderID        int64   `json:"folder_id,string"`
-	Title           string  `json:"title"`
-	SiteURL         string  `json:"site_url"`
-	Icon            *string `json:"icon"`
-	Unread          int64   `json:"unread"`
-	Status          string  `json:"status"`
-	Fulltext        bool    `json:"fulltext"` // the feed's own flag (what the feed dialog edits)
-	Retention       *int64  `json:"retention"`
-	IntervalMinutes *int64  `json:"interval_minutes"`
+	ID       int64   `json:"id,string"`
+	FolderID int64   `json:"folder_id,string"`
+	Title    string  `json:"title"`
+	SiteURL  string  `json:"site_url"`
+	Icon     *string `json:"icon"`
+	Unread   int64   `json:"unread"`
+	Status   string  `json:"status"`
+	Fulltext bool    `json:"fulltext"` // FulltextMode is TextWeb (what earlier pages read)
+	// FulltextMode is the feed's full text choice: TextAdapt, TextWeb or TextFeed.
+	FulltextMode    string `json:"fulltext_mode"`
+	Retention       *int64 `json:"retention"`
+	IntervalMinutes *int64 `json:"interval_minutes"`
 	// AutoReadDays is the feed's own auto-read override (design 7.1d): null inherits library.auto_read_days, 0 is off for this feed.
 	AutoReadDays *int64 `json:"auto_read_days"`
 	IsArchive    bool   `json:"is_archive"`
@@ -352,11 +354,17 @@ func (d *DB) uiFeeds(ctx context.Context, env StatusEnv, where string, args ...a
 // 200k items). The feed list query embeds it and its plan test explains it.
 const starredCountSQL = "SELECT feed_id, count(*) AS n FROM items INDEXED BY idx_items_starred_feed WHERE starred = 1 GROUP BY feed_id"
 
+// siteURLSQL is the feed's site address as the web app is given it: none when the channel's link is the feed file
+// itself, so no link to the site opens the raw feed.
+func siteURLSQL(a string) string {
+	return "CASE WHEN " + a + ".site_url = " + a + ".url THEN '' ELSE " + a + ".site_url END"
+}
+
 // uiFeedsURLs is uiFeeds with each feed's address, in the same order.
 func (d *DB) uiFeedsURLs(ctx context.Context, env StatusEnv, where string, args ...any) ([]UIFeed, []string, error) {
 	rows, err := d.reader.QueryContext(ctx, `
-		SELECT f.id, f.folder_id, `+feedTitleSQL("f")+`, f.site_url, f.url, fi.hash,
-		       COALESCE(u.n, 0), f.enabled, f.disabled_reason, f.consecutive_failures, f.fulltext, f.retention, f.interval_minutes, f.auto_read_days,
+		SELECT f.id, f.folder_id, `+feedTitleSQL("f")+`, `+siteURLSQL("f")+`, f.url, fi.hash,
+		       COALESCE(u.n, 0), f.enabled, f.disabled_reason, f.consecutive_failures, `+FeedTextModeSQL("f")+`, f.retention, f.interval_minutes, f.auto_read_days,
 		       f.host, f.redirect_kind, f.redirect_to, COALESCE(f.last_new_items_at, f.created_at),
 		       COALESCE(s.n, 0), f.last_error, f.last_error_class
 		FROM feeds f JOIN folders fo ON fo.id = f.folder_id
@@ -376,9 +384,9 @@ func (d *DB) uiFeedsURLs(ctx context.Context, env StatusEnv, where string, args 
 		var feedURL string
 		var hash, reason, host, rKind, rTo, lastErr, lastClass sql.NullString
 		var lastNew int64
-		var enabled, failures, fulltext int64
+		var enabled, failures int64
 		var retention, interval, autoRead sql.NullInt64
-		if err := rows.Scan(&f.ID, &f.FolderID, &f.Title, &f.SiteURL, &feedURL, &hash, &f.Unread, &enabled, &reason, &failures, &fulltext, &retention, &interval, &autoRead, &host, &rKind, &rTo, &lastNew, &f.StarredCount, &lastErr, &lastClass); err != nil {
+		if err := rows.Scan(&f.ID, &f.FolderID, &f.Title, &f.SiteURL, &feedURL, &hash, &f.Unread, &enabled, &reason, &failures, &f.FulltextMode, &retention, &interval, &autoRead, &host, &rKind, &rTo, &lastNew, &f.StarredCount, &lastErr, &lastClass); err != nil {
 			return nil, nil, err
 		}
 		if hash.Valid {
@@ -391,7 +399,7 @@ func (d *DB) uiFeedsURLs(ctx context.Context, env StatusEnv, where string, args 
 		if f.Status == StatusErroring || f.Status == StatusFailing || f.Status == StatusDead {
 			f.LastError, f.LastErrorClass = strp(lastErr), strp(lastClass)
 		}
-		f.Fulltext = fulltext == 1
+		f.Fulltext = f.FulltextMode == TextWeb
 		f.Retention, f.IntervalMinutes = intp(retention), intp(interval)
 		f.AutoReadDays = intp(autoRead)
 		out = append(out, f)

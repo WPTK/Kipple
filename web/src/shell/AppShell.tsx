@@ -24,6 +24,7 @@ import { DeviceSaveStatus } from "./SaveStatus";
 import { LiveRegion, Toasts, UndoToast, announce } from "./toasts";
 import { Icon } from "@/ui/Icon";
 import { Button } from "@/ui/button";
+import { focusFromScript } from "@/lib/lastInput";
 
 // Five equal tabs that always fit: the label follows the text size up to 4% of the screen width, the most a fifth of
 // the bar holds "Settings" in (12.8 px at 320 wide, 15 px at 375, 17 px at 430). A larger label could only be cut off,
@@ -111,7 +112,7 @@ function Sidebar() {
   useLayoutEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
-    document.querySelector<HTMLElement>("[data-sidebar-toggle]")?.focus({ preventScroll: true });
+    focusFromScript(document.querySelector<HTMLElement>("[data-sidebar-toggle]"), { preventScroll: true });
   }, [rail]);
   const toggle = (open: boolean) => {
     refocus.current = true;

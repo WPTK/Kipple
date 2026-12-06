@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage, failed } from "@/api/client";
-import { deleteFeed, invalidateFeeds, loadFeedDetail, patchFeed, refreshFeed, useDeleteArticleCount, type FeedDetail } from "@/api/admin";
-import { useBootstrap } from "@/api/queries";
-import type { Feed } from "@/api/types";
+import { deleteFeed, invalidateFeeds, loadFeedDetail, patchFeed, useDeleteArticleCount, type FeedDetail } from "@/api/admin";
+import { forgetFeedText, useBootstrap } from "@/api/queries";
+import type { Feed, FeedTextMode } from "@/api/types";
 import { sentence } from "./AddFeedDialog";
 import { AUTO_READ_PRESETS, autoReadLabel } from "@/api/autoRead";
 import { Button } from "@/ui/button";
@@ -11,15 +11,21 @@ import { AutoReadCatchUp } from "../AutoReadCatchUp";
 import { ListOverrideFields, useListOverrideDraft } from "./ListOverrideFields";
 import { Checkbox, Disclosure, Field, Modal, Notice, PasswordField, Skeleton, inputCls } from "@/ui/kit";
 import { FolderSelect } from "@/ui/FolderSelect";
+import { Segmented } from "@/ui/segmented";
 import { StarredChoice, deleteCopy } from "./BulkActions";
-import { announce, toast } from "@/shell/toasts";
+import { refreshNow } from "./feedMenu";
+import { toast } from "@/shell/toasts";
 import { everyLabel } from "@/lib/interval";
 import { FeedReason } from "../FeedRepair";
-import { failureReason } from "@/lib/feedStatus";
 
 const INTERVALS = [15, 30, 60, 120, 360, 720, 1440, 10080];
 const RETENTIONS = [50, 100, 250, 500, 1000, 0];
 const retentionLabel = (n: number) => (n === 0 ? "Unlimited" : `Newest ${n}`);
+const TEXT_CHOICES: readonly { value: FeedTextMode; label: string }[] = [
+  { value: "adapt", label: "Automatic" },
+  { value: "web", label: "Web page" },
+  { value: "feed", label: "Feed text" },
+];
 
 interface Form {
   title: string;
@@ -28,7 +34,7 @@ interface Form {
   interval: string; // "" = default
   retention: string; // "" = default
   autoRead: string; // "" = follow the global setting, "0" = off, else days
-  fulltext: boolean;
+  text: FeedTextMode;
   enabled: boolean;
   dedup: FeedDetail["dedup_mode"];
   userAgent: string;
@@ -49,7 +55,8 @@ const fromDetail = (d: FeedDetail): Form => ({
   interval: d.interval_minutes == null ? "" : String(d.interval_minutes),
   retention: d.retention == null ? "" : String(d.retention),
   autoRead: d.auto_read_days == null ? "" : String(d.auto_read_days),
-  fulltext: d.fulltext,
+  // A server older than 1.8.1 names no choice: its on and off are the web page and the feed's text.
+  text: d.fulltext_mode ?? (d.fulltext ? "web" : "feed"),
   // A gone feed (the site answered 410) is off for its address, not paused by choice: its form does not show it paused.
   enabled: d.enabled || d.disabled_reason === "gone",
   dedup: d.dedup_mode,
@@ -73,7 +80,8 @@ export function diffForm(d: FeedDetail, f: Form): Record<string, unknown> {
   if (f.interval !== o.interval) out.interval_minutes = f.interval === "" ? null : Number(f.interval);
   if (f.retention !== o.retention) out.retention = f.retention === "" ? null : Number(f.retention);
   if (f.autoRead !== o.autoRead) out.auto_read_days = f.autoRead === "" ? null : Number(f.autoRead);
-  if (f.fulltext !== o.fulltext) out.fulltext = f.fulltext;
+  // A server older than 1.8.1 refuses a key it does not know and has only the on/off flag.
+  if (f.text !== o.text) Object.assign(out, d.fulltext_mode ? { fulltext_mode: f.text } : { fulltext: f.text === "web" });
   if (f.enabled !== o.enabled) out.enabled = f.enabled;
   if (f.dedup !== o.dedup) out.dedup_mode = f.dedup;
   if (f.userAgent.trim() !== o.userAgent) out.user_agent = f.userAgent.trim() === "" ? null : f.userAgent.trim();
@@ -176,6 +184,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
       const saved = await patchFeed(feed.id, patch);
       lists.apply();
       invalidateFeeds(qc);
+      if ("fulltext_mode" in patch || "fulltext" in patch) forgetFeedText(qc, feed.id);
       // A login this edit replaced or removed itself is not news.
       const loginBefore = { has_http_auth: q.data.has_http_auth && !("http_auth" in patch) };
       toast(changedUrl ? savedAddressMessage(loginBefore, heldGrants, saved) : "Feed saved");
@@ -189,17 +198,8 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
 
   const refresh = async () => {
     setBusy(true);
-    try {
-      const r = await refreshFeed(feed.id);
-      invalidateFeeds(qc);
-      if (r.pending) announce("Still fetching. Check Feed health in a moment.");
-      else if (r.error) toast(`Couldn't fetch this feed. ${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`, "error");
-      else toast(r.new_items ? `${r.new_items} new article${r.new_items === 1 ? "" : "s"}` : "No new articles");
-    } catch (e) {
-      toast(failed("fetch this feed", e), "error");
-    } finally {
-      setBusy(false);
-    }
+    await refreshNow(qc, feed);
+    setBusy(false);
   };
 
   const remove = async () => {
@@ -217,7 +217,6 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
     }
   };
 
-  // The global setting overrides every feed's own one: say so instead of showing a checkbox that does nothing.
   const fulltextAll = boot.data?.settings?.["fetch.fulltext_all"] === true;
   // What "Same as Settings" follows, so each choice names its real value.
   const st = boot.data?.settings;
@@ -341,17 +340,20 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
               blockedReason={f.autoRead === "" && q.data.auto_read_days != null ? "Save this change to preview it." : undefined}
               runBlocked={f.autoRead !== fromDetail(q.data).autoRead ? "Save the feed, then open it again to mark these now." : undefined}
             />
-            {fulltextAll ? (
-              <Checkbox
-                label="Fetch full article text"
-                help={'On for all feeds. "Fetch the full article for every feed" in Settings > Sync & Feeds is on, so this option has no effect until that is turned off.'}
-                checked
-                disabled
-                onChange={() => undefined}
-              />
-            ) : (
-              <Checkbox label="Fetch full article text" help="Loads the whole article from the website when the feed only has a summary." checked={f.fulltext} onChange={(v) => set("fulltext", v)} />
-            )}
+            <Segmented
+              legend="Full text"
+              hint={
+                !q.data.fulltext_mode
+                  ? undefined
+                  : fulltextAll
+                    ? 'Automatic follows "Fetch the full article for every feed" in Settings > Sync & Feeds, which is on.'
+                    : "Automatic opens an article on its web page when the feed sends only the start of it."
+              }
+              value={f.text}
+              // A server older than 1.8.1 stores only on and off.
+              options={q.data.fulltext_mode ? TEXT_CHOICES : TEXT_CHOICES.filter((c) => c.value !== "adapt")}
+              onChange={(v) => set("text", v)}
+            />
             <Checkbox label="Pause this feed" help="Stops checking until you resume it. Its articles stay." checked={!f.enabled} onChange={(v) => set("enabled", !v)} />
           </Group>
           <Group title="On this device">

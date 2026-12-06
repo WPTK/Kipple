@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { ROW_KEYSHORTCUTS } from "./rowTabStop";
+import { focusFromScript } from "@/lib/lastInput";
 
 /** The keys that move focus between rows (and Space, which opens a row's link). */
 const ROW_KEYS = new Set([...ROW_KEYSHORTCUTS.split(" "), " "]);
@@ -22,7 +23,7 @@ export function storyIntoView(container: HTMLElement | null, id: string): void {
 /** Put keyboard focus on a row's link (or a stop's button). */
 export function focusRow(container: HTMLElement | null, id: string): void {
   const link = container?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"] a,[data-stop-id="${CSS.escape(id)}"] :is(a,button)`);
-  link?.focus({ preventScroll: true });
+  focusFromScript(link, { preventScroll: true });
 }
 
 /**

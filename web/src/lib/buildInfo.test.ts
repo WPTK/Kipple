@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { About } from "@/api/about";
-import { debugText, startedText, uptimeText, type ClientFacts } from "./aboutText";
+import { debugText, readClientFacts, startedText, uptimeText, workerText, type ClientFacts } from "./aboutText";
 import { reloadForUpdate, serverRebuilt } from "./buildInfo";
 
 it.each([
@@ -59,7 +59,30 @@ const about: About = {
   public_url_set: true,
   web_build: "abc123def4",
 };
-const client: ClientFacts = { bundleVersion: "v0.5.0-beta.1", bundleBuild: "abc123def4", workerShell: "1759000000000-abc", standalone: true, userAgent: "TestBrowser/1.0" };
+const client: ClientFacts = { bundleVersion: "v0.5.0-beta.1", bundleBuild: "abc123def4", worker: { build: "abc123def4", installing: false, waiting: false }, sameBuildReinstalls: 0, standalone: true, userAgent: "TestBrowser/1.0" };
+
+describe("the service worker's state", () => {
+  const bundle = { version: "v0.5.0", build: "abc123def4" };
+  const container = (controller: object | null, getRegistration: () => Promise<unknown> = async () => undefined) =>
+    ({ controller, getRegistration }) as unknown as ServiceWorkerContainer;
+
+  it("asks the worker in control for its web build, and reads what is waiting or installing", async () => {
+    const controller = { postMessage: (_m: unknown, ports: MessagePort[]) => ports[0]!.postMessage("fff0000000") };
+    const c = await readClientFacts(bundle, 3, container(controller, async () => ({ installing: {}, waiting: null })));
+    expect(c.worker).toEqual({ build: "fff0000000", installing: true, waiting: false });
+    expect(workerText(c)).toBe("In control: build fff0000000. Installing: yes. Waiting: no.");
+    expect(c.sameBuildReinstalls).toBe(3);
+  });
+
+  it("says when the worker does not answer (an older one), when none is in control, and when there is none to ask", async () => {
+    const silent = await readClientFacts(bundle, 0, container({ postMessage: () => {} }));
+    expect(workerText(silent)).toMatch(/^In control: a worker that does not report its build\./);
+    expect(workerText(await readClientFacts(bundle, 0, container(null)))).toMatch(/^In control: none\./);
+    expect(workerText(await readClientFacts(bundle, 0, undefined))).toBe("not available in this browser");
+    const broken = await readClientFacts(bundle, 0, container(null, () => Promise.reject(new Error("no"))));
+    expect(workerText(broken)).toBe("could not be read");
+  });
+});
 
 describe("debug text", () => {
   it("is a plain block with the server's and the browser's facts", () => {
@@ -79,7 +102,8 @@ describe("debug text", () => {
       "Public URL set: yes",
       "Web build on the server: abc123def4",
       "Web build in this page: v0.5.0-beta.1 (abc123def4)",
-      "Service worker: 1759000000000-abc",
+      "Service worker: In control: build abc123def4. Installing: no. Waiting: no.",
+      "Same-build reinstalls since this page loaded: 0",
       "Opened as: installed app",
       "Browser: TestBrowser/1.0",
       "Started (UTC): 2026-10-01T13:00:00Z",

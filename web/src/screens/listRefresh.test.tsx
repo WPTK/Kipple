@@ -7,16 +7,20 @@ import { handleServerEvent, initialLive, liveStore } from "@/api/events";
 import type { QueryClient } from "@tanstack/react-query";
 import { keys, scopeKey } from "@/api/queries";
 import { rowMenuStore } from "@/gestures/rowMenu";
+import { AWAY_MS } from "@/lib/away";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
+import { trackLastInput } from "@/lib/lastInput";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
+import { offlineStore } from "@/lib/offlineState";
 import { resetUndo } from "@/lib/undo";
-import { clearToasts } from "@/shell/toasts";
+import * as toasts from "@/shell/toasts";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
-import { wide } from "@/test/media";
-import { AWAY_MS, clearListMemory } from "./ListPane";
+import { fingerOnly, wide } from "@/test/media";
+import { clearListMemory } from "./ListPane";
+import { LOOK_DELAY_MS } from "./useNewArrivals";
 
-// A refresh the reader started ends while a list is open: the list looks once for articles above the newest id it
-// loaded with, offers them in the pill, and loads them by itself only when nothing would be lost by it.
+// Articles arrive while a list is open (#966). At the top with nothing in hand the list loads them with no prompt.
+// Anywhere else nothing moves: the title bar says how many sort above the reader, and a press on it loads them.
 
 class NoES {
   addEventListener() {}
@@ -25,9 +29,12 @@ class NoES {
 
 /** The newest id the open list loaded with (the server's `as_of`); the articles below are the ones it already had. */
 const AS_OF = "1005";
+/** Local noon: the cards are dated back from here an hour apart, so the list has one day header over the first five. */
+const NOON = new Date(2026, 9, 15, 12, 0, 0);
 
 beforeEach(() => {
-  clearToasts();
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true, now: NOON });
+  toasts.clearToasts();
   clearListMemory();
   rowMenuStore.set(null);
   authStore.set("unknown");
@@ -40,6 +47,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+  vi.useRealTimers();
+  delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -64,95 +73,439 @@ function open(items: () => Items, path = "/l/unread", over: Parameters<typeof mo
   return { ...fetched, loads: () => fetched.calls.filter((c) => c.url.pathname === "/api/items").length };
 }
 
+/** An article that arrived after the list loaded, published `hoursAgo` (by default after everything in it). */
+const arrival = (n: number, hoursAgo = -n / 60): ReturnType<typeof card> => {
+  const at = Math.floor(Date.now() / 1000 - hoursAgo * 3600);
+  return card(n, { sort_at: at, published_at: at });
+};
+const five = (): Items => [1, 2, 3, 4, 5].map((n) => card(n));
+
 /** A refresh the reader asked for ends. */
 const refreshEnds = () =>
   act(() => {
     handleServerEvent(client, { type: "run.start", data: { run_id: "5", kind: "manual", total: 1 } });
     handleServerEvent(client, { type: "run.done", data: { run_id: "5", new_items: 1, errors: 0 } });
   });
+const fetchDone = (ids: string[], trigger = "scheduled", over: Record<string, unknown> = {}) =>
+  act(() => void handleServerEvent(client, { type: "fetch.done", data: { feed_id: "1", run_ids: [], outcome: "ok", new_items: ids.length, new_item_ids: ids, trigger, ...over } } as never));
 
-/** Let what a refresh set going (a request, its answer, the work after it) settle, and nothing more. */
-const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 60)));
+/** Let what an arrival set going (the wait before the look, its request, the work after it) settle. */
+const settle = (ms = LOOK_DELAY_MS + 200) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
-const scrollTo = (top: number) => Object.defineProperty(screen.getByTestId("list-scroll"), "scrollTop", { configurable: true, writable: true, value: top });
+const list = () => screen.getByTestId("list-scroll");
+/** Where the reader is, without a scroll of their own. Every row, the day header too, is measured 800 px tall here. */
+const place = (top: number) => Object.defineProperty(list(), "scrollTop", { configurable: true, writable: true, value: top });
+/** Part-way down: the second article is at the top. */
+const DOWN = 1700;
+const title = () => document.querySelector<HTMLButtonElement>("[data-title-target] button")!;
+/** What the title bar says about new articles. */
+const count = () => document.getElementById("list-arrivals")!.textContent;
+const countIs = (text: string) => waitFor(() => expect(count()).toBe(text));
 const setVisibility = (state: "visible" | "hidden") => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
   act(() => void document.dispatchEvent(new Event("visibilitychange")));
 };
-const fresh = (): Items => [card(9)];
+/** The reader scrolls the list to `top`, as a browser reports it. */
+const readerScrollsTo = (top: number) => {
+  place(top);
+  fireEvent.wheel(list());
+  fireEvent.scroll(list());
+};
+/** A list whose reads can be held back, or made to fail. */
+function gated() {
+  const server = { items: five(), broken: false, hold: null as Promise<void> | null, release: () => undefined as void };
+  const opened = open(() => server.items, "/l/unread", {
+    "GET /api/items": async () => {
+      if (server.hold) await server.hold;
+      return server.broken ? json({ error: "down" }, 500) : json(pageOf(server.items, null, AS_OF));
+    },
+  });
+  const stop = () => {
+    server.hold = new Promise<void>((r) => (server.release = r));
+  };
+  const go = () => {
+    server.hold = null;
+    server.release();
+  };
+  return { server, stop, go, ...opened };
+}
 
-describe("a manual refresh that ends while a list is open", () => {
-  it("leaves a reader part-way down where they are and offers the new articles in the pill", async () => {
-    let items = [card(1), card(2), card(3)];
+describe("arrivals while the list is at its top and idle", () => {
+  it.each([["a scheduled poll", "scheduled"], ["a new feed's first fetch", "subscribe"], ["an import", "import"], ["a feed's own refresh", "feed_manual"]])(
+    "%s is loaded with no prompt, no count and not a word aloud",
+    async (_, trigger) => {
+      const say = vi.spyOn(toasts, "announce");
+      let items = five();
+      open(() => items);
+      await screen.findByText("Article number 1");
+      const seen: (string | null)[] = [];
+      new MutationObserver(() => seen.push(count())).observe(document.getElementById("list-arrivals")!, { childList: true, characterData: true, subtree: true });
+      items = [arrival(9), ...items];
+      fetchDone(["1009"], trigger);
+      await screen.findByText("Article number 9");
+      await settle(60);
+      expect(seen.filter(Boolean)).toEqual([]);
+      expect(say.mock.calls.filter((c) => c[0] === "List updated")).toEqual([]);
+      expect(liveStore.get().pendingByFeed).toEqual({});
+    },
+  );
+
+  it("a refresh the reader asked for is loaded too, and says the list was updated", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items = five();
     open(() => items);
     await screen.findByText("Article number 1");
-    scrollTo(240);
-    items = [...fresh(), ...items];
+    items = [arrival(9), ...items];
     refreshEnds();
-    const pill = await screen.findByRole("button", { name: "1 new article" });
-    expect(pill).toHaveAttribute("data-open", "true");
+    await screen.findByText("Article number 9");
+    await waitFor(() => expect(say).toHaveBeenCalledWith("List updated"));
+  });
+
+  it("says the list was updated for a refresh that ended while the reader was down it, once what it brought loads", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    refreshEnds();
+    await countIs("1 new");
+    expect(say).not.toHaveBeenCalledWith("List updated");
+    readerScrollsTo(0);
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await waitFor(() => expect(say).toHaveBeenCalledWith("List updated"));
+  });
+
+  it("says nothing of a refresh that brought this list nothing when something arrives later", { timeout: 15_000 }, async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items = five();
+    const { loads } = open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    const before = loads();
+    refreshEnds();
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    readerScrollsTo(0);
+    await settle();
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await screen.findByText("Article number 9", undefined, { timeout: 6000 });
+    await settle(100);
+    expect(say).not.toHaveBeenCalledWith("List updated");
+  });
+
+  it("leaves the list as it is when the look finds nothing new for it", async () => {
+    const { loads } = open(five);
+    await screen.findByText("Article number 1");
+    const row = screen.getByText("Article number 1").closest("[data-item-id]");
+    const before = loads();
+    fetchDone([], "subscribe", { new_items: 5 });
+    await settle();
+    expect(loads()).toBe(before + 1);
+    expect(screen.getByText("Article number 1").closest("[data-item-id]")).toBe(row);
+    expect(count()).toBe("");
+  });
+
+  it("a retention trim is nothing to look for", async () => {
+    const { loads } = open(five);
+    await screen.findByText("Article number 1");
+    const before = loads();
+    fetchDone([], "retention", { outcome: "trim_only", new_items: 0, trimmed_items: 4 });
+    await settle();
+    expect(loads()).toBe(before);
+    expect(count()).toBe("");
+  });
+
+  it("does not replace the list under a finger, and does when it lifts", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    fireEvent.pointerDown(list());
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
     expect(screen.queryByText("Article number 9")).toBeNull();
-    expect(screen.getByText("Article number 1")).toBeInTheDocument();
-    await userEvent.setup().click(pill);
+    fireEvent.pointerUp(window);
     await screen.findByText("Article number 9");
+    await countIs("");
   });
 
-  it("loads the new articles by itself for a reader at the top", async () => {
-    let items = [card(1), card(2), card(3)];
+  it.each([
+    ["Starred", "/l/starred", () => undefined],
+    ["an oldest-first list", "/l/unread", () => updateDevicePrefs({ order: "oldest" })],
+  ])("looks for nothing in %s: nothing is new to it", async (_, path, setUp) => {
+    setUp();
+    const { loads } = open(five, path);
+    await screen.findByText("Article number 1");
+    const before = loads();
+    refreshEnds();
+    fetchDone(["1009"]);
+    await settle();
+    expect(loads()).toBe(before);
+    expect(count()).toBe("");
+  });
+});
+
+describe("arrivals while the reader is elsewhere", () => {
+  it("part-way down, nothing moves: the title bar counts them, and a press loads them and goes to the newest", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items = five();
     open(() => items);
     await screen.findByText("Article number 1");
-    scrollTo(0);
-    items = [...fresh(), ...items];
-    refreshEnds();
+    place(DOWN);
+    const scroll = vi.spyOn(list(), "scrollTo");
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    expect(scroll).not.toHaveBeenCalled();
+    expect(say).not.toHaveBeenCalled();
+    // The status is there from the start and never takes the focus; the press is the title's.
+    expect(document.getElementById("list-arrivals")).toHaveAttribute("role", "status");
+    expect(document.activeElement).toBe(document.body);
+    expect(title()).toHaveAccessibleDescription("1 new Go to the newest articles");
+    await userEvent.setup().click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
     await screen.findByText("Article number 9");
-    expect(screen.queryByRole("button", { name: /new article/ })?.getAttribute("data-open")).not.toBe("true");
+    await countIs("");
+    expect(say).toHaveBeenCalledWith("List updated");
   });
 
-  it("keeps the list, and offers the pill, while a row has the focus", async () => {
-    let items = [card(1), card(2), card(3)];
+  it("nothing is laid over the rows: the count is in the list's header", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    const status = document.getElementById("list-arrivals")!;
+    expect(status.closest("header")).not.toBeNull();
+    expect(list().parentElement!.querySelector("button[data-open]")).toBeNull();
+    expect(screen.queryByTestId("new-pill-wrap")).toBeNull();
+  });
+
+  it("names where a press on the title goes in an oldest-first list: to the oldest articles", async () => {
+    updateDevicePrefs({ order: "oldest" });
+    open(five);
+    await screen.findByText("Article number 1");
+    expect(title()).toHaveAccessibleDescription(/Go to the oldest articles/);
+    expect(title().title).toBe("Go to the oldest articles");
+  });
+
+  it("does not count an article that sorts below the reader, however late it arrived", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN + 1600); // the fourth article is at the top
+    const backdated = arrival(9, 4.5); // between the fourth and fifth
+    items = [...items.slice(0, 4), backdated, ...items.slice(4)];
+    fetchDone(["1009"]);
+    await settle();
+    expect(count()).toBe("");
+    const fresher = arrival(10, 1.5); // between the first and second: above the reader
+    items = [items[0]!, fresher, ...items.slice(1)];
+    fetchDone(["1010"]);
+    await waitFor(() => expect(count()).toBe("1 new"), { timeout: 5000 });
+  });
+
+  it("says there are more when what was read ends above the reader", async () => {
+    let items = five();
+    let more = false;
+    open(() => items, "/l/unread", { "GET /api/items": () => json(pageOf(items, more ? "next" : null, AS_OF)) });
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    more = true;
+    items = [arrival(10), arrival(9)];
+    fetchDone(["1010", "1009"]);
+    await countIs("2+ new");
+  });
+
+  it("offers nothing for articles older than the list's own newest: an unread one after the loaded ones were read", async () => {
+    let items = five();
+    const { loads } = open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [card(4)]; // below as_of: not an arrival
+    const before = loads();
+    refreshEnds();
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    await settle(60);
+    expect(count()).toBe("");
+  });
+
+  it("stops counting an article read on another device, in a list of unread ones", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    act(() => void handleServerEvent(client, { type: "items.state", data: { ids: ["1009"], read: true } } as never));
+    await countIs("");
+  });
+
+  it("does not count an article the list already holds", async () => {
+    open(five);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    fetchDone(["1002"]);
+    await settle();
+    expect(count()).toBe("");
+  });
+
+  it("keeps the list, and counts, while a row has the focus; loads once the focus has left it", async () => {
+    let items = five();
     open(() => items);
     const row = await screen.findByText("Article number 2");
-    scrollTo(0);
     act(() => row.closest<HTMLElement>("[data-item-id]")?.querySelector<HTMLElement>("a, button")?.focus());
-    expect(screen.getByTestId("list-scroll").contains(document.activeElement)).toBe(true);
-    items = [...fresh(), ...items];
+    expect(list().contains(document.activeElement)).toBe(true);
+    items = [arrival(9), ...items];
     refreshEnds();
-    await screen.findByRole("button", { name: "1 new article" });
-    await settle();
+    await countIs("1 new");
     expect(screen.queryByText("Article number 9")).toBeNull();
   });
 
-  it("keeps the list, and offers the pill, while a menu is open", async () => {
-    let items = [card(1), card(2), card(3)];
+  it("loads with the focus on the list itself: no row is in hand", async () => {
+    let items = five();
     open(() => items);
     await screen.findByText("Article number 1");
-    scrollTo(0);
+    act(() => list().focus());
+    expect(document.activeElement).toBe(list());
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await screen.findByText("Article number 9");
+  });
+
+  it("keeps the list, and counts, while a menu is open", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
     const menu = document.createElement("div");
     menu.setAttribute("role", "menu");
     document.body.appendChild(menu);
-    items = [...fresh(), ...items];
+    items = [arrival(9), ...items];
     refreshEnds();
-    await screen.findByRole("button", { name: "1 new article" });
+    await countIs("1 new");
     await settle();
     expect(screen.queryByText("Article number 9")).toBeNull();
     menu.remove();
   });
 
-  it("keeps an open article's list as it is: the pill, and no reload, even at the top", async () => {
+  it("keeps the list, and counts, while a row rests open from a swipe", async () => {
+    // Gesture time: a slow drag, not a flick.
+    const real = performance.now.bind(performance);
+    let later = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => real() + later);
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    const row = document.querySelector('[data-item-id="1001"]')!.closest<HTMLElement>(".swipe-content")!;
+    const ptr = (type: "pointerDown" | "pointerMove" | "pointerUp", x: number) => {
+      later += 300;
+      fireEvent[type](row, { pointerType: "touch", pointerId: 1, clientX: x, clientY: 100, isPrimary: true });
+    };
+    ptr("pointerDown", 300);
+    ptr("pointerMove", 270);
+    ptr("pointerMove", 220);
+    ptr("pointerUp", 220);
+    expect(row.style.transform).toBe("translateX(-144px)");
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+  });
+
+  it("on a phone, a row the reader moved the focus to holds the list", async () => {
+    fingerOnly();
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 2");
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    act(() => list().querySelector<HTMLElement>('[data-item-id="1002"] a')!.focus());
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+  });
+
+  it("a return after five minutes leaves the list behind an open Mark all dialog, which marks what it said", async () => {
+    const MARK = "Mark everything unread as read";
+    let items = five();
+    let asOf = AS_OF;
+    const { calls } = open(() => items, "/l/unread", {
+      "GET /api/items": () => json(pageOf(items, null, asOf)),
+      "POST /api/items/mark-read": () => json({ changed: [], restored: [] }),
+    });
+    await screen.findByText("Article number 1");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "List actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: MARK }));
+    await screen.findByRole("button", { name: MARK });
+    items = [arrival(9), ...items];
+    asOf = "1009";
+    fetchDone(["1009"]);
+    hiddenFor(AWAY_MS);
+    await settle(1000);
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    await user.click(screen.getByRole("button", { name: MARK }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")).toBe(true));
+    expect(JSON.parse(String(calls.find((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")!.init?.body)).max_id).toBe(AS_OF);
+  });
+
+  it("Mark all marks what it said when asked, though a press on the title loads new articles behind its dialog", async () => {
+    const MARK = "Mark everything unread as read";
+    let items = five();
+    let asOf = AS_OF;
+    let release: () => void = () => undefined;
+    let hold: Promise<void> | null = null;
+    const { calls } = open(() => items, "/l/unread", {
+      "GET /api/items": async () => {
+        const body = pageOf(items, null, asOf);
+        if (hold) await hold;
+        return json(body);
+      },
+      "POST /api/items/mark-read": () => json({ changed: [], restored: [] }),
+    });
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    asOf = "1009";
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    hold = new Promise<void>((r) => (release = r));
+    const user = userEvent.setup();
+    await user.click(title());
+    await user.click(screen.getByRole("button", { name: "List actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: MARK }));
+    await screen.findByRole("button", { name: MARK });
+    hold = null;
+    release();
+    await settle(500);
+    await user.click(screen.getByRole("button", { name: MARK }));
+    const post = () => calls.find((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read");
+    await waitFor(() => expect(post()).toBeDefined());
+    expect(JSON.parse(String(post()!.init?.body)).max_id).toBe(AS_OF);
+  });
+
+  it("keeps an open article's list as it is: the count, and no reload, even at the top", async () => {
     wide();
-    let items = [card(1), card(2), card(3)];
+    let items = five();
     open(() => items, "/i/1001?from=unread");
     await screen.findByText("Article number 2");
-    scrollTo(0);
-    items = [...fresh(), ...items];
+    items = [arrival(9), ...items];
     refreshEnds();
-    await screen.findByRole("button", { name: "1 new article" });
+    await countIs("1 new");
     await settle();
     expect(screen.queryByText("Article number 9")).toBeNull();
   });
 
   it("on a phone, Back from an article returns to the list as it was left: a refresh that ended meanwhile does not reload it", async () => {
-    const items = [card(1), card(2), card(3)];
+    const items = five();
     const { loads } = open(() => items);
     await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));
     await waitFor(() => expect(window.location.pathname).toBe("/i/1001"));
@@ -167,253 +520,580 @@ describe("a manual refresh that ends while a list is open", () => {
     expect(loads()).toBe(before);
   });
 
-  it("waits for the tab to be shown before looking, then asks once", async () => {
-    let items = [card(1), card(2), card(3)];
+  it("on a phone, Back to the top of a list with articles waiting loads them: the row last opened holds nothing", async () => {
+    fingerOnly();
+    let items = five();
+    open(() => items);
+    await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));
+    await waitFor(() => expect(window.location.pathname).toBe("/i/1001"));
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    act(() => window.history.back());
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+  });
+
+  it("with a mouse, a return after five minutes loads what arrived: the row last opened holds nothing", async () => {
+    let items = five();
+    open(() => items);
+    await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));
+    await waitFor(() => expect(window.location.pathname).toBe("/i/1001"));
+    act(() => window.history.back());
+    await screen.findByText("Article number 2");
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    // At the top, yet counted: the selection holds the list while the reader is here.
+    await countIs("1 new");
+    hiddenFor(AWAY_MS);
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+  });
+
+  it("on a touch screen with a keyboard, Back with a key to the top of a list with articles waiting keeps the list: the row it gives focus to is in hand", async () => {
+    fingerOnly();
+    const stop = trackLastInput();
+    try {
+      let items = five();
+      open(() => items);
+      await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));
+      await waitFor(() => expect(window.location.pathname).toBe("/i/1001"));
+      items = [arrival(9), ...items];
+      fetchDone(["1009"]);
+      await settle();
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      act(() => window.history.back());
+      await screen.findByText("Article number 2");
+      await waitFor(() => expect(document.activeElement?.closest("[data-item-id]")?.getAttribute("data-item-id")).toBe("1001"));
+      await countIs("1 new");
+      await settle();
+      expect(screen.queryByText("Article number 9")).toBeNull();
+    } finally {
+      stop();
+    }
+  });
+
+  it("a list come back to part-way down loads again once the reader is back at its top", async () => {
+    fingerOnly();
+    // jsdom lays nothing out: without a height to scroll over, the virtualizer clamps every scroll to the top.
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 100_000 });
+    let items = five();
+    open(() => items, "/l/unread", Object.fromEntries([2, 3, 4, 5].map((n) => [`GET /api/items/100${n}`, () => json(detail(n))])));
+    await screen.findByText("Article number 1");
+    readerScrollsTo(DOWN);
+    await settle(500);
+    await userEvent.setup().click(list().querySelector<HTMLElement>("[data-item-id] a")!);
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/i\//));
+    act(() => window.history.back());
+    await screen.findByTestId("list-scroll");
+    readerScrollsTo(DOWN);
+    await settle(500);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    readerScrollsTo(0);
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+  });
+
+  it("waits for the tab to be shown before looking, then looks once", async () => {
+    let items = five();
     const { loads } = open(() => items);
     await screen.findByText("Article number 1");
-    scrollTo(240);
+    place(DOWN);
     setVisibility("hidden");
-    items = [...fresh(), ...items];
+    items = [arrival(9), ...items];
     const before = loads();
     refreshEnds();
     await settle();
     expect(loads()).toBe(before);
     setVisibility("visible");
-    await screen.findByRole("button", { name: "1 new article" });
+    await countIs("1 new");
     await settle();
     expect(loads()).toBe(before + 1);
   });
 
   it("coming back after a long time away loads the new articles once, not twice", async () => {
-    let items = [card(1), card(2), card(3)];
+    let items = five();
     const { loads } = open(() => items);
     await screen.findByText("Article number 1");
-    let now = 1_000_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
+    place(DOWN);
     setVisibility("hidden");
-    items = [...fresh(), ...items];
+    items = [arrival(9), ...items];
     const before = loads();
     refreshEnds();
-    now += AWAY_MS;
+    vi.setSystemTime(Date.now() + AWAY_MS);
     setVisibility("visible");
     await screen.findByText("Article number 9");
     await settle();
-    // One look, and one reload of the list: the jump to the top does not load it a second time.
-    expect(loads()).toBe(before + 2);
+    expect(loads()).toBe(before + 1);
+    expect(count()).toBe("");
   });
 
-  it("does nothing, and still goes to the top after a long time away, when the look fails", async () => {
-    const items = [card(1), card(2), card(3)];
-    let failing = false;
-    open(() => items, "/l/unread", { "GET /api/items": () => (failing ? new Response("nope", { status: 500 }) : json(pageOf(items, null, AS_OF))) });
-    await screen.findByText("Article number 1");
-    const scroll = vi.spyOn(screen.getByTestId("list-scroll"), "scrollTo");
-    let now = 1_000_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
-    setVisibility("hidden");
-    failing = true;
-    refreshEnds();
-    now += AWAY_MS;
-    setVisibility("visible");
-    await waitFor(() => expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 })));
-    expect(screen.queryByRole("button", { name: /new article/ })?.getAttribute("data-open")).not.toBe("true");
-    expect(screen.getByText("Article number 1")).toBeInTheDocument();
+  it("opened with nothing kept and articles waiting, reads its start once: the load is the newest there is", async () => {
+    liveStore.set((s) => ({ ...s, pendingByFeed: { "1": 1 }, pendingIds: { "1": ["1009"] } }));
+    const { calls } = open(() => [arrival(9), ...five()]);
+    await screen.findByText("Article number 9");
+    await settle(LOOK_DELAY_MS + 500);
+    expect(calls.filter((c) => c.url.pathname === "/api/items" && new Headers(c.init?.headers).has("X-Kipple-Fresh"))).toEqual([]);
   });
 
-  it("offers nothing for articles that are older than the list's own newest: an unread one after the loaded ones were read", async () => {
-    let items = [card(1), card(2), card(3)];
-    const { loads } = open(() => items);
-    await screen.findByText("Article number 1");
-    scrollTo(240);
-    items = [card(4)]; // below as_of: not an arrival
-    const before = loads();
-    refreshEnds();
-    await waitFor(() => expect(loads()).toBe(before + 1));
-    await settle();
-    expect(screen.queryByRole("button", { name: /new article/ })?.getAttribute("data-open")).not.toBe("true");
-  });
-
-  it.each([
-    ["Starred", "/l/starred", () => undefined],
-    ["an oldest-first list", "/l/unread", () => updateDevicePrefs({ order: "oldest" })],
-  ])("asks nothing for %s: it shows no pill", async (_, path, setUp) => {
-    setUp();
-    const { loads } = open(() => [card(1), card(2), card(3)], path);
-    await screen.findByText("Article number 1");
-    fireEvent.scroll(screen.getByTestId("list-scroll"));
-    const before = loads();
-    refreshEnds();
-    await settle();
-    expect(loads()).toBe(before);
-  });
-});
-
-describe("a fetch the reader did not start finishes while a list is open", () => {
-  const fetchDone = (trigger: string, over: Record<string, unknown> = {}) =>
-    act(() => void handleServerEvent(client, { type: "fetch.done", data: { feed_id: "1", run_ids: [], outcome: "ok", new_items: 1, new_item_ids: ["1009"], trigger, ...over } } as never));
-
-  it.each([["a scheduled poll", "scheduled"], ["a new feed's first fetch", "subscribe"]])(
-    "%s offers the new articles in the pill without a word aloud, and moves nothing, even at the top",
-    async (_, trigger) => {
-      const toasts = await import("@/shell/toasts");
-      const say = vi.spyOn(toasts, "announce");
-      let items = [card(1), card(2), card(3)];
-      const { loads } = open(() => items);
-      await screen.findByText("Article number 1");
-      scrollTo(0);
-      const before = loads();
-      items = [...fresh(), ...items];
-      fetchDone(trigger);
-      const pill = await screen.findByRole("button", { name: "1 new article" });
-      expect(pill).toHaveAttribute("data-open", "true");
-      await settle();
-      expect(say).not.toHaveBeenCalled();
-      expect(loads()).toBe(before);
-      expect(screen.queryByText("Article number 9")).toBeNull();
-      expect(screen.getByText("Article number 1")).toBeInTheDocument();
-      await userEvent.setup().click(pill);
-      await screen.findByText("Article number 9");
-    },
-  );
-
-  it.each([["an import", "import", {}], ["a retention trim", "retention", { outcome: "trim_only", new_items: 0, new_item_ids: [], trimmed_items: 4 }]])(
-    "%s raises no pill",
-    async (_, trigger, over) => {
-      const items = [card(1), card(2), card(3)];
-      open(() => items);
-      await screen.findByText("Article number 1");
-      fetchDone(trigger, over);
-      await settle();
-      expect(screen.queryByRole("button", { name: /new article/ })?.getAttribute("data-open")).not.toBe("true");
-    },
-  );
-
-  it("does not count an article the list already holds", async () => {
-    const items = [card(1), card(2), card(3)];
-    open(() => items);
-    await screen.findByText("Article number 1");
-    fetchDone("scheduled", { new_item_ids: ["1002"] });
-    await settle();
-    expect(screen.queryByRole("button", { name: /new article/ })?.getAttribute("data-open")).not.toBe("true");
-  });
-
-  it("asks for the unread counts again, so the header does not stay behind the pill", async () => {
-    const items = [card(1), card(2), card(3)];
-    const { calls } = open(() => items);
+  it("asks for the unread counts again, so the header does not stay behind", async () => {
+    const { calls } = open(five);
     await screen.findByText("Article number 1");
     const boots = () => calls.filter((c) => c.url.pathname === "/api/bootstrap").length;
     const before = boots();
-    fetchDone("scheduled");
+    fetchDone(["1009"]);
     await waitFor(() => expect(boots()).toBe(before + 1), { timeout: 3000 });
   });
 });
 
-describe("a reload that fails", () => {
-  const scheduled = (ids: string[]) =>
-    act(() => void handleServerEvent(client, { type: "fetch.done", data: { feed_id: "1", run_ids: [], outcome: "ok", new_items: ids.length, new_item_ids: ids, trigger: "scheduled" } }));
+/** The tab is hidden, and shown again `ms` later. */
+const clockNow = Date.now.bind(Date);
+function hiddenFor(ms: number) {
+  const show = (state: "visible" | "hidden") => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  };
+  show("hidden");
+  const later = Date.now() - clockNow() + ms; // on top of any earlier absence in this test
+  vi.spyOn(Date, "now").mockImplementation(() => clockNow() + later);
+  show("visible");
+}
 
-  it("keeps the pill, so pressing it again can try again", async () => {
-    let items = [card(1), card(2), card(3)];
-    let broken = false;
-    open(() => items, "/l/unread", { "GET /api/items": () => (broken ? json({ error: "down" }, 500) : json(pageOf(items, null, AS_OF))) });
-    await screen.findByText("Article number 1");
-    items = [card(9), ...items];
-    scheduled(["1009"]);
-    const pill = await screen.findByRole("button", { name: "1 new article" });
-    broken = true;
-    await userEvent.setup().click(pill);
-    await settle();
-    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
-    broken = false;
-    await userEvent.setup().click(await screen.findByRole("button", { name: "1 new article" }));
-    await screen.findByText("Article number 9");
-    expect(liveStore.get().pendingByFeed).toEqual({});
-  });
+describe("arrivals in a page layout (the Gazette)", () => {
+  beforeEach(() => updateDevicePrefs({ layout: "gazette", pageTipSeen: true }));
 
-  it("takes one reload for presses that overlap", async () => {
-    let items = [card(1), card(2), card(3)];
-    let release: () => void = () => undefined;
-    let hold: Promise<void> | null = null;
-    const { loads } = open(() => items, "/l/unread", {
-      "GET /api/items": async () => {
-        if (hold) await hold;
-        return json(pageOf(items, null, AS_OF));
-      },
-    });
-    await screen.findByText("Article number 1");
-    items = [card(9), ...items];
-    scheduled(["1009"]);
-    const pill = await screen.findByRole("button", { name: "1 new article" });
-    hold = new Promise<void>((r) => (release = r));
-    const before = loads();
-    const user = userEvent.setup();
-    await user.click(pill);
-    await user.click(pill);
-    hold = null;
-    release();
-    await screen.findByText("Article number 9");
-    await settle();
-    expect(loads()).toBe(before + 1);
-    expect(liveStore.get().pendingByFeed).toEqual({});
-  });
-
-  it("leaves an empty list owed its reload, and keeps what it was told of", async () => {
-    let items: Items = [];
-    let broken = false;
-    const { loads } = open(() => items, "/l/unread", { "GET /api/items": () => (broken ? json({ error: "down" }, 500) : json(pageOf(items, null, AS_OF))) });
-    await screen.findByText("All caught up");
-    broken = true;
-    items = [card(1)];
-    const before = loads();
-    scheduled(["1001"]);
-    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
-    await settle();
-    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
-    expect(liveStore.get().arrivalsHandled[scopeKey({ view: "unread" })] ?? 0).toBe(0);
-  });
-
-  it("leaves the pill what arrived while the reload was on its way", async () => {
-    let items = [card(1), card(2), card(3)];
-    let release: () => void = () => undefined;
-    let hold: Promise<void> | null = null;
-    open(() => items, "/l/unread", {
-      "GET /api/items": async () => {
-        if (hold) await hold;
-        return json(pageOf(items, null, AS_OF));
-      },
-    });
-    await screen.findByText("Article number 1");
-    items = [card(9), ...items];
-    scheduled(["1009"]);
-    const pill = await screen.findByRole("button", { name: "1 new article" });
-    hold = new Promise<void>((r) => (release = r));
-    await userEvent.setup().click(pill);
-    // A second fetch finishes while the list is being read again; the answer does not hold its article.
-    scheduled(["1010"]);
-    hold = null;
-    release();
-    await screen.findByText("Article number 9");
-    await settle();
-    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
-    expect(liveStore.get().pendingIds).toEqual({ "1": ["1010"] });
-  });
-
-  it("makes the other cached lists stale when an empty list fills itself, as pressing the pill does", async () => {
-    let items: Items = [];
+  it("counts only what sorts above the newest story in view, not a back-dated arrival below it", async () => {
+    let items = five();
     open(() => items);
-    await screen.findByText("All caught up");
-    client.setQueryData(keys.items({ view: "all" }), { pages: [pageOf([card(5)], null, AS_OF)], pageParams: [undefined] });
-    expect(client.getQueryState(keys.items({ view: "all" }))?.isInvalidated).toBe(false);
-    items = [card(1)];
-    scheduled(["1001"]);
-    await screen.findByText("Article number 1", undefined, { timeout: 3000 });
-    expect(client.getQueryState(keys.items({ view: "all" }))?.isInvalidated).toBe(true);
+    await screen.findByText("Article number 1");
+    const real = Element.prototype.getBoundingClientRect;
+    const box = (top: number, height = 100) => ({ x: 0, y: top, left: 0, right: 400, width: 400, height, top, bottom: top + height, toJSON: () => ({}) }) as DOMRect;
+    // The first two stories are above the view: the third is the newest one in it.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if ((this as HTMLElement).dataset.testid === "list-scroll") return box(0, 800);
+      const id = (this as HTMLElement).dataset.itemId;
+      if (!id) return real.call(this);
+      return box(id === "1001" || id === "1002" ? -500 : 10);
+    });
+    readerScrollsTo(DOWN);
+    items = [...items.slice(0, 3), arrival(9, 3.5), ...items.slice(3)];
+    fetchDone(["1009"]);
+    await settle(900);
+    expect(count()).toBe("");
+    items = [items[0]!, arrival(10, 1.5), ...items.slice(1)];
+    fetchDone(["1010"]);
+    await waitFor(() => expect(count()).toBe("1 new"), { timeout: 6000 });
+  });
+
+  it("goes to the top at once on each press of the title during a read", async () => {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    g.stop();
+    g.server.items = [arrival(9), ...g.server.items];
+    const before = g.loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(g.loads()).toBe(before + 1));
+    const scroll = vi.spyOn(list(), "scrollTo");
+    const user = userEvent.setup();
+    await user.click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(count()).toBe("Loading…");
+    scroll.mockClear();
+    await user.click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    g.go();
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+  });
+
+  it("keeps its place after a short absence, and returns to the top with what arrived after five minutes or more", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    const scroll = vi.spyOn(list(), "scrollTo");
+    items = [arrival(9), ...items];
+    hiddenFor(AWAY_MS - 1000);
+    await settle();
+    expect(scroll).not.toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    hiddenFor(AWAY_MS);
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+  });
+
+  it("loads them with no prompt while the page is at its top and idle", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    expect(count()).toBe("");
+  });
+
+  it("keeps the page while the reader is down it, counts, and loads on a press of the title", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    await userEvent.setup().click(title());
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
   });
 });
 
-describe("an empty list when feeds finish their first fetch", () => {
-  const firstFetch = (feed: string) =>
-    act(() => void handleServerEvent(client, { type: "fetch.done", data: { feed_id: feed, outcome: "ok", new_items: 5, trigger: "new_feed" } }));
+describe("arrivals that keep coming while a load reads", () => {
+  it("reads a look once while the reader is down the list: what overtook it has a look of its own", { timeout: 15_000 }, async () => {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    readerScrollsTo(DOWN);
+    g.stop();
+    g.server.items = [arrival(9), ...g.server.items];
+    const before = g.loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(g.loads()).toBe(before + 1));
+    g.server.items = [arrival(10), ...g.server.items];
+    fetchDone(["1010"]);
+    await settle(LOOK_DELAY_MS + 150);
+    g.go();
+    await countIs("2 new");
+    await settle(500);
+    expect(g.loads()).toBe(before + 1);
+    await waitFor(() => expect(g.loads()).toBe(before + 2), { timeout: 6000 });
+  });
+
+  it("reads a look once at the top too: what overtook it waits for the next look", { timeout: 15_000 }, async () => {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    g.stop();
+    g.server.items = [arrival(9), ...g.server.items];
+    const before = g.loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(g.loads()).toBe(before + 1));
+    g.server.items = [arrival(10), ...g.server.items];
+    fetchDone(["1010"]);
+    g.go();
+    await screen.findByText("Article number 9");
+    await settle(500);
+    expect(g.loads()).toBe(before + 1);
+    await screen.findByText("Article number 10", undefined, { timeout: 6000 });
+  });
+
+  it("what overtook the last of a load's reads is looked at after it", { timeout: 15_000 }, async () => {
+    let items = five();
+    let hold = false;
+    const reading: (() => void)[] = [];
+    open(() => items, "/l/unread", {
+      "GET /api/items": async () => {
+        const body = pageOf(items, null, AS_OF); // what the read saw
+        if (hold) await new Promise<void>((r) => reading.push(r));
+        return json(body);
+      },
+    });
+    await screen.findByText("Article number 1");
+    hold = true;
+    items = [arrival(6), ...items];
+    fetchDone(["1006"]);
+    // Each of the load's three reads is overtaken by another arrival.
+    for (const n of [7, 8, 9]) {
+      await waitFor(() => expect(reading).toHaveLength(1), { timeout: 3000 });
+      items = [arrival(n), ...items];
+      fetchDone([`100${n}`]);
+      await settle(n === 9 ? LOOK_DELAY_MS + 150 : 30); // the last one: the look it asks for comes while the read is still out
+      hold = n !== 9;
+      reading.shift()!();
+    }
+    await screen.findByText("Article number 8");
+    await screen.findByText("Article number 9", undefined, { timeout: 8000 });
+  });
+});
+
+describe("a read nobody asked for that fails", () => {
+  async function failedOnce() {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    g.server.broken = true;
+    g.server.items = [arrival(9), ...g.server.items];
+    const before = g.loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(g.loads()).toBe(before + 1));
+    await settle(100);
+    return { ...g, before };
+  }
+
+  it("is tried again by itself a few seconds later, not each time the list stirs", { timeout: 20_000 }, async () => {
+    const { server, loads, before } = await failedOnce();
+    fireEvent.scroll(list());
+    fireEvent.focusIn(list());
+    await settle(1500);
+    expect(loads()).toBe(before + 1);
+    server.broken = false;
+    await screen.findByText("Article number 9", undefined, { timeout: 8000 });
+    expect(loads()).toBe(before + 2);
+  });
+
+  it("leaves no wait behind once a read succeeds: the next arrival is looked at as usual", { timeout: 30_000 }, async () => {
+    const { server, loads, before } = await failedOnce();
+    await waitFor(() => expect(loads()).toBe(before + 2), { timeout: 8000 }); // the first retry fails too: the next is ten seconds off
+    await settle(500);
+    server.broken = false;
+    await userEvent.setup().click(title());
+    await screen.findByText("Article number 9");
+    server.items = [arrival(10), ...server.items];
+    fetchDone(["1010"]);
+    await screen.findByText("Article number 10", undefined, { timeout: 6000 });
+  });
+
+  it("is tried at once when the connection comes back", async () => {
+    const { server } = await failedOnce();
+    server.broken = false;
+    act(() => void window.dispatchEvent(new Event("online")));
+    await screen.findByText("Article number 9", undefined, { timeout: 2000 });
+  });
+});
+
+describe("the request that reads the list's start", () => {
+  const reads = (calls: { url: URL; init?: RequestInit }[], from: number) => calls.filter((c) => c.url.pathname === "/api/items").slice(from);
+
+  it("a look nobody asked for that cannot reach the server leaves the connection notice alone", async () => {
+    let down = false;
+    let items = five();
+    open(() => items, "/l/unread", {
+      "GET /api/items": () => {
+        if (down) throw new TypeError("Failed to fetch");
+        return json(pageOf(items, null, AS_OF));
+      },
+    });
+    await screen.findByText("Article number 1");
+    down = true;
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await settle();
+    expect(offlineStore.get().online).toBe(true);
+  });
+
+  it("asks the worker for a live answer, with one size for every look while the reader is down the list", async () => {
+    let items = five();
+    const { calls } = open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    const from = reads(calls, 0).length;
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    const look = reads(calls, from)[0]!;
+    expect(look.url.searchParams.get("limit")).toBe("100");
+    expect(new Headers(look.init?.headers).get("X-Kipple-Fresh")).toBe("1");
+  });
+
+  it("gives a press twenty seconds to come to an answer", async () => {
+    const ctrl = new AbortController();
+    const limit = vi.spyOn(AbortSignal, "timeout").mockReturnValue(ctrl.signal);
+    const g = gated();
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    g.server.items = [arrival(9), ...g.server.items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    g.stop();
+    const from = g.loads();
+    await userEvent.setup().click(title());
+    expect(limit).toHaveBeenCalledWith(20_000);
+    expect(reads(g.calls, from)[0]!.init?.signal).toBe(ctrl.signal);
+  });
+
+  it("says Kipple is slow when the only answer is the worker's stored copy", async () => {
+    let cached = false;
+    let items = five();
+    open(() => items, "/l/unread", { "GET /api/items": () => json(pageOf(items, null, AS_OF), 200, cached ? { "X-Kipple-Cache": "1" } : {}) });
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    cached = true;
+    await userEvent.setup().click(title());
+    expect((await screen.findAllByText("Couldn't load new articles. Kipple is slow to answer.")).length).toBeGreaterThan(0);
+  });
+});
+
+describe("a refresh that ends while the list is being read", () => {
+  it("is said aloud even when it ended during the last of a load's reads", { timeout: 15_000 }, async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items = five();
+    let hold = false;
+    const reading: (() => void)[] = [];
+    open(() => items, "/l/unread", {
+      "GET /api/items": async () => {
+        const body = pageOf(items, null, AS_OF);
+        if (hold) await new Promise<void>((r) => reading.push(r));
+        return json(body);
+      },
+    });
+    await screen.findByText("Article number 1");
+    hold = true;
+    items = [arrival(6), ...items];
+    fetchDone(["1006"]);
+    for (const n of [7, 8, 9]) {
+      await waitFor(() => expect(reading).toHaveLength(1), { timeout: 3000 });
+      if (n === 9) refreshEnds();
+      else {
+        items = [arrival(n), ...items];
+        fetchDone([`100${n}`]);
+        await settle(30);
+      }
+      hold = n !== 9;
+      reading.shift()!();
+    }
+    await screen.findByText("Article number 8");
+    await waitFor(() => expect(say).toHaveBeenCalledWith("List updated"), { timeout: 1000 });
+  });
+
+  it("is still said aloud once the list has been replaced", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, stop, go, loads } = gated();
+    await screen.findByText("Article number 1");
+    stop();
+    server.items = [arrival(9), ...server.items];
+    const before = loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    refreshEnds();
+    go();
+    await screen.findByText("Article number 9");
+    await waitFor(() => expect(say).toHaveBeenCalledWith("List updated"));
+  });
+});
+
+describe("a layout changed while the list is being read", () => {
+  it("drops what was read for the old layout", async () => {
+    const { server, stop, go, loads } = gated();
+    await screen.findByText("Article number 1");
+    stop();
+    server.items = [arrival(9), ...server.items];
+    const before = loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    act(() => updateDevicePrefs({ layout: "digest" }));
+    go();
+    await settle();
+    const rows = client.getQueryData<{ pages: { items: { id: string }[] }[] }>(keys.items({ view: "unread" }));
+    expect(rows?.pages[0]?.items.map((i) => i.id) ?? []).not.toContain("1009");
+  });
+});
+
+describe("a press on the title while a read is on its way, or fails", () => {
+  /** The reader is part-way down with one new article counted. */
+  async function counted() {
+    const g = gated();
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    g.server.items = [arrival(9), ...g.server.items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    return g;
+  }
+
+  it("goes to the top at once, says it is loading, and joins the read already on its way", async () => {
+    const { server, stop, go, loads } = gated();
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    stop();
+    server.items = [arrival(9), ...server.items];
+    const before = loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1)); // the look is out
+    const scroll = vi.spyOn(list(), "scrollTo");
+    await userEvent.setup().click(title());
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(count()).toBe("Loading…");
+    go();
+    await screen.findByText("Article number 9");
+    await settle();
+    expect(loads()).toBe(before + 1);
+    expect(count()).toBe("");
+  });
+
+  it("takes one read for presses that overlap, and what arrives during it joins its result", async () => {
+    const { server, stop, go, loads } = await counted();
+    stop();
+    const before = loads();
+    const user = userEvent.setup();
+    await user.click(title());
+    const scroll = vi.spyOn(list(), "scrollTo");
+    await user.click(title()); // during the read the first press began
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    server.items = [arrival(10), ...server.items];
+    fetchDone(["1010"]);
+    go();
+    await screen.findByText("Article number 10");
+    expect(screen.getByText("Article number 9")).toBeInTheDocument();
+    await settle();
+    // The first read, and one more for what arrived while it was out: no new count, no third read.
+    expect(loads()).toBe(before + 2);
+    expect(count()).toBe("");
+    expect(liveStore.get().pendingByFeed).toEqual({});
+  });
+
+  it("says so when the read fails, keeps the count, and the next press tries again", async () => {
+    const { server } = await counted();
+    server.broken = true;
+    const user = userEvent.setup();
+    await user.click(title());
+    expect((await screen.findAllByText(/Couldn't load new articles\./)).length).toBeGreaterThan(0);
+    await countIs("1 new");
+    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
+    expect(screen.getByText("Article number 1")).toBeInTheDocument();
+    server.broken = false;
+    await user.click(title());
+    await screen.findByText("Article number 9");
+    expect(liveStore.get().pendingByFeed).toEqual({});
+    await waitFor(() => expect(screen.getByTestId("toast-region")).not.toHaveTextContent(/Couldn't load new articles/));
+  });
+
+  it("says nothing when a read the reader did not ask for fails", async () => {
+    const { server } = gated();
+    await screen.findByText("Article number 1");
+    server.broken = true;
+    server.items = [arrival(9), ...server.items];
+    fetchDone(["1009"]);
+    await settle();
+    expect(screen.queryByText(/Couldn't load/)).toBeNull();
+    expect(screen.getByText("Article number 1")).toBeInTheDocument();
+  });
+
+  it("does not replace the list under a reader who took a row in hand at the top before the answer came", async () => {
+    const { stop, go } = await counted();
+    stop();
+    await userEvent.setup().click(title());
+    place(0);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    act(() => list().querySelector<HTMLElement>("[data-item-id] a")!.focus());
+    go();
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+  });
+
+  it("does not move a reader who moved the list again before the answer came", async () => {
+    const { stop, go } = await counted();
+    stop();
+    await userEvent.setup().click(title());
+    fireEvent.wheel(list());
+    place(DOWN);
+    go();
+    await countIs("1 new");
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+  });
+});
+
+describe("an empty list when feeds finish a fetch", () => {
+  const firstFetch = (feed: string) => act(() => void handleServerEvent(client, { type: "fetch.done", data: { feed_id: feed, outcome: "ok", new_items: 5, trigger: "subscribe" } } as never));
 
   it("fills by itself, once for a burst of feeds, instead of staying on All caught up", async () => {
     let items: Items = [];
@@ -425,35 +1105,145 @@ describe("an empty list when feeds finish their first fetch", () => {
     firstFetch("2");
     firstFetch("3");
     await screen.findByText("Article number 1", undefined, { timeout: 3000 });
+    await settle();
     expect(loads()).toBe(before + 1);
   });
 
-  it("offers no pill for articles it has just loaded by itself", async () => {
+  it("counts nothing for articles it has just loaded by itself", async () => {
     let items: Items = [];
     open(() => items);
     await screen.findByText("All caught up");
     items = [card(1), card(2)];
-    act(() => void handleServerEvent(client, { type: "fetch.done", data: { feed_id: "1", run_ids: [], outcome: "ok", new_items: 2, trigger: "scheduled" } }));
+    fetchDone(["1001", "1002"]);
     await screen.findByText("Article number 1", undefined, { timeout: 3000 });
-    await settle();
-    expect(screen.queryByRole("button", { name: /new article/ })?.getAttribute("data-open")).not.toBe("true");
+    await settle(60);
+    expect(count()).toBe("");
   });
 
-  it("leaves a list that has articles alone when a feed finishes a silent fetch", async () => {
-    const { loads } = open(() => [card(1), card(2)]);
-    await screen.findByText("Article number 1");
+  it("is still owed its read when that fails, and keeps what it was told of", async () => {
+    let items: Items = [];
+    let broken = false;
+    const { loads } = open(() => items, "/l/unread", { "GET /api/items": () => (broken ? json({ error: "down" }, 500) : json(pageOf(items, null, AS_OF))) });
+    await screen.findByText("All caught up");
+    broken = true;
+    items = [card(1)];
     const before = loads();
-    firstFetch("1");
-    await act(() => new Promise<void>((r) => setTimeout(r, 1200)));
-    expect(loads()).toBe(before);
+    fetchDone(["1001"]);
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    await settle(60);
+    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
+    expect(liveStore.get().arrivalsHandled[scopeKey({ view: "unread" })] ?? 0).toBe(0);
   });
-});
 
-describe("an empty list and which arrivals it reloads for", () => {
-  const fetched = (feed: string) =>
-    act(() => void handleServerEvent(client, { type: "fetch.done", data: { feed_id: feed, outcome: "ok", new_items: 2, trigger: "new_feed" } }));
+  it("a failed fill tried again once rows are back does not replace them under a menu opened during the read", async () => {
+    let items: Items = [];
+    let broken = false;
+    let release: () => void = () => undefined;
+    let hold: Promise<void> | null = null;
+    const { loads } = open(() => items, "/l/unread", {
+      "GET /api/items": async () => {
+        if (hold) await hold;
+        return broken ? json({ error: "down" }, 500) : json(pageOf(items, null, AS_OF));
+      },
+    });
+    await screen.findByText("All caught up");
+    broken = true;
+    items = [card(1)];
+    let before = loads();
+    fetchDone(["1001"]);
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    await settle(60);
+    // The rows come back (an Undo), and the server answers again, slowly.
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf(five(), null, AS_OF)], pageParams: [""] }));
+    await screen.findByText("Article number 5");
+    broken = false;
+    items = [arrival(9), ...five()];
+    hold = new Promise<void>((r) => (release = r));
+    before = loads();
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    document.body.appendChild(menu);
+    hold = null;
+    release();
+    await settle();
+    expect(screen.queryByText("Article number 9")).toBeNull();
+    menu.remove();
+  });
 
-  it("reloads for an arrival that landed while the first request was still pending", async () => {
+  it("tries a failed read again by itself", { timeout: 15_000 }, async () => {
+    let items: Items = [];
+    let broken = false;
+    open(() => items, "/l/unread", { "GET /api/items": () => (broken ? json({ error: "down" }, 500) : json(pageOf(items, null, AS_OF))) });
+    await screen.findByText("All caught up");
+    broken = true;
+    items = [card(1)];
+    fetchDone(["1001"]);
+    await settle(1500);
+    broken = false;
+    await screen.findByText("Article number 1", undefined, { timeout: 8000 });
+  });
+
+  it("loads what a look found once its rows are gone", { timeout: 15_000 }, async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    // The reader has dealt with every row.
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf([], null, AS_OF)], pageParams: [""] }));
+    place(0);
+    fireEvent.scroll(list());
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+  });
+
+  it("fills itself once for articles that wait though a look found none of them, and does not offer them", async () => {
+    let items = five();
+    const { loads } = open(() => items);
+    await screen.findByText("Article number 1");
+    // Arrived, and read at once (on another device, or by a filter): the list's start does not have it.
+    fetchDone(["1009"]);
+    await settle(LOOK_DELAY_MS + 500);
+    expect(liveStore.get().pendingByFeed).toEqual({ "1": 1 });
+    items = [];
+    const before = loads();
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf([], null, AS_OF)], pageParams: [""] }));
+    fireEvent.scroll(list());
+    await screen.findByText("No unread articles.", undefined, { timeout: 3000 });
+    await settle(1000);
+    fireEvent.scroll(list());
+    fireEvent.focusIn(list());
+    await settle(1000);
+    expect(loads()).toBe(before + 1);
+    expect(liveStore.get().pendingByFeed).toEqual({});
+  });
+
+  it("loads an arrival its rows were gone before it looked at", async () => {
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    items = [arrival(9)];
+    fetchDone(["1009"]);
+    act(() => client.setQueryData(keys.items({ view: "unread" }), { pages: [pageOf([], null, AS_OF)], pageParams: [""] }));
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+  });
+
+  it("makes the other cached lists stale when it fills itself", async () => {
+    let items: Items = [];
+    open(() => items);
+    await screen.findByText("All caught up");
+    client.setQueryData(keys.items({ view: "all" }), { pages: [pageOf([card(5)], null, AS_OF)], pageParams: [undefined] });
+    expect(client.getQueryState(keys.items({ view: "all" }))?.isInvalidated).toBe(false);
+    items = [card(1)];
+    fetchDone(["1001"]);
+    await screen.findByText("Article number 1", undefined, { timeout: 3000 });
+    expect(client.getQueryState(keys.items({ view: "all" }))?.isInvalidated).toBe(true);
+  });
+
+  it("reads for an arrival that landed while the first request was still pending", async () => {
     let items: Items = [];
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => (release = r));
@@ -467,44 +1257,96 @@ describe("an empty list and which arrivals it reloads for", () => {
         return json(pageOf([], null, AS_OF));
       },
     });
-    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    await settle(30);
     items = [card(1)];
-    fetched("1");
-    await act(() => new Promise<void>((r) => setTimeout(r, 1000)));
+    firstFetch("1");
+    await settle(1000);
     release();
     await screen.findByText("Article number 1", undefined, { timeout: 3000 });
     expect(loads()).toBeGreaterThanOrEqual(2);
   });
 
-  it("reloads an empty Muted list for fetches that brought in only muted articles", async () => {
+  it("reads an empty Muted list again for fetches that brought in only muted articles", async () => {
     const { loads } = open(() => [], "/l/muted");
-    await settle();
+    await settle(60);
     const before = loads();
-    act(() => void handleServerEvent(client, { type: "fetch.done", data: { feed_id: "1", outcome: "ok", new_items: 2, muted_items: 2, new_item_ids: [], trigger: "scheduled" } }));
+    fetchDone([], "scheduled", { new_items: 2, muted_items: 2 });
     await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
   });
 
-  it("does not reload for a feed that is not in the list's folder or feed", async () => {
+  it("does not read for a feed that is not in the list's folder or feed", async () => {
     const { loads } = open(() => [], "/l/unread?feed=2");
-    await settle();
+    await settle(60);
     const before = loads();
-    fetched("1");
-    await act(() => new Promise<void>((r) => setTimeout(r, 1200)));
+    firstFetch("1");
+    await settle(1200);
     expect(loads()).toBe(before);
   });
-});
 
-describe("handled arrivals are kept for each list", () => {
-  it("another list's handled arrivals do not hide a first arrival from an empty list", async () => {
+  it("still fills for an arrival after a feed whose arrivals it had handled is gone, with nothing counted as waiting", async () => {
+    // Feed 1 brought two fetches and feed 2 one, all handled; feed 1 has since been deleted. A starred list counts no
+    // articles as waiting: only the fetches tell it to read.
+    const feed = bootstrap.feeds[0]!;
+    liveStore.set((s) => ({ ...s, arrivals: { "1": 2, "2": 1 }, arrivalsHandled: { [scopeKey({ view: "starred" })]: 3 } }));
+    let items: Items = [];
+    const { loads } = open(() => items, "/l/starred", { "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [{ ...feed, id: "2" }, { ...feed, id: "3" }] }) });
+    await screen.findByText("No starred articles");
+    await settle(60);
+    const before = loads();
+    items = [card(2)];
+    firstFetch("3");
+    await screen.findByText("Article number 2", undefined, { timeout: 3000 });
+    expect(loads()).toBe(before + 1);
+  });
+
+  it("is not kept from a first arrival by what another list has handled", async () => {
     // Another list (all of Starred) has already taken in five arrivals; this feed's list is empty and has seen none.
     liveStore.set((s) => ({ ...s, arrivalsHandled: { [scopeKey({ view: "starred" })]: 5 } }));
     let items: Items = [];
     const { loads } = open(() => items, "/l/unread?feed=1");
-    await settle();
+    await settle(60);
     const before = loads();
     items = [card(2)];
-    act(() => void handleServerEvent(client, { type: "fetch.done", data: { feed_id: "1", outcome: "ok", new_items: 1, trigger: "new_feed" } }));
-    await act(() => new Promise<void>((r) => setTimeout(r, 1300)));
+    firstFetch("1");
+    await settle(1300);
     expect(loads()).toBeGreaterThan(before);
+  });
+});
+
+describe("a list that takes no arrivals, whose read fails", () => {
+  function starred(items: () => Items) {
+    const server = { broken: false };
+    const opened = open(items, "/l/starred", { "GET /api/items": () => (server.broken ? json({ error: "down" }, 500) : json(pageOf(items(), null, AS_OF))) });
+    return { server, ...opened };
+  }
+
+  it("tries an empty list's fill again by itself", { timeout: 15_000 }, async () => {
+    let items: Items = [];
+    const { server, loads } = starred(() => items);
+    await screen.findByText("No starred articles");
+    server.broken = true;
+    items = [card(1)];
+    const before = loads();
+    fetchDone(["1001"]);
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    await settle(200);
+    server.broken = false;
+    await screen.findByText("Article number 1", undefined, { timeout: 8000 });
+  });
+
+  it("reads again after a return from five minutes away that failed, once the connection is back", async () => {
+    let items = five();
+    const { server, loads } = starred(() => items);
+    await screen.findByText("Article number 1");
+    server.broken = true;
+    items = [card(7), ...items];
+    const before = loads();
+    hiddenFor(AWAY_MS);
+    await waitFor(() => expect(loads()).toBeGreaterThan(before), { timeout: 3000 });
+    await settle(200);
+    expect(screen.queryByText("Article number 7")).toBeNull();
+    server.broken = false;
+    act(() => void window.dispatchEvent(new Event("online")));
+    await screen.findByText("Article number 7", undefined, { timeout: 2000 });
   });
 });
