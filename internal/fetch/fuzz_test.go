@@ -41,8 +41,9 @@ func FuzzDecodeBody(f *testing.F) {
 	})
 }
 
-// FuzzParseFeed: arbitrary bodies never panic; a parsed feed has valid UTF-8
-// text, unique non-empty UIDs and bounded categories.
+// FuzzParseFeed: arbitrary bodies never panic; every string of a parsed feed
+// and its items is valid UTF-8; UIDs are unique and non-empty; categories are
+// bounded.
 func FuzzParseFeed(f *testing.F) {
 	entries, _ := os.ReadDir("testdata")
 	for _, e := range entries {
@@ -69,6 +70,9 @@ func FuzzParseFeed(f *testing.F) {
 			if err != nil {
 				return
 			}
+			if s, bad := firstInvalidUTF8(fd.Title, fd.Description, fd.SiteURL); bad {
+				t.Fatalf("invalid UTF-8 in feed text %q (mode %q)", s, mode)
+			}
 			if len(fd.Items) > MaxItemsPerFetch {
 				t.Fatalf("%d items kept, more than MaxItemsPerFetch (mode %q)", len(fd.Items), mode)
 			}
@@ -78,8 +82,14 @@ func FuzzParseFeed(f *testing.F) {
 					t.Fatalf("empty or duplicate UID %q (mode %q)", it.UID, mode)
 				}
 				seen[it.UID] = true
-				if !utf8.ValidString(it.Title) || !utf8.ValidString(it.ContentText) {
-					t.Fatal("invalid UTF-8 in item text")
+				// it.GUID is not text: it is only hashed into the uid, so it stays as the parser returned it.
+				strs := []string{it.RawLink, it.URL, it.Title, it.Author, it.ContentHTML, it.ContentText, it.ImageURL}
+				strs = append(strs, it.Categories...)
+				for _, e := range it.Enclosures {
+					strs = append(strs, e.URL, e.Type)
+				}
+				if s, bad := firstInvalidUTF8(strs...); bad {
+					t.Fatalf("invalid UTF-8 in item text %q (mode %q)", s, mode)
 				}
 				if len(it.Categories) > MaxCategories {
 					t.Fatal("too many categories")
@@ -87,6 +97,16 @@ func FuzzParseFeed(f *testing.F) {
 			}
 		}
 	})
+}
+
+// firstInvalidUTF8 returns the first of ss that is not valid UTF-8 and true, or "" and false when all are valid.
+func firstInvalidUTF8(ss ...string) (string, bool) {
+	for _, s := range ss {
+		if !utf8.ValidString(s) {
+			return s, true
+		}
+	}
+	return "", false
 }
 
 // hostileFeedSeeds are documents written to stress the parser's limits: nesting at and past MaxNesting, more items
