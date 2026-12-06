@@ -48,7 +48,7 @@ My feed eternally grows when I'm not looking, just like kipple.
   <img src="docs/screenshots/clip-layouts.webp" alt="Unread on a desktop changes from photo cards to a newspaper page, then opens an article and shows it beside three more layouts, one with a section per category, before going back to the cards." width="100%">
 </p>
 <p align="center">
-  <img src="docs/screenshots/clip-fonts.webp" alt="An Airport Spotting article on a phone changes reading font five times from the reading appearance panel, then goes back to the default." width="30%">
+  <img src="docs/screenshots/clip-fonts.webp" alt="A 9to5Mac article on a phone changes reading font four times from the reading appearance panel: monospace, serif, easy to read and slab, then back to the default." width="30%">
   <img src="docs/screenshots/clip-scrolling.webp" alt="A dark list of Electrek photos on a phone scrolls down, one article opens with its photo and its text scrolls, and Back returns to the list." width="30%">
 </p>
 
@@ -72,7 +72,7 @@ docker run -d --name kipple --restart unless-stopped -p 127.0.0.1:1919:1919 -v k
 Open <http://127.0.0.1:1919> in your browser. The first screen creates your account, or restores a backup if you are moving from another Kipple. The next one offers some feeds to start with.
 
 <p align="center">
-  <img src="docs/screenshots/clip-starter-feeds.webp" alt="A new Kipple's feed picker selects all ten recommended feeds and adds them; then Unread shows their articles and photos, one article opens and scrolls, and the Aviation folder opens with its own." width="100%">
+  <img src="docs/screenshots/clip-starter-feeds.webp" alt="Unread on a desktop, full of articles and photos from the ten recommended feeds: the list scrolls, an article opens and scrolls, and the Design &amp; UI folder opens with its own. Then the feed picker of a new Kipple selects all ten feeds and adds them." width="100%">
 </p>
 
 That address only works on the computer running Docker. If you have a separate Docker box, change `127.0.0.1:1919:1919` to `1919:1919` in the command and open that box's address instead. Either way, create your account right away. Until you do, whoever reaches Kipple first can claim it.

@@ -2,21 +2,25 @@
 //
 //   node ../scripts/maintainers/readme-clips.mjs --review <a scratch folder>     (from web/)
 //
-//   clip-starter-feeds.webp  desktop: a new Kipple's feed picker, all ten feeds added, then reading what arrived
+//   clip-starter-feeds.webp  desktop: reading what the ten starter feeds brought (Unread, then the Design & UI folder),
+//                            then the feed picker they were added from
 //   clip-themes.webp         desktop: an Airport Spotting article beside its list; the Aa panel switches the theme six times
 //   clip-layouts.webp        desktop: Unread through the Cards, Gazette, Editorial, Digest and Inbox layouts, and back
-//   clip-fonts.webp          phone: the Aa panel switches the reading font of an Airport Spotting article, then back
+//   clip-fonts.webp          phone: the Aa panel switches the reading font of a 9to5Mac (or Storied Colors) article
+//                            four times, then back
 //   clip-scrolling.webp      phone, dark: Electrek's photos as cards, scrolled; one opened, its text scrolled, and back
 //
-// Every clip films one throwaway Kipple that the script builds and starts itself, on a free 127.0.0.1 port with an
+// No article is the opened one in more than one clip. Every clip films one throwaway Kipple that the script builds (the
+// web app first, when web/dist is missing or stale) and starts itself, on a free 127.0.0.1 port with an
 // empty data folder in the temp folder, and stops at the end. It creates an account with a made-up password (never
 // printed), adds the ten starter feeds (starter/feeds.json) with a folder per category, and waits for their articles,
-// pictures and feed icons. The feeds come from the internet, so the articles are whatever the publishers put out that
+// pictures and feed icons; it stops (exit code 2) when the feeds a clip films brought nothing. Ctrl+C stops the server
+// and deletes the scratch folder. The feeds come from the internet, so the articles are whatever the publishers put out that
 // day: look at every clip before committing it. Hacker Noon, the London Review of Books and AirlineGeeks are marked read
 // before each clip (OFF_CAMERA), so Unread shows the feeds that bring photographs and none of today's headlines can be
 // grim or political.
 //
-// Needs Go on PATH (or --bin <a built kipple binary>), ffmpeg on PATH (it encodes the WebP files), Chromium for
+// Needs Go and npm on PATH (or --bin <a built kipple binary>), ffmpeg on PATH (it encodes the WebP files), Chromium for
 // Playwright (`npx playwright install chromium`, as for `npm run uat`) and internet access.
 //
 // Options: --out <dir> (default the repository's docs/screenshots, wherever the script is run from); --only
@@ -30,12 +34,13 @@
 /* global document, window, requestAnimationFrame, getComputedStyle, createImageBitmap, OffscreenCanvas, innerWidth, innerHeight -- used inside page.evaluate */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { buildWebIfStale } from "../../web/scripts/web-build.mjs";
 import { chromium } from "./lib/shots.mjs";
 
 const { values: opt } = parseArgs({
@@ -63,15 +68,29 @@ if (opt.bin && !existsSync(resolve(opt.bin))) {
 }
 
 const FPS = 20;
-const DESKTOP = { width: 1100, height: 700 };
-// The starter-feeds clip: tall enough that the sidebar shows the six category folders.
-const STARTER = { width: 1100, height: 834 };
+// Tall enough that the sidebar shows the six category folders.
+const DESKTOP = { width: 1100, height: 834 };
 const PHONE = { width: 390, height: 844, mobile: true };
+// Where the dot rests on a phone: the blank stretch of the header between the title (or Back) and the buttons, off the
+// text.
+const PHONE_REST = { x: 165, y: 22 };
+// The same on a desktop, in the starter-feeds clip: the header of the list, between "Unread" and its buttons (blank
+// on the picker too).
+const DESKTOP_REST = { x: 460, y: 30 };
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
 // Starter feeds marked read before every clip. Hacker Noon's headlines are mostly AI and crypto pitches; the London
 // Review of Books and AirlineGeeks bring no pictures, and their headlines are often about wars and politics.
 const OFF_CAMERA = ["Hacker Noon", "London Review of Books", "AirlineGeeks"];
+// The feed the themes and scrolling clips film. The fonts clip takes the first of FONT_FEEDS with an article no other
+// clip opened; the starter-feeds clip opens START_FOLDER from the sidebar.
+const CLIP_FEEDS = { themes: ["Airport Spotting"], scrolling: ["Electrek"] };
+// Storied Colors comes second: its feed carries a line or two of each article, rarely a paragraph to read.
+const FONT_FEEDS = ["9to5Mac", "Storied Colors"];
+const START_FOLDER = "Design & UI";
+// What a clip cannot be filmed without, checked once the feeds are in: a folder by name, feeds by title, or one of
+// several feeds.
+const NEEDS = { "starter-feeds": { folder: START_FOLDER }, themes: { feeds: CLIP_FEEDS.themes }, fonts: { anyOf: FONT_FEEDS }, scrolling: { feeds: CLIP_FEEDS.scrolling } };
 
 const CLIPS = { "starter-feeds": null, themes, layouts, fonts, scrolling };
 const chosen = opt.only ? opt.only.split(",").map((s) => s.trim()) : Object.keys(CLIPS);
@@ -91,16 +110,21 @@ let work;
 let base;
 const servers = [];
 let app;
+// The articles a clip has opened: no article is the opened one in more than one clip.
+const shown = new Set();
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The clips
 
 /**
- * Desktop: the new server's feed picker, magnified so the feed names read at README size (the account is created off
- * camera). Select all, a scroll down the ten feeds, "Add 10 feeds": under three seconds. The wait for the feeds, their
- * pictures and icons is not filmed; the next frame is Unread with its first article that has a picture open beside the
- * list and the sidebar showing the six category folders. The list scrolls, a card is opened and its text scrolled, and
- * the Aviation folder is opened from the sidebar with its first article. A fade back to the picker closes the loop.
+ * Desktop: the app in use on the starter feeds' articles, then the feed picker they came from. Filmed in the order it
+ * happens and turned round before encoding (Recorder.rotate), so the clip opens on the reader: Unread full of
+ * photographs with an article open beside the list and the sidebar showing the six category folders. The list
+ * scrolls, a card is opened and its text scrolled, and the Design & UI folder is opened from the sidebar with its first
+ * article. A fade to the new server's feed picker, magnified so the feed names read at README size (the account is
+ * created off camera): Select all, a scroll down the ten feeds, "Add 10 feeds", and the press lands back on the first
+ * frame. The wait for the feeds, their pictures and icons is not filmed. Unread's lead article, which the layouts clip
+ * opens, is left alone; the clips filmed after this one skip the articles it opened (`shown`).
  */
 async function starterFeeds(page) {
   const wizard = page.locator('[data-testid="wizard"]');
@@ -113,15 +137,18 @@ async function starterFeeds(page) {
   await settle(page);
 
   // A tall window of photographs: 15 frames a second keeps it near 1.5 MB.
-  const rec = new Recorder(page, "starter-feeds", STARTER, { border: "light", quality: 48, fps: 15 });
+  const rec = new Recorder(page, "starter-feeds", DESKTOP, { border: "light", quality: 45, fps: 15, rest: DESKTOP_REST });
+  let ok;
   await rec.hold(0.4);
   await rec.tap(page.getByRole("button", { name: "Select all" }), undefined, 0.35);
   const add = page.getByRole("button", { name: /^Add \d+ feeds$/ });
   // Down the ticked feeds to the button.
   await rec.reveal(add, 0.9);
-  // The press is filmed on the picker; the wait for the feeds is not. The ring spreads over Unread.
+  // The press lands in the button's right padding, beside its label, so the ring does not cover the count. It is
+  // filmed on the picker; the wait for the feeds is not. The ring spreads over Unread.
+  const box = await add.boundingBox();
   await rec.tap(
-    add,
+    { x: Math.round(box.x + box.width - 10), y: Math.round(box.y + box.height / 2) },
     async () => {
       await add.click();
       await page.getByRole("navigation", { name: "Primary" }).first().waitFor({ timeout: 60000 });
@@ -129,51 +156,74 @@ async function starterFeeds(page) {
       await resetReads(page);
       await page.goto("/l/unread");
       await collapseFolders(page);
-      await openArticle(page, await firstPictured(page));
+      // Unread's lead article is the one the layouts clip opens.
+      const lead = await page.locator("article[data-item-id]").first().getAttribute("data-item-id");
+      ok = (id) => id !== lead && !shown.has(id);
+      await openArticle(page, await firstPictured(page, ok));
     },
     0.3,
   );
-  await rec.hold(0.6);
+  await rec.home(0.4);
+  // The clip starts here (Recorder.rotate below).
+  const reading = rec.count;
+  await rec.hold(0.7);
   // The dot moves to the list's right edge, where a scroll would be, and the list scrolls past a few photographs.
   const list = page.locator("article[data-item-id]").first();
   const edge = await list.boundingBox();
-  await rec.move({ x: Math.round(edge.x + edge.width - 12), y: Math.round(STARTER.height * 0.6) }, 0.35);
+  await rec.move({ x: Math.round(edge.x + edge.width - 12), y: Math.round(DESKTOP.height * 0.6) }, 0.35);
   await rec.scroll(list, 0, 760, 1.3);
   await rec.hold(0.2);
-  const card = await cardNearMiddle(page);
+  const card = await cardNearMiddle(page, ok);
   await rec.tap(page.locator(`article[data-item-id="${card}"] a[href^="/i/"]`).first(), () => openArticle(page, card), 0.35);
   await rec.hold(0.5);
   // The dot to the reading pane's right edge, and the article scrolls.
   const title = page.locator("#article-title");
-  await rec.move({ x: STARTER.width - 60, y: Math.round(STARTER.height * 0.6) }, 0.3);
+  await rec.move({ x: DESKTOP.width - 60, y: Math.round(DESKTOP.height * 0.6) }, 0.3);
   await rec.scroll(title, 0, Math.min(520, await scrollMax(title)), 1.1);
   await rec.hold(0.2);
-  // A folder in the sidebar, then its first article with a picture.
-  const aviation = sidebarFolder(page, "Aviation");
-  await rec.tap(aviation, () => aviation.click().then(() => page.waitForURL(/folder=/)).then(() => settle(page)), 0.4);
-  const first = await firstPictured(page);
-  await rec.tap(page.locator(`article[data-item-id="${first}"] a[href^="/i/"]`).first(), () => openArticle(page, first), 0.2);
-  await rec.hold(0.8);
-  // A longer fade than the other clips': the jump from the reader back to the picker reads as a loop, not a glitch.
-  await rec.fadeToFirst(0.4, 0);
+  // A folder in the sidebar; the one press opens it and its first article with a picture, so the reading pane is
+  // never filmed empty.
+  const folder = sidebarFolder(page, START_FOLDER);
+  await rec.tap(
+    folder,
+    async () => {
+      await folder.click();
+      await page.waitForURL(/folder=/);
+      await openArticle(page, await firstPictured(page, ok));
+    },
+    0.4,
+  );
+  await rec.hold(0.9);
+  // The reading part first, a fade to the picker, and the picker last: its press on Add lands on the first frame.
+  await rec.rotate(reading, 0.4);
   return rec;
 }
 
 /**
  * Desktop: Airport Spotting's newest article with a picture in its text, open beside the feed's list of photographs and
- * scrolled to that picture; the Aa panel steps through six colour themes. The order goes from light to dark and back
- * through the brown ones, so black is never followed by white.
+ * scrolled so the pane starts at the heading or paragraph above that picture; the Aa panel opens at once and steps
+ * through six colour themes. The order goes from light to dark and back through the brown ones, so black is never
+ * followed by white.
  */
 async function themes() {
   const page = await open(DESKTOP, "light");
-  const feed = findFeed("Airport Spotting");
+  const feed = findFeed(CLIP_FEEDS.themes[0]);
   await page.goto(`/l/all?feed=${feed.id}`);
   await collapseFolders(page);
   const id = await pickArticle(page, feed, (html) => /<img/i.test(html));
   await openArticle(page, id);
-  // The article's first picture a third of the way down the pane, with text above and below it.
+  // The pane starts at the top of the first heading or paragraph that ends at most 260 px above the article's first
+  // picture (the picture itself when there is none), so the frame never opens on the last line of a paragraph.
   const pic = page.locator('article[aria-labelledby="article-title"] img').first();
-  await scrollTo(pic, (await scrollTop(pic)) + (await pic.evaluate((el) => el.getBoundingClientRect().top)) - 190);
+  const from = await pic.evaluate((img) => {
+    const at = img.getBoundingClientRect().top;
+    const tops = [...img.closest("article").querySelectorAll("h2, h3, h4, p")]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.height > 0 && r.bottom <= at + 1 && r.top >= at - 260)
+      .map((r) => r.top);
+    return tops.length ? Math.min(...tops) : at;
+  });
+  await scrollTo(pic, (await scrollTop(pic)) + from - (await paneTop(pic)) - 20);
   await settle(page);
   const aa = page.getByRole("button", { name: "Reading appearance" }).first();
   const theme = page.getByLabel("Theme");
@@ -185,8 +235,9 @@ async function themes() {
   await settle(page);
 
   const rec = new Recorder(page, "themes", DESKTOP, { border: "light" });
-  await rec.hold(0.6);
-  await rec.tap(aa);
+  // The panel opens by 0.3 s: nothing to wait for on a still frame.
+  await rec.hold(0.05);
+  await rec.tap(aa, undefined, 0.2);
   await rec.hold(0.3);
   await rec.move(theme, undefined, "right");
   for (const t of picks) {
@@ -236,8 +287,11 @@ async function layouts() {
   };
   await rec.hold(0.7);
   for (const l of before) await step(l);
-  // The page's lead article, opened.
+  // The page's lead article, opened. No other clip may have opened it.
   const lead = page.locator('article[data-item-id] a[href^="/i/"]').first();
+  const leadId = await lead.evaluate((a) => a.closest("article[data-item-id]").getAttribute("data-item-id"));
+  if (shown.has(leadId)) throw new Error("layouts: Unread's lead article today is one another clip opened already; make the clips again later, or change that clip's choice");
+  shown.add(leadId);
   await rec.tap(lead, () => lead.click().then(() => page.locator("#article-title").waitFor({ timeout: 15000 })), 0.35);
   await rec.hold(0.7);
   for (const l of beside) await step(l);
@@ -254,38 +308,53 @@ async function layouts() {
 }
 
 /**
- * Phone: Airport Spotting's newest article with a paragraph of real text, scrolled so the screen starts at that
- * paragraph; the Aa sheet steps through reading fonts that look clearly different.
+ * Phone: the newest article of the first of FONT_FEEDS that has a paragraph of real text and that no other clip opened,
+ * scrolled so the screen starts at that paragraph; the Aa sheet steps through four reading fonts that differ at a
+ * glance (a monospace, a serif, the easy-to-read one, a slab), and back to the default. After each change the
+ * paragraph is put back at the top of the screen, so the lines above the sheet are always the same text.
  */
 async function fonts() {
   const page = await open(PHONE, "light");
-  const feed = findFeed("Airport Spotting");
-  await page.goto(`/l/all?feed=${feed.id}`);
-  const id = await pickArticle(page, feed, (html) => /<p[^>]*>[^<]{200}/i.test(html));
-  await openArticle(page, id);
-  const para = page.locator('article[aria-labelledby="article-title"] p').filter({ hasText: /.{200}/ }).first();
-  await scrollTo(para, (await scrollTop(para)) + (await para.evaluate((el) => el.getBoundingClientRect().top)) - 64);
+  let feed;
+  let id;
+  for (const title of FONT_FEEDS) {
+    feed = findFeed(title);
+    id = await pickArticle(page, feed, (html) => /<p[^>]*>[^<]{200}/i.test(html)).catch(() => null);
+    if (id) break;
+  }
+  if (!id) throw new Error(`no article of ${FONT_FEEDS.join(" or ")} today has a long paragraph: choose another feed for the fonts clip`);
+  // Straight to the article: the newest one that fits may be far down the feed's list, out of the rendered rows.
+  shown.add(id);
+  await page.goto(`/i/${id}`);
+  await page.locator("#article-title").waitFor({ timeout: 15000 });
   await settle(page);
+  const para = page.locator('article[aria-labelledby="article-title"] p').filter({ hasText: /.{200}/ }).first();
+  const anchor = async () => {
+    await scrollTo(para, (await scrollTop(para)) + (await para.evaluate((el) => el.getBoundingClientRect().top)) - 56);
+    await settle(page);
+  };
+  await anchor();
   const aa = page.getByRole("button", { name: "Reading appearance" }).first();
   const font = page.getByLabel("Reading font");
-  const picks = ["literata", "easy", "jetbrains-mono", "arvo", "vollkorn"];
+  const picks = ["jetbrains-mono", "vollkorn", "easy", "arvo"];
   await aa.tap();
   for (const id of [...picks, "default"]) await font.selectOption(id).then(() => settle(page));
   await page.locator("[data-sheet-catcher]").click({ position: { x: 200, y: 100 } });
   await settle(page);
+  await anchor();
 
-  const rec = new Recorder(page, "fonts", PHONE, { border: "light" });
-  await rec.hold(0.6);
+  const rec = new Recorder(page, "fonts", PHONE, { border: "light", rest: PHONE_REST });
+  await rec.hold(0.4);
   await rec.tap(aa);
   await rec.hold(0.3);
   // The dot rests at the select's right end, off the font's name.
   await rec.move(font, undefined, "right");
   for (const id of picks) {
-    await rec.press(() => font.selectOption(id));
-    await rec.hold(0.7);
+    await rec.press(() => font.selectOption(id).then(() => settle(page)).then(anchor));
+    await rec.hold(1);
   }
-  await rec.press(() => font.selectOption("default"));
-  await rec.hold(0.5);
+  await rec.press(() => font.selectOption("default").then(() => settle(page)).then(anchor));
+  await rec.hold(0.6);
   // A tap on the article above the sheet closes it.
   await rec.tap({ x: 200, y: 120 }, () => page.locator("[data-sheet-catcher]").click({ position: { x: 200, y: 120 } }));
   await rec.home();
@@ -296,7 +365,7 @@ async function fonts() {
 /** Phone, Midnight: Electrek's photos in the Cards layout, scrolled; one opened, its text scrolled, and back. */
 async function scrolling() {
   const page = await open(PHONE, "dark");
-  await page.goto(`/l/all?feed=${findFeed("Electrek").id}`);
+  await page.goto(`/l/all?feed=${findFeed(CLIP_FEEDS.scrolling[0]).id}`);
   await page.locator('article[data-item-id] a[href^="/i/"]').first().waitFor({ timeout: 20000 });
   await chooseLayout(page, "Cards");
   const list = () => page.locator("article[data-item-id]").first();
@@ -311,11 +380,12 @@ async function scrolling() {
 
   // Every scrolled frame is a new picture full of photographs, so this clip is encoded a little lower and at 15 frames
   // a second to stay near 1.4 MB; the pictures still look clean.
-  const rec = new Recorder(page, "scrolling", PHONE, { border: "dark", quality: 58, fps: 15 });
+  const rec = new Recorder(page, "scrolling", PHONE, { border: "dark", quality: 58, fps: 15, rest: PHONE_REST });
   await rec.hold(0.6);
   await rec.scroll(list(), 0, depth, 1.6);
   await rec.hold(0.3);
-  const card = await cardNearMiddle(page);
+  const card = await cardNearMiddle(page, (id) => !shown.has(id));
+  shown.add(card);
   const link = page.locator(`article[data-item-id="${card}"] a[href^="/i/"]`).first();
   await rec.tap(link);
   await page.locator("#article-title").waitFor({ timeout: 15000 });
@@ -327,7 +397,7 @@ async function scrolling() {
   await rec.tap(page.getByRole("button", { name: "Back" }).first());
   await page.locator(`article[data-item-id="${card}"]`).waitFor({ timeout: 15000 });
   await settle(page);
-  // The dot leaves the Back button at once, so it does not sit on the list's title.
+  // The dot leaves the Back button at once for its place in the header, right of the list's title.
   await rec.home(0.4);
   await rec.hold(0.2);
   const at = await scrollTop(list());
@@ -339,10 +409,14 @@ async function scrolling() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The server, the account and the feeds
 
-/** Builds Kipple (or takes --bin) and starts it with an empty data folder on a free loopback port: setup mode. */
+/**
+ * Builds Kipple (or takes --bin) and starts it with an empty data folder on a free loopback port: setup mode. The web
+ * app is built first when web/dist is missing or stale (the binary embeds it), with the check seed.mjs uses.
+ */
 async function startFreshServer() {
   let bin = opt.bin && resolve(opt.bin);
   if (!bin) {
+    if (buildWebIfStale(root) !== 0) throw Object.assign(new Error("the web app did not build (npm run build in web/, output above): Kipple would serve its placeholder page"), { exitCode: 2 });
     bin = join(work, process.platform === "win32" ? "kipple.exe" : "kipple");
     console.log("building Kipple ...");
     const b = spawnSync("go", ["build", "-o", bin, "./cmd/kipple"], { cwd: root, stdio: "inherit" });
@@ -408,7 +482,8 @@ async function addStarterFeeds(page) {
 /**
  * After "Add": waits (up to three minutes) until every feed has articles, then (up to four more) until Kipple has
  * found their icons by itself, and keeps the account's cookies, feeds and folders for the clips. Logs how long each
- * took, and which feeds came without, for the record.
+ * took, and which feeds came without, for the record. Stops (exit code 2) after the articles wait, without waiting for
+ * icons, when no feed has articles or one that a chosen clip films (NEEDS) has none: no internet, most likely.
  */
 async function waitForFeeds(page) {
   const t0 = Date.now();
@@ -423,7 +498,20 @@ async function waitForFeeds(page) {
       await new Promise((r) => setTimeout(r, 1000));
     }
   };
-  await poll("articles", (f) => f.unread > 0, 180000);
+  const got = await poll("articles", (f) => f.unread > 0, 180000);
+  const has = (title) => got.feeds.some((f) => f.title === title && f.unread > 0);
+  const lacking = [];
+  for (const name of chosen) {
+    const need = NEEDS[name] ?? {};
+    if (need.folder && !(got.folders.find((f) => f.name === need.folder)?.unread > 0)) lacking.push(`${name} (the ${need.folder} folder)`);
+    for (const t of need.feeds ?? []) if (!has(t)) lacking.push(`${name} (${t})`);
+    if (need.anyOf && !need.anyOf.some(has)) lacking.push(`${name} (${need.anyOf.join(" or ")})`);
+  }
+  const empty = got.feeds.filter((f) => !(f.unread > 0)).map((f) => f.title);
+  if (lacking.length || empty.length === got.feeds.length) {
+    const what = lacking.length ? `the ${lacking.join(", ")} clip${lacking.length > 1 ? "s" : ""} cannot be filmed` : "there is nothing to film";
+    throw Object.assign(new Error(`no articles after ${((Date.now() - t0) / 1000).toFixed(0)} s from ${empty.join(", ") || "any feed"}, so ${what}: check the internet connection and run this again`), { exitCode: 2 });
+  }
   const boot = await poll("icons", (f) => !!f.icon, 420000);
   app = { storageState: await page.context().storageState(), feeds: boot.feeds, folders: boot.folders };
 }
@@ -448,32 +536,38 @@ async function markRead(page, data) {
   if (!res.ok()) throw new Error(`mark-read failed: ${res.status()} ${await res.text()}`);
 }
 
+/** Every article of the account, as the list API gives them. */
+async function allItems(page) {
+  const items = [];
+  for (let cursor = ""; ; ) {
+    const list = await api(page, "/api/items", { view: "all", limit: 200, ...(cursor ? { cursor } : {}) });
+    items.push(...list.items);
+    if (!list.next_cursor) return items;
+    cursor = list.next_cursor;
+  }
+}
+
 /**
  * Every article unread (opening one marks it read, which dims it in a list, so each clip starts the same), then the
  * OFF_CAMERA feeds read.
  */
 async function resetReads(page) {
-  const ids = [];
-  for (let cursor = ""; ; ) {
-    const list = await api(page, "/api/items", { view: "all", limit: 200, ...(cursor ? { cursor } : {}) });
-    ids.push(...list.items.filter((i) => i.read).map((i) => i.id));
-    if (!list.next_cursor) break;
-    cursor = list.next_cursor;
-  }
+  const ids = (await allItems(page)).filter((i) => i.read).map((i) => i.id);
   if (ids.length) await markRead(page, { ids, read: false });
   for (const title of OFF_CAMERA) await markRead(page, { scope: { feed_id: findFeed(title).id }, read: true });
 }
 
 /**
- * The newest article of `feed` that has a picture in the list and whose text passes `test`, with no advertising in it:
- * the articles change every day, so the clips choose by feed, never by title. A link to an app store counts as advertising.
+ * The newest article of `feed` that has a picture in the list, that no other clip opened and whose text passes `test`,
+ * with no advertising in it: the articles change every day, so the clips choose by feed, never by title. A link to an
+ * app store, or a post "brought to you by" someone, counts as advertising.
  */
 async function pickArticle(page, feed, test) {
   const list = await api(page, "/api/items", { view: "all", feed: feed.id, limit: 40 });
   for (const item of list.items) {
-    if (!item.image) continue;
+    if (!item.image || shown.has(item.id)) continue;
     const html = (await api(page, `/api/items/${item.id}`)).content_html ?? "";
-    if (test(html) && !/sponsor|advertis|apps.apple.com|play.google.com/i.test(html)) return item.id;
+    if (test(html) && !/sponsor|advertis|brought to you by|apps.apple.com|play.google.com/i.test(html)) return item.id;
   }
   throw new Error(`no article of ${feed.title} today has what this clip needs: choose another feed for it`);
 }
@@ -524,33 +618,38 @@ function sidebarFolder(page, name) {
 
 /** Opens the article with this id from the list on screen. */
 async function openArticle(page, id) {
+  shown.add(id);
   await page.locator(`article[data-item-id="${id}"] a[href^="/i/"]`).first().click();
   await page.locator("#article-title").waitFor({ timeout: 15000 });
   await page.evaluate(() => document.activeElement?.blur());
   await settle(page);
 }
 
-/** The id of the first article in the list on screen whose picture has loaded. */
-async function firstPictured(page) {
+/** The id of the first article in the list on screen whose picture has loaded and that `ok` accepts. */
+async function firstPictured(page, ok = () => true) {
   await page.locator("article[data-item-id]").first().waitFor({ timeout: 20000 });
   await settle(page);
-  const id = await page.evaluate(() => [...document.querySelectorAll("article[data-item-id]")].find((a) => [...a.querySelectorAll("img")].some((i) => i.naturalWidth > 200))?.getAttribute("data-item-id"));
-  if (!id) throw new Error("no article in the list has a picture");
+  const ids = await page.evaluate(() =>
+    [...document.querySelectorAll("article[data-item-id]")].filter((a) => [...a.querySelectorAll("img")].some((i) => i.naturalWidth > 200)).map((a) => a.getAttribute("data-item-id")),
+  );
+  const id = ids.find(ok);
+  if (!id) throw new Error("no article in the list has a picture (or every one with a picture is another clip's)");
   return id;
 }
 
-/** The id of the whole card nearest the middle of the window that has a loaded picture. */
-async function cardNearMiddle(page) {
-  const id = await page.evaluate(() => {
+/** The id of the whole card nearest the middle of the window that has a loaded picture and that `ok` accepts. */
+async function cardNearMiddle(page, ok = () => true) {
+  const ids = await page.evaluate(() => {
     const mid = window.innerHeight * 0.45;
     return [...document.querySelectorAll("article[data-item-id]")]
       .filter((c) => [...c.querySelectorAll("img")].some((i) => i.naturalWidth > 200))
       .map((c) => ({ c, r: c.getBoundingClientRect() }))
       .filter(({ r }) => r.top > 60 && r.bottom < window.innerHeight - 70)
-      .sort((a, b) => Math.abs(a.r.top + a.r.height / 2 - mid) - Math.abs(b.r.top + b.r.height / 2 - mid))[0]
-      ?.c.getAttribute("data-item-id");
+      .sort((a, b) => Math.abs(a.r.top + a.r.height / 2 - mid) - Math.abs(b.r.top + b.r.height / 2 - mid))
+      .map(({ c }) => c.getAttribute("data-item-id"));
   });
-  if (!id) throw new Error("no whole card with a picture on screen to open");
+  const id = ids.find(ok);
+  if (!id) throw new Error("no whole card with a picture on screen to open (or every one is another clip's)");
   return id;
 }
 
@@ -592,12 +691,15 @@ function scrollerScript(el, y) {
     }
   }
   if (y === "max") return s.scrollHeight - s.clientHeight;
+  if (y === "top") return s === document.scrollingElement ? 0 : s.getBoundingClientRect().top;
   if (y !== undefined) s.scrollTop = y;
   return s.scrollTop;
 }
 const scrollTo = (locator, y) => locator.evaluate(scrollerScript, y);
 const scrollTop = (locator) => locator.evaluate(scrollerScript);
 const scrollMax = (locator) => locator.evaluate(scrollerScript, "max");
+// Where the scroller's visible area starts in the window.
+const paneTop = (locator) => locator.evaluate(scrollerScript, "top");
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Frames
@@ -610,19 +712,24 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
  * moved a step per frame.
  */
 class Recorder {
-  constructor(page, name, device, { border, quality = 72, fps = FPS }) {
+  constructor(page, name, device, { border, quality = 72, fps = FPS, rest }) {
     Object.assign(this, { page, name, device, border, quality, fps, count: 0, last: null, first: null });
     this.dir = join(work, name);
     rmSync(this.dir, { recursive: true, force: true });
     mkdirSync(this.dir, { recursive: true });
-    // The dot rests off the controls, right of centre, and comes back there at the end so the clip loops.
-    this.rest = { x: Math.round(device.width * (device.mobile ? 0.7 : 0.6)), y: Math.round(device.height * (device.mobile ? 0.62 : 0.55)) };
+    // The dot rests off the controls (right of centre unless the clip says where), and comes back there at the end so
+    // the clip loops.
+    this.rest = rest ?? { x: Math.round(device.width * (device.mobile ? 0.7 : 0.6)), y: Math.round(device.height * (device.mobile ? 0.62 : 0.55)) };
     this.at = { ...this.rest };
     this.dot = { scale: 1, ring: 0 };
   }
 
+  file(i) {
+    return join(this.dir, `f${String(i).padStart(5, "0")}.png`);
+  }
+
   put(png) {
-    writeFileSync(join(this.dir, `f${String(this.count).padStart(5, "0")}.png`), png);
+    writeFileSync(this.file(this.count), png);
     this.count++;
     this.last = png;
     if (!this.first) this.first = png;
@@ -735,8 +842,33 @@ class Recorder {
    * holds the first frame `after` seconds.
    */
   async fadeToFirst(seconds, after = 0.3) {
+    for (const png of await this.blend(this.last, this.first, seconds)) this.put(png);
+    if (after > 0) await this.hold(after);
+  }
+
+  /**
+   * Turns the clip round: the frames from `at` on come first, then a cross-fade of `seconds` from the last of them to
+   * frame 0, then the frames before `at`. A clip filmed in the order things happen can so open on its middle; the
+   * frame before `at` must be the same picture as the one at `at`, so the turned clip still loops without a jump.
+   */
+  async rotate(at, seconds) {
+    const tmp = (i) => join(this.dir, `t${String(i).padStart(5, "0")}.png`);
+    const n = this.count;
+    for (let i = 0; i < n; i++) renameSync(this.file(i), tmp(i));
+    // The last blend is frame 0 itself, which follows.
+    const blends = (await this.blend(readFileSync(tmp(n - 1)), readFileSync(tmp(0)), seconds)).slice(0, -1);
+    let k = 0;
+    for (let i = at; i < n; i++) renameSync(tmp(i), this.file(k++));
+    for (const png of blends) writeFileSync(this.file(k++), png);
+    for (let i = 0; i < at; i++) renameSync(tmp(i), this.file(k++));
+    this.count = k;
+    this.first = readFileSync(this.file(0));
+    this.last = readFileSync(this.file(k - 1));
+  }
+
+  /** The frames of a cross-fade from PNG `a` to PNG `b` in `seconds`, ending on `b`. */
+  async blend(a, b, seconds) {
     const n = Math.max(2, Math.round(seconds * this.fps));
-    const [a, b] = [this.last, this.first];
     const blends = await this.page.evaluate(
       async ({ a, b, n }) => {
         const load = async (s) => createImageBitmap(new Blob([Uint8Array.from(atob(s), (c) => c.charCodeAt(0))], { type: "image/png" }));
@@ -757,8 +889,7 @@ class Recorder {
       },
       { a: a.toString("base64"), b: b.toString("base64"), n },
     );
-    for (const s of blends) this.put(Buffer.from(s, "base64"));
-    if (after > 0) await this.hold(after);
+    return blends.map((s) => Buffer.from(s, "base64"));
   }
 }
 
@@ -910,14 +1041,25 @@ async function contactSheet(rec) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The run (last, so the class above is defined before the clips use it)
 
+// Ctrl+C (once): the same clean-up as the end of a run, then exit 130. A second Ctrl+C stops at once.
+let interrupted = false;
+// cleanUp's one run, declared here because the run below calls it before the function's own place in the file.
+let cleaning;
+process.once("SIGINT", () => {
+  interrupted = true;
+  console.error("stopped by Ctrl+C: stopping the server and deleting the scratch folder");
+  cleanUp().finally(() => process.exit(130));
+});
+
 try {
   try {
-    browser = await chromium.launch().catch((e) => {
+    // handleSIGINT off: Playwright's own Ctrl+C handler would exit before the clean-up has run.
+    browser = await chromium.launch({ handleSIGINT: false }).catch((e) => {
       throw new Error(`Chromium for Playwright did not start (install it with npx playwright install chromium from web/): ${firstLine(e)}`);
     });
     work = mkdtempSync(join(tmpdir(), "kipple-clips-"));
     base = await startFreshServer();
-    const page = await open(STARTER, "light");
+    const page = await open(DESKTOP, "light");
     await createAccount(page);
     if (chosen.includes("starter-feeds")) await finish("starter-feeds", await starterFeeds(page));
     else {
@@ -926,7 +1068,24 @@ try {
     }
     for (const name of chosen) if (CLIPS[name]) await finish(name, await CLIPS[name]());
   } finally {
-    await browser?.close();
+    await cleanUp();
+  }
+} catch (e) {
+  // After Ctrl+C the run fails on the closed browser; the SIGINT handler has said why.
+  if (!interrupted) {
+    console.error(firstLine(e));
+    process.exitCode = e?.exitCode ?? 1;
+  }
+}
+
+function firstLine(e) {
+  return String(e?.message ?? e).split("\n")[0];
+}
+
+/** Closes the browser, stops the servers and deletes the scratch folder, once, however often it is called. */
+function cleanUp() {
+  cleaning ??= (async () => {
+    await browser?.close().catch(() => {});
     // The server must have exited before its binary and data folder can be deleted (Windows keeps them locked until
     // then). A server that never started, or already stopped, is not waited for; one that ignores the kill gets 10 s.
     await Promise.all(servers.filter((s) => s.pid !== undefined && s.exitCode === null && s.signalCode === null).map(stopServer));
@@ -937,20 +1096,18 @@ try {
         console.warn(`could not delete the scratch folder ${work}: ${firstLine(e)}`);
       }
     }
-  }
-} catch (e) {
-  console.error(firstLine(e));
-  process.exitCode = e?.exitCode ?? 1;
+  })();
+  return cleaning;
 }
 
-function firstLine(e) {
-  return String(e?.message ?? e).split("\n")[0];
-}
-
-/** Stops a server and waits for it to exit, at most 10 s. */
+/** Stops a server and waits for it to exit, at most 10 s; then kills it outright and lets Node exit without it. */
 function stopServer(s) {
   return new Promise((done) => {
-    const timer = setTimeout(done, 10000);
+    const timer = setTimeout(() => {
+      s.kill("SIGKILL");
+      s.unref();
+      done();
+    }, 10000);
     s.once("exit", () => {
       clearTimeout(timer);
       done();
