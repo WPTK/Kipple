@@ -24,6 +24,7 @@ Changes not yet in a release are one file each in [`changes/`](changes/); they a
 ### Fixed
 
 - Feed index: going back from an article keeps your place when the page is slow to draw. (#969)
+- Feeds: an Atom entry whose title or content is binary data no longer shows garbled text.
 - Buttons and choices: a tap or a click leaves no focus ring behind, and the arrow keys show one in Safari. In a row of choices each one has its own rounded corners, and its outlines follow them. (#971)
 - List: new articles load by themselves at the top of the list; further down, the title bar counts the ones above you and pressing the title loads them, in place of the floating button. (#966)
 - List: opening Kipple, or returning to its tab, after 5 minutes or more away shows the newest articles, unless an article is open: it keeps the list's place however long you were away. A press anywhere on the list's title goes to the top. (#965)
