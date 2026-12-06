@@ -399,6 +399,58 @@ func TestParseFeedSkipsMalformedItems(t *testing.T) {
 	}
 }
 
+// An Atom text construct with a binary media type (or mode="base64") is base64-decoded by the parser; when the bytes
+// are not UTF-8 the value is binary data and is treated as absent, so the usual fallbacks apply.
+func TestParseFeedAtomBinaryText(t *testing.T) {
+	const bin = "/wD+" // base64 of 0xff 0x00 0xfe: not UTF-8
+	atom := func(feedTitle, entry string) string {
+		return `<feed xmlns="http://www.w3.org/2005/Atom">` + feedTitle + `<entry>` + entry + `</entry></feed>`
+	}
+	cases := []struct {
+		name, doc   string
+		feedTitle   string
+		items       int
+		title, text string
+		note        string
+	}{
+		{name: "binary content beside a summary uses the summary",
+			doc:       atom(`<title>F</title>`, `<id>urn:1</id><title>T</title><summary>plain summary</summary><content type="image/png">`+bin+`</content>`),
+			feedTitle: "F", items: 1, title: "T", text: "plain summary"},
+		{name: "binary content alone drops the entry",
+			doc:       atom(`<title>F</title>`, `<content type="image/png">`+bin+`</content>`),
+			feedTitle: "F", note: "skipped_malformed_items: 1/1"},
+		{name: "binary title is no title",
+			doc:       atom(`<title>F</title>`, `<id>urn:1</id><title type="image/png">`+bin+`</title><content>body</content>`),
+			feedTitle: "F", items: 1, text: "body"},
+		{name: "binary in Atom 0.3 base64 mode",
+			doc:       atom(`<title>F</title>`, `<id>urn:1</id><title>T</title><content mode="base64">`+bin+`</content>`),
+			feedTitle: "F", items: 1, title: "T"},
+		{name: "binary feed title is no title",
+			doc:   atom(`<title type="image/png">`+bin+`</title>`, `<id>urn:1</id><title>T</title><content>body</content>`),
+			items: 1, title: "T", text: "body"},
+		{name: "base64 content that is text is kept",
+			doc:       atom(`<title>F</title>`, `<id>urn:1</id><title>T</title><content type="image/png">aGVsbG8gd29ybGQ=</content>`),
+			feedTitle: "F", items: 1, title: "T", text: "hello world"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := ParseFeed([]byte(tc.doc), ParseOptions{FeedURL: "https://e.example/feed"})
+			require.NoError(t, err)
+			require.Equal(t, tc.feedTitle, f.Title)
+			require.Len(t, f.Items, tc.items)
+			if tc.items > 0 {
+				it := f.Items[0]
+				require.Equal(t, "urn:1", it.GUID)
+				require.Equal(t, tc.title, it.Title)
+				require.Equal(t, tc.text, it.ContentText)
+			}
+			if tc.note != "" {
+				require.Contains(t, f.Notes, tc.note)
+			}
+		})
+	}
+}
+
 // The same file listed twice (also once relative, once absolute) is one enclosure (design §4.8, parse-time behavior).
 func TestParseFeedDedupesEnclosuresByURL(t *testing.T) {
 	f, err := ParseFeed([]byte(rssWithBadEntries), ParseOptions{FeedURL: "https://e.example/feed", Content: func(raw string, _ ...string) (string, string) { return raw, raw }})

@@ -137,6 +137,7 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 	if err != nil {
 		return nil, err
 	}
+	dropBinaryText(gf)
 
 	content := opt.Content
 	if content == nil {
@@ -226,6 +227,38 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 		out.Notes = append(out.Notes, overLimit)
 	}
 	return out, nil
+}
+
+// dropBinaryText treats as absent every string the parser hands back that is not valid UTF-8. The body is valid UTF-8
+// (DecodeBody), but the parser base64-decodes an Atom text construct (title, subtitle, summary, content, id, person
+// name) whose type is a binary media type or whose mode is base64, so such a value is binary data, not text. Blanking
+// it here, where the parser's strings enter, lets the usual fallbacks apply: content falls back to the summary, and an
+// entry with nothing usable left is dropped and counted. Valid text is kept byte for byte.
+func dropBinaryText(gf *gofeed.Feed) {
+	gf.Title, gf.Description = textOrNone(gf.Title), textOrNone(gf.Description)
+	for _, gi := range gf.Items {
+		if gi == nil {
+			continue
+		}
+		gi.GUID, gi.Title = textOrNone(gi.GUID), textOrNone(gi.Title)
+		gi.Description, gi.Content = textOrNone(gi.Description), textOrNone(gi.Content)
+		if gi.Author != nil {
+			gi.Author.Name = textOrNone(gi.Author.Name)
+		}
+		for _, a := range gi.Authors {
+			if a != nil {
+				a.Name = textOrNone(a.Name)
+			}
+		}
+	}
+}
+
+// textOrNone is s when it is valid UTF-8, else "".
+func textOrNone(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return ""
 }
 
 // MaxItemsPerFetch is the most entries one fetch keeps: the newest ones, by the order retention trims by (see
