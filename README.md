@@ -2,6 +2,42 @@
 
 A self-hosted RSS reader for one person. It runs as a web app with a Google Reader compatible sync API in a single container.
 
+<table>
+  <tr>
+    <td width="560" align="center" valign="bottom">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/desktop-dark.webp">
+        <img src="docs/screenshots/desktop-light.webp" alt="Kipple in a desktop browser: feeds on the left, a list of articles with thumbnails in the middle, and an article open on the right." width="560">
+      </picture>
+    </td>
+    <td width="170" align="center" valign="bottom">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone-dark.webp">
+        <img src="docs/screenshots/phone-light.webp" alt="Kipple on a phone: article cards with large photos stacked in a single column, and a tab bar along the bottom." width="170">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td width="560" align="center"><sub>Web app</sub></td>
+    <td width="170" align="center"><sub>Phone</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="170" align="center" valign="bottom">
+      <img src="docs/screenshots/new-articles.webp" alt="On a phone, a count of new articles appears in the title bar of a list. Pressing the title loads them at the top." width="170">
+    </td>
+    <td width="170" align="center" valign="bottom">
+      <img src="docs/screenshots/feed-menu.webp" alt="On a phone, the menu of a feed opens from its row on the Feeds screen and lists Edit feed, Refresh now, Mark all as read, Open website, Move to folder and Delete feed." width="170">
+    </td>
+  </tr>
+  <tr>
+    <td width="170" align="center"><sub>New articles</sub></td>
+    <td width="170" align="center"><sub>Feed menu</sub></td>
+  </tr>
+</table>
+
 ## Prerequisites
 
 - Docker, to run the published image or to build the image from source.
