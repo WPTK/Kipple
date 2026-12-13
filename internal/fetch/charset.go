@@ -209,7 +209,7 @@ func rewriteProlog(b []byte) []byte {
 	last, i := 0, 0
 	for {
 		for i < len(b) && strings.IndexByte(leadingBlank, b[i]) >= 0 {
-			i++ // the bytes gofeed.DetectFeedType skips
+			i++ // the bytes trimLeadingBlank drops before the parse
 		}
 		rest := b[i:]
 		switch {

@@ -146,7 +146,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | github.com/itlightning/dateparse | v0.2.1 | MIT |
 | github.com/mattn/go-isatty | v0.0.24 | MIT |
 | github.com/microcosm-cc/bluemonday | v1.0.27 | BSD-3-Clause |
-| github.com/mmcdole/gofeed | v1.5.0 | MIT |
+| github.com/mmcdole/gofeed | v1.7.0 | MIT |
 | github.com/mmcdole/goxpp/v2 | v2.0.0 | MIT |
 | github.com/ncruces/go-strftime | v1.1.0 | MIT |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause |
@@ -263,7 +263,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - **github.com/gorilla/css** v1.0.1: Copyright (c) 2023 The Gorilla Authors. All rights reserved.
 - **github.com/itlightning/dateparse** v0.2.1: Copyright (c) 2015-2017 Aaron Raddon; Copyright (c) 2023-2024 IT Lightning, LLC
 - **github.com/microcosm-cc/bluemonday** v1.0.27: Copyright (c) 2014, David Kitchen <david@buro9.com>
-- **github.com/mmcdole/gofeed** v1.5.0: Copyright (c) 2016 mmcdole
+- **github.com/mmcdole/gofeed** v1.7.0: Copyright (c) 2016 mmcdole
 - **github.com/mmcdole/goxpp/v2** v2.0.0: Copyright (c) 2016 mmcdole
 - **github.com/ncruces/go-strftime** v1.1.0: Copyright (c) 2022 Nuno Cruces
 - **github.com/remyoudompheng/bigfft** v0.0.0-20230129092748-24d4a6f8daec: Copyright (c) 2012 The Go Authors. All rights reserved.

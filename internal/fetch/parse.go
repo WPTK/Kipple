@@ -336,8 +336,9 @@ const MaxTagBytes = 1 << 20
 
 // errCharsetSwitch refuses a document whose XML decoder is told to change charset. DecodeBody has converted the body
 // to UTF-8 and rewritten its declaration, so any <?xml encoding?> instruction a decoder still honours converts bytes
-// that are already converted. encoding/xml honours every one it meets and wraps one more converter round the rest of
-// the document each time.
+// that are already converted, and encoding/xml honours every one it meets, wrapping one more converter round the rest
+// of the document each time. gofeed 1.7 gives its decoders a charset reader that converts nothing; the refusal stays,
+// so the checks never depend on that.
 var errCharsetSwitch = errors.New("document declares a charset after it was decoded")
 
 // refuseCharset is the CharsetReader of a decoder that checks a body before gofeed reads it.
@@ -354,13 +355,13 @@ var errUTF16WithoutMark = errors.New("document is in UTF-16 without a byte order
 // errTagTooLong is what a decoder reading through a tagGuard stops on when a tag passes MaxTagBytes.
 var errTagTooLong = fmt.Errorf("document has a tag with more than %d bytes of markup", MaxTagBytes)
 
-// checkProlog refuses a charset switch between the start of an XML document and its first element. gofeed finds the
-// document type by reading that far with its own decoder, from the bytes as they are (its control-byte filter runs
-// only in the RSS and Atom parsers), so this part is checked unfiltered as well.
+// checkProlog refuses a charset switch between the start of an XML document and its first element, read from the bytes
+// as they are, before the full scan reads them with C0 control bytes dropped: a document passes only if it passes
+// both ways.
 func checkProlog(body []byte) error {
 	i := 0
 	for i < len(body) && strings.IndexByte(leadingBlank, body[i]) >= 0 {
-		i++ // the bytes gofeed.DetectFeedType skips
+		i++ // the bytes trimLeadingBlank drops
 	}
 	if i == len(body) || body[i] != '<' {
 		return nil // not XML: no XML decoder reads it
@@ -374,7 +375,7 @@ func checkProlog(body []byte) error {
 			return err
 		}
 		if err != nil {
-			return nil // gofeed's detection fails at the same token, and the document is never parsed
+			return nil // the full scan reads on, as the parser does, and decides
 		}
 		if _, ok := tok.(xml.StartElement); ok {
 			return nil
@@ -559,7 +560,8 @@ func checkJSON(body []byte) error {
 }
 
 // xmlFilter drops the C0 control bytes XML does not allow (all below 0x20 but tab, LF and CR), as gofeed does before
-// its RSS and Atom parsers read a body.
+// any of its XML readers, type detection included, reads a body. gofeed 1.7 also drops U+FFFE and U+FFFF and replaces
+// invalid UTF-8; the scan does not, and a decoder stops on either, so such a document is refused, never read short.
 type xmlFilter struct{ r io.Reader }
 
 func (f xmlFilter) Read(p []byte) (int, error) {
