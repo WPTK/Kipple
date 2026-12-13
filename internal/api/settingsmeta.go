@@ -505,6 +505,18 @@ var settingDefs = withScopes([]settingDef{
 	{Key: "greader.icon_urls", Label: "Send feed icons to sync apps", Description: "Lets sync apps show each feed's icon. On by default.",
 		Group: groupAdvanced, Kind: "bool", Surface: surfaceSettings, check: boolVal},
 
+	// What the environment variables KIPPLE_LOG_LEVEL, KIPPLE_LOG_GREADER_FORMS, KIPPLE_FETCH_WORKERS and
+	// KIPPLE_FETCH_PER_HOST used to carry. The two log settings apply at once; the two fetch limits are read
+	// when Kipple starts (there is no restart button, so the description says so).
+	{Key: store.SettingLogLevel, Label: "Log detail", Description: "How much Kipple writes to its log. Info is the usual choice; Debug adds a line for every request from a sync app.",
+		Group: groupAdvanced, Kind: "enum", Options: opts("debug", "Debug", "info", "Info", "warn", "Warnings", "error", "Errors only"), Surface: surfaceSettings, check: oneOf("debug", "info", "warn", "error")},
+	{Key: store.SettingLogReaderForms, Label: "Log sync app form values", Description: "With Debug log detail, adds the values a sync app sends to each request line (the password and tokens are never shown). Leave off unless you are tracing a sync app problem.",
+		Group: groupAdvanced, Kind: "bool", Surface: surfaceSettings, check: boolVal},
+	{Key: store.SettingFetchWorkers, Label: "Feeds fetched at once", Description: "How many feeds Kipple checks at the same time. A higher number refreshes a large library faster and uses more memory. Applies the next time Kipple starts.",
+		Group: groupAdvanced, Kind: "int", Min: new(store.MinFetchWorkers), Max: new(store.MaxFetchWorkers), Step: new(1), Surface: surfaceSettings, check: intIn(store.MinFetchWorkers, store.MaxFetchWorkers)},
+	{Key: store.SettingFetchPerHost, Label: "Feeds fetched at once from one site", Description: "How many feeds from the same site Kipple checks at the same time. Lower it if a site turns Kipple away. Applies the next time Kipple starts.",
+		Group: groupAdvanced, Kind: "int", Min: new(store.MinFetchPerHost), Max: new(store.MaxFetchPerHost), Step: new(1), Surface: surfaceSettings, check: intIn(store.MinFetchPerHost, store.MaxFetchPerHost)},
+
 	// Hidden plumbing: validated and never shown by default. All are PATCH-able except catchup.seen, which only
 	// POST /api/catchup/seen writes (its check here is the default's validation, not a write path).
 	{Key: "greader.ot_includes_user_changes", Label: "Include your own changes in sync", Description: "Whether changes made in Kipple also appear as new activity to sync apps.",
@@ -530,6 +542,17 @@ var settingDefs = withScopes([]settingDef{
 	{Key: "ui.device_defaults", Label: "Defaults for new devices", Description: "The client-side appearance and behavior choices new devices start from.",
 		Group: groupAdvanced, Kind: "json", Surface: surfaceHidden, check: checkDeviceDefaults},
 })
+
+// CheckSetting applies the rule of the setting key to value, a JSON-decoded value (a number is a float64), and returns
+// it normalized, or the reason it is refused. It is the rule PATCH /api/settings applies; the one-time copy of the old
+// environment variables uses it so a copied value passes the same test. An unknown key is refused.
+func CheckSetting(key string, value any) (any, string) {
+	spec, ok := settingDefByKey[key]
+	if !ok {
+		return nil, "unknown setting"
+	}
+	return spec.check(value)
+}
 
 // deviceScoped are the keys a device may override. The setting row is the default for
 // devices that have no override; make-default writes them.

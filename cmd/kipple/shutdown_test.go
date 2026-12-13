@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"github.com/WPTK/kipple/internal/favicon"
 	"github.com/WPTK/kipple/internal/maint"
 	"github.com/WPTK/kipple/internal/sched"
+	"github.com/WPTK/kipple/internal/store"
 )
 
 func shrinkBudget(t *testing.T) {
@@ -100,30 +102,22 @@ func TestRunServeStartsNothingWhenSetupFails(t *testing.T) {
 	startBackground = func(*sched.Scheduler, *maint.Maint, *favicon.Finder) { started = true }
 	newWebHandler = func(func() string) (http.Handler, error) { return nil, errors.New("no dist") }
 
-	serveEnv(t, "127.0.0.1:0")
-	err := runServe()
+	opts, _ := serveSetup(t, "127.0.0.1:0")
+	err := runServe(opts)
 	require.ErrorContains(t, err, "web: no dist")
 	require.False(t, started, "nothing was started, so nothing is left running")
 }
 
-// serveEnv sets the environment for a runServe test: a fresh data directory,
-// addr, no account, TZ=UTC, and a fake time.Local (fakeLocalZone, starting as
-// UTC) that runServe sets instead of the real one (issue #165). Call it before
-// starting anything.
-func serveEnv(t *testing.T, addr string) *fakeZone {
+// serveSetup is the options of a runServe test: a fresh data directory, the listen address addr, and a fake
+// time.Local (fakeLocalZone, starting as UTC) that runServe sets instead of the real one (issue #165). Call it
+// before starting anything. A test that wants an account or a time zone stored first opens the database in
+// opts.Data with openDir (the directory exists already).
+func serveSetup(t *testing.T, addr string) (serveOptions, *fakeZone) {
 	t.Helper()
 	z := fakeLocalZone(t, time.UTC)
-	t.Setenv("KIPPLE_DATA", filepath.Join(t.TempDir(), "data"))
-	t.Setenv("KIPPLE_ADDR", addr)
-	t.Setenv("KIPPLE_LOG_LEVEL", "error")
-	t.Setenv("KIPPLE_USERNAME", "")
-	t.Setenv("KIPPLE_PASSWORD", "")
-	t.Setenv("KIPPLE_API_PASSWORD", "")
-	t.Setenv("KIPPLE_PUBLIC_URL", "")
-	t.Setenv("KIPPLE_TRUSTED_PROXY_IPS", "")
-	t.Setenv("KIPPLE_SCHED_TICK", "")
-	t.Setenv("TZ", "UTC")
-	return z
+	dir := filepath.Join(t.TempDir(), "data")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	return serveOptions{Listen: addr, Data: dir}, z
 }
 
 // runServe started and stopped again and again on one data directory, each time
@@ -136,8 +130,10 @@ func TestRunServeStartStopLeavesNothingRunning(t *testing.T) {
 	oldH, oldSig, oldListen, oldLog := newWebHandler, stopSignals, listenTCP, slog.Default()
 	t.Cleanup(func() { newWebHandler, stopSignals, listenTCP = oldH, oldSig, oldListen; slog.SetDefault(oldLog) })
 	newWebHandler = func(func() string) (http.Handler, error) { return http.NotFoundHandler(), nil }
-	z := serveEnv(t, "127.0.0.1:0")
-	t.Setenv("TZ", "America/New_York") // not the fake's UTC: the first start applies it
+	opts, z := serveSetup(t, "127.0.0.1:0")
+	db := openDir(t, opts.Data)
+	require.NoError(t, db.SetSettings(context.Background(), map[string]any{store.SettingTZ: "America/New_York"})) // not the fake's UTC: the first start applies it
+	require.NoError(t, db.Close())
 
 	for range 3 {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -151,7 +147,7 @@ func TestRunServeStartStopLeavesNothingRunning(t *testing.T) {
 			return ln, err
 		}
 		done := make(chan error, 1)
-		go func() { done <- runServe() }()
+		go func() { done <- runServe(opts) }()
 		var ln net.Listener
 		select {
 		case ln = <-lns:
@@ -176,7 +172,7 @@ func TestRunServeStartStopLeavesNothingRunning(t *testing.T) {
 		case <-time.After(30 * time.Second):
 			t.Fatal("runServe did not stop")
 		}
-		require.Equal(t, "America/New_York", z.loc.String(), "TZ is applied")
+		require.Equal(t, "America/New_York", z.loc.String(), "the time zone setting is applied")
 		require.Equal(t, 1, z.writes, "only the first start wrote time.Local: the zone was unchanged after it")
 		// Shutdown closed the server's side of the idle connection; the client's
 		// side goes too, and then nothing at all may be left running.
@@ -201,10 +197,11 @@ func TestRunServeStopsTheFaviconFinder(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = taken.Close() })
 
-	serveEnv(t, taken.Addr().String())
-	t.Setenv("KIPPLE_USERNAME", "owner") // the background work starts only with an account
-	t.Setenv("KIPPLE_PASSWORD", "web-pw-123")
-	err = runServe()
+	opts, _ := serveSetup(t, taken.Addr().String())
+	db := openDir(t, opts.Data)
+	makeAccount(t, db) // the background work starts only with an account
+	require.NoError(t, db.Close())
+	err = runServe(opts)
 	require.Error(t, err, "the address is taken")
 	require.NotNil(t, finder, "it was started")
 	select {
@@ -236,9 +233,9 @@ func TestRunServeStartsTheBackgroundOnlyAfterTheClaim(t *testing.T) {
 		}
 		return ln, err
 	}
-	serveEnv(t, "127.0.0.1:0")
+	opts, _ := serveSetup(t, "127.0.0.1:0")
 	done := make(chan error, 1)
-	go func() { done <- runServe() }()
+	go func() { done <- runServe(opts) }()
 	var ln net.Listener
 	select {
 	case ln = <-lns:

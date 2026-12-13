@@ -14,7 +14,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/WPTK/kipple/internal/auth"
-	"github.com/WPTK/kipple/internal/config"
 	"github.com/WPTK/kipple/internal/setup"
 	"github.com/WPTK/kipple/internal/store"
 )
@@ -24,8 +23,8 @@ import (
 // password itself is kept). An open-mode account returns to the standard mode
 // (a password is set). A running server notices within a few seconds.
 func resetPassword(ctx context.Context, db *store.DB, pw string) error {
-	// The same rules as the wizard and KIPPLE_PASSWORD: the length limits, and
-	// never the example placeholder.
+	// The same rules as the wizard: the length limits, and never the example
+	// placeholder.
 	if err := setup.CheckPassword("the password", pw, auth.MinPasswordLen); err != nil {
 		return err
 	}
@@ -82,16 +81,16 @@ var promptPassword = func() (string, error) {
 // runPassword implements `kipple password [--stdin]`: the recovery path for a
 // forgotten web password. Like api-password it is safe while serve runs.
 func runPassword(args []string) error {
+	args, dataDir, err := splitDataFlag(args)
+	if err != nil {
+		return fmt.Errorf("%w (usage: kipple password [--stdin] [--data DIR])", err)
+	}
 	fromStdin := false
 	for _, a := range args {
 		if a != "--stdin" {
-			return errors.New("usage: kipple password [--stdin]")
+			return errors.New("usage: kipple password [--stdin] [--data DIR]")
 		}
 		fromStdin = true
-	}
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
 	}
 	var pw string
 	if fromStdin {
@@ -104,7 +103,7 @@ func runPassword(args []string) error {
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	ctx := context.Background()
-	db, err := store.Open(ctx, store.Options{Path: filepath.Join(cfg.DataDir, "kipple.db"), Logger: logger, NoMigrate: true, NoCheckpoint: true})
+	db, err := store.Open(ctx, store.Options{Path: filepath.Join(dataDir, "kipple.db"), Logger: logger, NoMigrate: true, NoCheckpoint: true})
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
@@ -118,6 +117,5 @@ func runPassword(args []string) error {
 	}
 	fmt.Fprintln(os.Stderr, "Web password changed. Every web session was signed out and every Reader API token revoked:")
 	fmt.Fprintln(os.Stderr, "sign in again in the browser, and re-enter the Reader API password in your sync apps.")
-	fmt.Fprintln(os.Stderr, "If KIPPLE_PASSWORD is still set in the environment, remove it: it is only read when the account is first created.")
 	return nil
 }

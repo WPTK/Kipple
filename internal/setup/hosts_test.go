@@ -145,12 +145,6 @@ func TestCheckHostEntry(t *testing.T) {
 		_, err := CheckHostEntry(in)
 		require.Error(t, err, in)
 	}
-	list, err := ParseAllowedHosts(" a.example.com, ,*.b.example.com ")
-	require.NoError(t, err)
-	require.Equal(t, []string{"a.example.com", "*.b.example.com"}, list)
-	list, err = ParseAllowedHosts("")
-	require.NoError(t, err)
-	require.Nil(t, list)
 }
 
 func FuzzHostGate(f *testing.F) {

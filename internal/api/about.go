@@ -53,6 +53,9 @@ func (s *Server) about(w http.ResponseWriter, r *http.Request) {
 		"public_url_set":    s.reach.PublicURL() != "",
 		"web_build":         s.opt.WebBuild,
 		"last_version":      s.db.LastVersion(ctx),
+		// The environment variables of Kipple 1.x that were set on the first start of 2.0 (their values were copied into
+		// Settings, and Kipple reads none of them now): the owner can remove them. Empty when there were none.
+		"legacy_env": s.db.LegacyEnvNames(ctx),
 	})
 }
 

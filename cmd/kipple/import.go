@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/WPTK/kipple/internal/config"
 	"github.com/WPTK/kipple/internal/opml"
 	"github.com/WPTK/kipple/internal/store"
 )
@@ -21,14 +20,20 @@ import (
 // transaction). New feeds are inserted with next_fetch_at = now; the serve
 // scheduler fetches them as ordinary due feeds on its next tick (design §4.9).
 func runImport(args []string) error {
-	fs := flag.NewFlagSet("import", flag.ContinueOnError)
+	fs := newFlagSet("import", os.Stderr)
+	dataDir := fs.String("data", defaultDataDir, "data directory")
 	days := fs.Int("mark-read-older-than-days", 0, "mark items older than N days (1-365) read on each new feed's first fetch")
 	move := fs.Bool("move-existing", false, "move feeds that already exist into the file's folders")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	dataGiven := false
+	fs.Visit(func(f *flag.Flag) { dataGiven = dataGiven || f.Name == "data" })
+	if err := refuseMovedData(dataGiven); err != nil {
+		return err
+	}
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: kipple import [-mark-read-older-than-days N] [-move-existing] <file.opml | ->")
+		return fmt.Errorf("usage: kipple import [--data DIR] [-mark-read-older-than-days N] [-move-existing] <file.opml | ->")
 	}
 	if *days < 0 || *days > 365 {
 		return fmt.Errorf("-mark-read-older-than-days must be 0 or 1-365")
@@ -55,16 +60,12 @@ func runImport(args []string) error {
 		return err
 	}
 
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
-	if err := ensureDataDir(cfg.DataDir); err != nil {
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	if err := ensureDataDir(*dataDir); err != nil {
 		return fmt.Errorf("data dir: %w", err)
 	}
 	ctx := context.Background()
-	db, err := store.Open(ctx, store.Options{Path: filepath.Join(cfg.DataDir, "kipple.db"), Logger: logger, NoMigrate: true, NoCheckpoint: true})
+	db, err := store.Open(ctx, store.Options{Path: filepath.Join(*dataDir, "kipple.db"), Logger: logger, NoMigrate: true, NoCheckpoint: true})
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}

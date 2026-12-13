@@ -13,16 +13,16 @@ import (
 // otherwise). When the directory is new its mode is set again, best effort, in
 // case the umask narrowed it oddly.
 func ensureDataDir(dir string) error {
-	_, err := os.Stat(dir)
+	_, err := os.Stat(dir) // #nosec G703 -- the operator's own --data folder, never request input
 	existed := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil { // #nosec G703 -- the operator's own --data folder
 		return err
 	}
 	if !existed {
-		_ = os.Chmod(dir, 0o700)
+		_ = os.Chmod(dir, 0o700) // #nosec G703 -- the operator's own --data folder
 	}
 	return nil
 }

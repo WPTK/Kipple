@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/WPTK/kipple/internal/backup"
-	"github.com/WPTK/kipple/internal/config"
 	"github.com/WPTK/kipple/internal/lock"
 )
 
@@ -24,19 +23,19 @@ type restoreOptions struct {
 	Now     func() time.Time
 }
 
-const restoreUsage = "usage: kipple restore <backup.zip|kipple.db|-> [--yes]  (- reads the file from standard input)"
+const restoreUsage = "usage: kipple restore <backup.zip|kipple.db|-> [--yes] [--data DIR]  (- reads the file from standard input)"
 
 // runRestore implements `kipple restore <backup.zip|.db> [--yes]`.
 func runRestore(args []string) error {
+	args, dataDir, err := splitDataFlag(args)
+	if err != nil {
+		return fmt.Errorf("%w (%s)", err, restoreUsage)
+	}
 	src, yes, err := parseRestoreArgs(args)
 	if err != nil {
 		return err
 	}
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	return restore(context.Background(), restoreOptions{DataDir: cfg.DataDir, Src: src, Yes: yes, In: os.Stdin, Out: os.Stdout, Now: time.Now})
+	return restore(context.Background(), restoreOptions{DataDir: dataDir, Src: src, Yes: yes, In: os.Stdin, Out: os.Stdout, Now: time.Now})
 }
 
 // parseRestoreArgs reads the source and --yes. A lone "-" is the source

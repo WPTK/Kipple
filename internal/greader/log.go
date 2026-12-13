@@ -50,7 +50,7 @@ const (
 
 // logRequest is the debug-level request log (design §6.1): method, path, query
 // and form KEYS, user agent, content type, status and duration. Values are
-// logged only with KIPPLE_LOG_GREADER_FORMS, truncated, and never for the
+// logged only with the server.log_reader_forms setting, truncated, and never for the
 // password or any token.
 func (a *API) logRequest(c *call, dur time.Duration) {
 	ctx := c.r.Context()
@@ -64,7 +64,7 @@ func (a *API) logRequest(c *call, dur time.Duration) {
 	}
 	if c.p != nil {
 		attrs = append(attrs, "query_keys", c.p.queryKeys(), "form_keys", c.p.bodyKeys())
-		if a.opt.LogForms {
+		if a.opt.LogForms != nil && a.opt.LogForms() {
 			attrs = append(attrs, "form_values", c.p.loggedValues())
 		}
 	}

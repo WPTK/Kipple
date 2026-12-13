@@ -144,9 +144,10 @@ type Options struct {
 	// Restart shuts the process down cleanly after a restore or reset is
 	// confirmed, so the next start applies it; nil does nothing (tests).
 	Restart func()
-	// EnvAccount: KIPPLE_USERNAME and KIPPLE_PASSWORD are set, so a start with no
-	// account would create one from them (the reset dialog warns about it).
-	EnvAccount bool
+	// LogLevel and LogForms are the process-wide switches the log settings (server.log_level,
+	// server.log_reader_forms) move at once; nil leaves a write to them without a live effect (tests).
+	LogLevel *slog.LevelVar
+	LogForms *atomic.Bool
 }
 
 // Server holds the handlers.

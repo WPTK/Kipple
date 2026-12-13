@@ -10,7 +10,7 @@ import (
 )
 
 // ParseProxies parses a list of trusted proxies (the security.trusted_proxies
-// setting, or its KIPPLE_TRUSTED_PROXY_IPS seed): comma-separated single
+// setting): comma-separated single
 // addresses and CIDR ranges. An address is the range of one. IPv4-mapped IPv6
 // forms are unmapped, like the peer address they are compared with. It checks
 // the syntax only; ProxyTooWide is the policy on how wide a range may be.

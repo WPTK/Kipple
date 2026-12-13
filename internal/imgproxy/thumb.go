@@ -31,7 +31,7 @@ const (
 	// allocate (thumbCost, an upper bound of every byte including garbage), and
 	// defaultDecodeBudget the most all running transcodes together may: the
 	// worst admitted case keeps the transient heap under 100 MiB in a 256 MB
-	// container with GOMEMLIMIT=64MiB.
+	// container with a 64 MiB soft memory limit (cmd/kipple/memlimit.go).
 	defaultDecodeCeiling = 80 << 20
 	defaultDecodeBudget  = 96 << 20
 	jpegQuality          = 80

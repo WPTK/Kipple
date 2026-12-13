@@ -14,13 +14,12 @@ import (
 
 func TestCLIRefusesToCreateOrMigrateTheDatabase(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("KIPPLE_DATA", dir)
 	opmlFile := filepath.Join(dir, "in.opml")
 	require.NoError(t, os.WriteFile(opmlFile, []byte(`<opml><body><outline text="A" xmlUrl="http://a.test/rss"/></body></opml>`), 0o600))
 
 	// no database yet: both subcommands refuse and leave nothing behind
-	require.ErrorContains(t, runAPIPassword(nil), "start `kipple serve`")
-	require.ErrorContains(t, runImport([]string{opmlFile}), "start `kipple serve`")
+	require.ErrorContains(t, runAPIPassword([]string{"--data", dir}), "start `kipple serve`")
+	require.ErrorContains(t, runImport([]string{"--data", dir, opmlFile}), "start `kipple serve`")
 	_, err := os.Stat(filepath.Join(dir, "kipple.db"))
 	require.True(t, os.IsNotExist(err), "a CLI never creates the database")
 
@@ -28,7 +27,7 @@ func TestCLIRefusesToCreateOrMigrateTheDatabase(t *testing.T) {
 	server, err := store.Open(context.Background(), store.Options{Path: filepath.Join(dir, "kipple.db"), Logger: quiet})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
-	require.NoError(t, runImport([]string{opmlFile}))
+	require.NoError(t, runImport([]string{"--data", dir, opmlFile}))
 	st, err := os.Stat(filepath.Join(dir, "kipple.db-wal"))
 	require.NoError(t, err)
 	require.Positive(t, st.Size(), "the CLI's close did not truncate the WAL")
@@ -41,7 +40,6 @@ func TestCLIRefusesToCreateOrMigrateTheDatabase(t *testing.T) {
 // file naming an undefined entity are refused, with the server running and nothing created (issue #518).
 func TestCLIImportRefusesWhatTheWebImportRefuses(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("KIPPLE_DATA", dir)
 	server, err := store.Open(context.Background(), store.Options{Path: filepath.Join(dir, "kipple.db"), Logger: quiet})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
@@ -52,9 +50,9 @@ func TestCLIImportRefusesWhatTheWebImportRefuses(t *testing.T) {
 	} {
 		f := filepath.Join(dir, "in.opml")
 		require.NoError(t, os.WriteFile(f, []byte(tc.body), 0o600))
-		require.EqualError(t, runImport([]string{f}), f+": "+tc.want, name)
+		require.EqualError(t, runImport([]string{"--data", dir, f}), f+": "+tc.want, name)
 		var ref opml.Refused
-		require.ErrorAs(t, runImport([]string{f}), &ref, name)
+		require.ErrorAs(t, runImport([]string{"--data", dir, f}), &ref, name)
 	}
 	var n int
 	require.NoError(t, server.Reader().QueryRow("SELECT count(*) FROM folders WHERE name = 'Empty'").Scan(&n))
