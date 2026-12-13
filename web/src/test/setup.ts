@@ -55,19 +55,18 @@ class IO {
 }
 globalThis.IntersectionObserver = IO as unknown as typeof IntersectionObserver;
 
-if (!window.matchMedia) {
-  window.matchMedia = (query: string) =>
-    ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener() {},
-      removeEventListener() {},
-      addListener() {},
-      removeListener() {},
-      dispatchEvent: () => false,
-    }) as MediaQueryList;
-}
+// jsdom 31 ships a real matchMedia that reads its 1024 px window; the tests expect every query to be false until a test stubs it.
+window.matchMedia = (query: string) =>
+  ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  }) as MediaQueryList;
 
 // Radix menus and the gesture layer call these; jsdom has none of them.
 Element.prototype.hasPointerCapture = function () {
