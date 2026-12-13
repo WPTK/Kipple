@@ -595,6 +595,8 @@ on the right so no text sits under it. On a phone there is no pane, and the top 
   appears twice, bound to the one value: in Settings, Appearance, Lists, and in the layout menu, as Pictures under Show and sort. Rejected: a
   picture control in each layout's own block, which repeats the problem of a control that exists only under some layouts.
 - **A picture makes a row taller.** In Editorial the picture fills the row's width above the text, 2:1, while the row is narrower than 34rem, which makes such a row clearly taller than one without; from 34rem the picture, 16:9, sits beside the text. The star and More are on the source line, and on a touch screen with swipe they are out of view (reachable by keyboard and screen reader). In Cards the first row-height estimate is 330 px with a picture against 150 px without, and the cards of one grid row share one height in two or three columns. Which articles have a picture follows the feed, so a feed with pictures takes more of the screen than one without.
+  An old cache or stored profile that hid pictures in either place keeps them hidden (read once; migration 0021 rewrites the
+  stored profiles).
 - **A small picture is never enlarged into a blur (#1008).** A lead picture in a wide frame (Editorial, Cards, the Gazette) is laid
   out three ways: fills the frame (cover), sits whole in it (contain), or, when that fit would enlarge it more than 2x in
   device pixels, stays at its natural size, centred on the frame's background (`object-scale-down`). A picture under 160 px
@@ -602,8 +604,6 @@ on the right so no text sits under it. On a phone there is no pane, and the top 
   its frame go (a Gazette lead becomes a headline lead, a photo cell a story, a card has no picture). The Inbox and Digest
   squares (56 and 64 px) keep their pictures. The frame is the same until the picture loads, so a dropped picture moves the
   page exactly as a failed one does today.
-  An old cache or stored profile that hid pictures in either place keeps them hidden (read once; migration 0021 rewrites the
-  stored profiles).
 - **"Pictures" means display only.** The server's image proxy group in Settings is "Image cache".
 - **Order and Group by never disappear.** Where a layout or a search sets its own (the Gazette and the Digest are always
   newest first; the Gazette prints its own pages, the Digest groups by section, a search keeps its own headers), the radios

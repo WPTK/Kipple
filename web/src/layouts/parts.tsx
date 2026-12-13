@@ -118,14 +118,6 @@ function fitOf(w: number, h: number, bw: number, bh: number, dpr: number): Fit |
   return need > ENLARGE_MAX ? "small" : fit;
 }
 
-/**
- * A list row's lead picture. When it cannot be shown (the image proxy refuses the format, the file is gone) the
- * picture and its `frame` (the box that holds its place) are removed together, so no layout keeps an empty box.
- * The one place that rule lives; every layout draws its picture through here and reads the same `failure` (from
- * useImageFailure) to lay the rest of the row out as a row without a picture. (The article itself says "Image not
- * shown" in place of an image; a list row just drops it.) `shaped`: the picture is a lead in a wide frame, cut to
- * the frame only when its shape is close to it (fitOf); a thumbnail is always cut to its square.
- */
 /** The nearest ancestor that scrolls on its own (the list pane), or null for the page: an observer's margin only widens its root. */
 function scrollParent(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
@@ -135,6 +127,15 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
+/**
+ * A list row's lead picture. When it cannot be shown (the image proxy refuses the format, the file is gone) the
+ * picture and its `frame` (the box that holds its place) are removed together, so no layout keeps an empty box.
+ * The one place that rule lives; every layout draws its picture through here and reads the same `failure` (from
+ * useImageFailure) to lay the rest of the row out as a row without a picture. (The article itself says "Image not
+ * shown" in place of an image; a list row just drops it.) `shaped`: the picture is a lead in a wide frame, cut to
+ * the frame only when its shape is close to it (fitOf); a thumbnail is always cut to its square. A shaped picture fitOf
+ * calls "failed" (very small, or needing more than four times its size) is treated as one that did not load.
+ */
 export function ListImage({ src, failure, className, frame, shaped }: { src: string; failure: ImageFailure; className?: string; frame?: { className?: string }; shaped?: boolean }) {
   const [, bump] = useState(0);
   // The frame's size as laid out now (0 while it is not laid out: a collapsed pane, a hidden tab), measured again when it changes.
