@@ -38,7 +38,7 @@ await t.eachViewport(async (page, vp) => {
     });
   });
 
-  for (const [w, h] of [[375, 812], [320, 568], [812, 375], [667, 375]]) {
+  for (const [w, h] of [[375, 812], [320, 568], [812, 375], [667, 375], [568, 320]]) {
     await step(`${tag} T ${w}x${h}`, async () => {
       const where = `${tag} ${w}x${h}`;
       await page.setViewportSize({ width: w, height: h });
