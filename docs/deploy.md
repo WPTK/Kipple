@@ -95,7 +95,6 @@ Everything is on the `kipple_data` volume, mounted at `/data`. Compose prefixes 
 | `/data/backup/export/` | Temporary files of an export in progress. Emptied at startup | transient |
 | `/data/imgcache/` | Image cache (`imgproxy.cache_mb`, default 1024 MiB, least recently used evicted; never in backups or snapshots) | capped |
 | `/data/restore-tmp.db*`, `/data/restore-upload.tmp` | Only while a `kipple restore` runs | transient |
-| `/data/no-env-account` | Written by a reset while `KIPPLE_USERNAME` and `KIPPLE_PASSWORD` are set; removed as soon as an account exists | transient |
 
 These are all on the same disk as the database. They protect against a bad migration or a bad
 restore, not against losing the machine. An off-box copy is the export (below) or a `docker cp` of the
@@ -117,9 +116,8 @@ Kipple's state is split in two places, and a backup of one does not cover the ot
 | Read and starred state, the statistics history | |
 | Device profiles | Image tag, resource limits (`mem_limit`, `GOMEMLIMIT`), the reverse proxy or tunnel setup |
 
-`KIPPLE_USERNAME`, `KIPPLE_PASSWORD` and `KIPPLE_API_PASSWORD` are read only on the first start of an empty database and
-ignored once an account exists, so they are not part of the state. If you set them, the plain text sits in `.env`:
-remove the lines after setup, and keep `.env` somewhere private either way.
+`KIPPLE_USERNAME`, `KIPPLE_PASSWORD` and `KIPPLE_API_PASSWORD` are not read: the account is made in the setup
+wizard. If they are still set, the plain text sits in `.env`: remove the lines, and keep `.env` somewhere private either way.
 
 The other variables that name a setting are seeds, with one rule: a seed is stored only when its setting has never been
 stored, and the setting decides from then on. `TZ` seeds the time zone; `KIPPLE_PUBLIC_URL`, `KIPPLE_ALLOWED_HOSTS`,
@@ -302,11 +300,8 @@ access) and Account & Devices, where you can also make an app password, or with
   the same `401` as any other `/api/` path.
 - **Setup is not health.** `/healthz` and the container's health check answer `ok` in setup mode: healthy means serving,
   not configured. `/_status` says "Setup is pending" until an account exists.
-- **Env credentials skip it.** With both `KIPPLE_USERNAME` and `KIPPLE_PASSWORD` set on a first start, Kipple creates the
-  account from them and starts in normal mode, with no wizard onboarding and no unclaimed window, and so no restore in
-  the wizard either: remove them before the first start to restore there, or use `kipple restore`. A lone
-  `KIPPLE_USERNAME` is ignored and the wizard asks. After a [reset](restore.md#reset-kipple-and-start-over) Kipple ignores them
-  until a new account exists, so the wizard appears even though they are set.
+- **The environment does not create the account.** `KIPPLE_USERNAME` and `KIPPLE_PASSWORD` are not read, so a first start
+  always shows the wizard, whatever the environment holds. Settings, About lists any that are still set.
 - **Cloudflare Access.** Access proves who may reach the app, not who owns this instance, so it does not replace
   creating the account. The wizard offers "No password, through Cloudflare Access" only on a request that came through
   Access and carries a verified token.
@@ -551,7 +546,7 @@ Almost everything is set in the browser, in the wizard or in Settings. Environme
 | `KIPPLE_ADDR` | Listen address, default `:1919`. Change the container side of the port mapping with it (see [Ports](#ports)). |
 | `KIPPLE_PUBLIC_URL`, `KIPPLE_TRUSTED_PROXY_IPS`, `KIPPLE_ALLOWED_HOSTS`, `KIPPLE_ACCESS_TEAM_DOMAIN` / `KIPPLE_ACCESS_AUD` | Seeds for a scripted first start: the public URL, the reverse proxy addresses, extra host names and Cloudflare Access. Each is stored as its setting once, when that setting was never set. After that, Settings, Advanced, Address and access decides, with no restart. |
 | `TZ` | IANA time zone for a new install. Stored as the time zone setting on the first start only. Choose it in Kipple afterwards. |
-| `KIPPLE_USERNAME` / `KIPPLE_PASSWORD` | Create the account from the environment instead of the wizard (scripted deploys). |
+| `KIPPLE_USERNAME` / `KIPPLE_PASSWORD` | Not read by Kipple 2. The account is created in the setup wizard. If either is still set, Settings, About lists it so you can remove it. |
 
 ## Installing the app and offline reading
 

@@ -148,6 +148,9 @@ describe("Settings > About", () => {
     expect(note).toHaveTextContent("KIPPLE_FETCH_WORKERS");
     expect(note).toHaveTextContent("KIPPLE_USERNAME");
     expect(note).not.toHaveTextContent(/\bset (a|the) (environment )?variable/i);
+    // No instruction to set or export a KIPPLE_ variable, in the text outside the list items.
+    const prose = Array.from(note.querySelectorAll("p")).map((e) => e.textContent ?? "").join(" ");
+    expect(prose).not.toMatch(/\b(set|export|define)\b.*KIPPLE_/i);
     first.unmount();
     routes();
     go("/settings/about");
