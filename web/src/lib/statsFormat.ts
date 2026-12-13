@@ -192,19 +192,11 @@ export function folderRows(sources: StatsSource[]): SourceRow[] {
   }));
 }
 
-export type SourceMetric = "items" | "minutes";
+export type SourceMetric = "items" | "minutes" | "stars";
 
 export function sortRows(rows: SourceRow[], metric: SourceMetric): SourceRow[] {
-  const val = (r: SourceRow) => (metric === "items" ? r.items_read : r.active_seconds);
+  const val = (r: SourceRow) => (metric === "items" ? r.items_read : metric === "stars" ? r.stars : r.active_seconds);
   return [...rows].sort((a, b) => val(b) - val(a) || b.opens - a.opens || a.name.localeCompare(b.name));
-}
-
-/** Rows with at least one star, most first (ties by name). */
-export function mostStarred(rows: SourceRow[], n = 3): SourceRow[] {
-  return rows
-    .filter((r) => r.stars > 0)
-    .sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name))
-    .slice(0, n);
 }
 
 /**

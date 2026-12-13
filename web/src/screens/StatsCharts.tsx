@@ -41,7 +41,7 @@ const MONTH_SLOT = 40;
  * keys) on a bar shows its date and number in a line under the chart; the line is a status, so a screen reader hears it.
  * The bars are picked by pointer position rather than one button each, so a year of 1 px bars is still pickable.
  */
-function BarChart({ bars, summary, slot, hint }: { bars: Bar[]; summary: string; slot: number; hint: string }) {
+function BarChart({ bars, summary, slot }: { bars: Bar[]; summary: string; slot: number }) {
   const [sel, setSel] = useState<string | null>(null);
   const max = Math.max(1, ...bars.map((b) => b.value));
   const at = sel == null ? -1 : bars.findIndex((b) => b.key === sel);
@@ -101,7 +101,7 @@ function BarChart({ bars, summary, slot, hint }: { bars: Bar[]; summary: string;
         </div>
       </div>
       <p role="status" className="mt-2 min-h-5 text-sm">
-        {shown ? shown.detail : <span className="text-fg2">{hint}</span>}
+        {shown ? shown.detail : null}
       </p>
     </div>
   );
@@ -124,7 +124,7 @@ export function DailyChart({ data, empty }: { data: StatsSummary; empty: boolean
   }));
   return (
     <div>
-      <BarChart bars={bars} summary={summary} slot={week ? WEEK_SLOT : DAY_SLOT} hint={week ? "Select a bar for its week." : "Select a bar for its day."} />
+      <BarChart bars={bars} summary={summary} slot={week ? WEEK_SLOT : DAY_SLOT} />
       <div className="sr-only"><table>
         <caption>Articles read and active time per {unit}</caption>
         <thead>
@@ -165,7 +165,7 @@ export function MonthlyChart({ data, empty }: { data: StatsSummary; empty: boole
   }));
   return (
     <div>
-      <BarChart bars={bars} summary={summary} slot={MONTH_SLOT} hint="Select a bar for its month." />
+      <BarChart bars={bars} summary={summary} slot={MONTH_SLOT} />
       <div className="sr-only"><table>
         <caption>Articles read and active time per month</caption>
         <thead>
@@ -232,10 +232,7 @@ export function Heatmap({ data, empty }: { data: StatsSummary; empty: boolean })
   };
   return (
     <div>
-      <p className="mb-2 text-xs text-fg2">
-        {useTime ? "Reading time by weekday and hour." : "Articles read by weekday and hour."}
-        {mixed ? " Reads with no recorded time show as the lightest shade." : ""} Tap a square for its day and hour.
-      </p>
+      {mixed ? <p className="mb-2 text-xs text-fg2">The lightest shade has no recorded time.</p> : null}
       <div className="max-w-3xl" tabIndex={0} role="group" aria-label="Reading by weekday and hour. Use the arrow keys to move between hours." onKeyDown={move}>
         <table className="w-full table-fixed border-separate border-spacing-0.5">
           <caption className="sr-only">{useTime ? "Active reading time" : "Articles read"} by weekday and hour</caption>
