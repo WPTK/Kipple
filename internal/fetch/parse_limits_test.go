@@ -13,25 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The pre-scan reads as much of a document as gofeed does to find its type, and no more: a root element that starts
-// within the window is found and scanned, and one past it is not found by gofeed either. If gofeed's window grows,
-// the second half of this fails, and detectionWindow must grow with it.
-func TestDetectionWindowMatchesGofeed(t *testing.T) {
-	doc := func(padding int, depth int) []byte {
-		return []byte(`<?xml version="1.0"?><!--` + strings.Repeat("x", padding) + `--><rss version="2.0">` +
-			strings.Repeat("<a>", depth-1) + strings.Repeat("</a>", depth-1) + `</rss>`)
-	}
-	within := doc(detectionWindow-200, MaxNesting+1)
-	require.ErrorContains(t, checkNesting(within), "nests elements deeper", "a root inside the window is scanned")
-	_, err := gofeed.NewParser().Parse(strings.NewReader(string(doc(detectionWindow-200, 2))))
-	require.NoError(t, err)
-
-	past := doc(detectionWindow+100, MaxNesting+1)
-	require.NoError(t, checkNesting(past), "a document gofeed does not detect is not scanned")
-	_, err = gofeed.NewParser().Parse(strings.NewReader(string(past)))
-	require.ErrorIs(t, err, gofeed.ErrFeedTypeNotDetected)
-}
-
 // The pre-scan does not copy the body to find its type: reading a body of many small tokens allocates a small
 // fraction of the body size.
 func TestCheckNestingDoesNotCopyTheBody(t *testing.T) {
@@ -286,4 +267,38 @@ func utf16Bytes(s string, bigEndian bool) []byte {
 		}
 	}
 	return out
+}
+
+// The limits apply whatever the parser's own type detection makes of a document's first bytes: a control byte before
+// the root (which XML does not allow and a parser may drop before it looks for the root) does not take a document past
+// them. A document that opens with "{" is scanned as JSON, anything else as XML.
+func TestLimitsDoNotDependOnTypeDetection(t *testing.T) {
+	items := `<rss version="2.0"><channel><title>t</title>` + strings.Repeat("<item/>", MaxDocumentEntries+1) + `</channel></rss>`
+	for _, lead := range []string{"\x01", "\x01\x02 ", "\x1f\x0b"} {
+		require.ErrorContains(t, parseErr(lead+items), "entries", "%q", lead)
+		require.ErrorContains(t, parseErr(lead+string(deepDoc("rss", MaxNesting+1))), "deeper than", "%q", lead)
+		require.ErrorContains(t, parseErr(lead+string(deepDoc("atom", MaxNesting+1))), "deeper than", "%q", lead)
+	}
+}
+
+// A page that is not a feed still reports as not a feed, also when the scan meets more than it would allow in a feed
+// or markup it cannot read: those limits are about what a feed parser builds, and a page that is not a feed is never
+// parsed.
+func TestPageThatIsNotAFeedReportsAsNotAFeed(t *testing.T) {
+	for name, body := range map[string]string{
+		"html":          "<!doctype html><html><body><p>hi</p></body></html>",
+		"html deep":     "<!doctype html><html><body>" + strings.Repeat("<div>", MaxNesting+5) + "x" + strings.Repeat("</div>", MaxNesting+5) + "</body></html>",
+		"html script":   "<html><head><script>if (a < b && c) {}</script></head><body></body></html>",
+		"html many":     "<html><body>" + strings.Repeat("<br/>", MaxElements+1) + "</body></html>",
+		"control html":  "\x01<html><body>" + strings.Repeat("<div>", MaxNesting+5) + "</body></html>",
+		"plain text":    "hello, this is not a feed",
+		"text with tag": "a < b and <c",
+		"xml not feed":  `<?xml version="1.0"?><urlset>` + strings.Repeat("<url/>", MaxElements+1) + `</urlset>`,
+	} {
+		err := parseErr(body)
+		require.ErrorIs(t, err, gofeed.ErrFeedTypeNotDetected, name)
+	}
+	// Deep nesting past the end of the type-detection window of the parser is scanned too.
+	pad := `<?xml version="1.0"?><!--` + strings.Repeat("x", 8192) + `-->`
+	require.ErrorContains(t, checkNesting([]byte(pad+string(deepDoc("rss", MaxNesting+1))[len(`<?xml version="1.0"?>`):])), "deeper than")
 }

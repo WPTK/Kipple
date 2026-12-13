@@ -334,11 +334,6 @@ const MaxElements = 500_000
 // bounded by the body size alone.
 const MaxTagBytes = 1 << 20
 
-// detectionWindow is how much of a document gofeed.Parser.Parse reads to find its type (gofeed's detectionPeekSize),
-// so it is all the pre-scan reads: gofeed.DetectFeedType copies the whole reader it is given. A window smaller than
-// gofeed's would let a document through unscanned; TestDetectionWindowMatchesGofeed fails if gofeed's grows.
-const detectionWindow = 4096
-
 // errCharsetSwitch refuses a document whose XML decoder is told to change charset. DecodeBody has converted the body
 // to UTF-8 and rewritten its declaration, so any <?xml encoding?> instruction a decoder still honours converts bytes
 // that are already converted. encoding/xml honours every one it meets and wraps one more converter round the rest of
@@ -388,14 +383,17 @@ func checkProlog(body []byte) error {
 }
 
 // checkNesting reads a body once before gofeed does, building nothing, and refuses a document gofeed would spend
-// unbounded memory on: one in UTF-16 without a byte order mark, one that changes charset after DecodeBody converted it, one nested deeper than MaxNesting, one
-// with more than MaxNamespaces namespace declarations in scope, one with a tag longer than MaxTagBytes (the decoder
-// reads through a tagGuard), and one with more than MaxElements elements or MaxDocumentEntries entries. For RSS and Atom it reads the bytes gofeed's XML parsers read (C0 control bytes
-// dropped, see xmlFilter) with the same non-strict decoder, and counts start and end tokens as that decoder yields
-// them: Token closes an unclosed element (a raw <br>) at the next mismatched end tag, as RawToken never does. The
-// depth counted is never less than the depth gofeed walks; it can be more, since gofeed reads some elements (a
-// description) without recursing into them. A token error refuses the body: the parser's decoder would stop there
-// too, so only the message differs. The scan ends where the parser does, when the root element closes.
+// unbounded memory on: one in UTF-16 without a byte order mark, one that changes charset after DecodeBody converted
+// it, one nested deeper than MaxNesting, one with more than MaxNamespaces namespace declarations in scope, one with a
+// tag longer than MaxTagBytes (the decoder reads through a tagGuard), and one with more than MaxElements elements or
+// MaxDocumentEntries entries. A body that opens with "{" is scanned as JSON (checkJSON); every other body is scanned
+// as XML, whatever the parser's type detection would make of it. The XML scan reads the bytes gofeed's XML parsers
+// read (C0 control bytes dropped, see xmlFilter) with the same non-strict decoder, and counts start and end tokens as
+// that decoder yields them: Token closes an unclosed element (a raw <br>) at the next mismatched end tag, as RawToken
+// never does. The depth counted is never less than the depth gofeed walks; it can be more, since gofeed reads some
+// elements (a description) without recursing into them. A token error refuses the body: the parser's decoder would
+// stop there too, so only the message differs. The scan ends where the parser does, when the root element closes. A
+// refused document whose root is not a feed's is reported as not a feed, as the parser reports it.
 func checkNesting(body []byte) error {
 	// The first markup of a UTF-16 document without its mark: "<" beside a zero byte, in either order (ParseDecoded
 	// has dropped leading blank bytes, NUL among them, so a big-endian body reaches here as "<" then zero too).
@@ -405,13 +403,32 @@ func checkNesting(body []byte) error {
 	if err := checkProlog(body); err != nil {
 		return err
 	}
-	kind := gofeed.DetectFeedType(bytes.NewReader(body[:min(len(body), detectionWindow)]))
-	if kind == gofeed.FeedTypeJSON {
+	// Routed by the first byte, not by the parser's type detection, which differs between parser versions in what it
+	// skips before the root: a document the parser reads must never miss the scan.
+	if len(body) > 0 && body[0] == '{' {
 		return checkJSON(body)
 	}
-	if kind != gofeed.FeedTypeRSS && kind != gofeed.FeedTypeAtom {
-		return nil // an undetected type is never parsed
+	root, err := scanXML(body)
+	if err != nil && !feedRoot(root) {
+		// Not a feed: what the scan met is what a feed parser would build, and a page whose root is not a feed's is
+		// never parsed. Report it as the parser does, so a web page or a text file reads as not a feed.
+		return gofeed.ErrFeedTypeNotDetected
 	}
+	return err
+}
+
+// feedRoot reports whether an XML root element is one a feed parser reads: rss, rdf (RSS 1.0) or feed (Atom), in any
+// case, as the parser's type detection compares them.
+func feedRoot(local string) bool {
+	switch strings.ToLower(local) {
+	case "rss", "rdf", "feed":
+		return true
+	}
+	return false
+}
+
+// scanXML is checkNesting's XML scan. root is the local name of the document's first element, "" before one is read.
+func scanXML(body []byte) (root string, err error) {
 	d := xml.NewDecoder(&tagGuard{r: xmlFilter{bytes.NewReader(body)}})
 	d.Strict = false
 	// A decoder set up as gofeed's is, except that it refuses the document where gofeed's would change charset.
@@ -421,26 +438,29 @@ func checkNesting(body []byte) error {
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
-			return nil
+			return root, nil
 		}
 		if err != nil {
-			return err
+			return root, err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if root == "" {
+				root = t.Name.Local
+			}
 			if len(scope) == MaxNesting {
-				return errTooDeep
+				return root, errTooDeep
 			}
 			if elements++; elements > MaxElements {
-				return fmt.Errorf("document has more than %d elements", MaxElements)
+				return root, fmt.Errorf("document has more than %d elements", MaxElements)
 			}
 			if name := strings.ToLower(t.Name.Local); name == "item" || name == "entry" {
 				if entries++; entries > MaxDocumentEntries {
-					return fmt.Errorf("document has more than %d entries", MaxDocumentEntries)
+					return root, fmt.Errorf("document has more than %d entries", MaxDocumentEntries)
 				}
 			}
 			if attrs += len(t.Attr); attrs > MaxAttributes {
-				return fmt.Errorf("document has more than %d attributes", MaxAttributes)
+				return root, fmt.Errorf("document has more than %d attributes", MaxAttributes)
 			}
 			// A prefix declared again is counted again, though gofeed keeps one binding per prefix: that over-counts, and
 			// only a document that repeats declarations on dozens of nested elements is refused for it.
@@ -454,12 +474,12 @@ func checkNesting(body []byte) error {
 				}
 			}
 			if n > MaxNamespaces {
-				return fmt.Errorf("document has more than %d namespace declarations in scope", MaxNamespaces)
+				return root, fmt.Errorf("document has more than %d namespace declarations in scope", MaxNamespaces)
 			}
 			scope = append(scope, n)
 		case xml.EndElement:
 			if len(scope) <= 1 {
-				return nil
+				return root, nil
 			}
 			scope = scope[:len(scope)-1]
 		}
