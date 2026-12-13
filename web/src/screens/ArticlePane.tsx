@@ -358,7 +358,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   // It floats over the pane's top-right corner and is not a toolbar control: the toolbar's width budget
   // (TOOLBAR_CONTROLS) sets the 900 px three-pane breakpoint, so an eighth control would move it.
   const closeButton = (
-    <Button variant="ghost" size="icon" className="absolute top-1 right-1 z-10" aria-label="Close article" title="Close article (Esc)" onClick={() => leaveRef.current()}>
+    <Button variant="ghost" size="icon" className="absolute top-1 right-1 z-10 rounded-md bg-bg/85 backdrop-blur-sm" aria-label="Close article" title="Close article (Esc)" onClick={() => leaveRef.current()}>
       <Icon of={X} />
     </Button>
   );
