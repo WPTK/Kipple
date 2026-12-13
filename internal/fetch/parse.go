@@ -708,7 +708,7 @@ func dropSharedImages(items []Item) {
 }
 
 // sizedSuffix is a CDN or WordPress size suffix before the extension: logo-150x150.png, logo-300x300.png.
-var sizedSuffix = regexp.MustCompile(`-\d{2,5}x\d{2,5}(\.[A-Za-z0-9]{2,5})$`)
+var sizedSuffix = regexp.MustCompile(`-(\d{2,5})x(\d{2,5})(\.[A-Za-z0-9]{2,5})$`)
 
 // sizeParams are the query parameters known to change how an image is cut, versioned or tracked, not which image it
 // is. A parameter not listed stays part of the key: image hosts name the picture in the query under names like q, id
@@ -734,7 +734,7 @@ func imageKey(raw string) string {
 		}
 	}
 	sort.Strings(keep)
-	return strings.TrimPrefix(strings.ToLower(u.Host), "www.") + sizedSuffix.ReplaceAllString(u.Path, "$1") + "?" + strings.Join(keep, "&")
+	return strings.TrimPrefix(strings.ToLower(u.Host), "www.") + sizedSuffix.ReplaceAllString(u.Path, "$3") + "?" + strings.Join(keep, "&")
 }
 
 // mediaTitle names an enclosure-only entry: the file name of its media URL
@@ -1111,7 +1111,6 @@ func itemTitle(raw string) string {
 const SmallPicturePx = 300
 
 var sizedQuery = regexp.MustCompile(`^(\d{1,5})\D+(\d{1,5})$`)
-var sizedSuffixDims = regexp.MustCompile(`-(\d{2,5})x(\d{2,5})\.[A-Za-z0-9]{2,5}$`)
 
 // declaredSize is the larger side a picture URL declares: resize=55,55 or fit=, w=, h=, width=, height= in the
 // query, or a -WxH suffix before the extension. 0 means it declares none.
@@ -1136,7 +1135,7 @@ func declaredSize(raw string) int {
 			num(m[2])
 		}
 	}
-	if m := sizedSuffixDims.FindStringSubmatch(u.Path); m != nil {
+	if m := sizedSuffix.FindStringSubmatch(u.Path); m != nil {
 		num(m[1])
 		num(m[2])
 	}

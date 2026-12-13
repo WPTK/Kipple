@@ -12,19 +12,10 @@ import (
 // view may name it.
 const smallPictureFunc = "kipple_small_picture"
 
-// ListImage is the picture a list shows for an item: the feed's own, unless it declares a small size
-// (fetch.SmallPicture) and the fetched page gave a lead picture, which is then the better one. A feed with no
-// picture stays without: the parser may have dropped one shared by many posts (a logo, a banner), and the page's
-// picture is often that same logo.
-func ListImage(feed, fulltext string) string {
-	if fulltext != "" && fetch.SmallPicture(feed) {
-		return fulltext
-	}
-	return feed
-}
-
-// listImageSQL is the picture column of a list query for items alias i. It is ListImage in SQL, and reads
-// item_fulltext only for a feed picture that declares a small size: CASE skips the subquery otherwise, so the
+// listImageSQL is the picture column of a list query for items alias i: the feed's own picture, unless it declares
+// a small size (fetch.SmallPicture) and the fetched page gave a lead picture, which is then the better one. A feed
+// with no picture stays without: the parser may have dropped one shared by many posts (a logo, a banner), and the
+// page's picture is often that same logo. It reads item_fulltext only for a feed picture that declares a small size: CASE skips the subquery otherwise, so the
 // overflow pages behind item_fulltext.image_url (it follows content_html and content_text) are not walked for the
 // rows of a normal list.
 func listImageSQL() string {
