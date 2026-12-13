@@ -243,6 +243,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // Only the pending-new slices: run progress and fetch ticks must not re-render every row.
   const pendingByFeed = useStoreSelector(liveStore, (s) => s.pendingByFeed);
   const pendingIds = useStoreSelector(liveStore, (s) => s.pendingIds);
+  const readArrivals = useStoreSelector(liveStore, (s) => s.readArrivals);
   const act = useItemActions();
   const refreshAll = useRefreshAll();
   const refreshing = useRefreshing();
@@ -1290,7 +1291,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // ---- render ------------------------------------------------------------
 
   // Items the list already holds are not "new" to it, whatever fetched them (a later load, another route).
-  const pendingNew = pendingFor(pendingByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? [], { ids: loadedIdSet, pendingIds });
+  const pendingNew = pendingFor(pendingByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? [], {
+    ids: loadedIdSet,
+    pendingIds,
+    // An Unread list does not count an arrival read since (Mark all, another device).
+    read: scope.view === "unread" ? readArrivals : undefined,
+  });
   /**
    * The arrivals a reload of this list covers are no longer pending: what `taken` (the pending counts and ids when the
    * reload began) held for the lists `lists` (the list itself, or a Digest's sections). Arrivals that came in during
@@ -1343,7 +1349,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const el = parentRef.current;
       const f = document.activeElement;
       const onRow = !!el && f !== el && el.contains(f);
-      return fingerOnly ? onRow && f !== givenFocus.current : !!selected || onRow;
+      return fingerOnly ? onRow && f !== givenFocus.current : (!!selected && loadedIdSet.has(selected)) || onRow;
     },
     held: heldNow,
     atTop,
@@ -1517,7 +1523,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
         pendingNew,
         failing,
         scope.folder ? feedsInFolder(scope.folder, boot.data?.feeds ?? [], boot.data?.folders ?? []).length : undefined,
-        { feedEmpty },
+        { feedEmpty, filling: arrivals.filling },
       );
       return (
         <EmptyState

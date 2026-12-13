@@ -82,6 +82,8 @@ export interface Arrivals {
   toTop: () => void;
   /** An empty list that was told of arrivals reads itself again. Resolves whether it did. */
   fill: () => Promise<boolean>;
+  /** An empty list that will fill itself with what is waiting: it is about to load, nothing is asked of the reader. */
+  filling: boolean;
 }
 
 /** Why the list's start is read: only to see what arrived, or to replace the list with it. */
@@ -123,6 +125,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   // The count is drawn again when an article it may hold is read.
   useStoreSelector(liveStore, (s) => s.readArrivals);
   const [status, setStatus] = useState("");
+  const [filling, setFilling] = useState(false);
   /** Bumped to ask for another look: a run ended with something still to see. */
   const [again, setAgain] = useState(0);
   const found = useRef<Found>(NOTHING);
@@ -170,7 +173,12 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
       if (count > 0) text = `${count}${short(at) ? "+" : ""} new`;
     }
     setStatus(text);
-  }, [ref]);
+    // An empty list fills by itself unless the reader holds something, the connection is gone or a read failed (a tap
+    // on the title is then the way). It reads once for what is waiting: one that is read and still empty is not filling.
+    const live = liveStore.get();
+    const coming = !!running.current || l.arrived > (live.arrivalsHandled[l.key] ?? 0) || live.pendingByFeed !== filledFor.current;
+    setFilling(l.empty && l.pending > 0 && takesArrivals(l.scope) && !l.src.pending && failures.current === 0 && online() && settled() && coming);
+  }, [ref, settled]);
 
   /** Whether the list may be replaced by the start just read, in which `news` had arrived. */
   const mayReplace = useCallback(
@@ -450,5 +458,5 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   }, [ref, bring]);
   const fill = useCallback(() => bring("empty"), [bring]);
 
-  return { status, toTop, fill };
+  return { status, toTop, fill, filling };
 }

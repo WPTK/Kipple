@@ -20,8 +20,8 @@ export function emptyCopy(
   pendingNew = 0,
   feed?: Feed,
   scopeFeeds?: number,
-  /** `feedEmpty`: the feed's list holds no article at all. */
-  state: { feedEmpty?: boolean } = {},
+  /** `feedEmpty`: the feed's list holds no article at all. `filling`: the list loads the arrivals by itself, so no tap is asked. */
+  state: { feedEmpty?: boolean; filling?: boolean } = {},
 ): EmptyCopy {
   if (scope.q) {
     // Only a search narrowed to a feed or folder has a wider place to try (the chip on the Search screen widens it).
@@ -40,6 +40,9 @@ export function emptyCopy(
     return { title: "No articles yet", body: "Kipple hasn't fetched anything from this feed yet.", next: "refresh" };
   }
   if (scope.view === "unread") {
+    if (pendingNew > 0 && state.filling) {
+      return { title: "Loading new articles", body: `${pendingNew} new article${pendingNew === 1 ? "" : "s"} arrived.` };
+    }
     return pendingNew > 0
       ? { title: "All caught up", body: `${pendingNew} new article${pendingNew === 1 ? "" : "s"} arrived. Tap the title to load ${pendingNew === 1 ? "it" : "them"}.` }
       : { title: "All caught up", body: "No unread articles.", next: "all" };

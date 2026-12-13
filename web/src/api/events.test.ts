@@ -657,6 +657,14 @@ describe("pendingFor (what is waiting for a list)", () => {
     expect(pendingFor(pending, { view: "unread", folder: "a" }, feeds, folders)).toBe(5);
     expect(pendingFor(pending, { view: "unread", feed: "9" }, feeds, folders)).toBe(0);
   });
+  it("does not count arrivals read since in an Unread list that passes them (#986)", () => {
+    const ids = { "1": ["a", "b", "c"] };
+    const loaded = { ids: new Set<string>(), pendingIds: ids, read: { a: true, b: true } as const };
+    expect(pendingFor({ "1": 3 }, { view: "unread" }, feeds, folders, loaded)).toBe(1);
+    expect(pendingFor({ "1": 3 }, { view: "unread" }, feeds, folders, { ...loaded, read: undefined })).toBe(3);
+    // A read arrival the list also holds is taken off once.
+    expect(pendingFor({ "1": 3 }, { view: "unread" }, feeds, folders, { ...loaded, ids: new Set(["a"]) })).toBe(1);
+  });
   it("shows nothing for starred, search and oldest-first lists", () => {
     expect(pendingFor(pending, { view: "starred" }, feeds, folders)).toBe(0);
     expect(pendingFor(pending, { view: "all", q: "x" }, feeds, folders)).toBe(0);

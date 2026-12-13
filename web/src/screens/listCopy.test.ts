@@ -36,3 +36,13 @@ describe("emptyCopy: a feed with no article at all (#999)", () => {
     expect(emptyCopy({ view: "all" }, 0, undefined, undefined, empty).next).toBeUndefined();
   });
 });
+
+describe("emptyCopy: a list that loads its arrivals by itself (#986)", () => {
+  it("says Loading new articles, with no tap asked", () => {
+    expect(emptyCopy({ view: "unread" }, 2, undefined, undefined, { filling: true })).toEqual({ title: "Loading new articles", body: "2 new articles arrived." });
+  });
+  it("keeps the tap wording when it will not fill by itself", () => {
+    expect(emptyCopy({ view: "unread" }, 1).body).toBe("1 new article arrived. Tap the title to load it.");
+    expect(emptyCopy({ view: "unread" }, 1, undefined, undefined, { filling: false }).title).toBe("All caught up");
+  });
+});

@@ -1109,6 +1109,32 @@ describe("an empty list when feeds finish a fetch", () => {
     expect(loads()).toBe(before + 1);
   });
 
+  it("says it is loading while it fills by itself, and does not count arrivals read meanwhile (#986)", async () => {
+    const g = gated();
+    g.server.items = [];
+    await screen.findByText("All caught up");
+    g.stop();
+    fetchDone(["1001", "1002"]);
+    await screen.findByText("Loading new articles", undefined, { timeout: 3000 });
+    expect(screen.getByText("2 new articles arrived.")).toBeInTheDocument();
+    expect(screen.queryByText(/Tap the title/)).toBeNull();
+    // Mark all, or another device, reads them before the read comes back.
+    act(() => void handleServerEvent(client, { type: "items.state", data: { ids: ["1001", "1002"], read: true } } as never));
+    await screen.findByText("No unread articles.");
+    expect(screen.queryByText("Loading new articles")).toBeNull();
+    g.go();
+  });
+
+  it("keeps asking for a tap on the title when its fill failed (#986)", async () => {
+    const g = gated();
+    g.server.items = [];
+    await screen.findByText("All caught up");
+    g.server.broken = true;
+    fetchDone(["1001"]);
+    await screen.findByText(/Tap the title to load it/, undefined, { timeout: 5000 });
+    expect(screen.queryByText("Loading new articles")).toBeNull();
+  });
+
   it("counts nothing for articles it has just loaded by itself", async () => {
     let items: Items = [];
     open(() => items);
