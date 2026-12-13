@@ -70,7 +70,7 @@ screen (feed list in each layout, article view, search, settings (the group list
 | S3 | Accessibility | axe-core WCAG 2.2 AA scan clean (or only known/waived issues) on every screen, in at least 2 themes (a light and a dark scheme) |
 | S4 | Responsive | No horizontal scroll or clipped content at iPhone width (390px), at the narrowest supported width (320px) and at a small-tablet width (768px) |
 | S5 | Data integrity | No literal `undefined`, `NaN`, or `[object Object]` rendered anywhere |
-| S6 | Theme contrast | Reuses the existing CI contrast check across all 20 schemes, not just the 2 spot-checked above |
+| S6 | Theme contrast | Reuses the existing CI contrast check across all 27 schemes, not just the 2 spot-checked above |
 | S7 | Font choice reachable | The Aa menu above every list screen (each layout, Unread, Starred, Search) and the article, and Settings > Appearance, each have one visible "Reading font" select with every font (at least 12: Default and the 11 bundled). Not waivable |
 
 S8 (touch targets) is checked at the three touch widths: every control of Kipple's (not the feed's article HTML) has a
@@ -248,7 +248,7 @@ Test case format (per the standard guide): ID, title, precondition, steps, expec
 - TC-R3: Letter and symbol keys do nothing (there are no single-key shortcuts). Tab, the arrow keys,
   Enter and Escape behave as `docs/maintainers/ui-decisions.md` specifies. Escape closes the open
   article and returns to the list at every width.
-- TC-R4: Theme picker — default short list plus "More themes"; each of the 20 schemes is legible (spot-check
+- TC-R4: Theme picker — default short list plus "More themes"; each of the 27 schemes is legible (spot-check
   Signal's danger color and the Carbon/Fountain distinction called out in the UI decisions).
 - TC-R5: Follow device switches to the configured day and night picks when the OS switches between light and
   dark, live, without a reload.

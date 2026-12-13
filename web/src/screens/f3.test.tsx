@@ -280,7 +280,7 @@ describe("Accessibility section", () => {
 describe("Prefs and fonts", () => {
   it("lists every CLAUDE.md font, with Atkinson labelled Easy to read", () => {
     const labels = FONTS.map((f) => f.label).join("|");
-    for (const n of ["Literata", "Charter", "Vollkorn", "Gentium Book Plus", "Source Serif 4", "Arvo", "Inter", "Manrope", "Source Sans 3", "JetBrains Mono", "Source Code Pro", "New York", "SF Pro", "SF Mono", "Georgia", "Menlo"]) {
+    for (const n of ["Literata", "Charter", "Vollkorn", "Gentium Book Plus", "Source Serif 4", "Arvo", "Inter", "Manrope", "Host Grotesk", "Inter Tight", "Open Sans", "Unbounded", "News Cycle", "Neuton", "Spectral", "Castoro", "Gelasio", "Source Sans 3", "JetBrains Mono", "Source Code Pro", "New York", "SF Pro", "SF Mono", "Georgia", "Menlo"]) {
       expect(labels).toContain(n);
     }
     expect(FONTS.find((f) => f.id === "easy")?.group).toBe("Easy to read");

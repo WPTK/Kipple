@@ -6,7 +6,7 @@
 //
 // For each width (desktop 1280x800, phone 375x812) it signs in with a fresh browser and:
 //   T1  the three summary tiles each carry a chevron, drawn without any hover, with a 3:1 contrast against the tile
-//       and against its hover/pressed tint in all 20 color schemes, and each tile is at least 44 px tall and wide;
+//       and against its hover/pressed tint in all 27 color schemes, and each tile is at least 44 px tall and wide;
 //   T2  a tile takes the selection tint on hover (a mouse) and while pressed; tapping it opens its previous-period note (the
 //       real note text, not a loading state; the tile grows; the chevron turns over) and a second tap closes it;
 //   T3  the same for the Read rate in a feed's detail (one article is opened and read for 12 s through the API so the
@@ -100,7 +100,7 @@ await t.eachViewport(async (page, vp) => {
       await tiles().first().waitFor({ timeout: 10000 });
       check((await tiles().count()) === 3, `${tag} T1 count`, "three tiles carry a chevron", `${await tiles().count()} tiles carry a chevron, expected 3`);
       const ids = SCHEMES.map((x) => x.id);
-      check(ids.length === 20, `${tag} T1 schemes`, "20 color schemes (schemes.json)", `schemes.json has ${ids.length} color schemes, expected 20`);
+      check(ids.length === 27, `${tag} T1 schemes`, "27 color schemes (schemes.json)", `schemes.json has ${ids.length} color schemes, expected 27`);
       const was = await page.evaluate(() => document.documentElement.dataset.theme);
       const weak = [];
       for (const id of ids) {

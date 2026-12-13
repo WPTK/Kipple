@@ -15,7 +15,7 @@
 //       the tab bar
 //   S5  no literal "undefined", "NaN", "[object Object]" or "Invalid Date" in visible text, field values or
 //       accessible names
-//   S6  scripts/contrast.mjs over all 20 schemes
+//   S6  scripts/contrast.mjs over all 27 schemes
 //   S8  touch targets (tablet, phone and narrow phone): every control of Kipple's has a hit area of at least 44 x 44 px,
 //       measured by hit-testing around it (so a larger label or a padded pseudo-element counts, see tapProbe)
 //   S7  the reading-font choice is reachable: the Aa menu above every list and article, and Settings > Appearance & (uat-labels: ignore)
