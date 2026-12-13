@@ -271,9 +271,10 @@ export function OpmlResultSummary({ result, inWizard = false }: { result: OpmlRe
   const ignored = result.ignored_attrs ?? [];
   const priv = result.feeds_private ?? [];
   const [cleaning, setCleaning] = useState(false);
+  const [cleaned, setCleaned] = useState(false);
   return (
     <>
-    {cleaning ? <DeleteEmptyFoldersDialog onClose={() => setCleaning(false)} /> : null}
+    {cleaning ? <DeleteEmptyFoldersDialog onClose={() => setCleaning(false)} onDeleted={() => setCleaned(true)} /> : null}
     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
       <li>
         {result.feeds_added} feed{result.feeds_added === 1 ? "" : "s"} added
@@ -294,7 +295,7 @@ export function OpmlResultSummary({ result, inWizard = false }: { result: OpmlRe
         </li>
       ) : null}
       {moved ? <li>{moved === 1 ? "1 feed you already had was moved into the file's folder" : `${moved} feeds you already had were moved into the file's folders`}</li> : null}
-      {emptied.length ? (
+      {emptied.length && !cleaned ? (
         <li>
           Folders with no feeds are kept: {emptied.join(", ")}
           {/* A first import in the setup wizard leaves nothing to clean up. */}

@@ -4,8 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { json, mockFetch } from "@/test/mockApi";
 import { DeleteEmptyFoldersDialog } from "./DeleteEmptyFoldersDialog";
+import { toast } from "@/shell/toasts";
 
-afterEach(() => vi.unstubAllGlobals());
+vi.mock("@/shell/toasts", () => ({ toast: vi.fn() }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(toast).mockClear();
+});
 
 const ui = (onClose = () => undefined) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -59,5 +65,38 @@ describe("the delete empty folders dialog", () => {
     render(ui());
     expect(await screen.findByText("No folders are empty.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete folders" })).toBeDisabled();
+  });
+
+  it("says which folders gained a feed and were kept", async () => {
+    const onClose = vi.fn();
+    mockFetch({
+      "GET /api/folders/empty": () => json(list),
+      "POST /api/folders/delete-empty": () => json({ deleted: ["5", "6"], skipped: ["7"] }),
+      "GET /api/bootstrap": () => json({}),
+    });
+    render(ui(onClose));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Delete 3 folders" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(toast).toHaveBeenCalledWith("Deleted 2 folders. 1 folder gained a feed and was kept");
+  });
+
+  it("shows the error and stays open when the delete fails", async () => {
+    const onClose = vi.fn();
+    const onDeleted = vi.fn();
+    mockFetch({
+      "GET /api/folders/empty": () => json(list),
+      "POST /api/folders/delete-empty": () => json({ error: "boom" }, 500),
+      "GET /api/bootstrap": () => json({}),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <DeleteEmptyFoldersDialog onClose={onClose} onDeleted={onDeleted} />
+      </QueryClientProvider>,
+    );
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Delete 3 folders" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Delete 3 folders" })).toBeEnabled();
   });
 });

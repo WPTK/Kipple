@@ -56,6 +56,24 @@ describe("the OPML import report", () => {
     expect(screen.queryByRole("button", { name: "Delete empty folders" })).toBeNull();
   });
 
+  it("drops the kept-folders line and the Delete button once the delete has gone through", async () => {
+    mockFetch({
+      "GET /api/folders/empty": () => json({ folders: [{ id: "5", path: ["Tech", "Old"], filters: 0 }] }),
+      "POST /api/folders/delete-empty": () => json({ deleted: ["5"], skipped: [] }),
+      "GET /api/bootstrap": () => json({}),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <OpmlResultSummary result={{ ...base, folders_emptied: ["Tech/Old"] }} />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Delete empty folders" }));
+    await user.click(await screen.findByRole("button", { name: "Delete 1 folder" }));
+    await waitFor(() => expect(screen.queryByText(/Folders with no feeds are kept/)).toBeNull());
+    expect(screen.queryByRole("button", { name: "Delete empty folders" })).toBeNull();
+  });
+
   it("lists folders that could not be made, with the reason, and where their feeds went", () => {
     render(<OpmlResultSummary result={{ ...base, folders_refused: [{ path: "L1/L2/L3/L4/L5/L6/L7/L8/L9", reason: "folders nest at most 8 levels deep" }] }} />);
     expect(screen.getByText("1 folder was not created")).toBeInTheDocument();
