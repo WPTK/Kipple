@@ -62,7 +62,7 @@ Something not working? See [troubleshooting.md](troubleshooting.md). Behind HTTP
 ## System requirements
 
 - A machine that runs Docker and Docker Compose, on `linux/amd64` or `linux/arm64`. Building from source needs Docker
-  (with Compose 2.24 or newer) and Git only.
+  with Compose and Git only.
 - Memory: Kipple is designed to stay under 100 MB resident, and the example compose file caps the container at 256 MB
   (`mem_limit: 256m`; Kipple sets a soft memory limit of a quarter of the cap itself).
 - Disk, on the volume that holds `/data`: the database, the nightly snapshot (about one more copy of the database), the
@@ -511,9 +511,10 @@ Then open <http://127.0.0.1:1919> and create your account, as in "First run" abo
 before that: no `.env`, no variable.
 
 The image reports its version as `dev` unless you pass it (it shows in `kipple version`, the startup log and backups).
-To stamp it with the release you cloned, add `--build-arg VERSION=$(git describe --tags --always)` and
-`--build-arg VCS_REF=$(git rev-parse HEAD)` to `docker compose build kipple`. These only label the image at build
-time; the running Kipple reads neither.
+To stamp it with the release you cloned, add `--build-arg VERSION=$(git describe --tags --always)`,
+`--build-arg VCS_REF=$(git rev-parse HEAD)` and `--build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)` to
+`docker compose build kipple`. The three values are compiled into the program and written into the image labels; they
+show in `kipple version -v` and in Settings, About. Without `BUILD_DATE` the build date reads `unknown`.
 
 ## Configuration: settings and the two flags
 
@@ -682,7 +683,7 @@ earlier one (for example 8-11, not 9-11), as described above. Then:
     #    Published image: put the old tag in the service's image: line, then
     docker compose pull kipple && docker compose up -d kipple
     #    Built from source: check out the old tag, then
-    docker compose build --build-arg VERSION=<old tag> --build-arg VCS_REF=$(git rev-parse HEAD) kipple && docker compose up -d kipple
+    docker compose build --build-arg VERSION=<old tag> --build-arg VCS_REF=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) kipple && docker compose up -d kipple
 
 The restore prints the snapshot's counts and moves the migrated database to
 `backup/pre-restore-<ts>/`, so the roll-forward is one more restore away. Sign in again afterwards.

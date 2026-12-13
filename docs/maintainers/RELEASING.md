@@ -228,7 +228,7 @@ deploy of step 9 is in use):
        ssh <kipple-server> 'cd <stack> && docker compose stop kipple'
        ssh <kipple-server> 'cd <stack> && docker compose run --rm -T --no-deps kipple restore /data/backup/pre-migration-<old>-<new>-<ns>.db --yes'
        ssh <kipple-server> 'cd <checkout> && git fetch --tags --force && git checkout <previous tag>'
-       ssh <kipple-server> 'cd <stack> && docker compose build --build-arg VERSION=<previous tag> --build-arg VCS_REF=$(git -C <checkout> rev-parse HEAD) kipple && docker compose up -d kipple'
+       ssh <kipple-server> 'cd <stack> && docker compose build --build-arg VERSION=<previous tag> --build-arg VCS_REF=$(git -C <checkout> rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) kipple && docker compose up -d kipple'
        ssh <kipple-server> 'cd <checkout> && git checkout main'
 
 With the pull-by-digest deploy, put the previous image's digest back in the `image:` line and `pull kipple` then `up -d kipple`
