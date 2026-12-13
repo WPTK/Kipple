@@ -774,7 +774,7 @@ func TestDeleteEmptyFolders(t *testing.T) {
 	feed := e.addFeed("http://late.example/feed")
 	e.exec("UPDATE feeds SET folder_id = ? WHERE id = ?", busy[1], feed)
 
-	deleted, skipped, err := e.db.DeleteEmptyFolders(e.ctx, []int64{gone[0], busy[0], busy[1], keep, 1, 99999})
+	deleted, skipped, err := e.db.DeleteEmptyFolders(e.ctx, []int64{gone[0], gone[1], busy[0], busy[1], keep, 1, 99999})
 	require.NoError(t, err)
 	require.Equal(t, []int64{gone[0], gone[1]}, deleted, "the subfolder goes with its parent and is named")
 	require.Equal(t, []int64{busy[0], busy[1], keep, 1, 99999}, skipped)
@@ -788,5 +788,19 @@ func TestDeleteEmptyFolders(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, deleted)
 	require.Equal(t, []int64{gone[0]}, skipped, "already gone")
+	checkFolderInvariants(t, e.db.Reader())
+}
+
+// A subfolder made after the caller's list was shown was never confirmed: its parent is skipped, not deleted with it.
+func TestDeleteEmptyFoldersSkipsLateSubfolder(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	news := e.mkFolder(0, "News")
+	late := e.mkFolder(news, "Tech")
+	deleted, skipped, err := e.db.DeleteEmptyFolders(e.ctx, []int64{news})
+	require.NoError(t, err)
+	require.Empty(t, deleted)
+	require.Equal(t, []int64{news}, skipped)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM folders WHERE id = ?", late), "the late subfolder stays")
 	checkFolderInvariants(t, e.db.Reader())
 }

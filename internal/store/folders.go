@@ -686,7 +686,8 @@ func (d *DB) EmptyFolders(ctx context.Context) ([]EmptyFolder, error) {
 // DeleteEmptyFolders deletes the listed folders that are still empty. The emptiness check runs again inside the
 // write, so a feed that arrived after the caller's list was made keeps its folder (and every folder above it): that
 // id is skipped. A folder that is not listed as empty, is missing or is the default folder is skipped too. The
-// subfolders of a deleted folder go with it (they are empty as well) and are reported as deleted. Filters, favorites
+// subfolders of a deleted folder go with it and are reported as deleted, but only when the caller listed them too: a
+// folder that gained a subfolder since the list was made is skipped. Filters, favorites
 // and saved-search scopes of the deleted folders are dropped as DeleteFolder drops them; feeds are never moved.
 func (d *DB) DeleteEmptyFolders(ctx context.Context, ids []int64) (deleted, skipped []int64, err error) {
 	err = d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -698,6 +699,10 @@ func (d *DB) DeleteEmptyFolders(ctx context.Context, ids []int64) (deleted, skip
 		isEmpty := make(map[int64]bool, len(empty))
 		for _, e := range empty {
 			isEmpty[e.ID] = true
+		}
+		asked := make(map[int64]bool, len(ids))
+		for _, id := range ids {
+			asked[id] = true
 		}
 		gone := map[int64]bool{}
 		for _, id := range ids {
@@ -711,6 +716,16 @@ func (d *DB) DeleteEmptyFolders(ctx context.Context, ids []int64) (deleted, skip
 			tree, err := queryIDs(ctx, tx, folderTreeSQL("?"), id)
 			if err != nil {
 				return err
+			}
+			unlisted := false
+			for _, fid := range tree {
+				if !asked[fid] {
+					unlisted = true // a subfolder made after the caller's list: it was never confirmed
+				}
+			}
+			if unlisted {
+				skipped = append(skipped, id)
+				continue
 			}
 			for _, fid := range tree {
 				if err := dropFavorite(ctx, tx, FavFolder, fid); err != nil {
