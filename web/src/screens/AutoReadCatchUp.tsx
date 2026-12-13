@@ -4,6 +4,7 @@ import { liveStore, pollStatus, seedRun, type FinishedRun } from "@/api/events";
 import { ApiError, errorMessage } from "@/api/client";
 import { previewAutoRead, runAutoRead, type AutoReadPreview } from "@/api/autoRead";
 import { useStoreSelector } from "@/lib/store";
+import { useLatestRef } from "@/lib/useLatestRef";
 import { markOlderConfirmLabel, markOlderLabel } from "@/lib/itemActionTable";
 import { announce } from "@/shell/toasts";
 import { Button } from "@/ui/button";
@@ -69,7 +70,15 @@ export function AutoReadCatchUp({
   const [grew, setGrew] = useState<{ from: number } | null>(null);
   // Numbers counted for another threshold or feed are not shown.
   const preview = held && held.key === key ? held : null;
+  // The block of numbers stays on screen, dimmed and not actionable, while a change of threshold is being counted
+  // again. Removing it would unmount the control focus is moving to (Tab right after typing a new number). Only a
+  // caller that counts again by itself (autoPreview) keeps it: with no recount coming, the old numbers just go.
+  const stale = !!autoPreview && !!held && held.key !== key;
+  const keyNow = useLatestRef(key);
   const [busy, setBusy] = useState(false);
+  // The latest count started, and the key it counts for while it is in flight. Only the latest one owns `busy`.
+  const latestCall = useRef(0);
+  const pendingKey = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   // The run that just ended and the count its last progress showed. The note is worked out from what the live state
@@ -96,17 +105,24 @@ export function AutoReadCatchUp({
   const note = over ? finishedNote(fin, over.seen) : null;
 
   const doPreview = async () => {
+    const mine = ++latestCall.current;
+    pendingKey.current = key;
     setBusy(true);
     setError(null);
     setOver(null);
     try {
       const p = await previewAutoRead(body);
+      // A count for a threshold the person has since changed is dropped; the newer count replaces it.
+      if (keyNow.current !== key) return;
       setGrew(null);
       setPreview({ p, days, key, at: Date.now() });
     } catch (e) {
-      setError(catchUpError(e));
+      if (keyNow.current === key) setError(catchUpError(e));
     } finally {
-      setBusy(false);
+      if (latestCall.current === mine) {
+        pendingKey.current = null;
+        setBusy(false);
+      }
     }
   };
 
@@ -117,6 +133,16 @@ export function AutoReadCatchUp({
     void doPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Inside the dialog there is no Preview to press after a change: count again for the new threshold.
+  // That includes a first count still in flight: its result is dropped for the old key, so a new count must start.
+  const heldKey = held?.key;
+  useEffect(() => {
+    if (!autoPreview || !started.current) return;
+    if (heldKey === key || pendingKey.current === key) return; // already shown or already being counted
+    if (heldKey === undefined && pendingKey.current === null) return; // nothing was counted or asked for: Preview is manual
+    void doPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 
   const doRun = async (confirmed: boolean, shown: AutoReadPreview) => {
     if (!preview) return;
@@ -191,7 +217,8 @@ export function AutoReadCatchUp({
     if (await stillValid()) setConfirm(true);
   };
 
-  const total = preview?.p.total ?? 0;
+  const shown = autoPreview ? held : preview;
+  const total = shown?.p.total ?? 0;
   const needsConfirm = preview ? total > preview.p.confirm_above : false;
   const running = !!active;
 
@@ -215,22 +242,26 @@ export function AutoReadCatchUp({
           {note}
         </p>
       ) : null}
-      {preview && !running ? (
-        <div data-testid="auto-read-preview" className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3">
+      {shown && !running ? (
+        <div
+          data-testid="auto-read-preview"
+          aria-busy={stale || undefined}
+          className={`flex flex-col gap-2 rounded-xl border border-line bg-surface p-3${stale ? " opacity-60" : ""}`}
+        >
           {total === 0 ? (
             <p className="text-sm">Nothing is older than that.</p>
           ) : (
             <>
               <p className="text-sm">
                 <strong className="font-semibold">{n(total)}</strong> unread article{total === 1 ? " is" : "s are"} already older than the limit
-                {preview.days !== undefined ? ` (using ${preview.days} days)` : ""}. Starred and muted articles are never touched.
+                {shown.days !== undefined ? ` (using ${shown.days} days)` : ""}. Starred and muted articles are never touched.
               </p>
-              <PerFeed feeds={preview.p.feeds} single={!!feedId} />
+              <PerFeed feeds={shown.p.feeds} single={!!feedId} />
               {runBlocked ? (
                 <p className="text-xs text-fg2">{runBlocked}</p>
               ) : (
                 <div className="flex flex-col items-start gap-1">
-                  <Button variant="solid" onClick={() => (needsConfirm ? void askFirst() : void start(false))} disabled={busy}>
+                  <Button variant="solid" onClick={() => (needsConfirm ? void askFirst() : void start(false))} disabled={busy || stale}>
                     {markOlderLabel(total)} now
                   </Button>
                   <p className="text-xs text-fg2">There is no Undo for this. You can mark articles unread again from any list.</p>
