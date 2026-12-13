@@ -22,7 +22,7 @@ export const DESTINATIONS: Record<DestinationId, Destination> = {
   muted: { id: "muted", label: "Muted", pill: "Muted", icon: BellOff, to: "/l/muted" },
   search: { id: "search", label: "Search", pill: "Search", icon: Search, to: "/search" },
   feeds: { id: "feeds", label: "Feeds", pill: "Feeds", icon: Rss, to: "/feeds" },
-  feedIndex: { id: "feedIndex", label: "Feed index", pill: "Feed index", icon: LayoutList, to: "/feeds/index" },
+  feedIndex: { id: "feedIndex", label: "Latest by feed", pill: "Latest by feed", icon: LayoutList, to: "/feeds/index" },
   stats: { id: "stats", label: "Stats", pill: "Stats", icon: BarChart3, to: "/stats" },
   settings: { id: "settings", label: "Settings", pill: "Settings", icon: Settings, to: "/settings" },
 };
@@ -39,7 +39,7 @@ export function isScopedList(search: string): boolean {
   return q.has("feed") || q.has("folder");
 }
 
-/** The Feed index is inside Feeds: on a phone the Feeds tab stays the current one there. */
+/** Latest by feed is inside Feeds: on a phone the Feeds tab stays the current one there. */
 export const isFeeds = (id: DestinationId | null): boolean => id === "feeds" || id === "feedIndex";
 
 /** True for the destinations that are one of the four whole-library lists. */

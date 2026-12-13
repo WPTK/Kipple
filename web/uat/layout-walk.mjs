@@ -5,7 +5,7 @@
 //   node uat/layout-walk.mjs --url http://127.0.0.1:7091 --screenshots <dir> --browser webkit --headed
 //
 // On the phone width of the run:
-//   W1  the Feed index at 375x667, 402x874 and 440x956: a feed with a long name ends in an ellipsis (the text's own box
+//   W1  Latest by feed at 375x667, 402x874 and 440x956: a feed with a long name ends in an ellipsis (the text's own box
 //       carries it), its unread count stays on screen beside it, and the name is still a 44 px target;
 //   W2  Search at 667x375, 852x393 and 874x402 with a saved search: the empty page scrolls, so the saved search is
 //       reachable above the tab bar and a tap on it opens it; in Chromium, with results, a real swipe over them moves the

@@ -69,7 +69,7 @@ function wide(on: boolean) {
   }));
 }
 
-const GROUPS = ["Appearance", "Sync & Feeds", "Stats", "Filters & Saved Searches", "Account & Devices", "Advanced", "About"];
+const GROUPS = ["Appearance", "Sync & Feeds", "Stats settings", "Filters & Saved Searches", "Account & Devices", "Advanced", "About"];
 
 beforeEach(() => {
   authStore.set("unknown");
@@ -134,7 +134,7 @@ describe("Settings on a narrow screen", () => {
     go("/settings");
     const user = userEvent.setup();
     await user.click(await within(await screen.findByRole("main")).findByRole("link", { name: /^Stats/ }));
-    await screen.findByRole("heading", { level: 1, name: "Stats" });
+    await screen.findByRole("heading", { level: 1, name: "Stats settings" });
     expect(screen.getByRole("region", { name: "Your stats data" })).toBeInTheDocument();
     window.history.back();
     expect(await screen.findByRole("navigation", { name: "Settings sections" })).toBeInTheDocument();
@@ -201,14 +201,14 @@ describe("Settings on a wide screen", () => {
     expect(await axe(container)).toHaveNoViolations();
 
     const user = userEvent.setup();
-    await user.click(within(rail).getByRole("link", { name: "Stats" }));
+    await user.click(within(rail).getByRole("link", { name: "Stats settings" }));
     expect(window.location.pathname).toBe("/settings/statistics");
-    const h2 = await screen.findByRole("heading", { level: 2, name: "Stats" });
+    const h2 = await screen.findByRole("heading", { level: 2, name: "Stats settings" });
     await waitFor(() => expect(h2).toHaveFocus()); // moving between groups lands on the group's heading
     expect(await screen.findByRole("switch", { name: /Record my reading/ })).toBeChecked();
     expect(screen.getByRole("region", { name: "Your stats data" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Accessibility" })).toBeNull();
-    expect(within(rail).getByRole("link", { name: "Stats" })).toHaveAttribute("aria-current", "page");
+    expect(within(rail).getByRole("link", { name: "Stats settings" })).toHaveAttribute("aria-current", "page");
     expect(within(rail).getByRole("link", { name: "Appearance" })).not.toHaveAttribute("aria-current");
     // The rail stays put.
     expect(screen.getByRole("navigation", { name: "Settings sections" })).toBe(rail);

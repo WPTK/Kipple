@@ -20,7 +20,7 @@
 //       the focuses it moves that way visible).
 //   S3  A stepper button's ring is not cut by any box around it.
 //   R1  In the Digest, Enter on "N more" puts focus on the first article it brought in, with the ring.
-//   R2  In the Feed index, Back after a headline opened with Enter gives the headline back its ring; opened by a press,
+//   R2  In Latest by feed, Back after a headline opened with Enter gives the headline back its ring; opened by a press,
 //       it comes back with none.
 // It changes only device settings in its own throwaway browser (the stepper it presses is the "try another number" one,
 // which saves nothing; the Digest is set for R1 and cleared after), and R2 marks the two headlines it opens read. It only
@@ -310,7 +310,7 @@ await t.eachViewport(async (page, vp) => {
       return settled(() => document.querySelectorAll("section[data-feed-block] article[data-item-id] a").length > 1);
     };
     await page.goto("/feeds/index", { waitUntil: "load" });
-    if (!(await ready())) return t.fail(`${tag} R2 setup`, "the Feed index shows fewer than two headlines");
+    if (!(await ready())) return t.fail(`${tag} R2 setup`, "Latest by feed shows fewer than two headlines");
     // Two headlines, so the second open does not find focus already where it is going.
     for (const [n, how] of [[0, "Enter"], [1, verb]]) {
       const headline = page.locator("section[data-feed-block] article[data-item-id] a").nth(n);

@@ -294,7 +294,7 @@ function RowsPerSection() {
 }
 
 /**
- * The device's order for the Digest's sections and the Feed index's blocks (one setting, `digestOrder`): the sidebar's
+ * The device's order for the Digest's sections and Latest by feed's blocks (one setting, `digestOrder`): the sidebar's
  * order, or the feeds that post least first. `name` is what the order is of ("sections", "feeds").
  */
 export function SectionOrderChoice({ name }: { name: "sections" | "feeds" }) {

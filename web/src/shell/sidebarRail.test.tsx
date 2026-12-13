@@ -43,7 +43,7 @@ describe("the sidebar under 1100 px is an icon rail", () => {
       const link = within(nav).getByRole("link", { name: name === "Unread" ? "Unread, 3 unread" : name });
       expect(link).toHaveAttribute("title", name);
     }
-    expect(within(nav).queryByRole("link", { name: "Feed index" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Latest by feed" })).toBeNull();
     expect(within(nav).queryByRole("tree")).toBeNull();
     const show = within(nav).getByRole("button", { name: "Show sidebar" });
     expect(show).toHaveAttribute("aria-expanded", "false");
@@ -76,7 +76,7 @@ describe("the sidebar under 1100 px is an icon rail", () => {
     const hide = await within(await screen.findByRole("navigation", { name: "Primary" })).findByRole("button", { name: "Hide sidebar" });
     expect(hide).toHaveAttribute("aria-expanded", "true");
     expect(hide).toHaveFocus();
-    expect(screen.getByRole("link", { name: "Feed index" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Latest by feed" })).toBeInTheDocument();
     expect(devicePrefsStore.get().sidebarExpanded).toBe(true);
     expect(JSON.parse(localStorage.getItem(DEVICE_PREFS_KEY) ?? "{}").sidebarExpanded).toBe(true);
   });
@@ -90,7 +90,7 @@ describe("the sidebar under 1100 px is an icon rail", () => {
     const show = await screen.findByRole("button", { name: "Show sidebar" });
     await waitFor(() => expect(show).toHaveFocus());
     expect(devicePrefsStore.get().sidebarExpanded).toBe(false);
-    expect(screen.queryByRole("link", { name: "Feed index" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Latest by feed" })).toBeNull();
   });
 
   it("starts open where this device left it open", async () => {
@@ -104,9 +104,9 @@ describe("the sidebar under 1100 px is an icon rail", () => {
   it("is the full sidebar from 1100 px, with no toggle, whatever was saved", async () => {
     wide();
     const nav = await open();
-    await waitFor(() => expect(within(nav).getByRole("link", { name: "Feed index" })).toBeInTheDocument());
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Latest by feed" })).toBeInTheDocument());
     expect(within(nav).queryByRole("button", { name: /sidebar$/ })).toBeNull();
     updateDevicePrefs({ sidebarExpanded: false });
-    expect(within(nav).getByRole("link", { name: "Feed index" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Latest by feed" })).toBeInTheDocument();
   });
 });

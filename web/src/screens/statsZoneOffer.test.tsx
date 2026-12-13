@@ -95,7 +95,7 @@ describe("the device's time zone, as the browser reports it", () => {
   });
 });
 
-describe("Settings > Stats offers this device's zone", () => {
+describe("Stats settings offer this device's zone", () => {
   it("shows a button while no zone is chosen, and pressing it saves that zone like typing it", async () => {
     deviceIn(NY);
     const s = server("");

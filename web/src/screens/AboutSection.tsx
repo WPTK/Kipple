@@ -14,7 +14,7 @@ type CopyState = "idle" | "copied" | "failed";
 /** The keys that do something in Kipple. There are no single-key shortcuts, so every line is a key that moves, opens or closes. */
 const KEYBOARD_KEYS: readonly { keys: readonly string[]; does: string }[] = [
   { keys: ["Tab", "Shift+Tab"], does: "Move between controls. A list of articles and the sidebar are each one Tab stop; the arrow keys move within them." },
-  { keys: ["Up arrow", "Down arrow"], does: "Move to the previous or next article in a list, the Digest or the Feed index, or the previous or next item in the sidebar." },
+  { keys: ["Up arrow", "Down arrow"], does: "Move to the previous or next article in a list, the Digest or Latest by feed, or the previous or next item in the sidebar." },
   { keys: ["Home", "End"], does: "Move to the first or last article in a list, or the first or last item in the sidebar." },
   { keys: ["Page up", "Page down"], does: "Move up or down a screenful of articles." },
   { keys: ["Enter", "Space"], does: "In a list, open the article that has focus. In the sidebar, open the list of the feed or folder that has focus. On a button, press it." },

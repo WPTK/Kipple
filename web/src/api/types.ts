@@ -54,7 +54,7 @@ export interface ItemDetail extends Card {
   trimmed: boolean;
 }
 
-/** What the Feed index draws of an article: no excerpt, picture or link (GET /api/feeds/latest). */
+/** What Latest by feed draws of an article: no excerpt, picture or link (GET /api/feeds/latest). */
 export type Headline = Pick<Card, "id" | "feed_id" | "title" | "published_at" | "read" | "starred">;
 
 /** One feed's newest headlines, newest first, read or not (GET /api/feeds/latest). */

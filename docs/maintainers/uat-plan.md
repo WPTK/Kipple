@@ -197,7 +197,7 @@ afterwards the subtree is gone and the feed is in the default folder (N5). The f
 folders a stopped run left behind are removed first. Same address and credential rules and exit codes as above.
 
 Downloads (`npm run uat:downloads`, `web/uat/downloads.mjs`, same instance, credentials and exit codes), at 1280x800 and
-375x812: Feeds, Feed actions, Export feeds to a file (OPML) saves an OPML document, not a JSON error (D1); Settings, Stats, Export…,
+375x812: Feeds, Feed actions, Export feeds to a file (OPML) saves an OPML document, not a JSON error (D1); Settings, Stats settings, Export…,
 Download saves a CSV with a header row (D2); Settings, Account & Devices, Export backup, the web password, then the
 download link saves a zip (D3).
 

@@ -101,7 +101,7 @@ undoable, ledger_ids?}` (docs/design.md 7.1). Undoing sends `{ids, ledger_ids?, 
 optimistic update that rolls back on error; a 400's `keys` and `issues` show under the control; "Reset to default"
 sends `null`; changes that `lib/settingGuards.ts` flags (a lower image cache, a lower retention) ask for confirmation first, and an enum can offer a preset row with "Custom". The screen is master-detail, six groups each at `/settings/<group>`: Appearance & Reading
 (`appearance`: Appearance, Accessibility, Lists and reading, Keyboard, and the server's Reading group), Sync & Feeds
-(`sync`: the Sync, Library and Images groups), Stats (`statistics`: the Stats group and Your stats data),
+(`sync`: the Sync, Library and Images groups), Stats (`statistics`: the Stats settings group and Your stats data),
 Filters & Saved Searches (`filters`), Account & Devices (`account`: Devices, and Account with the Account group) and
 Advanced (`advanced`: the Advanced group). At 900 px and up a rail of the groups sits beside the chosen group and a bare
 `/settings` opens the first; below that `/settings` is the list of groups (with the current theme and font, check

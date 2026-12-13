@@ -1,4 +1,4 @@
-// UAT: the Feed index (#39).
+// UAT: Latest by feed (#39).
 //
 //   npm run seed                       in one terminal (builds the web app if needed, serves it on 127.0.0.1:1919)
 //   npm run uat:feed-index             in another
@@ -7,7 +7,7 @@
 // The flow serves three feeds on a loopback port: "b" with five stories and "z" with two (both in the folder "UAT Index
 // A"), and "c" with one story that stops answering after it is added (alone in "UAT Index B"). For each width (desktop
 // 1280x800, phone 375x812) it checks:
-//   I1  the way in: the sidebar's "Feed index" entry on a wide screen; on a phone the Feeds tab, then "Feed index" on it,
+//   I1  the way in: the sidebar's "Latest by feed" entry on a wide screen; on a phone the Feeds tab, then "Latest by feed" on it,
 //       with the Feeds tab still the current one;
 //   I2  one block for each feed, in the sidebar's order (folder A by title, then folder B), each with its unread count and
 //       its newest three headlines, newest first (fewer when the feed has fewer);
@@ -98,21 +98,21 @@ try {
       // I1: the way in.
       await page.goto("/l/unread", { waitUntil: "load" });
       if (wide) {
-        const entry = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Feed index", exact: true });
+        const entry = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Latest by feed", exact: true });
         await entry.waitFor({ timeout: 20000 });
         await entry.click();
       } else {
         await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Feeds", exact: true }).click();
         await page.waitForURL("**/feeds", { timeout: 10000 });
-        await page.getByRole("main").getByRole("link", { name: "Feed index", exact: true }).click();
+        await page.getByRole("main").getByRole("link", { name: "Latest by feed", exact: true }).click();
       }
       await page.waitForURL("**/feeds/index", { timeout: 10000 });
-      const heading = await page.getByRole("heading", { level: 1, name: "Feed index" }).waitFor({ timeout: 10000 }).then(() => true, () => false);
+      const heading = await page.getByRole("heading", { level: 1, name: "Latest by feed" }).waitFor({ timeout: 10000 }).then(() => true, () => false);
       const current = await page
         .getByRole("navigation", { name: "Primary" })
-        .getByRole("link", { name: wide ? "Feed index" : "Feeds", exact: true })
+        .getByRole("link", { name: wide ? "Latest by feed" : "Feeds", exact: true })
         .getAttribute("aria-current");
-      check(heading && current === "page", `${tag} I1 entry`, wide ? "the sidebar's Feed index opens the page and is marked current" : "Feeds, then Feed index opens the page and the Feeds tab stays current", `heading ${heading}, aria-current ${current}`);
+      check(heading && current === "page", `${tag} I1 entry`, wide ? "the sidebar's Latest by feed opens the page and is marked current" : "Feeds, then Latest by feed opens the page and the Feeds tab stays current", `heading ${heading}, aria-current ${current}`);
       check(await ready(), `${tag} I2 ready`, "the blocks loaded", "no headline appeared");
 
       // I2
@@ -236,4 +236,4 @@ try {
   server.close();
 }
 
-await t.finish("Feed index");
+await t.finish("Latest by feed");

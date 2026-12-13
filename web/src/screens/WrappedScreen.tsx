@@ -326,7 +326,7 @@ export function WrappedScreen() {
         title="Your year is off"
         action={
           <Link to="/settings/statistics" className="text-link underline underline-offset-2">
-            Turn it on in Settings &gt; Stats
+            Turn it on in Stats settings
           </Link>
         }
       />

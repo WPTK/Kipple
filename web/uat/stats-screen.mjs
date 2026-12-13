@@ -161,11 +161,11 @@ await t.eachViewport(async (page, vp) => {
     check((await sources.getByText("Quiet Feed").count()) === 1 && (await sources.getByText("Brand New Feed").count()) === 0, `${tag} T5 never opened`, "Never opened is under Sources and leaves out a feed from yesterday", "Never opened is misplaced or lists a feed from yesterday");
     const last = await page.getByRole("region").last().getAttribute("aria-labelledby");
     const heading = await page.locator(`[id="${last}"]`).innerText();
-    const settingsLink = page.getByRole("region").last().getByRole("link", { name: "Open Settings > Stats" }); // uat-labels: ignore
+    const settingsLink = page.getByRole("region").last().getByRole("link", { name: "Open Stats settings" }); // uat-labels: ignore
     check(heading === "Your data" && (await page.getByRole("button", { name: /^(Export|Delete)/ }).count()) === 0 && (await settingsLink.count()) === 1, `${tag} T5 export`, "the last section links to Settings and has no export or delete button", `the last section is "${heading}"`); // uat-labels: ignore
     await settingsLink.click();
     await page.getByRole("button", { name: "Export…" }).waitFor({ timeout: 10000 });
-    check(new URL(page.url()).pathname === "/settings/statistics", `${tag} T5 dialog`, "the link opens Settings > Stats, where Export is", `the link went to ${page.url()}`); // uat-labels: ignore
+    check(new URL(page.url()).pathname === "/settings/statistics", `${tag} T5 dialog`, "the link opens Stats settings, where Export is", `the link went to ${page.url()}`); // uat-labels: ignore
   });
 
   await step(`${tag} T6`, async () => {

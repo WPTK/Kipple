@@ -140,11 +140,11 @@ export function useItems(scope: Scope, enabled = true) {
   return useInfiniteQuery({ ...itemsQuery(scope, keys.items(scope)), enabled });
 }
 
-/** How many of each feed's newest articles the Feed index shows. */
+/** How many of each feed's newest articles Latest by feed shows. */
 export const LATEST_PER_FEED = 3;
 
 /**
- * Each feed's newest articles, read or not, in one request. Stale at once: the Feed index asks again whenever it opens
+ * Each feed's newest articles, read or not, in one request. Stale at once: Latest by feed asks again whenever it opens
  * (and the stream asks again after a mute, an un-mute, a restored article, a changed feed or a gap), and keeps what it
  * has on screen while it does.
  */

@@ -13,7 +13,7 @@ import { clearToasts } from "@/shell/toasts";
 import { bootstrap, json, mockFetch } from "@/test/mockApi";
 import { wide } from "@/test/media";
 
-// The Feed index: one block for each feed with its unread count and its newest headlines.
+// Latest by feed: one block for each feed with its unread count and its newest headlines.
 
 class NoES {
   addEventListener() {}
@@ -88,7 +88,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the Feed index", () => {
+describe("Latest by feed", () => {
   it("has a block for each feed in the sidebar's order with its name, unread count and three headlines", async () => {
     const feeds = [feed(1, "Beta", { unread: 4 }), feed(2, "Alpha", { unread: 0 })];
     const { calls } = routes(feeds, { 1: headlines(1, 3, [2]), 2: headlines(2, 1) });
@@ -181,7 +181,7 @@ describe("the Feed index", () => {
       "GET /api/feeds/latest": () => (fail ? json({ error: "internal" }, 500) : json({ feeds: [{ feed_id: "1", items: headlines(1, 1) }] })),
     });
     go();
-    expect(await screen.findByText(/Couldn't load the feed index/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn't load Latest by feed/)).toBeInTheDocument();
     fail = false;
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText("Feed 1 story 1");
@@ -201,7 +201,7 @@ describe("the Feed index", () => {
       await client.invalidateQueries({ queryKey: ["feeds-latest"] });
     });
     expect(screen.getByText("Feed 1 story 1")).toBeInTheDocument();
-    expect(screen.queryByText(/Couldn't load the feed index/)).toBeNull();
+    expect(screen.queryByText(/Couldn't load Latest by feed/)).toBeNull();
   });
 
   it("puts the scroll position and the row last visited back after an article, and starts at the top when opened afresh", async () => {
@@ -233,13 +233,13 @@ describe("the Feed index", () => {
     wide();
     go("/l/unread");
     const nav = await screen.findByRole("navigation", { name: "Primary" });
-    expect(await within(nav).findByRole("link", { name: "Feed index" })).toHaveAttribute("href", "/feeds/index");
+    expect(await within(nav).findByRole("link", { name: "Latest by feed" })).toHaveAttribute("href", "/feeds/index");
   });
 
   it("is reached from the Feeds screen on a phone, where the Feeds tab stays current", async () => {
     routes([feed(1, "Alpha")], { 1: headlines(1, 1) });
     const first = go("/feeds");
-    const link = await screen.findByRole("link", { name: "Feed index" });
+    const link = await screen.findByRole("link", { name: "Latest by feed" });
     expect(link).toHaveAttribute("href", "/feeds/index");
     first.unmount();
     go("/feeds/index");
@@ -313,7 +313,7 @@ describe("the Feed index", () => {
   });
 });
 
-describe("the Feed index on a large library", () => {
+describe("Latest by feed on a large library", () => {
   const folders = [
     { id: "1", name: "Uncategorized", position: 0, is_default: true, unread: 0 },
     { id: "2", name: "News", position: 1, is_default: false, unread: 6 },

@@ -22,7 +22,7 @@ export const keys = {
    */
   section: (scope: Scope) => ["items", `${scopeKey(scope)}${SECTION_SUFFIX}`] as const,
   itemsAll: ["items"] as const,
-  /** Each feed's newest articles, for the Feed index. Not under "items": it is a list of feeds, not of articles. */
+  /** Each feed's newest articles, for Latest by feed. Not under "items": it is a list of feeds, not of articles. */
   feedsLatest: ["feeds-latest"] as const,
   item: (id: string) => ["item", id] as const,
   stats: (range: string) => ["stats", range] as const,
@@ -110,7 +110,7 @@ export function patchItems(qc: QueryClient, ids: string[], patch: ItemPatch): vo
   for (const id of ids) {
     qc.setQueryData<ItemDetail>(keys.item(id), (old) => (old ? { ...old, ...patch } : old));
   }
-  // The Feed index's headlines: read and starred show in place; a mute or restore changes which articles are the newest.
+  // Latest by feed's headlines: read and starred show in place; a mute or restore changes which articles are the newest.
   qc.setQueriesData<Map<string, Headline[]>>({ queryKey: keys.feedsLatest }, (old) => {
     if (!old) return old;
     const next = new Map<string, Headline[]>();
