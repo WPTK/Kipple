@@ -39,6 +39,8 @@ export const ACCOUNT_ENTRIES: readonly SettingEntry[] = [
     section: SIGN_IN,
     label: "Sign out",
     kind: "action",
+    // Without a password there is nothing to sign out of (AccountSection leaves the button out).
+    available: (ctx) => ctx.authMode !== "open",
     keywords: ["log out", "logout"],
   },
   {
@@ -47,7 +49,7 @@ export const ACCOUNT_ENTRIES: readonly SettingEntry[] = [
     section: SIGN_IN,
     label: "Web password",
     kind: "setting",
-    help: "Set, change or remove the password that signs you in.",
+    help: "Set or change the password that signs you in. Remove it when Cloudflare Access signs you in.",
     keywords: ["change password", "set password", "remove password", "sign in", "login"],
   },
   {

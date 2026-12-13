@@ -275,3 +275,22 @@ describe("Arriving at a result whose control waits on another query", () => {
     expect(box).toHaveFocus();
   });
 });
+
+describe("Search leaves out what this account does not have", () => {
+  it("does not list Sign out when Kipple opens without a password, and does when there is one", async () => {
+    wide(false);
+    mockFetch({
+      "GET /api/bootstrap": () => json({ ...bootstrap, user: { ...bootstrap.user, password_set: false, auth_mode: "open" } }),
+      "GET /api/items": () => json(pageOf([card(1)])),
+      "GET /api/settings": () => json({ settings: SETTINGS, values: {} }),
+    });
+    go("/settings?q=sign");
+    await screen.findByRole("searchbox", { name: "Search settings" });
+    await waitFor(() => expect(screen.queryByRole("link", { name: /^Sign out/ })).toBeNull());
+    expect(screen.getAllByRole("link", { name: /^Web password/ }).length).toBeGreaterThan(0);
+    cleanup();
+    routes();
+    go("/settings?q=sign");
+    expect(await screen.findByRole("link", { name: /^Sign out/ })).toHaveAttribute("href", "/settings/account?find=account.sign-out");
+  });
+});

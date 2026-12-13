@@ -2,6 +2,7 @@ import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate, useNavigationType, useSearchParams } from "react-router";
 import { ChevronRight } from "lucide-react";
 import { useSettings } from "@/api/admin";
+import { useBootstrap } from "@/api/queries";
 import { cn } from "@/lib/cn";
 import { inputCls } from "@/ui/kit";
 import { groupById } from "./settingsGroups";
@@ -41,6 +42,13 @@ export function useSettingsQuery(): { query: string; text: string; setText: (v: 
   return { query, text, setText };
 }
 
+/** Everything a search can find for this account: the server settings once loaded, minus the controls this account's sign-in mode does not draw. */
+export function useSearchEntries(): SettingEntry[] {
+  const settings = useSettings();
+  const authMode = useBootstrap().data?.user.auth_mode;
+  return allEntries(settings.data?.settings, { authMode });
+}
+
 /** What a result says about itself, in words: a setting, a button or a link. */
 const KIND_LABEL: Record<SettingEntry["kind"], string> = { setting: "Setting", action: "Action", link: "Link" };
 
@@ -56,7 +64,7 @@ export function SettingsSearchField({ text, setText, count, className }: { text:
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
-  const { data } = useSettings();
+  const entries = useSearchEntries();
   const trimmed = text.trim();
   const status = trimmed && count !== null ? (count === 0 ? `No settings match ${trimmed}` : `${count} ${count === 1 ? "setting" : "settings"}`) : "";
 
@@ -80,7 +88,7 @@ export function SettingsSearchField({ text, setText, count, className }: { text:
       className={className}
       onSubmit={(e) => {
         e.preventDefault();
-        const best = searchSettings(text, allEntries(data?.settings))[0];
+        const best = searchSettings(text, entries)[0];
         if (best) void navigate(resultPath(best));
       }}
     >

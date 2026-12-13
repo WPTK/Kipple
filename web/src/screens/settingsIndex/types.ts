@@ -5,6 +5,11 @@ import type { SettingsGroupId } from "../settingsGroups";
  * written by hand, one file per group; server settings are indexed from their metadata (server.ts). The id is the
  * `SettingAnchor` id of the control on its page.
  */
+export interface SearchContext {
+  /** How this account signs in; absent until the bootstrap has loaded or from an older server. */
+  authMode?: "password" | "access" | "open";
+}
+
 export interface SettingEntry {
   /** Unique, "<group>.<name>", for example "appearance.density". Server settings are "server.<key>". */
   id: string;
@@ -18,4 +23,6 @@ export interface SettingEntry {
   options?: readonly string[];
   /** Words people use for it that its label does not say. */
   keywords?: readonly string[];
+  /** False when the control is not drawn for this account (Sign out without a password). Absent means always. */
+  available?: (ctx: SearchContext) => boolean;
 }

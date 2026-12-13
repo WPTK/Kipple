@@ -51,8 +51,7 @@ import { SidebarItemsSection } from "./SidebarItemsSection";
 import { SettingField } from "./SettingField";
 import { SETTINGS_GROUPS, groupById, type SettingsGroup, type SettingsGroupId } from "./settingsGroups";
 import { SettingAnchor } from "./settingsIndex/anchor";
-import { SettingsResults, SettingsSearchField, useSettingsQuery } from "./SettingsSearch";
-import { allEntries } from "./settingsIndex";
+import { SettingsResults, SettingsSearchField, useSearchEntries, useSettingsQuery } from "./SettingsSearch";
 import { searchSettings } from "./settingsIndex/search";
 import { SavedMark, useSavedMark } from "./settingUi";
 import { StatsDataSection } from "./StatsDataDialogs";
@@ -640,7 +639,6 @@ export function SettingsScreen() {
   const match = useMatch("/settings/:group");
   const finding = useSearchParams()[0].has("find");
   const { query, text, setText } = useSettingsQuery();
-  const settings = useSettings();
   const current = groupById(match?.params.group);
   // The group on screen: the URL's, or on a wide screen with a bare /settings the first one (shown in place, not by
   // a redirect, so the /settings history entry is never rewritten under a back button that expects the list there).
@@ -668,7 +666,8 @@ export function SettingsScreen() {
   const drilled = !wide && current;
   // The results take the place of the list (narrow) or the page (wide) while there are words in the field.
   const searching = query.trim() !== "" && (wide || !current);
-  const found = searching ? searchSettings(query, allEntries(settings.data?.settings)) : null;
+  const entries = useSearchEntries();
+  const found = searching ? searchSettings(query, entries) : null;
   const field = <SettingsSearchField text={text} setText={setText} count={found ? found.length : null} className={wide ? "px-2 pt-3" : "mx-auto w-full max-w-[720px] px-4 pb-2"} />;
   // The tab names the page on screen: the group when one is shown (wide always shows one), else the list.
   useDocumentTitle(shown && (wide || current) ? `${shown.label} - Settings` : "Settings");
