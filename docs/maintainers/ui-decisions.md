@@ -450,6 +450,14 @@ and none on an article. Likewise the results of a saved search (`/search?ss=`) m
 marks Feeds on a feed's list and Search on a saved search. The Show pills in a list header are not destinations: they read
 the list's own view (`scope.view`).
 
+### The sidebar collapses at every width (#1009)
+
+The sidebar has a Hide sidebar button from 900 px, where the sidebar starts. Under 1100 px it is the rail until opened
+(`client.sidebar_expanded`, as before); from 1100 px it is open until collapsed (`client.sidebar_collapsed`, default false).
+One key for both ranges was rejected: false is already stored under 1100 px on every device that toggled there, so it
+would have collapsed every laptop at a wide width. The rail scrolls on a short screen (#994); the open sidebar has the
+same cut-off under about 480 px tall and is not fixed yet.
+
 ### Resize handles
 
 A resize handle draws a thin line on the column's edge and has a 24 px hit area wholly outside the column, so it never

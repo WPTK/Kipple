@@ -104,10 +104,11 @@ function Sidebar() {
   const limit = maxFor(useViewportWidth() - useSafeInsetRight(), need.list + need.article + 2 * need.gutter, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX);
   const width = Math.min(limit, dp.sidebarWidth);
   const box = useRef<HTMLDivElement>(null);
-  // Under 1100 px the sidebar is an icon rail until the person opens it (remembered on this device). The toggle changes
-  // component, so focus follows it to its counterpart: it never falls to the page.
+  // Under 1100 px the sidebar is an icon rail until the person opens it; from 1100 px it is open until the person
+  // collapses it. Each range keeps its own choice on this device. The toggle changes component, so focus follows it to its
+  // counterpart: it never falls to the page.
   const compact = useRailRange();
-  const rail = compact && !dp.sidebarExpanded;
+  const rail = compact ? !dp.sidebarExpanded : dp.sidebarCollapsed;
   const refocus = useRef(false);
   useLayoutEffect(() => {
     if (!refocus.current) return;
@@ -116,7 +117,7 @@ function Sidebar() {
   }, [rail]);
   const toggle = (open: boolean) => {
     refocus.current = true;
-    updateDevicePrefs({ sidebarExpanded: open });
+    updateDevicePrefs(compact ? { sidebarExpanded: open } : { sidebarCollapsed: !open });
   };
   const row = (d: Destination, count?: ReactNode) => (
     <Link key={d.id} to={d.to} className={navItemClass({ isActive: here === d.id })} aria-current={here === d.id ? "page" : undefined}>
@@ -163,11 +164,9 @@ function Sidebar() {
         <div className="flex shrink-0 flex-col gap-1">
           <div className="flex items-center justify-between">
             <p className="px-3 py-3 text-lg font-bold">Kipple</p>
-            {compact ? (
-              <Button variant="ghost" size="icon" data-sidebar-toggle="" aria-label="Hide sidebar" aria-expanded={true} title="Hide sidebar" onClick={() => toggle(false)}>
-                <Icon of={PanelLeftClose} />
-              </Button>
-            ) : null}
+            <Button variant="ghost" size="icon" data-sidebar-toggle="" aria-label="Hide sidebar" aria-expanded={true} title="Hide sidebar" onClick={() => toggle(false)}>
+              <Icon of={PanelLeftClose} />
+            </Button>
           </div>
           {row(unread, <UnreadCount n={c?.unread ?? 0} noun="" />)}
           {row(all)}
