@@ -1580,7 +1580,7 @@ The continuation is an id cursor on purpose: each page seeks past the last id (`
 ```sql
 SELECT i.id, i.feed_id, i.url, i.title, i.author, c.content_html, i.published_at, i.updated_at,
        i.read, i.starred, c.enclosures_json, i.origin_title,
-       COALESCE(f.custom_title, f.title) AS feed_title, f.site_url, fo.name AS folder_name,
+       COALESCE(f.custom_title, f.title) AS feed_title, siteURLSQL(f), fo.name AS folder_name,
        <shows web>, ft.content_html AS fulltext_html
 FROM items i JOIN item_content c ON c.item_id = i.id
 JOIN feeds f ON f.id = i.feed_id JOIN folders fo ON fo.id = f.folder_id
@@ -1611,7 +1611,7 @@ There is never a `continuation` here. With zero matches it is still 200 with `it
  "content":{"direction":"ltr","content":"<the same html>"},
  "categories":["user/-/state/com.google/reading-list","user/-/label/<folder>" (not for an archived item),
                "user/-/state/com.google/read"?,"user/-/state/com.google/starred"?],
- "origin":{"streamId":"feed/<feed_id>","title":"<COALESCE(origin_title, feed title)>","htmlUrl":"<site_url or ''>"},
+ "origin":{"streamId":"feed/<feed_id>","title":"<COALESCE(origin_title, feed title)>","htmlUrl":"<the site address, or '' when the channel link is the feed file>"},
  "enclosure":[{"href":u,"url":u,"type":t,"length":n}]}
 ```
 
@@ -1677,7 +1677,7 @@ On the narrow table each changed row rewrites one small cell. This never produce
 **`GET subscription/list`.** `output` is ignored; JSON is always returned.
 
 ```sql
-SELECT f.id, feedTitleSQL(f), f.url, f.site_url, fp.path, fi.hash
+SELECT f.id, feedTitleSQL(f), f.url, siteURLSQL(f), fp.path, fi.hash
 FROM feeds f JOIN folder_paths fp ON fp.id = f.folder_id
 LEFT JOIN feed_icons fi ON fi.feed_id = f.id
 WHERE f.disabled_reason IS NOT 'archive'          -- listedFeedSQL
@@ -1685,7 +1685,7 @@ WHERE f.disabled_reason IS NOT 'archive'          -- listedFeedSQL
 ORDER BY fp.sort_key, f.position, feedTitleSQL(f);
 ```
 
-It returns `{"subscriptions":[{"id":"feed/12","title":…,"categories":[{"id":"user/-/label/Comics","label":"Comics"}],"url":…,"htmlUrl":"<site_url or ''>","iconUrl":"<icon url or ''>"}]}`.
+It returns `{"subscriptions":[{"id":"feed/12","title":…,"categories":[{"id":"user/-/label/Comics","label":"Comics"}],"url":…,"htmlUrl":"<the site address, or '' when the channel link is the feed file>","iconUrl":"<icon url or ''>"}]}`.
 
 - There is always exactly one category per feed: its own folder's full path.
 - **Folders and the Reader API.** Folders nest (migration 0012, at most 8 levels), but Reader labels are flat and clients build one folder level from them. A nested folder is therefore a flat label named by its full path (`user/-/label/Tech/Apple`), which clients show as one folder named `Tech/Apple`. A label's stream, mark-all-as-read and `unread-count` row cover that folder's own feeds only: if they rolled up the subfolders, the counts would disagree with the folder each client builds from `subscription/list`. `tag/list` leaves out pure containers (a folder with subfolders and no listed feed of its own), which a client would show as an empty folder; an empty folder without subfolders stays listed. So a parent becomes a visible empty folder again when its last subfolder goes: a `disable-tag` of its only child, or a `rename-tag` that moves the child to the top level, leaves a parent with no feeds of its own listed in `tag/list` (clients show it as an empty folder, which the client can delete). Full paths are unique ignoring ASCII case, so a label always names one folder: a top-level folder literally named `AC/DC` and a folder `DC` inside `AC` cannot both exist. A library with no nesting gets exactly the bytes it got before folders could nest. The tree itself is a web app feature.
