@@ -7,7 +7,6 @@ import { closeRowMenu } from "@/gestures/rowMenu";
 import { closeFeedEditor } from "@/lib/feedEditor";
 import { trackLastInput } from "@/lib/lastInput";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
-import { setBrowserOnline } from "@/lib/offlineState";
 import { resetUndo } from "@/lib/undo";
 import { clearToasts } from "@/shell/toasts";
 import { clearListMemory } from "./ListPane";
@@ -34,9 +33,6 @@ const library = (over: Partial<Bootstrap> = {}): Bootstrap => ({
   feeds: [feed("1", "1", "Alpha", 3), feed("4", "1", "Bravo", 0, { site_url: "" }), feed("2", "2", "Delta", 4), feed("3", "3", "Echo", 0, { site_url: "javascript:alert(1)" })],
   ...over,
 });
-
-/** The library with Echo, which starts in Quiet, in another folder: what the server answers after the move. */
-const echoIn = (folder: string): Bootstrap => ({ ...library(), feeds: library().feeds.map((f) => (f.id === "3" ? { ...f, folder_id: folder } : f)) });
 
 function go(path: string, boot = library(), afterMove?: Bootstrap, routes: Parameters<typeof mockFetch>[0] = {}) {
   let moved = false;
