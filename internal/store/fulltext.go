@@ -154,20 +154,24 @@ func (d *DB) saveFulltext(ctx context.Context, id, now int64, s FulltextSave, on
 }
 
 // KnownItems returns, by uid, which of the items the feed already has as the reader sees them: a live row or a
-// trimmed tombstone under the item's uid, a live row under one of its legacy keys (fetch.Item.LegacyKeys), or a
-// tombstone under a legacy key marked Tomb. Full text uses it to pick the new items worth extracting before the
-// commit (design §4.3), and the filters to pre-evaluate only new items; the commit itself stays the authority on what
-// is new. A stale answer only moves work. Legacy keys are looked up only for items the uids did not find.
+// trimmed tombstone under the item's uid, a live row under one of its legacy keys (fetch.Item.LegacyKeys) that the
+// commit's row checks accept (legacyRowFits), or a tombstone under a legacy key marked Tomb; a key that is the uid of
+// another of the items is that item's, as in the commit. Full text uses it to pick the new items worth extracting
+// before the commit (design §4.3), and the filters to pre-evaluate only new items; the commit itself stays the
+// authority on what is new (it also takes one row for one entry only). A stale answer only moves work. Legacy keys are
+// looked up only for items the uids did not find, and only when the feed has a row or a tombstone.
 func (d *DB) KnownItems(ctx context.Context, feedID int64, items []fetch.Item) (map[string]bool, error) {
 	known := map[string]bool{}
 	if len(items) == 0 {
 		return known, nil
 	}
 	uids := make([]string, len(items))
+	inDoc := make(map[string]bool, len(items))
 	for i := range items {
 		uids[i] = items[i].UID
+		inDoc[items[i].UID] = true
 	}
-	if err := d.knownKeys(ctx, feedID, uids, func(uid string, _ bool) { known[uid] = true }); err != nil {
+	if err := d.knownKeys(ctx, feedID, uids, func(r knownRow) { known[r.uid] = true }); err != nil {
 		return nil, err
 	}
 	if len(known) == 0 {
@@ -183,8 +187,8 @@ func (d *DB) KnownItems(ctx context.Context, feedID int64, items []fetch.Item) (
 		}
 	}
 	type holder struct {
-		uid  string // the item that has the key
-		tomb bool   // a tombstone under it is that item's
+		it *fetch.Item     // the item that has the key
+		k  fetch.LegacyKey // the key, as that item has it
 	}
 	var keys []string
 	holders := map[string][]holder{} // legacy key -> the items that have it
@@ -194,19 +198,22 @@ func (d *DB) KnownItems(ctx context.Context, feedID int64, items []fetch.Item) (
 			continue
 		}
 		for _, k := range it.LegacyKeys() {
+			if inDoc[k.UID] {
+				continue // another item owns the key
+			}
 			if _, ok := holders[k.UID]; !ok {
 				keys = append(keys, k.UID)
 			}
-			holders[k.UID] = append(holders[k.UID], holder{it.UID, k.Tomb})
+			holders[k.UID] = append(holders[k.UID], holder{it, k})
 		}
 	}
 	if len(keys) == 0 {
 		return known, nil
 	}
-	err := d.knownKeys(ctx, feedID, keys, func(key string, tomb bool) {
-		for _, h := range holders[key] {
-			if !tomb || h.tomb {
-				known[h.uid] = true
+	err := d.knownKeys(ctx, feedID, keys, func(r knownRow) {
+		for _, h := range holders[r.uid] {
+			if r.tomb && h.k.Tomb || !r.tomb && legacyRowFits(h.it, h.k, r.url, r.title) {
+				known[h.it.UID] = true
 			}
 		}
 	})
@@ -216,27 +223,34 @@ func (d *DB) KnownItems(ctx context.Context, feedID int64, items []fetch.Item) (
 	return known, nil
 }
 
-// knownKeys calls found for each of keys the feed has a live row (tomb false) or a tombstone (tomb true) under.
-func (d *DB) knownKeys(ctx context.Context, feedID int64, keys []string, found func(key string, tomb bool)) error {
+// knownRow is a live row (tomb false, with its URL and title) or a tombstone (tomb true) knownKeys found under uid.
+type knownRow struct {
+	uid, url, title string
+	tomb            bool
+}
+
+// knownKeys calls found for each of keys the feed has a live row or a tombstone under.
+func (d *DB) knownKeys(ctx context.Context, feedID int64, keys []string, found func(knownRow)) error {
 	b, err := jsonText(keys)
 	if err != nil {
 		return err
 	}
 	rows, err := d.reader.QueryContext(ctx, `WITH u(uid) AS MATERIALIZED (SELECT value FROM json_each(?2))
-		SELECT 0, uid FROM items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)
+		SELECT 0, uid, url, title FROM items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)
 		UNION ALL
-		SELECT 1, uid FROM trimmed_items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)`, feedID, b)
+		SELECT 1, uid, '', '' FROM trimmed_items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)`, feedID, b)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var kind int
-		var key string
-		if err := rows.Scan(&kind, &key); err != nil {
+		var r knownRow
+		if err := rows.Scan(&kind, &r.uid, &r.url, &r.title); err != nil {
 			return err
 		}
-		found(key, kind == 1)
+		r.tomb = kind == 1
+		found(r)
 	}
 	return rows.Err()
 }

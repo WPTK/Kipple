@@ -353,3 +353,40 @@ func TestKnownItems(t *testing.T) {
 	require.Contains(t, p.results, byTitle["Eight"])
 	require.Contains(t, p.results, byTitle["Nine"])
 }
+
+// KnownItems takes a row under a legacy key only where the commit would: a row the commit refuses (another title,
+// another URL, a key another entry of the document owns) leaves the item new, so full text still picks it.
+func TestKnownItemsRowChecks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	const seven, eight = "https://ex.com/7", "https://ex.com/8"
+	require.Equal(t, 3, e.fetchBody(id, atomDoc(
+		atomEntry{"", "Episode 5", six + "%20"}, atomEntry{"", "Seven", seven + "%20"}, atomEntry{"", "Eight", eight + "%20"})).New)
+	e.exec("UPDATE items SET url = 'https://ex.com/elsewhere' WHERE feed_id = ? AND title = 'Seven'", id)
+
+	res := e.okResult(e.snap(id), atomDoc(
+		atomEntry{"", "Episode 6", six},           // another title: refused
+		atomEntry{"", "Seven", seven + " "},        // the row has another URL: refused
+		atomEntry{"", "Eight", eight + " "},        // taken
+		atomEntry{"", "Owner", "https://ex.com/9"}, // unrelated
+	))
+	byTitle := map[string]string{}
+	for _, it := range res.Feed.Items {
+		byTitle[it.Title] = it.UID
+	}
+	known, err := e.db.KnownItems(e.ctx, id, res.Feed.Items)
+	require.NoError(t, err)
+	require.False(t, known[byTitle["Episode 6"]])
+	require.False(t, known[byTitle["Seven"]])
+	require.True(t, known[byTitle["Eight"]])
+	require.False(t, known[byTitle["Owner"]])
+
+	// The key of Eight's row is the uid of another entry of the document: that entry owns it.
+	res = e.okResult(e.snap(id), atomDoc(atomEntry{"", "Eight", eight + " "}, atomEntry{"", "Eight", eight + "%20"}))
+	known, err = e.db.KnownItems(e.ctx, id, res.Feed.Items)
+	require.NoError(t, err)
+	for _, it := range res.Feed.Items {
+		require.True(t, known[it.UID] == (it.UID == "l:"+fetch.H(eight+"%20")), it.UID)
+	}
+}
