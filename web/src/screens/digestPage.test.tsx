@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onlineManager } from "@tanstack/react-query";
+import { queueStar } from "@/lib/offline";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
 import { applyCounts } from "@/api/events";
@@ -592,13 +594,15 @@ describe("Digest focus after Retry", () => {
     const elsewhere = within(section(container, "Alpha")).getAllByRole("link")[0]!;
     elsewhere.focus();
     fail.clear();
+    // A reconnect is what refetches a failed section (the client's refetchOnReconnect): the manager must see offline, then online.
     await act(async () => {
-      await retry.ownerDocument.defaultView!.dispatchEvent(new Event("online"));
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await act(async () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
       await vi.advanceTimersByTimeAsync(50);
     });
+    // The refetch did succeed: Beta has its stories, and the reader's focus stayed where it was.
+    await screen.findByText("Beta story 1");
+    expect(within(section(container, "Beta")).queryByRole("alert")).toBeNull();
     expect(document.activeElement).toBe(elsewhere);
   });
 });
@@ -1041,6 +1045,25 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     boot = library(counts);
     hiddenFor(AWAY_MS);
     await waitFor(() => expect(headings(container)).toEqual(["Alpha"]), { timeout: 5000 });
+  });
+
+  it("after five minutes away, plans the new page from the server's counts when changes still waiting show the folder as having none", async () => {
+    const counts = [0, 0];
+    let boot = library(counts);
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    const qc = makeQueryClient({ retry: false });
+    routes({ boot, counts, extra: { "GET /api/bootstrap": () => json(boot) } });
+    const { container } = render(<App client={qc} />);
+    await waitFor(() => expect(container.querySelector("[data-testid=list-scroll], [role=status]")).not.toBeNull());
+    await wait(300);
+    // A change is waiting to be sent, so the answer takes the counts the page shows (none) over the server's.
+    await queueStar("1000", true);
+    counts.splice(0, 2, 2, 0);
+    boot = library(counts);
+    hiddenFor(AWAY_MS);
+    await waitFor(() => expect(headings(container)).toEqual(["Alpha"]), { timeout: 5000 });
+    // The section's own count is the server's, not the zero the waiting change left on the page.
+    expect(await screen.findByRole("heading", { name: "Alpha, 2 unread" })).toBeInTheDocument();
   });
 
   it.each([

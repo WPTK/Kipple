@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialLive, liveStore } from "@/api/events";
-import { clearDigestPlaces, digestPageLeftAt, holdPage, oldestAsOf, planDigest, sectionViews, type DigestInput } from "./digestSource";
+import { clearDigestPlaces, digestPageLeftAt, holdPage, liftToServer, oldestAsOf, planDigest, sectionViews, type DigestInput } from "./digestSource";
 
 describe("oldestAsOf", () => {
   it("is the smallest as_of, compared as numbers", () => {
@@ -188,5 +188,28 @@ describe("a section kept for an article that arrived", () => {
   it("draws no heading or placeholder rows for it while it loads: it shows only once its articles come", () => {
     const plan = planDigest(input, () => undefined);
     expect(sectionViews(plan).map((s) => s.title)).toEqual(["Alpha"]);
+  });
+
+  it("shows its heading with the error and a Retry when its first request fails", () => {
+    const failed = { error: new Error("down"), fetching: false, fetchingMore: false, moreFailed: false };
+    const plan = planDigest(input, (sc) => (sc.folder === "11" ? failed : undefined));
+    const views = sectionViews(plan);
+    expect(views.map((s) => [s.title, s.state])).toEqual([
+      ["Alpha", "loading"],
+      ["Beta", "loading"],
+    ]);
+    expect(views[1]!.error).toBe(failed.error);
+  });
+});
+
+describe("liftToServer", () => {
+  it("keeps a folder the queue's overlay zeroed, and never lowers a count", () => {
+    const shown = { feeds: [{ id: "1", unread: 0 }, { id: "2", unread: 4 }], folders: [{ id: "10", unread: 0 }, { id: "11", unread: 5 }] };
+    const server = { feeds: [{ id: "1", unread: 2 }, { id: "2", unread: 1 }], folders: [{ id: "10", unread: 2 }, { id: "11", unread: 3 }] };
+    const out = liftToServer(shown.feeds, shown.folders, server);
+    expect(out.feeds.map((f) => f.unread)).toEqual([2, 4]);
+    expect(out.folders.map((f) => f.unread)).toEqual([2, 5]);
+    expect(shown.folders[0]!.unread).toBe(0);
+    expect(liftToServer(shown.feeds, shown.folders)).toEqual(shown);
   });
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { InfiniteQueryObserver, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { arrivalsAmong, eventSeq, liveStore } from "@/api/events";
-import { itemsQuery, keys, LIST_KEEP_MS, readBootstrap, readItems, scopeKey, SECTION_SUFFIX, useBootstrap, type BootstrapAnswer } from "@/api/queries";
+import { itemsQuery, keys, LIST_KEEP_MS, readBootstrapBoth, readItems, scopeKey, SECTION_SUFFIX, useBootstrap, type BootstrapAnswer } from "@/api/queries";
 import type { Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
 import { sectionsFor, useDevicePrefs, type DigestOrder, type DigestSections } from "@/lib/devicePrefs";
 import { chainOf, folderTree } from "@/lib/folderTree";
@@ -51,6 +51,12 @@ const places = createStore<ReadonlyMap<string, Place>>(new Map());
  * `as_of` each section first came back with (what a mark over it is bounded by), and when the reader left it.
  */
 const opened = new Map<string, { sig: string; keys: string[]; counts: Map<string, number | null>; bounds: Map<string, string>; shown: Set<string>; left: number | null }>();
+/**
+ * The server's own counts, read with a new page and held per list until that page is planned (or the reader starts
+ * over): the page is planned from the larger of these and the counts shown, so a folder the queue's overlay zeroed
+ * still gets its section. Planning only, never written to the cache.
+ */
+const serverCounts = new Map<string, NonNullable<Awaited<ReturnType<typeof readBootstrapBoth>>["server"]>>();
 /** How many mounted hooks (the list, and the reader's previous and next) use each list's page. The reader has left it only when none does. */
 const consumers = new Map<string, number>();
 /** A hook starts using the list's page: it is no longer away. Returns the call that stops. */
@@ -62,6 +68,8 @@ export function holdPage(listKey: string): () => void {
     const n = (consumers.get(listKey) ?? 1) - 1;
     if (n > 0) return void consumers.set(listKey, n);
     consumers.delete(listKey);
+    // Nobody is left to plan the page the held counts were read for: a later visit is planned from its own.
+    serverCounts.delete(listKey);
     const kept = opened.get(listKey);
     if (kept) kept.left = Date.now();
   };
@@ -84,6 +92,7 @@ function setPlace(key: string, next: (p: Place) => Place): void {
 export function clearDigestPlaces(): void {
   places.set(new Map());
   opened.clear();
+  serverCounts.clear();
 }
 
 type FeedLike = Pick<Feed, "id" | "title" | "folder_id" | "unread" | "starred_count" | "is_archive"> & { pace?: number | null };
@@ -128,6 +137,24 @@ const sectionScope = (scope: Pick<Scope, "view" | "length" | "after">, s: { scop
 function shape(data: InfiniteData<ItemsPage>, more: boolean): NonNullable<SectionResult["data"]> {
   const last = data.pages[data.pages.length - 1];
   return { cards: listCards(data), more: more || !!last?.next_cursor, asOf: data.pages[0]?.as_of };
+}
+
+/**
+ * The counts a new page is planned from: the larger of what the page shows and what the server says, per feed and
+ * folder. While changes wait in the queue the shown counts are the server's with those changes laid over them, which
+ * can zero a folder that gained its first unread article since; the larger count keeps it. Planning only: it is never
+ * written to the cache, where it would inflate the badges.
+ */
+export function liftToServer<F extends { id: string; unread: number }, G extends { id: string; unread: number }>(
+  feeds: readonly F[],
+  folders: readonly G[],
+  server?: { feeds: readonly F[]; folders: readonly G[] },
+): { feeds: F[]; folders: G[] } {
+  const lift = <T extends { id: string; unread: number }>(shown: readonly T[], theirs: readonly T[] | undefined): T[] => {
+    const by = new Map((theirs ?? []).map((x) => [x.id, x.unread]));
+    return shown.map((x) => ((by.get(x.id) ?? 0) > x.unread ? { ...x, unread: by.get(x.id)! } : x));
+  };
+  return { feeds: lift(feeds, server?.feeds), folders: lift(folders, server?.folders) };
 }
 
 /** The section's list as the cache holds it now (no request is made). */
@@ -185,6 +212,7 @@ export function planDigest(input: DigestInput, read: (sc: Scope) => SectionResul
   const askedFor = new Set(defs.slice(0, FIRST_SECTIONS + STEP_SECTIONS * place.steps).map((d) => d.key));
   const results = new Map<string, SectionResult>();
   const loaded = new Map<string, LoadedSection>();
+  const failed = new Set<string>();
   for (const d of defs) {
     if (!askedFor.has(d.key)) continue;
     let r = read(sectionScope(scope, d));
@@ -197,12 +225,13 @@ export function planDigest(input: DigestInput, read: (sc: Scope) => SectionResul
       r = { ...r, data: { ...r.data, asOf: bound } };
     }
     results.set(d.key, r);
+    if (!r.data && r.error != null) failed.add(d.key);
     if (r.data) {
       loaded.set(d.key, { cards: r.data.cards, more: r.data.more });
       if (r.data.cards.length > 0) fixed.shown.add(d.key);
     }
   }
-  const layout = layoutDigest(defs, { view: scope.view, rows: input.rows, expanded: place.presses, activated: askedFor }, loaded);
+  const layout = layoutDigest(defs, { view: scope.view, rows: input.rows, expanded: place.presses, activated: askedFor, failed }, loaded);
   return { defs, askedFor, results, layout, shown: fixed.shown, waiting: defs.length > askedFor.size };
 }
 export type Plan = ReturnType<typeof planDigest>;
@@ -400,9 +429,10 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
   const visitAsOf = after && visit?.mark === after ? visit.asOf : undefined;
   const rows = after ? NEW_ROWS : dp.digestRows;
 
+  // `place` is a dependency because a new page's held server counts arrive with a change of it.
   const input = useMemo<DigestInput | null>(
-    () => (on && feeds && folders ? { scope: { view, feed, folder, length, after }, feeds, folders, sections: after ? "folder" : sectionsFor(dp.digestSections, { view, length }), order: after ? "sidebar" : dp.digestOrder, rows, place, arrivals } : null),
-    [on, feeds, folders, view, feed, folder, length, after, dp.digestSections, dp.digestOrder, rows, place, arrivals],
+    () => (on && feeds && folders ? { scope: { view, feed, folder, length, after }, ...liftToServer(feeds, folders, serverCounts.get(listKey)), sections: after ? "folder" : sectionsFor(dp.digestSections, { view, length }), order: after ? "sidebar" : dp.digestOrder, rows, place, arrivals } : null),
+    [on, feeds, folders, listKey, view, feed, folder, length, after, dp.digestSections, dp.digestOrder, rows, place, arrivals],
   );
   // `version` is not read here: it says that the observers' results moved.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -416,6 +446,10 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [observers, wantedKey]);
   useEffect(() => () => observers.release(), [observers]);
+  // The held server counts are used once: the page they were read for is planned.
+  useEffect(() => {
+    if (plan) serverCounts.delete(listKey);
+  }, [plan, listKey]);
   useEffect(() => (on ? holdPage(listKey) : undefined), [on, listKey]);
 
   // A press of "N more" shows more cards than the section has loaded: load the page that has them.
@@ -473,6 +507,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
   const startOver = useCallback(async () => {
     setPlace(listKey, () => FRESH);
     opened.delete(listKey);
+    serverCounts.delete(listKey);
     await qc.resetQueries({ queryKey: keys.itemsAll, predicate: isSection });
     // Whether every section that was asked for came back.
     return !qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: isSection }).some((x) => x.state.status === "error");
@@ -487,10 +522,11 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
       // be from before a long absence, and a folder that gained its first unread article since would be left off. A
       // quiet look only counts what arrived, so it reads no bootstrap.
       const began = Date.now();
-      const [reads, boot] = await Promise.all([
+      const [reads, both] = await Promise.all([
         Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal, { fresh: true, quiet })) }))),
-        quiet ? undefined : readBootstrap(qc, signal, { fresh: true, quiet }),
+        quiet ? undefined : readBootstrapBoth(qc, signal, { fresh: true, quiet }),
       ]);
+      const boot = both?.answer;
       return {
         cards: reads.flatMap((r) => r.page.items),
         more: reads.some((r) => !!r.page.next_cursor),
@@ -514,7 +550,8 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           if (boot && touched >= began) void qc.invalidateQueries({ queryKey: keys.bootstrap });
           // Every section of the new page is covered: read here, or read fresh when the page gets to it.
           const now = latest.current.input;
-          const lists = now ? planDigest({ ...now, ...(boot ? { feeds: boot.feeds, folders: boot.folders } : {}), place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
+          if (both?.server && consumers.has(listKey)) serverCounts.set(listKey, both.server);
+          const lists = now ? planDigest({ ...now, ...(boot ? liftToServer(boot.feeds, boot.folders, both?.server) : {}), place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
           // The page drawn is planned again from the new one, even when no section's list moved (a page that was empty).
           setPlace(listKey, (p) => ({ ...p }));
           // The New page's sections are the visit's: what arrives in a folder it did not list is never shown on it, so

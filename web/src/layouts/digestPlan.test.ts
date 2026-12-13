@@ -144,6 +144,13 @@ describe("layoutDigest", () => {
     expect(out.sections.map((s) => [s.key, s.moreCount])).toEqual([["folder:tech", 2], ["folder:news", 11]]);
   });
 
+  it("keeps a zero-count section whose request failed, so its error and Retry can be drawn", () => {
+    const withZero = rootByFolder("unread", feeds.map((f) => (f.id === "f5" ? { ...f, unread: 0 } : f)));
+    const out = layoutDigest(withZero, opts({ activated: new Set(["feed:f5"]), failed: new Set(["feed:f5"]) }), new Map());
+    expect(out.sections.find((x) => x.key === "feed:f5")).toMatchObject({ state: "loading" });
+    expect(keys(layoutDigest(withZero, opts({ activated: new Set(["feed:f5"]) }), new Map()).sections)).not.toContain("feed:f5");
+  });
+
   it("keeps a zero-count section that holds cards already loaded", () => {
     const withZero = rootByFolder("unread", feeds.map((f) => (f.id === "f5" ? { ...f, unread: 0 } : f)));
     const out = layoutDigest(withZero, opts(), loadedOf({ "feed:f5": [["x1"]] }));
