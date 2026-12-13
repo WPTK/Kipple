@@ -35,6 +35,7 @@ beforeEach(() => {
   prefsStore.set(DEFAULT_PREFS);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
@@ -50,21 +51,18 @@ describe("row memoization", () => {
       "GET /api/items": () => json(pageOf(cards)),
       "POST /api/items/mark-read": () => json({ changed: ["1001"], restored: [] }),
     });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     window.history.replaceState({ idx: 0 }, "", "/l/all");
     render(<App client={makeQueryClient({ retry: false })} />);
     await screen.findByText("Article number 1");
     const user = userEvent.setup();
     await user.click(within(rowOf(1)).getByRole("button", { name: /^More actions: / }));
     const markRead = await screen.findByRole("menuitem", { name: "Mark as read" });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
+    await act(() => vi.advanceTimersByTimeAsync(50));
     renders.clear();
     await user.click(markRead);
     await waitFor(() => expect(renders.get("1001")).toBeGreaterThan(0));
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
+    await act(() => vi.advanceTimersByTimeAsync(50));
     expect([...renders.keys()]).toEqual(["1001"]);
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -75,6 +76,7 @@ describe("Search: announcing and the short screen", () => {
       ...api(page()),
       "GET /api/items": () => json(++calls === 1 ? page(undefined, { next_cursor: "more" }) : page([card(3, { title: "Dogs" }), card(4, { title: "Birds" })])),
     });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     go("/search?q=cats");
     const live = await screen.findByTestId("result-announce");
     await waitFor(() => expect(live.textContent).not.toBe(""), { timeout: 4000 });
@@ -83,7 +85,7 @@ describe("Search: announcing and the short screen", () => {
     const watch = new MutationObserver(() => heard.push(live.textContent ?? ""));
     watch.observe(live, { childList: true, characterData: true, subtree: true });
     // The line under the box follows the count; the announcement does not.
-    await new Promise((r) => setTimeout(r, 1000));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     watch.disconnect();
     expect(heard).toEqual([]);
     expect(live.textContent).toBe(said);

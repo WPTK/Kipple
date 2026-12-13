@@ -224,6 +224,7 @@ describe("the feed menu on the Feeds screen", () => {
       "GET /api/bootstrap": () => json(tries ? library() : boot),
       "POST /api/feeds/delete": () => (++tries === 1 ? json({ error: "unavailable" }, 503) : json({ deleted: 0 })),
     });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const user = userEvent.setup();
     await user.click(await menuButton("Charlie"));
     await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
@@ -232,13 +233,14 @@ describe("the feed menu on the Feeds screen", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "More actions for Charlie" })).toBeNull());
     await user.click(await within(dialog).findByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await new Promise((r) => setTimeout(r, 200));
+    await act(() => vi.advanceTimersByTimeAsync(200));
     expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "More actions for Alpha" }));
   });
 
   it("after a move, puts the focus on the feed's new row however long the list takes to come back", async () => {
     let moved = false;
-    go("/feeds", library(), undefined, {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const http = go("/feeds", library(), undefined, {
       // The list after the move comes back slowly, well past how long the focus waits for a row.
       "GET /api/bootstrap": () => (moved ? new Promise((r) => setTimeout(() => r(json(echoIn("1"))), 1600)) : json(library())),
       "POST /api/reorder": () => {
@@ -253,6 +255,9 @@ describe("the feed menu on the Feeds screen", () => {
     const move = await screen.findByRole("dialog", { name: "Move Echo" });
     await user.selectOptions(within(move).getByRole("combobox", { name: "Move to folder" }), "1");
     await user.click(within(move).getByRole("button", { name: "Move" }));
+    // The list has been asked for again; its slow answer is then let through.
+    await waitFor(() => expect(http.calls.filter((c) => c.url.pathname === "/api/bootstrap")).toHaveLength(2));
+    await act(() => vi.advanceTimersByTimeAsync(1600));
     await waitFor(() => expect(before.isConnected).toBe(false), { timeout: 3000 });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions for Echo" })));
   });
@@ -325,10 +330,9 @@ describe("the feed menu on the Feeds screen", () => {
     });
     await screen.findByRole("menu");
     fireEvent.pointerUp(link, touch);
-    vi.useRealTimers();
     await userEvent.setup().keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    await new Promise((r) => setTimeout(r, 20));
+    await act(() => vi.advanceTimersByTimeAsync(20));
     expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "More actions for Alpha" }));
   });
 
