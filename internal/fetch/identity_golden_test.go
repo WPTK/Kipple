@@ -105,6 +105,14 @@ func TestIdentityGolden(t *testing.T) {
 		{"rss-atomlink", "identity/rss-atomlink.xml", "https://atomlink.example.com/rss", "", ""},
 		{"lead-ws-bom", "identity/lead-ws-bom.xml", "https://lead.example.com/rss", "", ""},
 		{"lead-bom-ws", "identity/lead-bom-ws.xml", "https://lead.example.com/rss", "", ""},
+		{"atom-xhtml", "identity/atom-xhtml.xml", "https://atom-xhtml.example.net/atom", "", ""},
+		{"atom-xhtml-escaped", "identity/atom-xhtml-escaped.xml", "https://atom-xhtml-escaped.example.net/atom", "", ""},
+		{"rss-xmlbase", "identity/rss-xmlbase.xml", "https://rss-base.example.com/feed", "", ""},
+		{"rss-dc", "identity/rss-dc.xml", "https://rss-dc.example.com/rss", "", ""},
+		{"atom-xmlbase", "identity/atom-xmlbase.xml", "https://atom-base.example.net/atom", "", ""},
+		{"json-noversion", "identity/json-noversion.json", "https://json-noversion.example.com/feed.json", "", ""},
+		{"json-bareversion", "identity/json-bareversion.json", "https://json-bare.example.com/feed.json", "", ""},
+		{"rss-rdfabout", "identity/rss-rdfabout.xml", "https://rss-about.example.com/rss", "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

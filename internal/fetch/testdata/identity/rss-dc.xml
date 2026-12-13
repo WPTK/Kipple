@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>RSS Dublin Core</title>
+    <link>https://rss-dc.example.com/</link>
+    <description>dc:date and dc:author</description>
+    <item>
+      <title>dc:date and no pubDate</title>
+      <link>https://rss-dc.example.com/1</link>
+      <guid>rss-dc-1</guid>
+      <dc:date>2026-09-20T10:00:00+02:00</dc:date>
+      <description>Dated by Dublin Core only.</description>
+    </item>
+    <item>
+      <title>Empty dc:author beside dc:creator</title>
+      <link>https://rss-dc.example.com/2</link>
+      <guid>rss-dc-2</guid>
+      <pubDate>Sun, 20 Sep 2026 09:00:00 GMT</pubDate>
+      <dc:author/>
+      <dc:creator>bob@x.example (Bob)</dc:creator>
+      <description>Two authors, one empty.</description>
+    </item>
+  </channel>
+</rss>

@@ -1,0 +1,52 @@
+{
+  "format": "json",
+  "title": "JSON with no version",
+  "site_url": "https://json-noversion.example.com/",
+  "description": "",
+  "updated": "2026-09-20T10:00:00Z",
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "g:6b86b273ff34fce19d6b804eff5a3f57",
+      "alt_uid": "g:42c4ab79af613b4657a983b9f4b346ee",
+      "guid": "1",
+      "raw_link": "https://json-noversion.example.com/1",
+      "url": "https://json-noversion.example.com/1",
+      "link_hash": "bfd21dbb25013f507347c9f2f44d1f2b",
+      "title": "First",
+      "author": "",
+      "content_html": "\u003cp\u003eOne.\u003c/p\u003e",
+      "content_text": "One.",
+      "image_url": "",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 1,
+      "content_hash": "4813b760e165bb40089e789b7ad42c57",
+      "text_hash": "da1a432ea8f9a5d0810e86e1af9abe21"
+    },
+    {
+      "uid": "l:ce9d3ad9bf7a10476ffd39be39d9a3db",
+      "alt_uid": "l:cde496ddc402af06364604c0e7d41d1e",
+      "guid": "",
+      "raw_link": "https://json-noversion.example.com/2",
+      "url": "https://json-noversion.example.com/2",
+      "link_hash": "ce9d3ad9bf7a10476ffd39be39d9a3db",
+      "title": "Second, no id",
+      "author": "",
+      "content_html": "\u003cp\u003eTwo.\u003c/p\u003e",
+      "content_text": "Two.",
+      "image_url": "",
+      "published": null,
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 1,
+      "content_hash": "29fef3e3581bb2ae6bcefbf9db33f1d8",
+      "text_hash": "de4d31ceb5e2a3a7f8a67b45f11abaed"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <channel>
+    <title>RSS 2.0 with rdf:about</title>
+    <link>https://rss-about.example.com/</link>
+    <description>Items that carry rdf:about</description>
+    <item rdf:about="https://rss-about.example.com/about-1">
+      <title>About, no guid</title>
+      <link>https://rss-about.example.com/1</link>
+      <description>One.</description>
+    </item>
+    <item rdf:about="https://rss-about.example.com/about-2">
+      <title>About and a guid</title>
+      <link>https://rss-about.example.com/2</link>
+      <guid isPermaLink="false">rss-about-2</guid>
+      <description>Two.</description>
+    </item>
+    <item rdf:about="https://rss-about.example.com/about-3">
+      <title>About only</title>
+      <description>Three, with neither link nor guid.</description>
+    </item>
+  </channel>
+</rss>

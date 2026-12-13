@@ -1,0 +1,52 @@
+{
+  "format": "rss",
+  "title": "RSS Dublin Core",
+  "site_url": "https://rss-dc.example.com/",
+  "description": "dc:date and dc:author",
+  "updated": null,
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "g:a02785034fd24afd7d2665a892e6ac09",
+      "alt_uid": "g:5471690160a8f0e84f7e203f0502d45f",
+      "guid": "rss-dc-1",
+      "raw_link": "https://rss-dc.example.com/1",
+      "url": "https://rss-dc.example.com/1",
+      "link_hash": "461ebe0569d028e1c5e857fbb26ba3c8",
+      "title": "dc:date and no pubDate",
+      "author": "",
+      "content_html": "Dated by Dublin Core only.",
+      "content_text": "Dated by Dublin Core only.",
+      "image_url": "",
+      "published": "2026-09-20T08:00:00Z",
+      "updated": "2026-09-20T08:00:00Z",
+      "enclosures": null,
+      "categories": null,
+      "word_count": 5,
+      "content_hash": "1debc92ba642c15ce7e057217ef215af",
+      "text_hash": "db9f272bd2eee33bcb418c711683ba89"
+    },
+    {
+      "uid": "g:264fabb5facb699b3f64e6023083692b",
+      "alt_uid": "g:2a8d276e35eaa64c44b1d8358822d424",
+      "guid": "rss-dc-2",
+      "raw_link": "https://rss-dc.example.com/2",
+      "url": "https://rss-dc.example.com/2",
+      "link_hash": "cdf1a24661ecd9f9496e832e5651922b",
+      "title": "Empty dc:author beside dc:creator",
+      "author": "bob@x.example (Bob)",
+      "content_html": "Two authors, one empty.",
+      "content_text": "Two authors, one empty.",
+      "image_url": "",
+      "published": "2026-09-20T09:00:00Z",
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 4,
+      "content_hash": "7936b7b47c368f54bf5b0f7fdad980db",
+      "text_hash": "1d3722b5c786a1870b3f1310e097213a"
+    }
+  ]
+}
