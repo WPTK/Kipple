@@ -100,13 +100,24 @@ describe("server settings", () => {
       meta({ key: "c", kind: "text", group: "advanced", surface: "hidden" }),
       meta({ key: "d", kind: "text", group: "advanced", scope: "device" }),
       meta({ key: "e", kind: "json", group: "advanced" }),
-      meta({ key: "f", kind: "json", group: "connection", label: "Proxy addresses" }),
+      meta({ key: "security.trusted_proxies", kind: "json", group: "connection", label: "Proxy addresses" }),
+      // A connection setting the Address and access section does not draw is not listed.
+      meta({ key: "security.extra", kind: "text", group: "connection", label: "Something new" }),
     ];
     const got = serverEntries(list);
-    expect(got.map((e) => e.id)).toEqual(["server.a", "server.b", "server.f"]);
+    expect(got.map((e) => e.id)).toEqual(["server.a", "server.b", "server.security.trusted_proxies"]);
     expect(got[1]).toMatchObject({ group: "statistics", options: ["Sunday", "Monday"], kind: "setting" });
     expect(got[2]).toMatchObject({ group: "advanced", section: "Address and access" });
     expect(ids("monday", allEntries(list))).toEqual(["server.b"]);
     expect(ids("utm", allEntries(list))).toEqual(["server.a"]);
+  });
+
+  it("are found by the words people use for the common sync settings", () => {
+    const list = [
+      meta({ key: "refresh.interval_minutes", kind: "int", group: "sync", label: "How often to check feeds", description: "Kipple looks for new articles this often." }),
+      meta({ key: "retention.default", kind: "int", group: "library", label: "Articles to keep per feed", description: "Only the newest articles of each feed are kept." }),
+    ];
+    for (const q of ["refresh", "refresh interval", "poll"]) expect(ids(q, allEntries(list)), q).toContain("server.refresh.interval_minutes");
+    for (const q of ["retention", "old articles"]) expect(ids(q, allEntries(list)), q).toContain("server.retention.default");
   });
 });

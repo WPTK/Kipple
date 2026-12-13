@@ -10,14 +10,7 @@ import { Button } from "@/ui/button";
 import { HelpText } from "./settingUi";
 import { Disclosure, Field, Notice, PasswordField, Skeleton, inputCls } from "@/ui/kit";
 import { SettingAnchor, useFindId } from "./settingsIndex/anchor";
-
-/** The reachability settings: how other devices reach Kipple and who may. */
-const CONNECTION_KEYS = {
-  publicUrl: "server.public_url",
-  allowedHosts: "security.allowed_hosts",
-  trustedProxies: "security.trusted_proxies",
-  access: "security.cloudflare_access",
-} as const;
+import { CONNECTION_KEYS } from "./settingsIndex/server";
 
 interface AccessValue {
   team_domain?: string;
