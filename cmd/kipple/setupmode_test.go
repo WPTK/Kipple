@@ -10,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/WPTK/kipple/internal/config"
 	"github.com/WPTK/kipple/internal/store"
 )
 
@@ -22,37 +21,34 @@ func openDir(t *testing.T, dir string) *store.DB {
 }
 
 // Mode derivation: no account is setup mode, an account is normal mode; a stale
-// token file of an older Kipple is removed in both; env credentials create the
-// row first, a lone KIPPLE_USERNAME does not.
+// token file of an older Kipple is removed in both, and so is the file an older
+// Kipple wrote for a reset.
 func TestStartSetupModeFollowsTheAccountRow(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	stale := filepath.Join(dir, "setup-token")
 	require.NoError(t, os.WriteFile(stale, []byte("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01\n"), 0o600))
+	staleReset := filepath.Join(dir, "no-env-account")
+	require.NoError(t, os.WriteFile(staleReset, []byte("old\n"), 0o600))
 	db := openDir(t, dir)
 	defer db.Close()
-	cfg := config.Config{DataDir: dir, Username: "owner"} // the old example file's default, without a password
-	require.NoError(t, ensureAccount(ctx, db, cfg, quiet))
 	started := 0
-	m, err := startSetupMode(ctx, db, cfg, quiet, func() { started++ })
+	m, err := startSetupMode(ctx, db, dir, quiet, func() { started++ })
 	require.NoError(t, err)
-	require.True(t, m.Pending(), "KIPPLE_USERNAME alone is setup mode")
+	require.True(t, m.Pending(), "no account is setup mode")
 	require.NoFileExists(t, stale, "a token file left by an older Kipple is removed")
+	require.NoFileExists(t, staleReset, "so is the reset file of an older Kipple")
 	require.Zero(t, started, "nothing starts before the account exists")
 	m.Finish()
 	m.Finish()
 	require.Equal(t, 1, started, "the background work starts once, when the account appears")
 
-	// A restart with env credentials: the row is created and setup mode is over.
-	cfg.Password = "web-pw-123"
-	require.NoError(t, ensureAccount(ctx, db, cfg, quiet))
-	m, err = startSetupMode(ctx, db, cfg, quiet, func() { t.Fatal("not pending: nothing to wait for") })
+	// A restart once the wizard made the account: setup mode is over.
+	makeAccount(t, db)
+	m, err = startSetupMode(ctx, db, dir, quiet, func() { t.Fatal("not pending: nothing to wait for") })
 	require.NoError(t, err)
 	require.Nil(t, m)
 	require.False(t, m.Pending())
-	pending, err := db.SetupPending(ctx)
-	require.NoError(t, err)
-	require.False(t, pending, "an env account never sees onboarding")
 }
 
 // Restoring a backup that holds the account leaves setup mode on the next
@@ -62,7 +58,7 @@ func TestRestoreLeavesSetupMode(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	db := openDir(t, dir)
-	m, err := startSetupMode(ctx, db, config.Config{DataDir: dir}, quiet, nil)
+	m, err := startSetupMode(ctx, db, dir, quiet, nil)
 	require.NoError(t, err)
 	require.True(t, m.Pending())
 	require.NoError(t, db.Close())
@@ -73,14 +69,14 @@ func TestRestoreLeavesSetupMode(t *testing.T) {
 
 	db = openDir(t, dir)
 	defer db.Close()
-	m, err = startSetupMode(ctx, db, config.Config{DataDir: dir}, quiet, nil)
+	m, err = startSetupMode(ctx, db, dir, quiet, nil)
 	require.NoError(t, err)
 	require.Nil(t, m, "the restored account ends setup mode")
 }
 
 // A failed bind says which address and how to change it; there is no fallback
 // port.
-func TestListenFailureNamesTheAddressAndTheVariable(t *testing.T) {
+func TestListenFailureNamesTheAddressAndTheFlag(t *testing.T) {
 	old := listenTCP
 	t.Cleanup(func() { listenTCP = old })
 	var tried []string
@@ -89,10 +85,10 @@ func TestListenFailureNamesTheAddressAndTheVariable(t *testing.T) {
 		tried = append(tried, addr)
 		return nil, inUse
 	}
-	_, err := listen(config.DefaultAddr)
+	_, err := listen(defaultListen)
 	require.Error(t, err)
 	require.Equal(t, []string{":1919"}, tried, "no second port is tried")
 	require.Contains(t, err.Error(), ":1919")
-	require.Contains(t, err.Error(), "KIPPLE_ADDR")
+	require.Contains(t, err.Error(), "--listen")
 	require.ErrorIs(t, err, inUse)
 }

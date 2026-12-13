@@ -55,27 +55,12 @@ func RemoveStaleTokenFile(dataDir string) error {
 	return nil
 }
 
-// NoEnvAccountFile is the file in the data directory that makes a start ignore
-// KIPPLE_USERNAME and KIPPLE_PASSWORD while no account exists. A reset writes it
-// when you choose to keep those variables in your compose file or .env; its
-// presence is the whole state, and it goes as soon as an account exists.
-const NoEnvAccountFile = "no-env-account"
-
-// IgnoreEnvAccount reports whether the start must skip creating the account
-// from the environment.
-func IgnoreEnvAccount(dataDir string) bool {
-	_, err := os.Stat(filepath.Join(dataDir, NoEnvAccountFile))
-	return err == nil
-}
-
-// SetIgnoreEnvAccount writes (on) or removes (off) NoEnvAccountFile.
-func SetIgnoreEnvAccount(dataDir string, on bool) error {
-	p := filepath.Join(dataDir, NoEnvAccountFile)
-	if !on {
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
+// RemoveStaleNoEnvAccountFile deletes the `no-env-account` file that Kipple versions before 2.0.0
+// wrote after a reset (it told a start to ignore the account variables, which no version reads any more).
+// A missing file is fine. Run at every start; removed at 3.0.0.
+func RemoveStaleNoEnvAccountFile(dataDir string) error {
+	if err := os.Remove(filepath.Join(dataDir, "no-env-account")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
-	return os.WriteFile(p, []byte("Kipple ignores KIPPLE_USERNAME and KIPPLE_PASSWORD until an account exists.\n"), 0o600)
+	return nil
 }

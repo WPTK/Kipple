@@ -140,6 +140,7 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		// /api/events stream) so they re-check the open gate at once.
 		s.noteMode(ctx, nil)
 	}
+	s.applyLogSettings(ctx, set)
 	if _, ok := set["imgproxy.cache_mb"]; ok {
 		s.applyImgCacheCap(ctx) // a lower cap evicts, 0 turns the cache off and purges it
 	}
@@ -158,6 +159,17 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.writeSettings(w, ctx, http.StatusOK)
+}
+
+// applyLogSettings puts the log settings a write touched in force at once: the level of the logger and
+// whether the Reader API logs form values. The fetch limits are read when Kipple starts.
+func (s *Server) applyLogSettings(ctx context.Context, set map[string]any) {
+	if _, ok := set[store.SettingLogLevel]; ok && s.opt.LogLevel != nil {
+		s.opt.LogLevel.Set(s.db.LogLevel(ctx))
+	}
+	if _, ok := set[store.SettingLogReaderForms]; ok && s.opt.LogForms != nil {
+		s.opt.LogForms.Store(s.db.BoolSetting(ctx, store.SettingLogReaderForms, false))
+	}
 }
 
 // writeSettings answers GET/PATCH /api/settings: every user-visible key with its

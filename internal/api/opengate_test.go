@@ -16,7 +16,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/WPTK/kipple/internal/reach"
 	"github.com/WPTK/kipple/internal/store"
 )
 
@@ -150,7 +149,7 @@ func TestOpenModeHostGateRefusesLANAnsweredNames(t *testing.T) {
 // stay refused, and the claim made at that name adds nothing.
 func TestOpenModeHostGateSeededName(t *testing.T) {
 	t.Parallel()
-	h := newSetupHarness(t, withSeed(t, reach.Seed{AllowedHosts: []string{"nas.local"}}))
+	h := newSetupHarness(t, withStored(t, map[string]any{store.SettingAllowedHosts: []string{"nas.local"}}))
 	sess := h.openAccount(nil, host("nas.local:1919"), hdr("Origin", "http://nas.local:1919"))
 	require.Equal(t, http.StatusOK, h.req("GET", "/api/bootstrap", "", host("nas.local:1919"), withCookies(sess)).Code)
 	require.Equal(t, http.StatusMisdirectedRequest, h.req("GET", "/api/bootstrap", "", host("evil.local:1919"), withCookies(sess)).Code)

@@ -75,7 +75,7 @@ func TestProbeHealthTimeout(t *testing.T) {
 	require.Less(t, time.Since(start), 2*time.Second)
 }
 
-// The probe asks the address the server would listen on: KIPPLE_ADDR, else the
+// The probe asks the address the server would listen on: --listen, else the
 // default (no list of ports to try). Only a Kipple answering "ok" is healthy.
 func TestProbeHealthIsOneProbe(t *testing.T) {
 	quiesceHTTP(t)
@@ -98,7 +98,7 @@ func TestProbeHealthIsOneProbe(t *testing.T) {
 	require.Error(t, probeHealth(down, time.Second))
 }
 
-// A KIPPLE_ADDR naming a host is probed at that host, with Host: 127.0.0.1 so
+// A listen address naming a host is probed at that host, with Host: 127.0.0.1 so
 // the setup- and open-mode Host gate (which may refuse the name with 421) lets
 // the probe through. An address given as an IP keeps it as the Host. (Built,
 // not sent: a name would need resolving, and localhost stalls on some hosts.)

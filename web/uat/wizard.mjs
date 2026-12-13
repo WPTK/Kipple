@@ -88,9 +88,10 @@ async function startServer(name) {
   const port = await freePort();
   const dir = join(tmp, name);
   mkdirSync(dir, { recursive: true });
-  const env = { ...process.env, KIPPLE_ADDR: `127.0.0.1:${port}`, KIPPLE_DATA: dir, KIPPLE_LOG_LEVEL: "warn" };
-  for (const k of ["KIPPLE_USERNAME", "KIPPLE_PASSWORD", "KIPPLE_API_PASSWORD"]) delete env[k];
-  const child = spawn(bin, ["serve"], { env, stdio: ["ignore", "ignore", "pipe"] });
+  // Kipple reads no variable now; none of the shell's old KIPPLE_ ones is passed on (the server refuses to start with a moved
+  // data path or port), and the port and folder are flags.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith("KIPPLE_")));
+  const child = spawn(bin, ["serve", "--listen", `127.0.0.1:${port}`, "--data", dir], { env, stdio: ["ignore", "ignore", "pipe"] });
   servers.push(child);
   let err = "";
   child.stderr.on("data", (c) => (err += c));

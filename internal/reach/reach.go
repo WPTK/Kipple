@@ -1,8 +1,8 @@
 // Package reach holds how people reach this Kipple and who may (docs/design.md
 // §7.1f): the public URL, the allowed host names, the trusted proxies and
 // Cloudflare Access. They are settings, changed in the setup wizard and in
-// Settings and applied at once, with no restart. The environment variables of
-// the same names only seed a setting that has never been stored (Seed).
+// Settings and applied at once, with no restart. Kipple reads no environment
+// variable for them.
 //
 // Live is the one copy the server reads. It is built from the database at start
 // and updated by the settings write that changes one of them (Update), so every
@@ -363,7 +363,7 @@ func spacesOrControls(v string) error {
 }
 
 // NormalizePublicURL is the rule for a public URL that is put in force (the
-// setting, or a seed about to be stored): CheckPublicURL, with an
+// setting): CheckPublicURL, with an
 // internationalized host written in its ASCII (xn--) form so the Host gate and
 // the User-Agent name the same host. "" is "no public URL". A name any device
 // on the local network can answer (http://nas.local:1919) is a fine public URL;
@@ -407,70 +407,4 @@ func FormatProxy(p netip.Prefix) string {
 		return p.Addr().String()
 	}
 	return p.String()
-}
-
-// Seed is the environment's values for the reachability settings, each one
-// already validated by package config (an empty one seeds nothing).
-type Seed struct {
-	PublicURL      string
-	AllowedHosts   []string
-	TrustedProxies []netip.Prefix
-	AccessTeam     string
-	AccessAUD      string
-}
-
-// EnvNames maps each setting to the variable that seeds it, for messages.
-var EnvNames = map[string]string{
-	store.SettingPublicURL:        "KIPPLE_PUBLIC_URL",
-	store.SettingAllowedHosts:     "KIPPLE_ALLOWED_HOSTS",
-	store.SettingTrustedProxies:   "KIPPLE_TRUSTED_PROXY_IPS",
-	store.SettingCloudflareAccess: "KIPPLE_ACCESS_TEAM_DOMAIN and KIPPLE_ACCESS_AUD",
-}
-
-// SeedSettings stores each value of seed as its setting when that setting has
-// never been stored, and returns the settings that were stored already with a
-// different value (their variables were not used). This is the one rule: the
-// setting is the only source; a variable only gives a setting its first value.
-// A value about to be stored must pass the same rules as a settings write (a
-// trusted range that is too wide, a public URL host that is not a valid name),
-// and one that does not stops the start with what to do; a variable that would
-// be ignored is never judged.
-func SeedSettings(ctx context.Context, db *store.DB, seed Seed) ([]string, error) {
-	// Before the seed rule: an upgrade from the rule that answered the variable's
-	// names and the stored ones together keeps every name (once).
-	if err := db.MergeAllowedHostsOnce(ctx, seed.AllowedHosts); err != nil {
-		return nil, err
-	}
-	stored, err := db.StoredSettings(ctx, store.ReachKeys)
-	if err != nil {
-		return nil, err
-	}
-	m := map[string]any{}
-	if seed.PublicURL != "" {
-		u, err := NormalizePublicURL(seed.PublicURL)
-		switch {
-		case err != nil && !stored[store.SettingPublicURL]:
-			return nil, fmt.Errorf("KIPPLE_PUBLIC_URL: %w (fix it, or remove the variable)", err)
-		case err != nil:
-			u = seed.PublicURL // compared only, to name it as not used
-		}
-		m[store.SettingPublicURL] = u
-	}
-	if len(seed.AllowedHosts) > 0 {
-		m[store.SettingAllowedHosts] = seed.AllowedHosts
-	}
-	if len(seed.TrustedProxies) > 0 {
-		l := make([]string, len(seed.TrustedProxies))
-		for i, p := range seed.TrustedProxies {
-			if !stored[store.SettingTrustedProxies] && auth.ProxyTooWide(p) {
-				return nil, fmt.Errorf("KIPPLE_TRUSTED_PROXY_IPS: %s is too wide to trust (any client in it could choose its own address): list only the address your proxy connects from (docs/reverse-proxy.md), or remove the variable", p)
-			}
-			l[i] = FormatProxy(p)
-		}
-		m[store.SettingTrustedProxies] = l
-	}
-	if seed.AccessTeam != "" && seed.AccessAUD != "" {
-		m[store.SettingCloudflareAccess] = store.AccessConfig{TeamDomain: seed.AccessTeam, AUD: seed.AccessAUD}
-	}
-	return db.SeedSettings(ctx, m)
 }

@@ -214,8 +214,7 @@ func startServer(o benchOpts, dir string, port int) (*server, time.Duration, err
 	if err != nil {
 		return nil, 0, err
 	}
-	cmd := exec.Command(o.bin, "serve") // #nosec G204 -- the binary under test, given by the operator
-	cmd.Env = append(os.Environ(), fmt.Sprintf("KIPPLE_ADDR=127.0.0.1:%d", port), "KIPPLE_DATA="+dir)
+	cmd := exec.Command(o.bin, "serve", "--listen", fmt.Sprintf("127.0.0.1:%d", port), "--data", dir) // #nosec G204 -- the binary under test, given by the operator
 	cmd.Stdout, cmd.Stderr = lf, lf
 	jar, _ := cookiejar.New(nil)
 	s := &server{cmd: cmd, dir: dir, log: lf, base: fmt.Sprintf("http://127.0.0.1:%d", port),
@@ -748,8 +747,7 @@ func benchBackup(o benchOpts, m *metrics, s *server, run int) error {
 	if err := os.MkdirAll(rdir, 0o750); err != nil {
 		return err
 	}
-	cmd := exec.Command(o.bin, "restore", zipPath, "--yes") // #nosec G204 -- the binary under test
-	cmd.Env = append(os.Environ(), "KIPPLE_DATA="+rdir)
+	cmd := exec.Command(o.bin, "restore", zipPath, "--yes", "--data", rdir) // #nosec G204 -- the binary under test
 	t = time.Now()
 	out, err := cmd.CombinedOutput()
 	if err != nil {

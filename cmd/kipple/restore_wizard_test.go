@@ -22,7 +22,7 @@ import (
 
 // startServe runs runServe in the background on a free loopback port and
 // returns its base URL, the stop signal and its result.
-func startServe(t *testing.T) (base string, stop context.CancelFunc, done <-chan error) {
+func startServe(t *testing.T, opts serveOptions) (base string, stop context.CancelFunc, done <-chan error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	stopSignals = func() (context.Context, context.CancelFunc) { return ctx, cancel }
@@ -35,7 +35,7 @@ func startServe(t *testing.T) (base string, stop context.CancelFunc, done <-chan
 		return ln, err
 	}
 	ch := make(chan error, 1)
-	go func() { ch <- runServe() }()
+	go func() { ch <- runServe(opts) }()
 	select {
 	case ln := <-lns:
 		return "http://" + ln.Addr().String(), cancel, ch
@@ -66,12 +66,12 @@ func TestRunServeAppliesARestoreConfirmedInTheWizard(t *testing.T) {
 	t.Cleanup(func() { newWebHandler, stopSignals, listenTCP = oldH, oldSig, oldListen; slog.SetDefault(oldLog) })
 	newWebHandler = func(func() string) (http.Handler, error) { return http.NotFoundHandler(), nil }
 	quiesceHTTP(t)
-	serveEnv(t, "127.0.0.1:0")
-	dataDir := os.Getenv("KIPPLE_DATA")
+	opts, _ := serveSetup(t, "127.0.0.1:0")
+	dataDir := opts.Data
 	zipped, err := os.ReadFile(export(t, newData(t, 4)))
 	require.NoError(t, err)
 
-	base, stop, done := startServe(t)
+	base, stop, done := startServe(t, opts)
 	defer stop()
 	tr := &http.Transport{Proxy: nil}
 	t.Cleanup(tr.CloseIdleConnections)
@@ -126,7 +126,7 @@ func TestRunServeAppliesARestoreConfirmedInTheWizard(t *testing.T) {
 	tr.CloseIdleConnections()
 
 	// The restart policy starts Kipple again.
-	base, stop, done = startServe(t)
+	base, stop, done = startServe(t, opts)
 	defer stop()
 	code, inst = call("GET", "/api/instance", "", nil)
 	require.Equal(t, http.StatusOK, code)

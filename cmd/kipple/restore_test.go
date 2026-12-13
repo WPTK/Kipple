@@ -205,15 +205,13 @@ func TestRestoreRefusesWhileTheServerHoldsTheLock(t *testing.T) {
 }
 
 func TestServeRefusesWhenTheLockIsHeld(t *testing.T) {
-	// runServe applies TZ to a fake time.Local, never the real one (#165).
-	z := fakeLocalZone(t, time.UTC)
-	dir := t.TempDir()
-	t.Setenv("KIPPLE_DATA", dir)
-	t.Setenv("TZ", "UTC")
+	// runServe applies the time zone to a fake time.Local, never the real one (#165).
+	opts, z := serveSetup(t, "127.0.0.1:0")
+	dir := opts.Data
 	held, err := lock.Acquire(filepath.Join(dir, "kipple.lock"))
 	require.NoError(t, err)
 	defer held.Release()
-	err = runServe()
+	err = runServe(opts)
 	require.ErrorContains(t, err, "already running")
 	_, statErr := os.Stat(filepath.Join(dir, "kipple.db"))
 	require.True(t, os.IsNotExist(statErr), "a refused serve never touched the database")

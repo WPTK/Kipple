@@ -48,7 +48,7 @@ type harness struct {
 type harnessOpts struct {
 	noAPIPassword bool
 	logger        *slog.Logger
-	logForms      bool
+	logForms      func() bool
 }
 
 func newHarness(t testing.TB, o ...harnessOpts) *harness {

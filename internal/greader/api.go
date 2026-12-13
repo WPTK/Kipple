@@ -47,8 +47,9 @@ type Options struct {
 	// allowed to set CF-Connecting-IP) and the public URL (the base of iconUrl when
 	// greader.icon_urls is on). Nil: none of either.
 	Reach *reach.Live
-	// LogForms (KIPPLE_LOG_GREADER_FORMS) adds redacted, truncated form values to the debug log.
-	LogForms bool
+	// LogForms reports whether the debug log adds redacted, truncated form values (the
+	// server.log_reader_forms setting, read per request so a change applies at once); nil means no.
+	LogForms func() bool
 	// FulltextHold is how long a new item of a full-text feed is held back from
 	// the Reader API while its extraction is pending (design §6.5). Zero means
 	// DefaultFulltextHold, negative disables the hold; it is capped at

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -682,4 +683,67 @@ func TestRetentionPreview(t *testing.T) {
 	_, out, _ = h.api(c, "GET", "/api/retention/preview?keep=50", "")
 	require.EqualValues(t, 0, out["articles"])
 	require.EqualValues(t, 0, out["feeds"])
+}
+
+// The four server settings that replaced KIPPLE_LOG_LEVEL, KIPPLE_LOG_GREADER_FORMS, KIPPLE_FETCH_WORKERS and
+// KIPPLE_FETCH_PER_HOST: their defaults, their ranges, and what applies at once (the log settings) or at the next
+// start (the fetch limits).
+func TestServerSettings(t *testing.T) {
+	t.Parallel()
+	level := new(slog.LevelVar)
+	var forms atomic.Bool
+	h := newHarness(t, func(o *Options) { o.LogLevel, o.LogForms = level, &forms })
+	c := h.login()
+
+	code, out, _ := h.api(c, "GET", "/api/settings", "")
+	require.Equal(t, http.StatusOK, code)
+	v := vals(out)
+	require.Equal(t, "info", v["server.log_level"])
+	require.Equal(t, false, v["server.log_reader_forms"])
+	require.EqualValues(t, 8, v["server.fetch_workers"])
+	require.EqualValues(t, 2, v["server.fetch_per_host"])
+	for _, key := range []string{"server.log_level", "server.log_reader_forms", "server.fetch_workers", "server.fetch_per_host"} {
+		def, ok := settingDefByKey[key]
+		require.True(t, ok, key)
+		require.Equal(t, groupAdvanced, def.Group, key)
+		require.Equal(t, surfaceSettings, def.Surface, key)
+		require.Equal(t, scopeGlobal, def.Scope, key)
+	}
+	require.Contains(t, settingDefByKey["server.fetch_workers"].Description, "Applies the next time Kipple starts.")
+	require.Contains(t, settingDefByKey["server.fetch_per_host"].Description, "Applies the next time Kipple starts.")
+	require.NotContains(t, settingDefByKey["server.log_level"].Description, "next time")
+
+	for _, bad := range []string{
+		`{"server.log_level":"loud"}`, `{"server.log_level":3}`, `{"server.log_reader_forms":"yes"}`,
+		`{"server.fetch_workers":0}`, `{"server.fetch_workers":33}`, `{"server.fetch_workers":2.5}`,
+		`{"server.fetch_per_host":0}`, `{"server.fetch_per_host":9}`, `{"server.fetch_per_host":"2"}`,
+	} {
+		code, _, _ := h.api(c, "PATCH", "/api/settings", bad)
+		require.Equal(t, http.StatusBadRequest, code, bad)
+	}
+	require.Equal(t, slog.LevelInfo, level.Level(), "a refused write changes nothing")
+
+	// The log settings are in force before the answer.
+	code, out, _ = h.api(c, "PATCH", "/api/settings", `{"server.log_level":"debug","server.log_reader_forms":true}`)
+	require.Equal(t, http.StatusOK, code, out)
+	require.Equal(t, slog.LevelDebug, level.Level())
+	require.True(t, forms.Load())
+	code, _, _ = h.api(c, "PATCH", "/api/settings", `{"server.log_level":"error"}`)
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, slog.LevelError, level.Level())
+	require.True(t, forms.Load(), "a write to one does not move the other")
+
+	// The fetch limits are stored; this process keeps the values it started with.
+	code, out, _ = h.api(c, "PATCH", "/api/settings", `{"server.fetch_workers":32,"server.fetch_per_host":8}`)
+	require.Equal(t, http.StatusOK, code, out)
+	workers, perHost := h.db.FetchLimits(context.Background())
+	require.Equal(t, [2]int{32, 8}, [2]int{workers, perHost})
+
+	// null puts the defaults back, and the log settings follow.
+	code, out, _ = h.api(c, "PATCH", "/api/settings", `{"server.log_level":null,"server.log_reader_forms":null,"server.fetch_workers":null,"server.fetch_per_host":null}`)
+	require.Equal(t, http.StatusOK, code, out)
+	require.Equal(t, slog.LevelInfo, level.Level())
+	require.False(t, forms.Load())
+	workers, perHost = h.db.FetchLimits(context.Background())
+	require.Equal(t, [2]int{8, 2}, [2]int{workers, perHost})
 }

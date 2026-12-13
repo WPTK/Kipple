@@ -105,13 +105,12 @@ func TestReadPasswordStdin(t *testing.T) {
 
 func TestRunPasswordWhileAnotherConnectionIsOpen(t *testing.T) {
 	dir := newData(t, 1)
-	t.Setenv("KIPPLE_DATA", dir)
 	server := openLive(t, dir) // an open connection, as serve would have
 
 	old := promptPassword
 	t.Cleanup(func() { promptPassword = old })
 	promptPassword = func() (string, error) { return "prompted password", nil }
-	require.NoError(t, runPassword(nil))
+	require.NoError(t, runPassword([]string{"--data", dir}))
 
 	acc, _, err := server.Account(context.Background())
 	require.NoError(t, err)
