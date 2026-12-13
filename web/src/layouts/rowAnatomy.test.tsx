@@ -164,12 +164,91 @@ describe("a lead picture's fit", () => {
       expect(container.querySelector(".frame")).not.toBeNull();
     });
 
-    it("remembers a small fit and a failed picture when the list remounts", () => {
+    // Square and wide pictures, at least 160 px high, so only the width boundary and the need (2x, 4x) decide.
+    const edge: [string, number, number, number, number, number, Want][] = [
+      ["159 px wide is too small", 1, 159, 200, 320, 400, "failed"],
+      ["160 px wide is kept", 1, 160, 200, 320, 400, "cover"],
+      ["160 px high is kept", 1, 200, 160, 400, 320, "cover"],
+      ["need exactly 2 stays filled", 1, 200, 200, 400, 400, "cover"],
+      ["need just over 2 stays small", 1, 200, 200, 402, 402, "small"],
+      ["need exactly 4 stays small", 2, 200, 200, 400, 400, "small"],
+      ["need just over 4 is too small", 2, 200, 200, 402, 402, "failed"],
+      ["dpr 1.5, need exactly 2", 1.5, 300, 300, 400, 400, "cover"],
+      ["dpr 1.33, need over 2", 1.33, 300, 300, 460, 460, "small"],
+      ["dpr 3, need 3 stays small", 3, 300, 300, 300, 300, "small"],
+      ["dpr 3, wide picture, need over 4", 3, 440, 200, 640, 360, "failed"],
+    ];
+    it.each(edge)("%s", (_name, dpr, w, h, bw, bh, want) => {
+      vi.stubGlobal("devicePixelRatio", dpr);
+      const { container } = render(<Pic src={`/edge-${n++}.jpg`} />);
+      const img = container.querySelector("img");
+      if (img) load(img, w, h, bw, bh);
+      if (want === "failed") return void expect(container.querySelector(".frame, img")).toBeNull();
+      expect(container.querySelector("img")).toHaveClass(want === "small" ? "object-scale-down" : "object-cover");
+    });
+
+    it("draws a small picture at its natural size in device pixels, whatever the pixel ratio", () => {
+      vi.stubGlobal("devicePixelRatio", 3);
+      const { container } = render(<Pic src="/small-dpr3.jpg" />);
+      const img = container.querySelector("img")!;
+      load(img, 300, 300, 300, 300);
+      // 300 device pixels are 100 CSS pixels: 100 px of the 300 px frame is left for the picture.
+      expect(img).toHaveClass("object-scale-down");
+      expect(img.style.paddingInline).toBe("100px");
+      expect(img.style.paddingBlock).toBe("100px");
+    });
+
+    it("does not settle a fit while the frame has no size, and works it out once it has one", () => {
+      vi.stubGlobal("devicePixelRatio", 1);
+      const { container } = render(<Pic src="/small-hidden.jpg" />);
+      const img = container.querySelector("img")!;
+      load(img, 300, 188, 0, 0);
+      expect(img).toHaveClass("object-cover");
+      load(img, 300, 188, 640, 360);
+      expect(container.querySelector("img")).toHaveClass("object-scale-down");
+    });
+
+    it("works the fit out for each frame, not from the first frame the picture loaded in", () => {
+      vi.stubGlobal("devicePixelRatio", 1);
+      const lead = render(<Pic src="/small-two-frames.jpg" />);
+      load(lead.container.querySelector("img")!, 300, 188, 640, 360);
+      expect(lead.container.querySelector("img")).toHaveClass("object-scale-down");
+      const card = render(<Pic src="/small-two-frames.jpg" />);
+      load(card.container.querySelector("img")!, 300, 188, 300, 169);
+      expect(card.container.querySelector("img")).toHaveClass("object-cover");
+    });
+
+    it("hides a too-small picture in a wide frame only: the same address still shows in a square thumbnail", () => {
+      vi.stubGlobal("devicePixelRatio", 1);
+      const src = "/small-everywhere.jpg";
+      const lead = render(<Pic src={src} />);
+      load(lead.container.querySelector("img")!, 55, 34, 640, 360);
+      expect(lead.container.querySelector(".frame, img")).toBeNull();
+      function Thumb() {
+        return <ListImage src={src} failure={useImageFailure(src)} className="thumb" />;
+      }
+      const thumb = render(<Thumb />);
+      expect(thumb.container.querySelector("img")).not.toBeNull();
+      thumb.unmount();
+      // And the wide frame still hides it when the list comes back.
+      expect(render(<Pic src={src} />).container.querySelector("img")).toBeNull();
+    });
+
+    it("remembers a small fit and a too-small picture when the list remounts", () => {
       vi.stubGlobal("devicePixelRatio", 1);
       const a = render(<Pic src="/small-remount-a.jpg" />);
       load(a.container.querySelector("img")!, 300, 188, 640, 360);
       a.unmount();
-      expect(render(<Pic src="/small-remount-a.jpg" />).container.querySelector("img")).toHaveClass("object-scale-down");
+      // The new picture is laid out in the same frame: the frame's size is read as it mounts.
+      const size = { configurable: true, get: () => 640 };
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", size);
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 360 });
+      try {
+        expect(render(<Pic src="/small-remount-a.jpg" />).container.querySelector("img")).toHaveClass("object-scale-down");
+      } finally {
+        delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+        delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+      }
       const b = render(<Pic src="/small-remount-b.jpg" />);
       load(b.container.querySelector("img")!, 55, 34, 640, 360);
       b.unmount();
