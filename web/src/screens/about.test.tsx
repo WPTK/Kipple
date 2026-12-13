@@ -83,6 +83,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   Object.assign(BUNDLE, realBundle);
   Reflect.deleteProperty(navigator, "clipboard");
   Reflect.deleteProperty(navigator, "serviceWorker");
@@ -216,6 +217,7 @@ describe("a newer web build on the server", () => {
   }
 
   it("reloads the launch once, says nothing, and does not reload again when it lands on the same old page", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     BUNDLE.build = "aaaaaaaaaa";
     served("bbbbbbbbbb");
     const reload = vi.fn();
@@ -228,7 +230,7 @@ describe("a newer web build on the server", () => {
     const again = launch(reload); // the reload came back with the old shell
     await screen.findByRole("main");
     await waitFor(() => expect(serverBuildStore.get()?.newer).toBe("bbbbbbbbbb"));
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(reload).toHaveBeenCalledOnce();
     again();
   });

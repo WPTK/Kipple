@@ -33,6 +33,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -227,6 +228,7 @@ describe("Search: what comes back", () => {
 
 describe("Search: other 400s", () => {
   it("does not restart on a 400 that is not bad_cursor", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = mockFetch({
       "GET /api/bootstrap": () => json(bootstrap),
       "GET /api/items": (url) => (url.searchParams.get("cursor") ? json({ error: "bad_request" }, 400) : json(items({ next_cursor: "r|x" }))),
@@ -235,7 +237,7 @@ describe("Search: other 400s", () => {
     go("/search?q=cat");
     await screen.findByText("Cats");
     await waitFor(() => expect(itemCalls(calls).length).toBeGreaterThanOrEqual(2));
-    await new Promise((r) => setTimeout(r, 300));
+    await vi.advanceTimersByTimeAsync(300);
     expect(itemCalls(calls).map((c) => c.url.searchParams.get("cursor"))).toEqual([null, "r|x"]);
   });
 });

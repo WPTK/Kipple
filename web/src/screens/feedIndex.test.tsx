@@ -83,6 +83,7 @@ beforeEach(() => {
   watched.clear();
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -405,6 +406,7 @@ describe("the Feed index on a large library", () => {
   });
 
   it("after a delete retry that finds the feed already gone, does not send the focus to the first block", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { feeds, latest } = grouped();
     let tries = 0;
     routesIn(feeds, latest, {
@@ -427,7 +429,7 @@ describe("the Feed index on a large library", () => {
     await waitFor(() => expect(block(container, 3)).toBeNull());
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await new Promise((r) => setTimeout(r, 200));
+    await vi.advanceTimersByTimeAsync(200);
     const first = within(block(container, 1)).getByRole("button", { name: "More actions for Wire" });
     expect(first).not.toHaveFocus();
   });

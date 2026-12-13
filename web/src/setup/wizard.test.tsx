@@ -125,6 +125,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -577,12 +578,14 @@ describe("Step 2: the feeds", () => {
   it("ends setup even when the bootstrap refresh that adding feeds starts answers after setup is marked done", async () => {
     const w = signedIn({ starter });
     let bootstraps = 0;
-    server(w, {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const { calls } = server(w, {
       "POST /api/starter-feeds": () => json({ added: 1, existing: 0, run_id: "r" }),
       // The refresh started by adding: it is answered from the server's state at the time it was asked (pending), late.
       "GET /api/bootstrap": async () => {
         const pendingThen = w.pending;
-        if (++bootstraps > 1) await new Promise((r) => setTimeout(r, 300));
+        if (++bootstraps > 1) await gate;
         return json({ ...bootstrap, user: { ...bootstrap.user, username: "reader", password_set: w.passwordSet, auth_mode: w.authMode, setup_pending: bootstraps > 1 ? pendingThen : w.pending } });
       },
     });
@@ -591,6 +594,8 @@ describe("Step 2: the feeds", () => {
     await screen.findByText("Feed a");
     await user.click(screen.getByRole("checkbox", { name: /Feed a/ }));
     await user.click(screen.getByRole("button", { name: "Add 1 feed" }));
+    await waitFor(() => expect(callTo(calls, "POST", "/api/onboarding/complete")).toHaveLength(1));
+    release(); // the late answer, after setup is marked done
     expect(await screen.findByText("Article number 1")).toBeInTheDocument();
   });
 
@@ -926,12 +931,13 @@ describe("open-mode sign-in edge cases", () => {
   const openWorld = () => makeWorld({ instance: { setup: false, auth: "open" }, authMode: "open", pending: false, passwordSet: false });
 
   it("stops after one try when the browser does not keep the session cookie, and says why", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     // The sign-in "succeeds" but the next request is still a 401: nothing was stored.
     const { calls } = server(openWorld(), { "POST /api/auth/open": () => new Response(null, { status: 204 }) });
     go("/");
     await headingIs("Kipple needs cookies to keep you signed in");
     // Give a runaway loop time to show itself.
-    await new Promise((r) => setTimeout(r, 300));
+    await vi.advanceTimersByTimeAsync(300);
     expect(callTo(calls, "POST", "/api/auth/open")).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Kipple needs cookies");
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));

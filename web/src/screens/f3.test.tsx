@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
@@ -118,6 +118,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -725,6 +726,7 @@ describe("Folders and OPML", () => {
   });
 
   it("an import opened from the first-run button returns the focus to that button", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     mockFetch({ "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [] }) });
     go("/feeds");
     const user = userEvent.setup();
@@ -733,7 +735,7 @@ describe("Folders and OPML", () => {
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await new Promise((r) => setTimeout(r, 150)); // the focus retry runs for a moment
+    await vi.advanceTimersByTimeAsync(150); // the focus retry runs for a moment
     expect(screen.getByRole("button", { name: "Import feeds from a file (OPML)" })).toHaveFocus();
   });
 
@@ -881,14 +883,13 @@ describe("Folders and OPML", () => {
       const dlg = await screen.findByRole("dialog", { name: "Import feeds from a file (OPML)" });
       const small = new File([opml(5)], "a.opml", { type: "text/xml" });
       const text = small.text.bind(small);
-      let release = () => {};
-      small.text = () => new Promise<string>((resolve) => { release = () => void text().then(resolve); });
+      let release = async () => {};
+      small.text = () => new Promise<string>((resolve) => { release = () => text().then(resolve); });
       const field = within(dlg).getByLabelText("OPML file");
       await user.upload(field, small);
       await user.upload(field, new File([opml(30)], "b.opml", { type: "text/xml" }));
       await within(dlg).findByRole("button", { name: /Start fresh/ });
-      release();
-      await new Promise((r) => setTimeout(r, 50));
+      await act(() => release()); // the earlier file's read has now finished
       expect(within(dlg).getByRole("button", { name: /Start fresh/ })).toBeInTheDocument();
     });
 
@@ -1449,6 +1450,7 @@ describe("Feed health", () => {
   });
 
   it("leaving the screen stops the run: no more feeds are fetched and no toast follows", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const toast = vi.spyOn(toasts, "toast");
     let release: () => void = () => undefined;
     const held = new Promise<void>((r) => (release = r));
@@ -1470,7 +1472,7 @@ describe("Feed health", () => {
     view.unmount();
     release();
     await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(50);
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
     expect(toast).not.toHaveBeenCalled();
     toast.mockRestore();

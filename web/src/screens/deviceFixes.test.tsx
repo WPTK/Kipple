@@ -614,6 +614,7 @@ describe("manage feeds", () => {
   });
 
   it("a save queued behind one the server refused is dropped, not sent, and the server's order comes back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     let refuse: (r: Response) => void = () => {};
     const { calls } = routes({ "POST /api/reorder": () => new Promise<Response>((r) => (refuse = r)) }, boot3);
     go("/feeds");
@@ -630,7 +631,7 @@ describe("manage feeds", () => {
     // The refetch paints the server's order again.
     await waitFor(() => expect(screen.getAllByRole("button", { name: /^Reorder (Alpha|Bravo|Charlie)\./ })[0]).toHaveAccessibleName(/^Reorder Alpha\./));
     // Nothing more was sent once the queue drained.
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(50);
     expect(reorderCalls(calls)).toHaveLength(1);
   });
 
