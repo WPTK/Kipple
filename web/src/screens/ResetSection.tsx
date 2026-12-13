@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { fetchResetInfo, resetKipple } from "@/api/admin";
+import { resetKipple } from "@/api/admin";
 import { wipeOfflineData } from "@/lib/offline";
 import { UNCLAIMED_NOTICE } from "@/setup/RestoreWaiting";
 import { openRestoreAfterReset, resetting } from "@/setup/session";
@@ -17,7 +16,7 @@ type Purpose = "reset" | "restore";
 
 const TITLES: Record<Purpose, string> = { reset: "Reset Kipple and start over", restore: "Restore from a backup" };
 
-function ResetDialog({ purpose, hasPassword, envAccount, onClose }: { purpose: Purpose; hasPassword: boolean; envAccount: boolean; onClose: () => void }) {
+function ResetDialog({ purpose, hasPassword, onClose }: { purpose: Purpose; hasPassword: boolean; onClose: () => void }) {
   const [password, setPassword] = useState("");
   const [phrase, setPhrase] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,7 +65,6 @@ function ResetDialog({ purpose, hasPassword, envAccount, onClose }: { purpose: P
         Kipple keeps a safety copy of your library on the server. Export a backup first if you want one you can keep elsewhere. Your address and sign-in protection settings are kept.
       </p>
       <Notice tone="warn">{UNCLAIMED_NOTICE}</Notice>
-      {envAccount ? <Notice>Until you create a new account, Kipple ignores the account set in your server&apos;s settings. You can remove it there whenever convenient.</Notice> : null}
       {hasPassword ? (
         <PasswordField label="Your web password" autoComplete="current-password" value={password} onChange={setPassword} />
       ) : null}
@@ -77,23 +75,12 @@ function ResetDialog({ purpose, hasPassword, envAccount, onClose }: { purpose: P
   );
 }
 
-/** Opens a ResetDialog once the server has said whether the account comes from its own settings. */
+/** Opens a ResetDialog. */
 function useResetDialog(purpose: Purpose, hasPassword: boolean) {
   const [open, setOpen] = useState(false);
-  const info = useQuery({ queryKey: ["reset", "info"], queryFn: fetchResetInfo, enabled: open, staleTime: 0, retry: false });
   return {
     start: () => setOpen(true),
-    checking: open && info.isFetching,
-    dialog: (
-      <>
-        {open && info.isSuccess ? <ResetDialog purpose={purpose} hasPassword={hasPassword} envAccount={info.data.env_account} onClose={() => setOpen(false)} /> : null}
-        {open && info.isError ? (
-          <Modal open onOpenChange={(o) => !o && setOpen(false)} title={TITLES[purpose]} footer={<Button onClick={() => setOpen(false)}>Close</Button>}>
-            <Notice tone="error">{accountError(info.error)}</Notice>
-          </Modal>
-        ) : null}
-      </>
-    ),
+    dialog: open ? <ResetDialog purpose={purpose} hasPassword={hasPassword} onClose={() => setOpen(false)} /> : null,
   };
 }
 
@@ -102,9 +89,7 @@ export function RestoreRow({ hasPassword }: { hasPassword: boolean }) {
   const r = useResetDialog("restore", hasPassword);
   return (
     <SettingAnchor id="account.restore-backup">
-      <Button onClick={r.start} disabled={r.checking}>
-        {r.checking ? "Checking" : "Restore from a backup"}
-      </Button>
+      <Button onClick={r.start}>Restore from a backup</Button>
       <p className="mt-1 text-xs text-fg2">Replaces everything here with a backup file.</p>
       {r.dialog}
     </SettingAnchor>
@@ -121,8 +106,8 @@ export function ResetSection({ hasPassword }: { hasPassword: boolean }) {
         Danger zone
       </h3>
       <p className="text-xs text-fg2">Erases your feeds, folders, history, settings and account, and starts over in setup. A safety copy is kept.</p>
-      <Button variant="danger" className="self-start" onClick={r.start} disabled={r.checking}>
-        {r.checking ? "Checking" : "Reset Kipple and start over"}
+      <Button variant="danger" className="self-start" onClick={r.start}>
+        Reset Kipple and start over
       </Button>
       {r.dialog}
     </section>

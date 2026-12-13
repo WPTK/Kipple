@@ -49,6 +49,25 @@ function KeyboardList() {
   );
 }
 
+/** The old variables still set on the server: Kipple keeps those settings itself now and no longer reads them. */
+function LegacyEnvNotice({ names }: { names: readonly string[] }) {
+  if (names.length === 0) return null;
+  return (
+    <Notice>
+      <div>
+        <p>Kipple keeps these settings itself now and no longer reads them from your server. They are still set there, and you can remove them:</p>
+        <ul className="mt-1 list-disc pl-5">
+          {names.map((n) => (
+            <li key={n}>
+              <code>{n}</code>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Notice>
+  );
+}
+
 /**
  * Label and value pairs. In a narrow pane (a phone) each label stands over its value, so a value has the whole width; from
  * 28rem the two sit side by side, the labels' column no wider than 40%. A value wraps at its spaces and breaks inside a word
@@ -167,6 +186,7 @@ export function AboutSection() {
           className="w-full rounded-lg border border-field bg-surface p-3 font-mono text-xs text-fg"
         />
       ) : null}
+      <LegacyEnvNotice names={a.legacy_env} />
       <KeyboardList />
       <p className="text-sm text-fg2">
         Kipple never checks for updates and never contacts anyone about this screen. To see what a newer version is, look at its release notes.

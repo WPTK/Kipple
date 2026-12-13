@@ -14,7 +14,7 @@ class NoES {
 
 const bodyOf = (c: { init?: RequestInit }) => JSON.parse(String(c.init?.body)) as Record<string, unknown>;
 
-function server(env: boolean, extra: Parameters<typeof mockFetch>[0] = {}) {
+function server(extra: Parameters<typeof mockFetch>[0] = {}) {
   return mockFetch({
     "GET /api/bootstrap": () => json(bootstrap),
     "GET /api/items": () => json(pageOf([card(1)])),
@@ -22,7 +22,6 @@ function server(env: boolean, extra: Parameters<typeof mockFetch>[0] = {}) {
     "GET /api/filters": () => json({ filters: [] }),
     "GET /api/devices": () => json({ devices: [] }),
     "GET /api/auth/me": () => json({ username: "reader", api_enabled: false, password_set: true, access_enabled: false, access_email: null, auth_mode: "password" }),
-    "GET /api/reset": () => json({ env_account: env }),
     "POST /api/reset": () => json({ restarting: true, estimate_seconds: 30 }, 202),
     ...extra,
   });
@@ -52,7 +51,7 @@ afterEach(() => {
 
 describe("reset Kipple", () => {
   it("says what is erased and asks for the password and the phrase before it sends anything", async () => {
-    const { calls } = server(false);
+    const { calls } = server();
     const user = await openDialog();
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent(/erases all your feeds, folders, reading history, settings and your account/);
@@ -79,7 +78,7 @@ describe("reset Kipple", () => {
   });
 
   it("shows a wrong password and sends nothing further", async () => {
-    server(false, { "POST /api/reset": () => json({ error: "bad_password" }, 403) });
+    server({ "POST /api/reset": () => json({ error: "bad_password" }, 403) });
     const user = await openDialog();
     const dialog = screen.getByRole("dialog");
     await user.type(within(dialog).getByLabelText("Your web password"), "nope");
@@ -89,22 +88,15 @@ describe("reset Kipple", () => {
     expect(resetting.get()).toBeNull();
   });
 
-  it("says the environment account is ignored, with no choice and no second step", async () => {
-    const { calls } = server(true);
-    const user = await openDialog();
-    const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveTextContent("Until you create a new account, Kipple ignores the account set in your server's settings. You can remove it there whenever convenient.");
-    expect(within(dialog).queryByRole("radio")).toBeNull();
-    await user.type(within(dialog).getByLabelText("Your web password"), "pw-pw-pw");
-    await user.type(within(dialog).getByLabelText(/Type "reset kipple"/), "reset kipple");
-    await user.click(within(dialog).getByRole("button", { name: "Erase and start over" }));
-    await waitFor(() => expect(resetting.get()).not.toBeNull());
-    const post = calls.find((c) => c.method === "POST" && c.url.pathname === "/api/reset")!;
-    expect(bodyOf(post)).toEqual({ password: "pw-pw-pw", phrase: "reset kipple" });
+  it("asks the server nothing before the dialog opens, and mentions no account set in the server", async () => {
+    const { calls } = server();
+    await openDialog();
+    expect(calls.filter((c) => c.url.pathname === "/api/reset")).toHaveLength(0);
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/server.s settings/);
   });
 
   it("always warns that setup stays open to anyone who can reach Kipple", async () => {
-    server(false);
+    server();
     await openDialog();
     expect(screen.getByRole("dialog")).toHaveTextContent("stays open to first-time setup for anyone who can reach it until setup is finished");
   });
@@ -112,7 +104,7 @@ describe("reset Kipple", () => {
 
 describe("storage figures in Settings", () => {
   it("shows the database, backups, image cache and unread total under Backup and data", async () => {
-    server(false, {
+    server({
       "GET /api/health/feeds": () => json({ feeds: [], reader_last_seen_at: null, snapshot: { last_at: null, last_error: null }, clock: { ahead_s: 0 }, db: { db_bytes: 3_000_000, wal_bytes: 1_000_000, backup_bytes: 2_000_000, imgcache_bytes: 5_000_000 }, unread_total: 1234 }),
     });
     window.history.replaceState({ idx: 0 }, "", "/settings/account");
@@ -127,7 +119,7 @@ describe("storage figures in Settings", () => {
 describe("restore from a backup in Settings", () => {
   it("erases first with the same checks as a reset, then asks setup to open on the restore step", async () => {
     sessionStorage.clear();
-    const { calls } = server(false);
+    const { calls } = server();
     window.history.replaceState({ idx: 0 }, "", "/settings/account");
     render(<App client={makeQueryClient({ retry: false })} />);
     const user = userEvent.setup();

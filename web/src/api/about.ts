@@ -19,6 +19,8 @@ export interface About {
   access_enabled: boolean;
   public_url_set: boolean;
   web_build: string;
+  /** The old KIPPLE_* variables that were still set when Kipple copied them into its settings. They can be removed. */
+  legacy_env: string[];
   /** The release that last opened the database before this run, when it recorded one. */
   last_version?: string;
 }

@@ -58,6 +58,7 @@ const about: About = {
   access_enabled: false,
   public_url_set: true,
   web_build: "abc123def4",
+  legacy_env: [],
 };
 const client: ClientFacts = { bundleVersion: "v0.5.0-beta.1", bundleBuild: "abc123def4", worker: { build: "abc123def4", installing: false, waiting: false }, sameBuildReinstalls: 0, standalone: true, userAgent: "TestBrowser/1.0" };
 

@@ -46,6 +46,7 @@ const ABOUT: About = {
   access_enabled: false,
   public_url_set: false,
   web_build: "dev",
+  legacy_env: [],
 };
 
 const settingsBody = { settings: [], values: {} };
@@ -138,6 +139,23 @@ describe("Settings > About", () => {
     expect(await screen.findByText(/Couldn't load the version details/)).toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 2, name: "Keyboard" })).toBeInTheDocument();
     expect(screen.getByText("Page down")).toBeInTheDocument();
+  });
+
+  it("lists the old variables that are still set and can be removed, and says nothing when there are none", async () => {
+    routes({ "GET /api/about": () => json({ ...ABOUT, legacy_env: ["KIPPLE_FETCH_WORKERS", "KIPPLE_USERNAME"] }) });
+    const first = go("/settings/about");
+    const note = (await screen.findByText(/you can remove them/)).closest("[data-tone]") as HTMLElement;
+    expect(note).toHaveTextContent("KIPPLE_FETCH_WORKERS");
+    expect(note).toHaveTextContent("KIPPLE_USERNAME");
+    expect(note).not.toHaveTextContent(/\bset (a|the) (environment )?variable/i);
+    // No instruction to set or export a KIPPLE_ variable, in the text outside the list items.
+    const prose = Array.from(note.querySelectorAll("p")).map((e) => e.textContent ?? "").join(" ");
+    expect(prose).not.toMatch(/\b(set|export|define)\b.*KIPPLE_/i);
+    first.unmount();
+    routes();
+    go("/settings/about");
+    await screen.findByRole("heading", { level: 2, name: "Keyboard" });
+    expect(screen.queryByText(/you can remove them/)).toBeNull();
   });
 
   it("Copy debug info shows the block, then copies it", async () => {

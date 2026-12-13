@@ -16,12 +16,6 @@ import (
 // resetPhrase is what the person types to confirm.
 const resetPhrase = "reset kipple"
 
-// resetInfo is GET /api/reset. Kipple no longer creates an account from the environment, so the answer is
-// always false. shortcut: the route stays for the web app of this layer; the next layer removes both.
-func (s *Server) resetInfo(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]bool{"env_account": false})
-}
-
 // resetKipple is POST /api/reset {"password", "phrase"}:
 // the current password is proved exactly as the account password change does
 // (an account without one proves itself the same way it does there), the phrase
