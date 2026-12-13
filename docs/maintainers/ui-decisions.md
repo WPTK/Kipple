@@ -682,6 +682,8 @@ Newest rule wins over the earlier sections it names.
 - **A line under the byline** names the text on screen ("Web page text" or "Feed text") and offers the other. The
   toolbar's "Full text" button is pressed only while the web page is shown.
 - **Switching changes the article and its feed.** The message offers Undo and "Just this article".
+- **On a short screen** (landscape phone) a message with a second action is one row and as wide as the window, and it
+  stays clear of the line that switches back (#995).
 - The design is in design.md, section 7.5.
 
 ### Feed menu and article links (#968, #969)

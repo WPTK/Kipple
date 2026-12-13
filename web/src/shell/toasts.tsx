@@ -3,6 +3,7 @@ import { CircleAlert, X } from "lucide-react";
 import { createStore, useStore } from "@/lib/store";
 import { dismissUndoToast, holdUndoToast, undoStore, undoToast } from "@/lib/undo";
 import { Icon } from "@/ui/Icon";
+import { useShort } from "@/lib/useMedia";
 
 type ToastAction = { label: string; run: () => void };
 
@@ -165,6 +166,10 @@ function ToastCard({
   onDismiss: () => void;
   onHold: (hold: boolean) => void;
 }) {
+  // A short screen (a phone held sideways) has no height for a second row: the toast stays one row and as wide as the
+  // window, so it does not reach the line that switches an article's text back.
+  const short = useShort();
+  const stacked = !!second && !short;
   const icon = kind === "error" ? <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" /> : null;
   const first = action && (
     <button
@@ -185,13 +190,13 @@ function ToastCard({
       // Two actions do not fit beside the message on a narrow phone: the message takes the first row, and the actions a row
       // of their own under it, together at the start (a grid, so the tab order stays actions, then Dismiss). Dismiss spans
       // both rows at the end, so its 44 px do not leave a band under the message's text.
-      className={`pointer-events-auto min-h-11 w-full max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))] items-center rounded-xl px-4 py-2 text-sm ${second ? "grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 " : "flex gap-3 "}${TOAST_SURFACE}`}
+      className={`pointer-events-auto min-h-11 w-full ${second && short ? "max-w-full" : "max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))]"} items-center rounded-xl px-4 py-2 text-sm ${stacked ? "grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 " : "flex gap-3 "}${TOAST_SURFACE}`}
       onPointerEnter={() => onHold(true)}
       onPointerLeave={() => onHold(false)}
       onFocus={() => onHold(true)}
       onBlur={() => onHold(false)}
     >
-      {second ? (
+      {stacked ? (
         <>
           <span className="col-start-1 row-start-1 flex items-center gap-3 font-medium">
             {icon}
@@ -210,12 +215,17 @@ function ToastCard({
           {icon}
           <span className="flex-1 font-medium">{message}</span>
           {first}
+          {second && (
+            <button type="button" className="hit rounded-md px-2 font-bold underline underline-offset-2" onClick={second.run}>
+              {second.label}
+            </button>
+          )}
         </>
       )}
       <button
         type="button"
         aria-label="Dismiss"
-        className={`hit -mr-2 inline-flex items-center justify-center rounded-md ${second ? "col-start-2 row-span-2 row-start-1 self-start" : ""}`}
+        className={`hit -mr-2 inline-flex items-center justify-center rounded-md ${stacked ? "col-start-2 row-span-2 row-start-1 self-start" : ""}`}
         onClick={onDismiss}
       >
         <Icon of={X} />

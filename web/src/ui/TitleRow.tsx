@@ -51,10 +51,10 @@ export function TitleRow({
   press?: { onPress: () => void; describedBy: string; tip: string };
   /**
    * A polite status, there from the start: only its text changes. It stands above the title on the title's start edge,
-   * 4 px under the top of the row, in room the title always leaves it: the title is centred in its target, but starts at
-   * least 16 px down (a title of one line at the usual size is there anyway; one of two lines grows the row instead), so a
+   * 8 px under the top of the row, in room the title always leaves it: the title is centred in its target, but starts at
+   * least 20 px down (a title of one line at the usual size is there anyway; one of two lines grows the row instead), so a
    * new text covers none of the title, never re-wraps it and moves nothing under the header. With `before`, it stands on
-   * the path's line instead, ahead of the path. `short`: the row's padding is the short screen's (`pt-1`).
+   * the path's line instead, ahead of the path. `short`: the row's padding is the short screen's (`pt-2`).
    */
   status?: { id: string; text: string; short?: boolean };
 }) {
@@ -138,7 +138,7 @@ export function TitleRow({
     </div>
   );
   return (
-    <div ref={row} data-title-row className={cn("flex w-full max-w-full flex-wrap items-center gap-x-0.5 pt-2", className)}>
+    <div ref={row} data-title-row className={cn("flex w-full max-w-full flex-wrap items-center gap-x-0.5", status ? "pt-3" : "pt-2", className)}>
       {press ? (
         <div
           data-title-target
