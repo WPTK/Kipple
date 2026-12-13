@@ -1,0 +1,66 @@
+{
+  "format": "rss",
+  "title": "RSS media under xml:base",
+  "site_url": "https://rss-enc.example.com/",
+  "description": "Relative media URLs under xml:base",
+  "updated": null,
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": [
+    "skipped_malformed_items: 1/3"
+  ],
+  "items": [
+    {
+      "uid": "g:3f56c54607057837d7ecf62e9b48649d",
+      "alt_uid": "",
+      "guid": "https://cdn.rss-enc.example.com/pod/ep1.mp3",
+      "raw_link": "",
+      "url": "",
+      "link_hash": "",
+      "title": "ep1.mp3",
+      "author": "",
+      "content_html": "",
+      "content_text": "",
+      "image_url": "",
+      "published": null,
+      "updated": null,
+      "enclosures": [
+        {
+          "url": "https://cdn.rss-enc.example.com/pod/ep1.mp3",
+          "type": "audio/mpeg",
+          "length": "1000"
+        }
+      ],
+      "categories": null,
+      "word_count": 0,
+      "content_hash": "a7f9561c2010fa56b448f0435bf572f1",
+      "text_hash": "7b999215537702ee222f1615f9c35429"
+    },
+    {
+      "uid": "g:a7a73d292733452fe5a4bde5b81b32ff",
+      "alt_uid": "",
+      "guid": "rss-enc-3",
+      "raw_link": "",
+      "url": "",
+      "link_hash": "",
+      "title": "Episode 3",
+      "author": "",
+      "content_html": "Third episode.",
+      "content_text": "Third episode.",
+      "image_url": "",
+      "published": "2026-09-20T08:00:00Z",
+      "updated": null,
+      "enclosures": [
+        {
+          "url": "https://cdn.rss-enc.example.com/pod/ep3.mp3",
+          "type": "audio/mpeg",
+          "length": "1000"
+        }
+      ],
+      "categories": null,
+      "word_count": 2,
+      "content_hash": "9e2a471736354a6fbd27bd86bf2df940",
+      "text_hash": "ce283ed2f318c549f414a0c9da8d7ded"
+    }
+  ]
+}

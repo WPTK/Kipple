@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xml:base="https://cdn.rss-enc.example.com/pod/">
+  <channel>
+    <title>RSS media under xml:base</title>
+    <link>https://rss-enc.example.com/</link>
+    <description>Relative media URLs under xml:base</description>
+    <item>
+      <enclosure url="ep1.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+    <item>
+      <media:content url="ep2.mp4" type="video/mp4"/>
+    </item>
+    <item>
+      <title>Episode 3</title>
+      <guid>rss-enc-3</guid>
+      <pubDate>Sun, 20 Sep 2026 08:00:00 GMT</pubDate>
+      <description>Third episode.</description>
+      <enclosure url="ep3.mp3" length="1000" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>

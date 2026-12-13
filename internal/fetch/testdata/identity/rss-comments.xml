@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+  <channel>
+    <title>RSS identifiers with comments</title>
+    <link>https://rss-cmt.example.com/</link>
+    <description>Comments and instructions inside guid, link and title</description>
+    <item>
+      <title>One</title>
+      <link>https://rss-cmt.example.com/posts/1</link>
+      <guid isPermaLink="false">a<!--1-->b</guid>
+      <pubDate>Sun, 20 Sep 2026 10:00:00 GMT</pubDate>
+      <description>One.</description>
+    </item>
+    <item>
+      <title>Two</title>
+      <link>https://rss-cmt.example.com/posts/2</link>
+      <guid isPermaLink="false">a<!--2-->b</guid>
+      <pubDate>Sun, 20 Sep 2026 09:00:00 GMT</pubDate>
+      <description>Two.</description>
+    </item>
+    <item>
+      <title>Three</title>
+      <link>https://rss-cmt.example.com/posts/3</link>
+      <guid isPermaLink="false">c<?pi x?>d</guid>
+      <pubDate>Sun, 20 Sep 2026 08:00:00 GMT</pubDate>
+      <description>Three.</description>
+    </item>
+    <item>
+      <title>Four</title>
+      <link>https://rss-cmt.example.com/posts<!-- x -->/4</link>
+      <pubDate>Sun, 20 Sep 2026 07:00:00 GMT</pubDate>
+      <description>Four.</description>
+    </item>
+    <item>
+      <title>Hello<!-- x --> world</title>
+      <link>https://rss-cmt.example.com/posts/5</link>
+      <guid isPermaLink="false">rss-cmt-5</guid>
+      <author>ann@rss-cmt.example.com (Ann<!-- x -->)</author>
+      <pubDate>Sun, 20 Sep 2026 06:00:00 GMT</pubDate>
+      <description>Five.</description>
+    </item>
+  </channel>
+</rss>

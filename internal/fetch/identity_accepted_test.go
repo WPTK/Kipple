@@ -25,7 +25,7 @@ import (
 // regenerating the goldens cannot quietly widen the list.
 var acceptedSinceV15 = []struct {
 	golden string // golden file name, without .json
-	item   int    // position in items
+	item   int    // position in items; feedFields for a field of the feed itself
 	fields []string
 	reason string
 }{
@@ -44,7 +44,63 @@ var acceptedSinceV15 = []struct {
 		"Atom type=\"xhtml\" content with escaped markup and a CDATA section: 1.5 turned &lt;code&gt; and the CDATA " +
 			"text into live tags; they are now shown as the text they are. The text changes, so a Google Reader " +
 			"compatible app may list the article as changed once."},
+
+	// xml:base now applies to RSS media URLs: shared/xmlbase.go lists url among the attributes it resolves.
+	{"rss-enclosure-base", 0, []string{"uid", "guid", "enclosures"},
+		"RSS item with only an enclosure, under xml:base: 1.5 left the enclosure URL relative and Kipple resolved it " +
+			"against the feed address; 1.7 resolves it against the xml:base. The enclosure URL is the guid of such an " +
+			"item, so it has a new uid and comes in once more. Podcast feeds that set xml:base are the ones affected."},
+	{"rss-enclosure-base", 1, []string{"enclosures"},
+		"RSS item with a guid and a relative enclosure, under xml:base: the same resolution. The uid and both hashes " +
+			"are kept; a new article gets the enclosure URL under the xml:base, a stored one keeps the one it has."},
+
+	// An Atom id that has a scheme is now kept as written under xml:base (shared/xmlbase.go ResolveIRIIfBase).
+	{"atom-id-dots", 0, []string{"uid", "alt_uid", "guid"},
+		"Atom id that is an absolute URL with dot segments (a/../b), under xml:base: 1.5 resolved it against the base, " +
+			"which drops the dot segments, and kept it as written without a base; 1.7 keeps it as written in both. " +
+			"The parser does not say whether a base was in scope, so Kipple cannot tell the two apart. The entry has " +
+			"a new uid and comes in once more; ids with dot segments are rare."},
+
+	// Atom URI attributes are now trimmed of all XML whitespace before they are resolved (shared/xmlbase.go).
+	{"atom-href-control", 0, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},
+		"Atom relative href after a line feed, under xml:base, entry with no id: 1.5 could not read the address with " +
+			"the line feed in it and left it unresolved, so the stored link ignored the xml:base (a broken link); 1.7 " +
+			"trims it and resolves it. The link now works; the entry has a new uid and comes in once more."},
+	{"atom-href-control", 1, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},
+		"Atom relative href after a tab, under xml:base, entry with no id: the same as the line feed."},
+	{"atom-href-control", 2, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},
+		"Atom relative href after a carriage return, under xml:base, entry with no id: the same as the line feed."},
+
+	// Comments and processing instructions are now dropped from element text (shared/parseutils.go StripXMLComments,
+	// called from ParseText and the Atom text parser).
+	{"rss-comments", feedFields, []string{"notes"},
+		"Two RSS guids that differ only inside a comment (a<!--1-->b, a<!--2-->b) are now the same guid, ab, so the " +
+			"feed notes a repeated guid."},
+	{"rss-comments", 0, []string{"uid", "alt_uid", "guid"},
+		"RSS guid with a comment in it: 1.5 kept the comment as text, 1.7 drops it. The entry has a new uid and comes " +
+			"in once more. Its guid is now repeated in the document, so it is keyed on its guid and its link and stays " +
+			"apart from the other entry."},
+	{"rss-comments", 1, []string{"uid", "alt_uid", "guid"},
+		"The second RSS guid with a comment: the same, and keyed on its guid and its link."},
+	{"rss-comments", 2, []string{"uid", "alt_uid", "guid"},
+		"RSS guid with a processing instruction in it: the instruction is dropped as a comment is. New uid; comes in once more."},
+	{"rss-comments", 3, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},
+		"RSS link with a comment in it, item with no guid: 1.5 kept the comment in the link (a broken link), 1.7 drops " +
+			"it. The link now works; the entry has a new uid and comes in once more."},
+	{"rss-comments", 4, []string{"author", "content_hash"},
+		"RSS author with a comment in the name: 1.5 showed the comment's markup as part of the name, 1.7 drops it. " +
+			"The uid and text are kept; one silent update."},
+	{"atom-comments", 0, []string{"uid", "alt_uid", "guid"},
+		"Atom id with a comment in it: the comment is dropped. New uid; comes in once more."},
+	{"atom-comments", 1, []string{"uid", "alt_uid", "guid"},
+		"Atom id with a processing instruction in it: the instruction is dropped. New uid; comes in once more."},
+	{"atom-comments", 2, []string{"author", "content_hash"},
+		"Atom author name with a comment in it: the comment is dropped from the name. The uid and text are kept; one " +
+			"silent update."},
 }
+
+// feedFields is the item value of an acceptedSinceV15 entry that lists fields of the feed, not of one of its items.
+const feedFields = -1
 
 func TestIdentityGoldenAcceptedChanges(t *testing.T) {
 	dir := filepath.Join("testdata", "golden", "identity")
@@ -77,6 +133,10 @@ func TestIdentityGoldenAcceptedChanges(t *testing.T) {
 	want := map[string][]string{}
 	for _, a := range acceptedSinceV15 {
 		for _, f := range a.fields {
+			if a.item == feedFields {
+				want[a.golden] = append(want[a.golden], f)
+				continue
+			}
 			want[a.golden] = append(want[a.golden], fmt.Sprintf("items[%d].%s", a.item, f))
 		}
 	}
