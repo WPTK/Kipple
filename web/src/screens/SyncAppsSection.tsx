@@ -5,6 +5,7 @@ import { announce, toast } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Field, Modal, Notice, inputCls } from "@/ui/kit";
 import { accountError } from "./AccountSection";
+import { SettingAnchor } from "./settingsIndex/anchor";
 
 /** The path a Google Reader compatible app is pointed at. */
 const SYNC_PATH = "/api/greader.php";
@@ -124,12 +125,16 @@ export function SyncAppsSection({ hasPassword }: { hasPassword: boolean }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-fg2">In a sync app, add a Google Reader compatible account with this address and username, and an app password.</p>
-      <CopyRow label="Address" value={`${base}${SYNC_PATH}`} />
-      <CopyRow label="Username" value={boot.data?.user.username ?? ""} />
-      <div>
+      <SettingAnchor id="account.sync-address">
+        <CopyRow label="Address" value={`${base}${SYNC_PATH}`} />
+      </SettingAnchor>
+      <SettingAnchor id="account.sync-username">
+        <CopyRow label="Username" value={boot.data?.user.username ?? ""} />
+      </SettingAnchor>
+      <SettingAnchor id="account.app-password">
         <Button onClick={() => setOpen(true)}>Generate new app password</Button>
         <p className="mt-1 text-xs text-fg2">A new app password signs your sync apps out until you enter it.</p>
-      </div>
+      </SettingAnchor>
       {open ? <AppPasswordDialog hasPassword={hasPassword} onClose={() => setOpen(false)} /> : null}
     </div>
   );

@@ -8,6 +8,7 @@ import { useStore } from "@/lib/store";
 import { Button } from "@/ui/button";
 import { Notice, Skeleton } from "@/ui/kit";
 import { openWhatsNew } from "@/shell/WhatsNew";
+import { SettingAnchor } from "./settingsIndex/anchor";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -24,6 +25,7 @@ const KEYBOARD_KEYS: readonly { keys: readonly string[]; does: string }[] = [
 
 function KeyboardList() {
   return (
+    <SettingAnchor id="about.keyboard">
     <section aria-labelledby="about-keyboard" className="flex flex-col gap-2">
       <h2 id="about-keyboard" className="text-sm font-semibold">
         Keyboard
@@ -43,6 +45,7 @@ function KeyboardList() {
         ))}
       </dl>
     </section>
+    </SettingAnchor>
   );
 }
 
@@ -103,7 +106,9 @@ export function AboutSection() {
     return (
       <>
         <Notice tone="error">{`Couldn't load the version details: ${errorMessage(about.error)}`}</Notice>
-        <Rows rows={clientRows(client)} />
+        <SettingAnchor id="about.version">
+          <Rows rows={clientRows(client)} />
+        </SettingAnchor>
         <KeyboardList />
       </>
     );
@@ -126,18 +131,26 @@ export function AboutSection() {
 
   return (
     <>
-      <Rows rows={rows} />
-      {serverRebuilt(a.web_build, client.bundleBuild) ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <p>This page and the server have different web builds.</p>
-          <Button variant="solid" onClick={() => void reloadForUpdate()}>Reload</Button>
+      <SettingAnchor id="about.version">
+        <div className="flex flex-col gap-5">
+          <Rows rows={rows} />
+          {serverRebuilt(a.web_build, client.bundleBuild) ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <p>This page and the server have different web builds.</p>
+              <Button variant="solid" onClick={() => void reloadForUpdate()}>Reload</Button>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </SettingAnchor>
       <div className="flex flex-wrap gap-2">
-        <Button variant="solid" onClick={() => void copyDebug()}>Copy debug info</Button>
-        <Button onClick={openWhatsNew}>
-          What's new
-        </Button>
+        <SettingAnchor id="about.copy-debug">
+          <Button variant="solid" onClick={() => void copyDebug()}>Copy debug info</Button>
+        </SettingAnchor>
+        <SettingAnchor id="about.whats-new">
+          <Button onClick={openWhatsNew}>
+            What's new
+          </Button>
+        </SettingAnchor>
       </div>
       <p role="status" aria-live="polite" className="text-sm text-fg2">
         {copy === "copied" ? "Copied. Paste it into your bug report." : copy === "failed" ? "Your browser would not copy it. Select the text below and copy it." : ""}
@@ -146,6 +159,7 @@ export function AboutSection() {
         <textarea
           ref={area}
           readOnly
+          data-search-skip=""
           aria-label="Debug info"
           value={text}
           rows={Math.min(text.split("\n").length + 1, 22)}

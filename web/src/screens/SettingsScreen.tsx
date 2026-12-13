@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { buttonVariants } from "@/ui/button";
 import { NotFoundBlock } from "@/ui/NotFoundBlock";
 import { Link, Route, Routes, useLocation, useMatch } from "react-router";
-import { BarChart3, ChevronRight, Filter, Info, Palette, Rss, SlidersHorizontal, UserRound, type LucideIcon } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useSettings, type SettingGroup, type SettingMeta } from "@/api/admin";
 import { AUTO_READ_PRESETS, autoReadLabel } from "@/api/autoRead";
 import { errorMessage } from "@/api/client";
@@ -48,6 +48,8 @@ import { AutoReadCatchUp } from "./AutoReadCatchUp";
 import { ImageCachePanel } from "./ImageCachePanel";
 import { SavedSearchesSection } from "./SavedSearchesSection";
 import { SettingField } from "./SettingField";
+import { SETTINGS_GROUPS, groupById, type SettingsGroup, type SettingsGroupId } from "./settingsGroups";
+import { SettingAnchor } from "./settingsIndex/anchor";
 import { SavedMark, useSavedMark } from "./settingUi";
 import { StatsDataSection } from "./StatsDataDialogs";
 import { loadRange } from "@/lib/statsFormat";
@@ -58,22 +60,7 @@ import { loadRange } from "@/lib/statsFormat";
  * /settings is the list of groups and a group is a page of its own with a back button.
  */
 
-/** The seven groups, in rail order. `id` is the URL segment. */
-export const SETTINGS_GROUPS = [
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "sync", label: "Sync & Feeds", icon: Rss },
-  { id: "statistics", label: "Stats settings", icon: BarChart3 },
-  { id: "filters", label: "Filters & Saved Searches", icon: Filter },
-  { id: "account", label: "Account & Devices", icon: UserRound },
-  { id: "advanced", label: "Advanced", icon: SlidersHorizontal },
-  { id: "about", label: "About", icon: Info },
-] as const satisfies readonly { id: string; label: string; icon: LucideIcon }[];
-
-export type SettingsGroupId = (typeof SETTINGS_GROUPS)[number]["id"];
-type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 const FIRST_GROUP: SettingsGroup = SETTINGS_GROUPS[0];
-
-const groupById = (id: string | undefined) => SETTINGS_GROUPS.find((g) => g.id === id);
 
 /**
  * Where a setting is kept: "This device" (only this browser) or "All devices" (the account, on the server). One pair of
@@ -168,11 +155,13 @@ function SettingRows({ list, all, rowScope }: { list: SettingMeta[]; all: Settin
   return (
     <>
       {list.map((s) => (
-        <div key={s.key} className="flex flex-col gap-3">
-          {rowScope ? <ScopeMark scope={rowScope} /> : null}
-          <SettingField meta={s} presets={PRESETS[s.key]} />
-          {extra(s)}
-        </div>
+        <SettingAnchor key={s.key} id={`server.${s.key}`}>
+          <div className="flex flex-col gap-3">
+            {rowScope ? <ScopeMark scope={rowScope} /> : null}
+            <SettingField meta={s} presets={PRESETS[s.key]} />
+            {extra(s)}
+          </div>
+        </SettingAnchor>
       ))}
     </>
   );
@@ -247,6 +236,7 @@ function PaperNameField() {
   const [refused, setRefused] = useState<string | null>(null);
   const mark = useSavedMark();
   return (
+    <SettingAnchor id="appearance.paper-name">
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-semibold">
         Name of the Gazette
@@ -279,6 +269,7 @@ function PaperNameField() {
         <SavedMark show={mark.saved} />
       </span>
     </div>
+    </SettingAnchor>
   );
 }
 
@@ -316,18 +307,26 @@ function AccessibilitySection() {
   return (
     <Section stack title="Accessibility" aside={<ScopeMark scope="device" />}>
       <p className="text-sm text-fg2">Kipple also follows your device's text, motion and contrast settings.</p>
-      <SpacingControl />
-      <Segmented<Motion>
-        legend="Reduce motion"
-        value={p.motion}
-        onChange={(motion) => updatePrefs({ motion })}
-        options={MOTIONS.map((m) => ({ value: m, label: MOTION_LABELS[m] }))}
-      />
-      <Switch
-        label="Mark articles read as I scroll"
-        checked={p.markReadOnScroll}
-        onChange={(markReadOnScroll) => updatePrefs({ markReadOnScroll })}
-      />
+      <SettingAnchor id="appearance.text-spacing">
+        <SpacingControl />
+      </SettingAnchor>
+      <SettingAnchor id="appearance.motion">
+        <Segmented<Motion>
+          legend="Reduce motion"
+          value={p.motion}
+          onChange={(motion) => updatePrefs({ motion })}
+          options={MOTIONS.map((m) => ({ value: m, label: MOTION_LABELS[m] }))}
+        />
+      </SettingAnchor>
+      <SettingAnchor id="appearance.mark-read-on-scroll">
+        <Switch
+          label="Mark articles read as I scroll"
+          checked={p.markReadOnScroll}
+          onChange={(markReadOnScroll) => updatePrefs({ markReadOnScroll })}
+        />
+      </SettingAnchor>
+      <SettingAnchor id="appearance.listen">
+      <div className="flex flex-col gap-5">
       <Switch
         label="Listen to articles"
         help={supported ? undefined : "This browser can't read aloud."}
@@ -346,11 +345,15 @@ function AccessibilitySection() {
           />
         </>
       ) : null}
-      <Switch
-        label="Larger buttons"
-        checked={p.largeTargets}
-        onChange={(largeTargets) => updatePrefs({ largeTargets })}
-      />
+      </div>
+      </SettingAnchor>
+      <SettingAnchor id="appearance.large-targets">
+        <Switch
+          label="Larger buttons"
+          checked={p.largeTargets}
+          onChange={(largeTargets) => updatePrefs({ largeTargets })}
+        />
+      </SettingAnchor>
     </Section>
   );
 }
@@ -362,13 +365,22 @@ function AppearancePage() {
   return (
     <>
       <Section stack title="Reading appearance" aside={<ScopeMark scope="device" />}>
-        <ThemePicker />
-        <FontSelect preview="large" />
-        <TextSizeControl />
-        <DensityControl />
+        <SettingAnchor id="appearance.theme">
+          <ThemePicker />
+        </SettingAnchor>
+        <SettingAnchor id="appearance.font">
+          <FontSelect preview="large" />
+        </SettingAnchor>
+        <SettingAnchor id="appearance.text-size">
+          <TextSizeControl />
+        </SettingAnchor>
+        <SettingAnchor id="appearance.density">
+          <DensityControl />
+        </SettingAnchor>
       </Section>
 
       <Section stack title="Lists" aside={<ScopeMark scope="device" />}>
+        <SettingAnchor id="appearance.layout">
         <fieldset className="min-w-0" aria-describedby="layout-hint">
           <legend className="text-sm font-semibold">Layout</legend>
           <p id="layout-hint" className="mb-2 text-xs text-fg2">Each feed and folder can override it from the Show and sort button in its list.</p>
@@ -378,6 +390,8 @@ function AppearancePage() {
             ))}
           </div>
         </fieldset>
+        </SettingAnchor>
+        <SettingAnchor id="appearance.pictures">
         <Segmented<"show" | "hide">
           legend="Pictures"
           hint="Thumbnails in the Inbox and images in the Digest. Editorial and Cards always show pictures."
@@ -388,6 +402,8 @@ function AppearancePage() {
             { value: "hide", label: "Hide" },
           ]}
         />
+        </SettingAnchor>
+        <SettingAnchor id="appearance.unread-badge">
         <Segmented<UnreadBadge>
           legend="Unread badge"
           hint="Rows show the number, with thousands as 1.2k. The tab bar stops at 99+."
@@ -395,16 +411,22 @@ function AppearancePage() {
           onChange={(unreadBadge) => updateDevicePrefs({ unreadBadge })}
           options={UNREAD_BADGES.map((b) => ({ value: b, label: b === "count" ? "Count" : b === "dot" ? "Dot only" : "Off" }))}
         />
+        </SettingAnchor>
         <PaperNameField />
-        <Button onClick={() => updateDevicePrefs({ peekSeen: false, pageTipSeen: false })} className="self-start">
-          Show swipe tips again
-        </Button>
-        <Link to="/feeds" className="inline-flex min-h-11 items-center self-start text-sm text-link underline underline-offset-2">
-          Feeds and folders
-        </Link>
+        <SettingAnchor id="appearance.swipe-tips">
+          <Button onClick={() => updateDevicePrefs({ peekSeen: false, pageTipSeen: false })} className="self-start">
+            Show swipe tips again
+          </Button>
+        </SettingAnchor>
+        <SettingAnchor id="appearance.feeds-link">
+          <Link to="/feeds" className="inline-flex min-h-11 items-center self-start text-sm text-link underline underline-offset-2">
+            Feeds and folders
+          </Link>
+        </SettingAnchor>
       </Section>
 
       <Section stack title="Articles">
+        <SettingAnchor id="appearance.article-width">
         <Scoped scope="device">
           <Segmented<ArticleWidth>
             legend="Article width"
@@ -413,6 +435,8 @@ function AppearancePage() {
             options={ARTICLE_WIDTHS.map((w) => ({ value: w, label: ARTICLE_WIDTH_LABELS[w] }))}
           />
         </Scoped>
+        </SettingAnchor>
+        <SettingAnchor id="appearance.open-links">
         <Scoped scope="device">
           <Segmented<LinkTarget>
             legend="Open links in"
@@ -425,6 +449,7 @@ function AppearancePage() {
             ]}
           />
         </Scoped>
+        </SettingAnchor>
         <ServerPart groups={[{ id: "reading" }]} inline rowScope="all" />
       </Section>
 
@@ -445,11 +470,13 @@ function SyncPage() {
         ]}
         empty="No sync or feed settings to change yet."
       />
-      <div className="py-3">
-        <Link to="/health" className="inline-flex min-h-11 items-center text-sm text-link underline underline-offset-2">
-          Feed health
-        </Link>
-      </div>
+      <SettingAnchor id="sync.feed-health">
+        <div className="py-3">
+          <Link to="/health" className="inline-flex min-h-11 items-center text-sm text-link underline underline-offset-2">
+            Feed health
+          </Link>
+        </div>
+      </SettingAnchor>
     </>
   );
 }
@@ -470,10 +497,14 @@ function FiltersPage() {
   return (
     <>
       <Section stack title="Filters" aside={<ScopeMark scope="all" />}>
-        <FiltersSection />
+        <SettingAnchor id="filters.filters">
+          <FiltersSection />
+        </SettingAnchor>
       </Section>
       <Section stack title="Saved searches" aside={<ScopeMark scope="all" />}>
-        <SavedSearchesSection />
+        <SettingAnchor id="filters.saved-searches">
+          <SavedSearchesSection />
+        </SettingAnchor>
       </Section>
     </>
   );
