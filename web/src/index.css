@@ -760,3 +760,24 @@ a.sr-only-live:focus {
   :root:not([data-motion="on"]) .wrapped-card { animation: kp-wrapped-in 0.4s ease-out both; }
 }
 :root[data-motion="off"] .wrapped-card { animation: kp-wrapped-in 0.4s ease-out both; }
+
+/* The setting a Settings search result opened: an outline and the word "Found", so it is not marked by colour alone.
+   It clears on the next input (SettingsSearch.tsx). */
+[data-setting-anchor][data-found] { position: relative; outline: 2px solid var(--color-accent); outline-offset: 6px; border-radius: 0.5rem; }
+[data-setting-anchor][data-found]::before {
+  content: "Found";
+  position: absolute;
+  top: -1.5rem;
+  right: 0;
+  padding: 0 0.5rem;
+  border-radius: 0.25rem;
+  background: var(--color-accent);
+  color: var(--color-bg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+@media (forced-colors: active) {
+  [data-setting-anchor][data-found] { outline: 3px solid Highlight; }
+  [data-setting-anchor][data-found]::before { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

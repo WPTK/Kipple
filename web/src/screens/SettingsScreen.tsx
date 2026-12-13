@@ -2,7 +2,7 @@ import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { buttonVariants } from "@/ui/button";
 import { NotFoundBlock } from "@/ui/NotFoundBlock";
-import { Link, Route, Routes, useLocation, useMatch } from "react-router";
+import { Link, Route, Routes, useLocation, useMatch, useSearchParams } from "react-router";
 import { ChevronRight } from "lucide-react";
 import { useSettings, type SettingGroup, type SettingMeta } from "@/api/admin";
 import { AUTO_READ_PRESETS, autoReadLabel } from "@/api/autoRead";
@@ -50,6 +50,9 @@ import { SavedSearchesSection } from "./SavedSearchesSection";
 import { SettingField } from "./SettingField";
 import { SETTINGS_GROUPS, groupById, type SettingsGroup, type SettingsGroupId } from "./settingsGroups";
 import { SettingAnchor } from "./settingsIndex/anchor";
+import { SettingsResults, SettingsSearchField, useFindArrival, useSettingsQuery } from "./SettingsSearch";
+import { allEntries } from "./settingsIndex";
+import { searchSettings } from "./settingsIndex/search";
 import { SavedMark, useSavedMark } from "./settingUi";
 import { StatsDataSection } from "./StatsDataDialogs";
 import { loadRange } from "@/lib/statsFormat";
@@ -564,7 +567,7 @@ const PAGES: Record<SettingsGroupId, () => ReactNode> = {
 /** Wide: the rail of groups beside the page, with the app sidebar's own item look. */
 function Rail({ shown }: { shown: SettingsGroupId }) {
   return (
-    <nav aria-label="Settings sections" className="w-60 shrink-0 overflow-y-auto border-r border-line px-2 py-3">
+    <nav aria-label="Settings sections" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
       <ul className="flex flex-col gap-1">
         {SETTINGS_GROUPS.map(({ id, label, icon: Icon }) => (
           <li key={id}>
@@ -610,6 +613,7 @@ function GroupList({ returnTo }: { returnTo: SettingsGroupId | undefined }) {
 /** One group's page. Wide: its heading is an h2 under "Settings", and it takes focus when you move between groups. */
 function GroupPage({ group, wide, focusHeading }: { group: SettingsGroup; wide: boolean; focusHeading: boolean }) {
   const Page = PAGES[group.id];
+  useFindArrival();
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 pb-10">
       {wide ? (
@@ -628,6 +632,9 @@ export function SettingsScreen() {
   const wide = useWide();
   const location = useLocation();
   const match = useMatch("/settings/:group");
+  const finding = useSearchParams()[0].has("find");
+  const { query, text, setText } = useSettingsQuery();
+  const settings = useSettings();
   const current = groupById(match?.params.group);
   // The group on screen: the URL's, or on a wide screen with a bare /settings the first one (shown in place, not by
   // a redirect, so the /settings history entry is never rewritten under a back button that expects the list there).
@@ -653,9 +660,13 @@ export function SettingsScreen() {
   const cameFrom = trail.from;
 
   const drilled = !wide && current;
+  // The results take the place of the list (narrow) or the page (wide) while there are words in the field.
+  const searching = query.trim() !== "" && (wide || !current);
+  const found = searching ? searchSettings(query, allEntries(settings.data?.settings)) : null;
+  const field = <SettingsSearchField text={text} setText={setText} count={found ? found.length : null} className={wide ? "px-2 pt-3" : "mx-auto w-full max-w-[720px] px-4 pb-2"} />;
   // The tab names the page on screen: the group when one is shown (wide always shows one), else the list.
   useDocumentTitle(shown && (wide || current) ? `${shown.label} - Settings` : "Settings");
-  const page = (group: SettingsGroup) => <GroupPage group={group} wide={wide} focusHeading={wide && cameFrom !== undefined && cameFrom !== group.id} />;
+  const page = (group: SettingsGroup) => <GroupPage group={group} wide={wide} focusHeading={wide && !finding && cameFrom !== undefined && cameFrom !== group.id} />;
 
   return (
     <div className="ui-font flex h-full min-h-0 flex-col">
@@ -672,16 +683,26 @@ export function SettingsScreen() {
             Settings
           </h1>
         )}
+        {!wide && !drilled ? field : null}
       </header>
       <div className="flex min-h-0 flex-1">
-        {shown && wide ? <Rail shown={shown.id} /> : null}
+        {shown && wide ? (
+          <div className="flex w-60 shrink-0 flex-col border-r border-line">
+            {field}
+            <Rail shown={shown.id} />
+          </div>
+        ) : null}
         {/* Keyed by group so each page starts at the top and with fresh state. */}
-        <div key={shown?.id ?? "list"} className="min-h-0 flex-1 overflow-y-auto">
-          <Routes>
-            <Route index element={wide ? page(FIRST_GROUP) : <GroupList returnTo={cameFrom} />} />
-            <Route path=":group" element={current ? page(current) : unknownPage} />
-            <Route path="*" element={unknownPage} />
-          </Routes>
+        <div key={found ? "search" : (shown?.id ?? "list")} className="min-h-0 flex-1 overflow-y-auto">
+          {found ? (
+            <SettingsResults found={found} query={query} />
+          ) : (
+            <Routes>
+              <Route index element={wide ? page(FIRST_GROUP) : <GroupList returnTo={cameFrom} />} />
+              <Route path=":group" element={current ? page(current) : unknownPage} />
+              <Route path="*" element={unknownPage} />
+            </Routes>
+          )}
         </div>
       </div>
     </div>
