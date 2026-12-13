@@ -875,12 +875,17 @@ func pickImages(gi *gofeed.Item, rawHTML string, bases []string) []string {
 			out = append(out, u)
 		}
 	}
+	mu, mSmall := mediaImageSized(gi.Extensions["media"], bases)
 	if gi.Image != nil {
 		u := sanitize.ResolveURL(gi.Image.URL, bases...)
-		add(u, SmallPicture(u))
+		if u != "" && u == mu {
+			// gofeed copies an RSS media:content picture into Image; its size attributes decide, not the URL.
+			add(u, mSmall)
+		} else {
+			add(u, SmallPicture(u))
+		}
 	}
-	u, isSmall := mediaImageSized(gi.Extensions["media"], bases)
-	add(u, isSmall)
+	add(mu, mSmall)
 	for _, e := range gi.Enclosures {
 		if strings.HasPrefix(strings.ToLower(e.Type), "image/") {
 			u := sanitize.ResolveURL(e.URL, bases...)

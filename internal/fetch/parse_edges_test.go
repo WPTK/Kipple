@@ -229,3 +229,23 @@ func TestPickImagesSmallFeedPictureRanksBehindBodyPictures(t *testing.T) {
 	got = pickImages(&gofeed.Item{Extensions: map[string]map[string][]ext.Extension{"media": big}}, body, nil)
 	require.Equal(t, []string{"https://x.example/b.jpg?resize=800%2C600", "https://x.example/body.jpg"}, got)
 }
+
+// gofeed copies an RSS media:content picture into the item's image, so the size attributes on that element
+// must still decide whether it is small, whichever way they point.
+func TestParseFeedRSSMediaContentSizeAttributesDecide(t *testing.T) {
+	doc := func(url, w, h string) []byte {
+		return []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>t</title><link>https://x.example/</link>
+<item><title>a</title><link>https://x.example/a</link><guid>a</guid>
+<description><![CDATA[<p><img src="https://x.example/body.jpg" width="600" height="400"></p>]]></description>
+<media:content url="` + url + `" medium="image" width="` + w + `" height="` + h + `"/></item></channel></rss>`)
+	}
+	lead := func(url, w, h string) string {
+		f, err := ParseFeed(doc(url, w, h), ParseOptions{})
+		require.NoError(t, err)
+		require.Len(t, f.Items, 1)
+		return f.Items[0].ImageURL
+	}
+	require.Equal(t, "https://x.example/body.jpg", lead("https://x.example/m.jpg", "100", "80"))
+	require.Equal(t, "https://x.example/p-150x150.jpg", lead("https://x.example/p-150x150.jpg", "1200", "800"))
+}
