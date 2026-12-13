@@ -884,12 +884,19 @@ describe("Folders and OPML", () => {
       const small = new File([opml(5)], "a.opml", { type: "text/xml" });
       const text = small.text.bind(small);
       let release = async () => {};
-      small.text = () => new Promise<string>((resolve) => { release = () => text().then(resolve); });
+      let started = false;
+      small.text = () => new Promise<string>((resolve) => { started = true; release = () => text().then(resolve); });
       const field = within(dlg).getByLabelText("OPML file");
       await user.upload(field, small);
       await user.upload(field, new File([opml(30)], "b.opml", { type: "text/xml" }));
       await within(dlg).findByRole("button", { name: /Start fresh/ });
-      await act(() => release()); // the earlier file's read has now finished
+      expect(started).toBe(true); // the earlier file's read began before the newer pick, and is still waiting
+      // Finish it, then one more macrotask so everything chained on that read (the count and the state update) has run.
+      await act(async () => {
+        await release();
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      });
+      // Had the earlier file's 5 feeds been applied, the suggestion (offered for the 30-feed file) would be gone.
       expect(within(dlg).getByRole("button", { name: /Start fresh/ })).toBeInTheDocument();
     });
 
