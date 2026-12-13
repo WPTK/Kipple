@@ -578,6 +578,34 @@ describe("Auto-read (Settings > Library)", () => {
     await waitFor(() => expect(screen.getByTestId("auto-read-preview")).not.toHaveAttribute("aria-busy"));
     expect(await screen.findByText(/using 60 days/)).toBeInTheDocument();
   });
+
+  it("keeps the run button disabled when the recount of the saved number fails and the old block stays dimmed", async () => {
+    let n = 0;
+    base({
+      "POST /api/library/auto-read/preview": () => {
+        n++;
+        if (n === 1) return json({ ...PREVIEW, total: 5, feeds: [] });
+        if (n === 2) return json({ ...PREVIEW, total: 9, feeds: [] });
+        return json({ error: "internal" }, 500);
+      },
+    });
+    go("/settings/sync");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    const tryBox = await screen.findByRole("spinbutton", { name: "Try a different number of days" });
+    await user.clear(tryBox);
+    await user.type(tryBox, "60");
+    await user.tab();
+    await screen.findByText(/using 60 days/);
+    // Back to the saved number (Off, 0): marking is no longer blocked as unsaved, so only the dimming holds the button.
+    await user.clear(tryBox);
+    await user.type(tryBox, "0");
+    await user.tab();
+    await waitFor(() => expect(n).toBe(3));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Preview again" })).toBeEnabled()); // the recount is over
+    expect(screen.getByTestId("auto-read-preview")).toHaveAttribute("aria-busy", "true"); // the old block is still dimmed
+    expect(screen.getByRole("button", { name: /^Mark 9 older articles as read now$/ })).toBeDisabled();
+  });
 });
 
 describe("Auto-read per feed", () => {
