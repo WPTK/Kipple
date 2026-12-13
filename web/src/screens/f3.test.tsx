@@ -1317,6 +1317,46 @@ describe("Feed health", () => {
     expect(paused).toEqual(["Edit feed", "Open website", "Move to folder", "Fetch log", "Resume this feed", "Delete feed"]);
   });
 
+  it("each of the screen's own menu items sends its request, and Edit feed opens the editor", async () => {
+    const { calls } = base({
+      "GET /api/health/feeds": () => json({ ...HEALTH, feeds: [HEALTH.feeds[2]!] }),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
+      "PATCH /api/feeds/3": () => json(feedDetail({ id: "3", enabled: false })),
+      "POST /api/feeds/3/trimmed-unread/reset": () => json({ ok: true }),
+      "GET /api/feeds/3": () => json(feedDetail({ id: "3", title: "Moved Site" })),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    const open = async () => user.click(await screen.findByRole("button", { name: "Actions for Moved Site" }));
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Pause this feed" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH" && c.url.pathname === "/api/feeds/3").map(body)).toEqual([{ enabled: false }]));
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Reset trimmed-unread count" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.url.pathname === "/api/feeds/3/trimmed-unread/reset")).toHaveLength(1));
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Edit feed" }));
+    expect(await screen.findByRole("dialog", { name: "Edit feed" })).toBeInTheDocument();
+  });
+
+  it("a feed's menu still has the screen's own items while the bootstrap has no such feed", async () => {
+    const { calls } = base({
+      "GET /api/health/feeds": () => json({ ...HEALTH, feeds: [HEALTH.feeds[2]!] }),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [] }),
+      "PATCH /api/feeds/3": () => json(feedDetail({ id: "3", enabled: false })),
+      "POST /api/feeds/3/trimmed-unread/reset": () => json({ ok: true }),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    await user.click(await screen.findByRole("button", { name: "Actions for Moved Site" }));
+    const names = within(await screen.findByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent);
+    expect(names).toEqual(["Refresh now", "Fetch log", "Pause this feed", "Reset trimmed-unread count"]);
+    await user.click(await screen.findByRole("menuitem", { name: "Pause this feed" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH" && c.url.pathname === "/api/feeds/3").map(body)).toEqual([{ enabled: false }]));
+  });
+
   it("Delete feed in a feed's menu asks first, names the outcome and deletes the feed (#1006)", async () => {
     const { calls } = base({
       "GET /api/health/feeds": () => json(HEALTH),

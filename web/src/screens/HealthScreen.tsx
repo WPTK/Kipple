@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Check, CheckSquare, RefreshCw } from "lucide-react";
+import { MoreIcon } from "@/lib/itemActionTable";
 import {
   invalidateFeeds,
   patchFeed,
@@ -135,7 +136,8 @@ function LogDialog({ feed, onClose }: { feed: HealthFeed; onClose: () => void })
 /**
  * A feed's menu on this screen: the shared feed menu (Edit feed, Refresh now, Mark all as read, Open website, Move to
  * folder, Delete feed) with this screen's own items in one group before Delete feed. The shared menu works on the full
- * Feed from the bootstrap; until it has the feed, no menu is drawn.
+ * Feed from the bootstrap; until it has the feed (slow or failed bootstrap, a feed just added), the menu is this screen's
+ * own items alone, which work from the health row.
  */
 function Actions({ f, feed, actions, revealKey, onLog }: { f: HealthFeed; feed: Feed | undefined; actions: FeedMenuActions; revealKey: string; onLog: () => void }) {
   const qc = useQueryClient();
@@ -144,7 +146,6 @@ function Actions({ f, feed, actions, revealKey, onLog }: { f: HealthFeed; feed: 
   useLayoutEffect(() => {
     slot.current?.querySelector("button")?.setAttribute("data-reveal-key", revealKey);
   });
-  if (!feed) return null;
   const run = async (fn: () => Promise<unknown>, ok: string, what: string) => {
     try {
       await fn();
@@ -168,6 +169,40 @@ function Actions({ f, feed, actions, revealKey, onLog }: { f: HealthFeed; feed: 
       ) : null}
     </>
   );
+  if (!feed) {
+    return (
+      <span ref={slot} className="contents">
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <Button variant="ghost" size="icon" aria-label={`Actions for ${f.title}`}>
+              <MoreIcon aria-hidden="true" />
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content align="end" sideOffset={4} popoverWidth="min-w-56">
+              {f.enabled ? (
+                <DropdownMenu.Item
+                  onSelect={() =>
+                    void run(
+                      async () => {
+                        const r = await refreshFeed(f.id);
+                        if (r.error) throw new Error(`${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`);
+                      },
+                      `Refreshed ${f.title}`,
+                      "refresh the feed",
+                    )
+                  }
+                >
+                  Refresh now
+                </DropdownMenu.Item>
+              ) : null}
+              {own}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </span>
+    );
+  }
   return (
     <span ref={slot} className="contents">
       {/* Refresh now is only for a feed that is switched on: the server answers 409 for a paused one. */}
