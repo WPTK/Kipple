@@ -68,6 +68,8 @@ export function holdPage(listKey: string): () => void {
     const n = (consumers.get(listKey) ?? 1) - 1;
     if (n > 0) return void consumers.set(listKey, n);
     consumers.delete(listKey);
+    // Nobody is left to plan the page the held counts were read for: a later visit is planned from its own.
+    serverCounts.delete(listKey);
     const kept = opened.get(listKey);
     if (kept) kept.left = Date.now();
   };
@@ -548,7 +550,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           if (boot && touched >= began) void qc.invalidateQueries({ queryKey: keys.bootstrap });
           // Every section of the new page is covered: read here, or read fresh when the page gets to it.
           const now = latest.current.input;
-          if (both?.server) serverCounts.set(listKey, both.server);
+          if (both?.server && consumers.has(listKey)) serverCounts.set(listKey, both.server);
           const lists = now ? planDigest({ ...now, ...(boot ? liftToServer(boot.feeds, boot.folders, both?.server) : {}), place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
           // The page drawn is planned again from the new one, even when no section's list moved (a page that was empty).
           setPlace(listKey, (p) => ({ ...p }));
