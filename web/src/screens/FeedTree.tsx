@@ -264,7 +264,7 @@ function FolderItem({ fo, level, ctx, fav }: { fo: Folder; level: number; ctx: T
         aria-expanded={branch ? !collapsed : undefined}
         aria-owns={branch && !collapsed ? groupId : undefined}
         data-reveal-key={key}
-        aria-label={unreadName(name, fo.unread, ctx.unreadBadge)}
+        aria-label={branch ? unreadName(name, fo.unread, ctx.unreadBadge) : `${name}, empty`}
         tabIndex={ctx.tabStop === key ? 0 : -1}
         data-tree-key={key}
         data-folder-id={fo.id}
@@ -273,7 +273,7 @@ function FolderItem({ fo, level, ctx, fav }: { fo: Folder; level: number; ctx: T
       >
         {branch ? <CollapseToggle folder={fo} collapsed={collapsed} listId={groupId} collapsedIds={ctx.collapsedIds} tabIndex={-1} locked={ctx.forceOpen} /> : null}
         <Link tabIndex={-1} to={openListTo({ folder: fo.id })} onClick={ctx.onNavigate} className={cn(row, "min-w-0 flex-1 pl-1 text-sm font-semibold")}>
-          <FolderLine name={name} unread={fo.unread} icon={fav} />
+          <FolderLine name={name} unread={fo.unread} icon={fav} empty={!branch} />
         </Link>
         <FavStar on={ctx.favs.has("folder", fo.id)} name={folderPath(ctx.tree, fo.id)} onToggle={() => ctx.favs.toggle("folder", fo.id)} className={fav ? undefined : reveal} tabIndex={-1} />
       </div>

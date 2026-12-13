@@ -12,6 +12,7 @@ import { resetUndo } from "@/lib/undo";
 import { clearToasts } from "@/shell/toasts";
 import { clearListMemory } from "./ListPane";
 import { bootstrap, json, mockFetch, pageOf } from "@/test/mockApi";
+import { FeedRowMenu, type FeedMenuActions } from "./feeds/feedMenu";
 
 // The feed menu: one list of actions, two taps from wherever a feed is shown (issue #969).
 
@@ -86,6 +87,32 @@ const items = () => screen.getAllByRole("menuitem").map((m) => m.textContent?.tr
 const menuButton = async (name: string) => screen.findByRole("button", { name: `More actions for ${name}` });
 const sent = (http: ReturnType<typeof go>, path: string) => http.calls.filter((c) => c.url.pathname === path).map((c) => JSON.parse(String(c.init?.body ?? "null")) as unknown);
 const FEED_MENU = ["Edit feed", "Refresh now", "Mark all 3 as read", "Open website", "Move to folder", "Delete feed"];
+
+describe("Mark all as read from the feed menu", () => {
+  it("sends the as_of read when the question opened, so a later article stays unread (#988)", async () => {
+    let asOf = "500";
+    const http = go("/feeds", library(), undefined, { "GET /api/items": () => json(pageOf([], null, asOf)) });
+    const user = userEvent.setup();
+    await user.click(await menuButton("Alpha"));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark all 3 as read" }));
+    const confirm = await screen.findByRole("dialog", { name: "Mark all as read" });
+    // An article arrives while the question is open: the server's as_of moves on.
+    asOf = "900";
+    await user.click(within(confirm).getByRole("button", { name: "Mark all as read" }));
+    await waitFor(() => expect(sent(http, "/api/items/mark-read")).toHaveLength(1));
+    expect(sent(http, "/api/items/mark-read")[0]).toMatchObject({ scope: { feed_id: "1", view: "unread" }, max_id: "500" });
+  });
+
+  it("does not open the question when the as_of cannot be read", async () => {
+    const http = go("/feeds", library(), undefined, { "GET /api/items": () => json({ error: "boom" }, 500) });
+    const user = userEvent.setup();
+    await user.click(await menuButton("Alpha"));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark all 3 as read" }));
+    expect(await within(screen.getByTestId("toast-region")).findByText(/mark that feed read/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Mark all as read" })).toBeNull();
+    expect(sent(http, "/api/items/mark-read")).toHaveLength(0);
+  });
+});
 
 describe("the feed menu on the Feeds screen", () => {
   it("is on every feed row, in one order, with Delete feed last, after a separator, in the danger style", async () => {
@@ -451,5 +478,66 @@ describe("the feed menu on a feed's own list", () => {
     await waitFor(() => expect(sent(http, "/api/feeds/delete")).toEqual([{ ids: ["1"], delete_starred: false }]));
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/l/unread"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("FeedRowMenu props other screens build on (frozen contract)", () => {
+  const actions = (): FeedMenuActions => ({ edit: vi.fn(), refresh: vi.fn(), markRead: vi.fn(), move: vi.fn(), remove: vi.fn() });
+  const rows = (props: Partial<Parameters<typeof FeedRowMenu>[0]> = {}) => {
+    const a = actions();
+    render(<FeedRowMenu feed={library().feeds[0] as Bootstrap["feeds"][number]} actions={a} from="side" {...props} />);
+    return a;
+  };
+
+  it("names its trigger 'More actions for <feed>' by default and by triggerLabel when given", () => {
+    rows();
+    expect(screen.getByRole("button", { name: "More actions for Alpha" })).toBeInTheDocument();
+    cleanup();
+    rows({ triggerLabel: "Feed menu" });
+    expect(screen.getByRole("button", { name: "Feed menu" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions for Alpha" })).toBeNull();
+  });
+
+  it('anchor="hidden" takes the trigger out of the tab order and the accessibility tree; the default leaves it in', () => {
+    rows({ anchor: "hidden" });
+    const hidden = document.getElementById("feed-row-menu-side") as HTMLElement;
+    expect(hidden).toHaveAttribute("tabindex", "-1");
+    expect(hidden).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("button", { name: "More actions for Alpha" })).toBeNull();
+    cleanup();
+    rows();
+    const shown = document.getElementById("feed-row-menu-side") as HTMLElement;
+    expect(shown).not.toHaveAttribute("tabindex");
+    expect(shown).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("leaves Refresh now out for refresh={false} and keeps it otherwise", async () => {
+    rows({ refresh: false });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More actions for Alpha" }));
+    await screen.findByRole("menu");
+    expect(items()).not.toContain("Refresh now");
+    expect(items()).toContain("Edit feed");
+    await user.keyboard("{Escape}");
+    cleanup();
+    closeRowMenu();
+    rows();
+    await user.click(screen.getByRole("button", { name: "More actions for Alpha" }));
+    await screen.findByRole("menu");
+    expect(items()).toContain("Refresh now");
+  });
+
+  it("draws extra after Move to folder between separators, with Delete feed still last", async () => {
+    const a = rows({ extra: <button role="menuitem" onClick={() => undefined}>Screen item</button> });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More actions for Alpha" }));
+    await screen.findByRole("menu");
+    const list = items();
+    expect(list.slice(-3)).toEqual(["Move to folder", "Screen item", "Delete feed"]);
+    const extra = screen.getByRole("menuitem", { name: "Screen item" });
+    expect(extra.previousElementSibling).toHaveAttribute("role", "separator");
+    expect(extra.nextElementSibling).toHaveAttribute("role", "separator");
+    await user.click(screen.getByRole("menuitem", { name: "Delete feed" }));
+    expect(a.remove).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }), "side");
   });
 });
