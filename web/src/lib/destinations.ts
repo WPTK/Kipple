@@ -55,7 +55,7 @@ export const LISTS: Destination[] = [DESTINATIONS.unread, DESTINATIONS.all, DEST
 export const ARTICLES_TAB = { label: "Articles", icon: Newspaper, to: DESTINATIONS.unread.to } as const;
 
 /** A list narrowed to one feed or folder (`?feed=`, `?folder=`): it is part of Feeds, not of the whole-library lists. */
-export function isScopedList(search: string): boolean {
+function isScopedList(search: string): boolean {
   const q = new URLSearchParams(search);
   return q.has("feed") || q.has("folder");
 }
