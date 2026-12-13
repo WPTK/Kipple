@@ -137,4 +137,43 @@ describe("a lead picture's fit", () => {
     expect(container.querySelector("img")).toHaveClass("object-cover");
     expect(container.querySelector(".frame")).not.toBeNull();
   });
+
+  describe("a small picture is never enlarged into a blur", () => {
+    // Frames as laid out: a Gazette lead (16:9, wide), a photo cell (4:3), a card (16:9). Pictures are 16:10 at the width given.
+    const frames = { lead: [640, 360], photo: [320, 240], card: [300, 169] } as const;
+    type Want = "failed" | "small" | "cover";
+    const table: [keyof typeof frames, number, number, Want][] = [];
+    for (const w of [55, 159, 160]) for (const k of Object.keys(frames) as (keyof typeof frames)[]) for (const dpr of [1, 2]) table.push([k, dpr, w, "failed"]);
+    table.push(["lead", 1, 300, "small"], ["lead", 1, 800, "cover"], ["lead", 2, 300, "failed"], ["lead", 2, 800, "cover"]);
+    table.push(["photo", 1, 300, "cover"], ["photo", 1, 800, "cover"], ["photo", 2, 300, "small"], ["photo", 2, 800, "cover"]);
+    table.push(["card", 1, 300, "cover"], ["card", 1, 800, "cover"], ["card", 2, 300, "cover"], ["card", 2, 800, "cover"]);
+    let n = 0;
+    afterEach(() => vi.unstubAllGlobals());
+    it.each(table)("%s frame at %ix: a %i px picture is %s", (kind, dpr, w, want) => {
+      vi.stubGlobal("devicePixelRatio", dpr);
+      const src = `/small-${kind}-${dpr}-${w}-${n++}.jpg`;
+      const { container } = render(<Pic src={src} />);
+      const img = container.querySelector("img")!;
+      load(img, w, Math.round(w * 0.625), frames[kind][0], frames[kind][1]);
+      if (want === "failed") {
+        // The picture and its frame go together, as for a picture that did not load.
+        expect(container.querySelector(".frame, img")).toBeNull();
+        return;
+      }
+      expect(img).toHaveClass(want === "small" ? "object-scale-down" : "object-cover");
+      expect(container.querySelector(".frame")).not.toBeNull();
+    });
+
+    it("remembers a small fit and a failed picture when the list remounts", () => {
+      vi.stubGlobal("devicePixelRatio", 1);
+      const a = render(<Pic src="/small-remount-a.jpg" />);
+      load(a.container.querySelector("img")!, 300, 188, 640, 360);
+      a.unmount();
+      expect(render(<Pic src="/small-remount-a.jpg" />).container.querySelector("img")).toHaveClass("object-scale-down");
+      const b = render(<Pic src="/small-remount-b.jpg" />);
+      load(b.container.querySelector("img")!, 55, 34, 640, 360);
+      b.unmount();
+      expect(render(<Pic src="/small-remount-b.jpg" />).container.querySelector("img")).toBeNull();
+    });
+  });
 });

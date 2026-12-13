@@ -68,21 +68,38 @@ export function useImageFailure(src: string | null | undefined): ImageFailure {
 }
 // How each lead picture was laid in its frame, kept across remounts like the failed ones: a list that comes back lays
 // the picture out as it was, with no jump from one fit to the other. Capped; the oldest is forgotten first.
-const fits = new Map<string, "cover" | "contain">();
+const fits = new Map<string, Fit>();
 // The pictures that have loaded in this page, kept like the failed ones: shown again at once when a list comes back.
 const loaded = new Set<string>();
+
+type Fit = "cover" | "contain" | "small";
+
+// A picture shown more than twice its natural size (in device pixels) is a blur, so it stays at its natural size instead.
+const ENLARGE_MAX = 2;
+// A picture under this many pixels in either direction, or one that would need more than this many times its size to
+// fill its frame, is not a picture worth showing: it goes the way of a failed one.
+const PICTURE_MIN = 160;
+const ENLARGE_FAIL = 4;
 
 /**
  * Whether a picture fills its frame (cropped) or sits whole in it (letterboxed). It fills when the crop keeps at least
  * three quarters of it in both directions: a picture close to the frame's shape. A portrait, a square or a panorama in a
  * landscape frame would lose most of itself, so it is shown whole on the frame's background instead. The frame never
- * changes size, so the row does not move when the picture's shape is learned.
+ * changes size, so the row does not move when the picture's shape is learned. A picture the chosen fit would enlarge
+ * more than twice (device pixels over natural pixels) is shown at its natural size, centred ("small"); one that is
+ * very small, or would need more than four times, is "failed": the caller treats it like a picture that did not load.
  */
-function fitOf(img: HTMLImageElement): "cover" | "contain" {
+function fitOf(img: HTMLImageElement): Fit | "failed" {
   const { naturalWidth: w, naturalHeight: h, clientWidth: bw, clientHeight: bh } = img;
   if (!w || !h || !bw || !bh) return "cover";
   const r = w / h / (bw / bh);
-  return Math.min(r, 1 / r) >= 0.75 ? "cover" : "contain";
+  const fit = Math.min(r, 1 / r) >= 0.75 ? "cover" : "contain";
+  const dpr = window.devicePixelRatio || 1;
+  const sx = (bw * dpr) / w;
+  const sy = (bh * dpr) / h;
+  const need = fit === "cover" ? Math.max(sx, sy) : Math.min(sx, sy);
+  if (Math.min(w, h) < PICTURE_MIN || need > ENLARGE_FAIL) return "failed";
+  return need > ENLARGE_MAX ? "small" : fit;
 }
 
 /**
@@ -145,14 +162,14 @@ export function ListImage({ src, failure, className, frame, shaped }: { src: str
   // The place a loading picture holds is given back when its row leaves the page.
   useEffect(() => () => release.current(), [src]);
   if (failure.failed) return null;
-  const fit = (shaped && fits.get(src)) || "cover";
+  const fit: Fit = (shaped && fits.get(src)) || "cover";
   const img = (
     <img
       ref={el}
       src={ready ? src : undefined}
       alt=""
       decoding="async"
-      className={cn(fit === "cover" ? "object-cover" : "object-contain", className)}
+      className={cn(fit === "cover" ? "object-cover" : fit === "small" ? "object-scale-down" : "object-contain", className)}
       onLoad={(e) => {
         release.current();
         loaded.delete(src);
@@ -160,6 +177,10 @@ export function ListImage({ src, failure, className, frame, shaped }: { src: str
         if (loaded.size > FAILED_MAX) loaded.delete(loaded.values().next().value!);
         if (!shaped) return;
         const next = fitOf(e.currentTarget);
+        if (next === "failed") {
+          failure.onError();
+          return;
+        }
         if (fits.get(src) === next) return;
         fits.delete(src);
         fits.set(src, next);
