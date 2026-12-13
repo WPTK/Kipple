@@ -309,12 +309,8 @@ and the temp directory, home directory or a drive root are always refused. Needs
 **By hand**, without the script:
 
 ```
-set KIPPLE_ADDR=127.0.0.1:1919
-set KIPPLE_DATA=%TEMP%\kipple-dev
-set KIPPLE_USERNAME=dev
-set KIPPLE_PASSWORD=<any local test password>
-go run ./cmd/kipple serve
-go run ./cmd/kipple import feeds.opml    # any OPML; works while serve runs
+go run ./cmd/kipple serve --listen 127.0.0.1:1919 --data %TEMP%\kipple-dev    # then create an account in the browser
+go run ./cmd/kipple import --data %TEMP%\kipple-dev feeds.opml    # any OPML; works while serve runs
 ```
 
 Vite's proxy keeps the browser origin at 127.0.0.1:5173, so the same-origin checks (`Sec-Fetch-Site`,

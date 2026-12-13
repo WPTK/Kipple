@@ -2,8 +2,7 @@
 # the full hardening. To pull the published image instead, use docker-compose.pull.example.yml.
 #
 # Works standalone: copy this to docker-compose.yml (as "Build from source" in docs/deploy.md does), build and
-# start it and open http://127.0.0.1:1919 to create your account. No .env
-# is needed: everything is set in the browser. If you're instead adding Kipple as one service
+# start it and open http://127.0.0.1:1919 to create your account. Everything is set in the browser. If you're instead adding Kipple as one service
 # inside a larger existing compose project, copy just this service block in and merge the
 # top-level `volumes:` entry (docs/deploy.md has the details).
 #
@@ -31,13 +30,8 @@ services:
     # The image's own HEALTHCHECK (kipple healthcheck) is used as is; see docs/deploy.md.
     # No /import mount on purpose: the nonroot user cannot read a bind-mounted
     # directory. Import an OPML with `kipple import -` and pipe the file in.
-    # Optional: .env holds advanced overrides only (see .env.example). Compose 2.24 or newer
-    # starts without the file; on an older Compose, create an empty .env or delete these lines.
-    # Kipple listens on 1919 unless KIPPLE_ADDR in .env says otherwise; keep the container side of
-    # the port below equal to it.
-    env_file:
-      - path: .env
-        required: false
+    # Kipple listens on 1919 inside the container; keep the container side of the port below at 1919
+    # and change only the left-hand side to choose another port on your machine.
     ports:
       # This machine only. Use "1919:1919" to reach Kipple from your LAN, or your Tailscale
       # address ("100.x.y.z:1919:1919"). See docs/deploy.md, "Open mode", before choosing
@@ -48,7 +42,7 @@ services:
     # Kipple handles SIGTERM itself and finishes shutting down (HTTP drain, background
     # work, closing the DB) within 25 s, so no init process is needed. 30 s leaves margin.
     stop_grace_period: 30s
-    # Hard memory cap; GOMEMLIMIT below makes the Go GC work harder before it is hit.
+    # Hard memory cap. Kipple sets a soft limit of a quarter of it, so the Go GC works harder before it is hit.
     mem_limit: 256m
     # Cap on processes/threads, so a runaway cannot fork-bomb the host.
     pids_limit: 200
@@ -63,17 +57,6 @@ services:
     # Forbid gaining privileges through setuid binaries.
     security_opt:
       - no-new-privileges:true
-    environment:
-      - GOMEMLIMIT=64MiB
-      # Optional seeds (stored once, then Settings, Account & Devices, Address
-      # and access decides; see .env.example). Address or CIDR range your
-      # reverse proxy / tunnel connects from (placeholder value). Kipple logs a
-      # WARN if proxy headers arrive from any other peer.
-      # - KIPPLE_TRUSTED_PROXY_IPS=192.0.2.10
-      # Cloudflare Access token validation (set both or neither; see
-      # docs/deploy.md "Cloudflare Access (optional)"):
-      # - KIPPLE_ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
-      # - KIPPLE_ACCESS_AUD=<application AUD tag>
     logging:
       driver: json-file
       options:

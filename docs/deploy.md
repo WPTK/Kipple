@@ -46,7 +46,8 @@ The commands are written for a POSIX shell. PowerShell has no `<`, so wrap a lin
 - [About, debug info and versions](#about-debug-info-and-versions)
 - [The published image](#the-published-image), [plain docker](#run-the-image-with-plain-docker), [verify the signature](#verify-the-signature)
 - [Build from source](#build-from-source)
-- [Environment variables](#environment-variables)
+- [Configuration: settings and the two flags](#configuration-settings-and-the-two-flags)
+- [Upgrading from 1.x](#upgrading-from-1x)
 - [Installing the app and offline reading](#installing-the-app-and-offline-reading)
 - [Reset the web password](#reset-the-web-password)
 - [Cloudflare Access (optional)](#cloudflare-access-optional)
@@ -63,7 +64,7 @@ Something not working? See [troubleshooting.md](troubleshooting.md). Behind HTTP
 - A machine that runs Docker and Docker Compose, on `linux/amd64` or `linux/arm64`. Building from source needs Docker
   (with Compose 2.24 or newer) and Git only.
 - Memory: Kipple is designed to stay under 100 MB resident, and the example compose file caps the container at 256 MB
-  (`mem_limit: 256m`, with `GOMEMLIMIT=64MiB`).
+  (`mem_limit: 256m`; Kipple sets a soft memory limit of a quarter of the cap itself).
 - Disk, on the volume that holds `/data`: the database, the nightly snapshot (about one more copy of the database), the
   image cache (at most 1 GiB by default, `imgproxy.cache_mb`) and room for upgrades and exports, below. A database
   of about 140 feeds and 5,600 stored articles was 53 MB, so plan on roughly 10 KB per stored article. The default
@@ -106,35 +107,29 @@ To look inside the volume (there is no shell in the Kipple image):
 
 Kipple's state is split in two places, and a backup of one does not cover the other.
 
-| Lives in the database (in every export zip and snapshot) | Lives in your compose file or `.env` (in no backup) |
+| Lives in the database (in every export zip and snapshot) | Lives in your compose file (in no backup) |
 |---|---|
-| The account: user name, password hashes, account secret | `KIPPLE_ADDR` and the compose port mapping |
-| Every setting, including the time zone (`tz`) and the address and access settings (public URL, allowed host names, trusted proxies, Cloudflare Access) | `KIPPLE_DATA`, and the tuning and logging variables |
+| The account: user name, password hashes, account secret | The compose port mapping |
+| Every setting, including the time zone (`tz`), the address and access settings (public URL, allowed host names, trusted proxies, Cloudflare Access) and the four server settings (log detail, logging of sync app form values, feeds fetched at once, feeds fetched at once from one site) | The volume mount at `/data` |
 | Feeds, folders, per-feed options, filters, feed logins | |
 | Read and starred state, the statistics history | |
-| Device profiles | Image tag, resource limits (`mem_limit`, `GOMEMLIMIT`), the reverse proxy or tunnel setup |
+| Device profiles | Image tag, resource limits (`mem_limit`), the reverse proxy or tunnel setup |
 
-`KIPPLE_USERNAME`, `KIPPLE_PASSWORD` and `KIPPLE_API_PASSWORD` are not read: the account is made in the setup
-wizard. If they are still set, the plain text sits in `.env`: remove the lines, and keep `.env` somewhere private either way.
+Kipple reads no environment variable, so nothing in your compose file is a setting. Every setting is in the database,
+and a restored backup brings all of them back. The one exception is a restore from the setup wizard: the backup's public
+URL, allowed host names and trusted proxies describe the old server, so they are dropped and this server's own (set in
+Settings, Advanced, Address and access, before the restore) are kept. The four server settings (Settings, Advanced) also
+stay with this server: a restore or a reset keeps the values this server has.
 
-The other variables that name a setting are seeds, with one rule: a seed is stored only when its setting has never been
-stored, and the setting decides from then on. `TZ` seeds the time zone; `KIPPLE_PUBLIC_URL`, `KIPPLE_ALLOWED_HOSTS`,
-`KIPPLE_TRUSTED_PROXY_IPS` and the two `KIPPLE_ACCESS_*` variables seed the settings under Settings, Advanced,
-Address and access. A restored backup brings its own settings back, and the variables do not override them; Kipple
-logs a warning at start for each variable whose setting holds something else, so you can remove the stale line. The
-one exception is a restore from the setup wizard: the backup's public URL, allowed host names and trusted proxies
-describe the old server, so they are dropped and this server's own (the ones it was started with, or set in Settings
-before the restore) are kept.
-A value that would be stored and is not valid (such as a trusted proxy range that is too wide) stops the start with a
-message naming the variable, and none of the address and access seeds is stored. The database has already been
-upgraded by then: after a new version's first start it is at the new schema, and the pre-migration snapshot is in the
-backup folder. Fix or remove the variable and start again. Going back to the previous version instead means restoring
-that snapshot ([Roll back an upgrade that migrated the schema](#roll-back-an-upgrade-that-migrated-the-schema)).
+The old account variables (`KIPPLE_USERNAME`, `KIPPLE_PASSWORD`, `KIPPLE_API_PASSWORD`) are not read either: the
+account is made in the setup wizard. If they are still set, the plain text sits in your compose file or `.env`:
+remove the lines, and keep `.env` somewhere private either way.
+
 Checklist, for a rebuild to be a copy and paste:
 
 1. The data volume, as an export zip (Settings, Account & Devices, Export backup, saved off the server) or a tarball of the
    volume (below).
-2. The compose file and the `.env`, with the image tag you ran (`docker inspect kipple --format '{{.Config.Image}}'`
+2. The compose file, with the image tag you ran (`docker inspect kipple --format '{{.Config.Image}}'`
    or `docker exec kipple /kipple version`).
 3. Your reverse proxy or tunnel configuration, and any Cloudflare Access application settings.
 4. For a bind mount, on a new machine, for a fresh start or a restore:
@@ -217,7 +212,7 @@ New feeds are fetched on the scheduler's next tick. `docker exec kipple /kipple 
 
 The image carries a `HEALTHCHECK` (every 30 s, 5 s timeout, 40 s start period, 3 retries) that runs
 `/kipple healthcheck`. That subcommand does a GET on `http://127.0.0.1:<port>/healthz` (the port comes
-from `KIPPLE_ADDR`; a `0.0.0.0`, `::` or empty host becomes `127.0.0.1`; with `KIPPLE_ADDR` unset it probes
+from `--listen`; a `0.0.0.0`, `::` or empty host becomes `127.0.0.1`; without it, it probes
 1919), makes that one probe, waits at most 3 s and exits 0 only on HTTP 200 `ok`, otherwise printing a line and exiting 1.
 `/healthz` needs no login and touches no database: it answers `ok` as long as the HTTP server is serving. So
 "healthy" means the process is up and answering, not that feeds are fetching, and not that Kipple has been set up:
@@ -240,7 +235,7 @@ it). Use it for `docker ps`, monitoring and `depends_on: condition: service_heal
 | `restart: unless-stopped` | Restarts after a crash or reboot, but not after you stopped it on purpose. |
 | `stop_grace_period: 30s` | Time Docker waits after SIGTERM before killing. Kipple bounds its whole shutdown (HTTP drain, background work, closing the database) to 25 s, so the process finishes within 25 s and 30 s leaves margin before the kill. |
 | no `init: true` | Not needed: Kipple is PID 1 and handles SIGTERM/Ctrl-C itself. |
-| `mem_limit: 256m` + `GOMEMLIMIT=64MiB` | Hard cap plus a Go soft limit so the GC works harder before the cap is hit. |
+| `mem_limit: 256m` | Hard cap. Kipple sets a Go soft limit of a quarter of it, so the GC works harder before the cap is hit. A `GOMEMLIMIT` you set yourself is honoured by the Go runtime, and Kipple then sets no limit of its own. |
 | `pids_limit: 200` | Caps processes and threads. |
 | `read_only: true` + `tmpfs: /tmp` | Root filesystem is read-only; the app writes only to `/data` (the volume). `/tmp` is a small RAM disk in case anything needs scratch space. |
 | `cap_drop: [ALL]` | Removes all Linux capabilities; the app needs none (port 1919 is unprivileged). |
@@ -250,7 +245,7 @@ it). Use it for `docker ps`, monitoring and `depends_on: condition: service_heal
 If you run the image with plain `docker run`, the same flags are `--read-only --tmpfs /tmp --cap-drop ALL
 --security-opt no-new-privileges:true --pids-limit 200`. The pull-and-run file
 (`docker-compose.pull.example.yml`) carries the same limits, log rotation and hardening as `docker-compose.example.yml`, the
-build-from-source file, which also reads an optional `.env`.
+build-from-source file.
 
 ## First run: create your account
 
@@ -277,8 +272,9 @@ access) and Account & Devices, where you can also make an app password, or with
   claim it, and whoever owns the account can also change a feed's network settings (which feeds may reach private
   addresses). The examples and the README's one-line command publish the port on `127.0.0.1` for that reason: create
   your account, then widen the port if you want to. A host firewall is not protection here: a Docker-published port
-  bypasses `ufw`. For a headless install that has to listen on a network before you can open a browser, create the
-  account from the environment instead (below). If you find Kipple already set up when you did not do it, stop the
+  bypasses `ufw`. For a headless install that has to listen on a network before you can open a browser, open the page through an
+  SSH tunnel to the port on that machine (`ssh -L 1919:127.0.0.1:1919 <your-server>`) and create the account there, or
+  restore a backup with `kipple restore` ([restore.md](restore.md)) first. If you find Kipple already set up when you did not do it, stop the
   container, delete its data volume and start again. Someone else may have owned that instance, so also change any feed
   login or other secret you had put into it, at the source.
 - **What guards the request.** The Host gate answers 421 to a name Kipple does not recognize (so a web page in your
@@ -309,9 +305,10 @@ Settings, Account & Devices, Run setup again repeats, in that browser tab, the s
 
 ## Ports
 
-The default listen address is `:1919`. Set `KIPPLE_ADDR` to choose any other address. If the address is taken, Kipple
-exits with an error that names it and `KIPPLE_ADDR`; it never picks another port by itself (a container has its own
-network, so this only happens with the bare binary). The port is never stored in the database or a backup.
+The default listen address is `:1919`, and the image always uses it: Kipple listens on 1919 inside the container and you
+choose the port on your machine in the compose port mapping. Only when you run the binary yourself (from source, outside
+a container) is the address a choice: `kipple serve --listen 127.0.0.1:9090`. If the address is taken, Kipple exits with an
+error that names it; it never picks another port by itself. The port is never stored in the database or a backup.
 
 Kipple serves at most 512 connections at once (not a setting), plus 8 more that only the container itself (loopback,
 the health check) may use. A reverse proxy holds up to a couple of hundred connections and a few browsers and sync apps
@@ -321,21 +318,14 @@ and with none idle it is refused. Requests still in progress keep their slots un
 timeouts (10 s for the headers, 30 s for the request), so a device that holds many slow requests open can still shut
 other clients out for that long.
 
-In a container the simplest way to use another port is to change only the host side of the mapping
-(`127.0.0.1:8080:1919`). If you do set `KIPPLE_ADDR`, change the container side of the mapping to the same port: a
-mapping to a port Kipple does not listen on answers nothing, while the health check, which probes exactly the address
-Kipple listens on (`KIPPLE_ADDR`, or 1919 when unset), still reports healthy.
-
-The image has no shell, so to see the `KIPPLE_ADDR` and `TZ` a container really runs with, read its environment from
-the host:
-
-    docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' <container>
+In a container, use another port by changing only the host side of the mapping (`127.0.0.1:8080:1919`). The container
+side stays 1919: a mapping to a port Kipple does not listen on answers nothing, while the health check, which probes
+1919 unless you give `healthcheck` the same `--listen` as `serve`, still reports healthy.
 
 The example compose files and the README's `docker run` command publish `127.0.0.1:1919:1919`, this machine only. For the LAN use `1919:1919`, for Tailscale
 your `100.x.y.z:1919:1919`. A reverse proxy or tunnel (Cloudflare Tunnel, Caddy, nginx) is what gives Kipple HTTPS; in
 Settings, Advanced, Address and access, add the address it connects from to **Proxy addresses** and set the
-**Public URL** to the public address. Both apply at once, without a restart. (For a scripted first start,
-`KIPPLE_TRUSTED_PROXY_IPS` and `KIPPLE_PUBLIC_URL` seed the two settings; see .env.example.)
+**Public URL** to the public address. Both apply at once, without a restart.
 
 A request is HTTPS for Kipple when it arrives over TLS, when a trusted proxy says so with `X-Forwarded-Proto: https`,
 or when it is for the exact origin of an `https://` Public URL: its host name with no port, or with the Public URL's
@@ -354,8 +344,7 @@ the address it received from, so the entries to its left are whatever the client
 when there is no `X-Forwarded-For`; for any other peer the forwarding headers are ignored and the client is the peer.
 List every proxy in the chain and nothing wider. A range wider than an IPv4 `/8` or an IPv6 `/20` that covers public
 addresses (`0.0.0.0/0`, `::/0`) is refused, per entry (Cloudflare's published ranges all pass), since every address
-in a trusted range can choose its own client address; in `KIPPLE_TRUSTED_PROXY_IPS` such a range stops the start when
-it would be stored, and says what to do. Saving the trusted proxies or Cloudflare Access asks for your web password (an
+in a trusted range can choose its own client address; in the settings such a range is refused when you save it. Saving the trusted proxies or Cloudflare Access asks for your web password (an
 account without one proves itself through Access or open mode's own rules). In open mode a list that holds your own
 address is refused, since open mode refuses a trusted proxy and you would be locked out. Trust a Docker network, or any range that clients can reach directly, only when the published port is reachable by the proxy alone;
 otherwise any client in the range can write its own `X-Forwarded-For` or `CF-Connecting-IP` and be believed. A trusted
@@ -449,17 +438,15 @@ the zone from the next start, and within that start the first lines are still UT
 local. Everything else is read live, so a change takes effect at the next statistics write, summary request and nightly
 tick, with no restart. The default for a new install is UTC; when the setup wizard ends with that default still saved, it saves your browser's zone instead.
 
-The `TZ` environment variable (IANA name) only gives a new install its first value: on a start where no `tz` setting
-exists yet, Kipple stores `TZ` as the setting. After that `TZ` is not read for the zone, so changing or removing it does
-not move statistics, the nightly job or backup names; choose in Settings. (Go itself still reads `TZ` for the first
-start-up log lines and for the CLI subcommands.) An unknown name in `TZ` stops a start that would have stored it.
+`TZ` is not a Kipple setting: Kipple takes the zone from the `tz` setting only, so a `TZ` variable on the container
+moves nothing. (Go itself still reads it for the first start-up log lines and for the command-line subcommands.)
 
 A change applies to new statistics only: rows already recorded keep the local date and hour of the zone that was in
 effect when they were written, so a day never moves. Dates in the web app follow each device's own clock, whatever the
 server zone is.
 
 Until a zone is chosen, Kipple uses UTC and the setting is empty. The setup wizard saves your browser's zone when it ends 
-on a first run, unless a zone is already chosen (an explicit `UTC` counts as chosen). Running setup again keeps whatever zone is saved. A `TZ` of `UTC` on a new install is stored as `UTC`, which is a choice. Outside that first run nothing saves a zone for you: a browser whose zone is not UTC is offered it in Stats settings and on the Stats screen while none is chosen, and it is saved only when someone accepts the offer.
+on a first run, unless a zone is already chosen (an explicit `UTC` counts as chosen). Running setup again keeps whatever zone is saved. Outside that first run nothing saves a zone for you: a browser whose zone is not UTC is offered it in Stats settings and on the Stats screen while none is chosen, and it is saved only when someone accepts the offer.
 
 ## About, debug info and versions
 
@@ -526,25 +513,63 @@ Go or Node).
     docker compose build kipple
     docker compose up -d kipple
 
-Then open <http://127.0.0.1:1919> and create your account, as in "First run" above. There is no `.env` to create;
-[.env.example](../.env.example) lists the optional overrides, and the compose file reads it when it exists (Docker
-Compose 2.24 or newer).
+Then open <http://127.0.0.1:1919> and create your account, as in "First run" above. There is nothing to configure
+before that: no `.env`, no variable.
 
 The image reports its version as `dev` unless you pass it (it shows in `kipple version`, the startup log and backups).
 To stamp it with the release you cloned, set `KIPPLE_VERSION=$(git describe --tags --always)` and
-`KIPPLE_VCS_REF=$(git rev-parse HEAD)` in the environment of the build step.
+`KIPPLE_VCS_REF=$(git rev-parse HEAD)` in the environment of the build step. These two only label the image at build
+time; the running Kipple reads neither.
 
-## Environment variables
+## Configuration: settings and the two flags
 
-Almost everything is set in the browser, in the wizard or in Settings. Environment variables are optional overrides, and
-[.env.example](../.env.example) documents every one. The ones people most often want:
+Kipple reads no environment variable. Everything is set in the browser, in the wizard or in Settings, and kept in the
+database, so it is in every backup. Two things cannot live in the database and are never settings:
 
-| Variable | Purpose |
-| --- | --- |
-| `KIPPLE_ADDR` | Listen address, default `:1919`. Change the container side of the port mapping with it (see [Ports](#ports)). |
-| `KIPPLE_PUBLIC_URL`, `KIPPLE_TRUSTED_PROXY_IPS`, `KIPPLE_ALLOWED_HOSTS`, `KIPPLE_ACCESS_TEAM_DOMAIN` / `KIPPLE_ACCESS_AUD` | Seeds for a scripted first start: the public URL, the reverse proxy addresses, extra host names and Cloudflare Access. Each is stored as its setting once, when that setting was never set. After that, Settings, Advanced, Address and access decides, with no restart. |
-| `TZ` | IANA time zone for a new install. Stored as the time zone setting on the first start only. Choose it in Kipple afterwards. |
-| `KIPPLE_USERNAME` / `KIPPLE_PASSWORD` | Not read by Kipple 2. The account is created in the setup wizard. If either is still set, Settings, About lists it so you can remove it. |
+- **The listen address and the data folder.** The image uses `:1919` and `/data`, so it needs no arguments. When you
+  run the binary yourself, `kipple serve --listen ADDR --data DIR` sets them, and `kipple healthcheck --listen ADDR`
+  probes the same address. The other commands that open the database (`import`, `restore`, `password`,
+  `api-password`, `address`) take `--data DIR`. See [cli.md](cli.md).
+- **The container itself**: the compose port mapping, the volume, `mem_limit` and the image tag.
+
+Four server settings are under Settings, Advanced:
+
+| Setting | What it does |
+|---|---|
+| Log detail | Debug, Info, Warnings or Errors only. Applies at once. |
+| Log sync app form values | With Debug detail, adds the values a sync app sends to each request line (never passwords or tokens). Applies at once. |
+| Feeds fetched at once | How many feeds are checked at the same time (1 to 32). Applies the next time Kipple starts. |
+| Feeds fetched at once from one site | How many feeds from one site are checked at the same time (1 to 8). Applies the next time Kipple starts. |
+
+The public URL, host names, proxy addresses and Cloudflare Access are under Settings, Advanced, Address and access, and
+the time zone under Settings, Account & Devices. If a wrong address or access setting locks you out, `kipple address`
+(see [cli.md](cli.md)) shows and clears them from the command line.
+
+## Upgrading from 1.x
+
+Kipple 1.x was configured with environment variables (a `.env` file or an `environment:` block in the compose file).
+Kipple 2.0 reads none of them. What to do:
+
+1. **Remove them.** Settings, About lists the old variables your server still has set ("set in Settings now, you can
+   remove them"). Delete those lines from your compose file and your `.env`, then recreate the container. The list holds
+   only variables set to a value; `TZ` and `GOMEMLIMIT` are not Kipple settings and are not on it. The Go runtime still
+   honours `GOMEMLIMIT`; when it is set, Kipple sets no memory limit of its own.
+2. **The tuning and logging variables carry over once.** On the first start with an account, a valid log level, Reader API
+   form logging, fetch worker count or fetches-per-host value is copied into the matching setting, unless the setting
+   already holds a value. An invalid value is logged and left out; it never stops the start.
+3. **A moved address or data folder stops the start.** A start that names a data folder other than `/data`, or an address
+   with a port other than 1919 (a named host, or a value that cannot be read, is refused too), is refused with a message
+   that says what to change. Kipple would otherwise open an empty library that anyone who can reach it could claim.
+   Mount the volume that holds your library at `/data` and publish the port you want in the compose port mapping
+   (`127.0.0.1:8080:1919`). If the old folder was inside `/data`, move its contents up into `/data` first. A 1.x
+   `KIPPLE_ADDR=127.0.0.1:1919` is refused for its host: remove the variable and publish `127.0.0.1:1919:1919` in the
+   compose port mapping instead. Running the binary yourself, you name the address and folder with `--listen ADDR` and
+   `--data DIR` rather than a variable. The address refusal applies to `serve` only. The data commands (`import`, `restore`, `password`, `api-password`, `address`) refuse
+   a moved data folder too, unless you name the folder with `--data DIR`.
+4. **The account and address variables are not read.** An account is created in the browser, or by `kipple restore`.
+   If the old account variables are still set on a server with no account yet, the log warns that the library is open to
+   whoever reaches it first: create the account at once. What the public URL, host names, proxy addresses and
+   Cloudflare Access variables seeded stays in Settings, Advanced, Address and access; check it there.
 
 ## Installing the app and offline reading
 
@@ -570,8 +595,7 @@ Rules: 8 to 256 characters (a shorter password set earlier still signs in until 
 (it rotates the account secret), so afterwards: sign in again in the browser, and re-enter the
 app password in your sync apps (that password itself is unchanged; if you have lost
 it too, `docker exec kipple /kipple api-password` sets a new one). The failed-login pacing is in
-memory: it clears after an hour with no failure or on a restart. If `KIPPLE_PASSWORD` is still in
-your `.env`, remove it: it is read only when the account is first created. On an account in open mode
+memory: it clears after an hour with no failure or on a restart. On an account in open mode
 (no password) this sets a password and returns it to normal sign-in ("Open mode" above). If the account does not exist
 yet, the command says so and points to the setup wizard.
 
@@ -589,11 +613,8 @@ fields under **Cloudflare Access** and save:
   no path).
 - Application audience (AUD) tag: Zero Trust > Access > Applications > your Kipple application > Overview.
 
-It applies at once. For a scripted first start, `KIPPLE_ACCESS_TEAM_DOMAIN` and `KIPPLE_ACCESS_AUD` (both or neither)
-seed the setting instead:
+It applies at once.
 
-    KIPPLE_ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
-    KIPPLE_ACCESS_AUD=<Application Audience (AUD) tag>
 The log says `Cloudflare Access token validation on` with the issuer, and Settings, Account & Devices shows the Access email you are
 signed in with. Kipple checks the RS256 signature against `https://<team domain>/cdn-cgi/access/certs` (cached for
 an hour and refreshed in the background), the issuer, the audience and the expiry; a verified token never replaces

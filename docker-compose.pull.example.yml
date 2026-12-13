@@ -1,6 +1,6 @@
 # Pull and run: the published, signed image from GHCR.
 # Save this as docker-compose.yml, run `docker compose up -d kipple`, and open http://127.0.0.1:1919
-# to create your account. No .env is needed: everything is set in the browser.
+# to create your account. Everything is set in the browser.
 #
 # Set the image tag below to the newest version on https://github.com/WPTK/Kipple/releases.
 #
@@ -21,10 +21,9 @@ services:
     volumes: ["kipple_data:/data"]
     # Kipple finishes shutting down within 25 s of SIGTERM; 30 s leaves margin.
     stop_grace_period: 30s
-    # Hard memory and process caps; GOMEMLIMIT makes the Go GC work harder before the cap is hit.
+    # Hard memory and process caps. Kipple sets a soft memory limit of a quarter of the cap itself.
     mem_limit: 256m
     pids_limit: 200
-    environment: ["GOMEMLIMIT=64MiB"]
     read_only: true
     tmpfs: ["/tmp:size=64m,mode=1777"]
     cap_drop: [ALL]

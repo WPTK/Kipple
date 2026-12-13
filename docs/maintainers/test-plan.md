@@ -168,7 +168,7 @@ CI runs `go test -race -shuffle=on -timeout 15m` over every package, split acros
   - an item crawled before `ot` and read after `ot` is **not** returned;
   - the 120 s slack boundary on both legs;
   - a property test on randomized data, **with and without `c`**, in both directions, shows the two-leg form equals the reference OR query.
-- **Phase-1 gate.** On day 1, the owner's real Reader API client traffic is captured with `KIPPLE_LOG_GREADER_FORMS=1` and turned into additional sequences. Any mismatch with the reconstructed sequences becomes a failing test before phase 2 starts. Status: no captured-traffic sequences exist under `internal/greader`; the only captured evidence is a Reader API client log from 2026-09-26 (alpha.2), kept outside this repository. The capture was also meant to decide whether API reads could count (§8); the owner has since decided they never do.
+- **Phase-1 gate.** On day 1, the owner's real Reader API client traffic is captured with the setting Log sync app form values on and turned into additional sequences. Any mismatch with the reconstructed sequences becomes a failing test before phase 2 starts. Status: no captured-traffic sequences exist under `internal/greader`; the only captured evidence is a Reader API client log from 2026-09-26 (alpha.2), kept outside this repository. The capture was also meant to decide whether API reads could count (§8); the owner has since decided they never do.
 
 **`internal/stats` and `internal/api`**
 
