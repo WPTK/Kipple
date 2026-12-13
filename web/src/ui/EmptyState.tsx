@@ -28,13 +28,13 @@ export function EmptyState({
     if (role === "alert") (h1.current ?? ref.current)?.focus({ preventScroll: true });
   }, [role]);
   return (
-    // A link in the action slot is a box at least 24 px high (WCAG 2.5.8): its text keeps its size and place.
+    // A link in the action slot is a box at least 44 px high (the app's touch target): its text keeps its size and place.
     <div
       ref={ref}
       tabIndex={-1}
       role={role}
       data-focus-quiet=""
-      className="mx-auto flex max-w-sm flex-col items-center gap-3 px-6 py-16 text-center outline-none [&>a]:inline-flex [&>a]:min-h-6 [&>a]:items-center"
+      className="mx-auto flex max-w-sm flex-col items-center gap-3 px-6 py-16 text-center outline-none [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center"
     >
       {asH1 ? (
         <h1 ref={h1} tabIndex={-1} data-focus-quiet="" className="text-lg font-semibold">

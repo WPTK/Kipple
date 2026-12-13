@@ -1109,6 +1109,49 @@ describe("an empty list when feeds finish a fetch", () => {
     expect(loads()).toBe(before + 1);
   });
 
+  it("says it is loading while it fills by itself, and does not count arrivals read meanwhile (#986)", async () => {
+    const g = gated();
+    g.server.items = [];
+    await screen.findByText("All caught up");
+    g.stop();
+    fetchDone(["1001", "1002"]);
+    await screen.findByText("Loading new articles", undefined, { timeout: 3000 });
+    expect(screen.getByText("2 new articles arrived.")).toBeInTheDocument();
+    expect(screen.queryByText(/Tap the title/)).toBeNull();
+    // Mark all, or another device, reads them before the read comes back.
+    act(() => void handleServerEvent(client, { type: "items.state", data: { ids: ["1001", "1002"], read: true } } as never));
+    await screen.findByText("No unread articles.");
+    expect(screen.queryByText("Loading new articles")).toBeNull();
+    g.go();
+  });
+
+  it("fills an emptied list that counted an arrival under a mouse selection: the row last opened is gone and holds nothing (#986)", async () => {
+    let items = five();
+    open(() => items, "/l/all");
+    await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));
+    await waitFor(() => expect(window.location.pathname).toBe("/i/1001"));
+    act(() => window.history.back());
+    await screen.findByText("Article number 2");
+    // An article arrives and is counted, not loaded: the selection holds the list.
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    // The five rows go (muted elsewhere), the reader's selection is still the row they opened, and the list is empty.
+    items = [arrival(9)];
+    act(() => void handleServerEvent(client, { type: "items.state", data: { ids: ["1001", "1002", "1003", "1004", "1005"], muted: true } } as never));
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+  });
+
+  it("keeps asking for a tap on the title when its fill failed (#986)", async () => {
+    const g = gated();
+    g.server.items = [];
+    await screen.findByText("All caught up");
+    g.server.broken = true;
+    fetchDone(["1001"]);
+    await screen.findByText(/Tap the title to load it/, undefined, { timeout: 5000 });
+    expect(screen.queryByText("Loading new articles")).toBeNull();
+  });
+
   it("counts nothing for articles it has just loaded by itself", async () => {
     let items: Items = [];
     open(() => items);

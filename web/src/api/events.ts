@@ -266,14 +266,15 @@ export function pendingFor(
   scope: { view: string; feed?: string; folder?: string; q?: string; order?: string; length?: string },
   feeds: readonly { id: string; folder_id: string }[],
   folders: readonly FolderRef[],
-  /** Ids the list already holds (with `ids`, the pending ids per feed): those are not new to it. */
-  loaded?: { ids: ReadonlySet<string>; pendingIds: Record<string, string[]> },
+  /** Ids the list already holds (with `ids`, the pending ids per feed): those are not new to it. `read`: arrivals read since. */
+  loaded?: { ids: ReadonlySet<string>; pendingIds: Record<string, string[]>; read?: Readonly<Record<string, true>> },
 ): number {
   if (!takesArrivals(scope)) return 0;
   const count = (id: string): number => {
     const n = pending[id] ?? 0;
     if (!loaded || n === 0) return n;
-    const seen = (loaded.pendingIds[id] ?? []).filter((x) => loaded.ids.has(x)).length;
+    // An arrival read since (Mark all, another device) is not new either: only an Unread list passes `read`.
+    const seen = (loaded.pendingIds[id] ?? []).filter((x) => loaded.ids.has(x) || loaded.read?.[x]).length;
     return Math.max(0, n - seen);
   };
   if (scope.feed) return count(scope.feed);

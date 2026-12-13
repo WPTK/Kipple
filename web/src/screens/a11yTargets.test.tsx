@@ -49,9 +49,9 @@ afterEach(() => {
 });
 
 describe("empty-state links", () => {
-  it("are boxes at least 24 px high", () => {
+  it("are boxes at least 44 px high", () => {
     const { container } = render(<EmptyState title="Nothing here" action={<a href="/x">Show all articles</a>} />);
-    expect(container.firstElementChild?.className).toContain("[&>a]:min-h-6");
+    expect(container.firstElementChild?.className).toContain("[&>a]:min-h-11");
     expect(container.firstElementChild?.className).toContain("[&>a]:inline-flex");
   });
 });

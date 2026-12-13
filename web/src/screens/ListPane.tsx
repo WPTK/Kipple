@@ -49,6 +49,8 @@ import { FeedFailureNote } from "./FeedFailureNote";
 import { FeedRepair } from "./FeedRepair";
 import { listPlace, rememberListTop, showingPlaceList } from "@/lib/listPlace";
 import { emptyCopy, endCopy, tooBroadMessage } from "./listCopy";
+import { useFeedEmpty } from "./useFeedEmpty";
+import { refreshNow } from "./feeds/feedMenu";
 import { memory, memoryFor, openingMemory, placeState, topItemId } from "./listMemory";
 import { MutedStrip } from "./MutedStrip";
 import { useListSelection, type VRow } from "./useListSelection";
@@ -241,6 +243,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // Only the pending-new slices: run progress and fetch ticks must not re-render every row.
   const pendingByFeed = useStoreSelector(liveStore, (s) => s.pendingByFeed);
   const pendingIds = useStoreSelector(liveStore, (s) => s.pendingIds);
+  const readArrivals = useStoreSelector(liveStore, (s) => s.readArrivals);
   const act = useItemActions();
   const refreshAll = useRefreshAll();
   const refreshing = useRefreshing();
@@ -1288,7 +1291,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // ---- render ------------------------------------------------------------
 
   // Items the list already holds are not "new" to it, whatever fetched them (a later load, another route).
-  const pendingNew = pendingFor(pendingByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? [], { ids: loadedIdSet, pendingIds });
+  const pendingNew = pendingFor(pendingByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? [], {
+    ids: loadedIdSet,
+    pendingIds,
+    // An Unread list does not count an arrival read since (Mark all, another device).
+    read: scope.view === "unread" ? readArrivals : undefined,
+  });
   /**
    * The arrivals a reload of this list covers are no longer pending: what `taken` (the pending counts and ids when the
    * reload began) held for the lists `lists` (the list itself, or a Digest's sections). Arrivals that came in during
@@ -1341,7 +1349,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const el = parentRef.current;
       const f = document.activeElement;
       const onRow = !!el && f !== el && el.contains(f);
-      return fingerOnly ? onRow && f !== givenFocus.current : !!selected || onRow;
+      return fingerOnly ? onRow && f !== givenFocus.current : (!!selected && loadedIdSet.has(selected)) || onRow;
     },
     held: heldNow,
     atTop,
@@ -1396,6 +1404,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // in articles. A burst of feeds finishing is one read. What was seen is kept in the live state, so a pane that was away
   // and comes back still reads.
   const settledEmpty = items.length === 0 && !src.pending && !src.error;
+  // An empty feed list on Unread may be a feed that was never fetched: one look at All tells (#999). On All it is known, unless a
+  // search, length or date limit narrowed it: then an empty list says nothing about the feed.
+  const feedProbe = scope.feed ? feedById.get(scope.feed) : undefined;
+  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && scope.view === "unread" && !scope.q && !scope.after && pendingNew === 0);
+  const feedEmpty = !!scope.feed && (scope.view === "all" ? settledEmpty && !scope.q && !scope.length && !scope.after : probed);
+  const [fetching, setFetching] = useState(false);
   const emptyNow = useRef(false);
   emptyNow.current = settledEmpty;
   const { fill } = arrivals;
@@ -1510,6 +1524,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
         pendingNew,
         failing,
         scope.folder ? feedsInFolder(scope.folder, boot.data?.feeds ?? [], boot.data?.folders ?? []).length : undefined,
+        { feedEmpty, filling: arrivals.filling },
       );
       return (
         <EmptyState
@@ -1524,6 +1539,17 @@ export function ListPane({ scope, activeId, onControls }: Props) {
               ) : null}
               {c.next === "add" ? (
                 <Button onClick={() => navigate("/feeds", { state: { open: "add" } })}>Add a feed</Button>
+              ) : null}
+              {c.next === "refresh" && failing ? (
+                <Button
+                  disabled={fetching}
+                  onClick={() => {
+                    setFetching(true);
+                    void refreshNow(qc, failing).finally(() => setFetching(false));
+                  }}
+                >
+                  Refresh now
+                </Button>
               ) : null}
               {c.health && failing ? <FeedRepair feed={failing} /> : null}
               {scope.view === "muted" && !scope.q ? (
