@@ -266,15 +266,19 @@ func (s legacySource) oldLinks(link string) []oldLink {
 		return paddedLinks(link, link, out)
 	}
 	// gofeed 1.5 left an href padded with a tab, carriage return or line feed unparsed, and 1.8.1 trimmed it; 1.7
-	// trims the padding first and parses. Inexact when TrimSpace took Unicode spaces too.
-	if h := strings.TrimSpace(s.href); h != link {
-		out = append(out, oldLink{link: h, exact: h == s.href})
+	// trims the padding first and parses. When TrimSpace would take Unicode spaces too (a no-break space at the end),
+	// there is no such form: 1.5 gave an href without the line feeds the form of this link, and the trimmed form is
+	// another page's address that only an href 1.7 cannot show us had.
+	if h := strings.TrimSpace(s.href); h != link && h == s.href {
+		out = append(out, oldLink{link: h, exact: true})
 	}
 	return paddedLinks(s.href, link, out)
 }
 
 // paddedLinks appends what gofeed 1.5 made of href followed by 1..maxLegacyPad spaces, as 1.8.1 stored it: 1.5
-// escaped the spaces (%20), 1.7 trims them. One parse is enough: a space added at the end of an address that parses
+// escaped the spaces (%20), 1.7 trims them. None is exact: 1.7 trims the spaces before Kipple sees the href, so
+// whether there were any is unknown, and the same form is the address of a page that really ends in %20 (for RSS
+// also because a text link and an href look the same in the parser's item). One parse is enough: a space added at the end of an address that parses
 // is escaped where it stands, so n spaces give the form of one followed by n-1 more %20. None when the spaces were
 // trimmed away (after a query, a bare host, an opaque address); one form for every count when the padded address
 // does not parse and 1.8.1 stored it trimmed, as written.
@@ -285,11 +289,11 @@ func paddedLinks(href, link string, out []oldLink) []oldLink {
 	}
 	if base, ok := strings.CutSuffix(c, "%20"); ok {
 		for n := 1; n <= maxLegacyPad; n++ {
-			out = append(out, oldLink{link: base, pad: n, exact: true})
+			out = append(out, oldLink{link: base, pad: n})
 		}
 		return out
 	}
-	return append(out, oldLink{link: c, exact: true})
+	return append(out, oldLink{link: c})
 }
 
 // atomURI is an Atom id or href as Go's URL parser writes it, or as written when it does not parse. Articles stored

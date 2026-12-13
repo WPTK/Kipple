@@ -112,10 +112,11 @@ func TestLegacyKeys(t *testing.T) {
 		check func(*testing.T, Item) // extra checks
 	}{
 		{name: "atom one trailing space", body: legacyAtom("", `<title>T</title><link href="`+six+pad(1)+`"/>`),
-			wants: []want{{uid: "l:" + H(six+enc(1)), url: six + enc(1), exact: true, tomb: true, checkFlags: true}}},
+			// Not exact: 1.7 trimmed the spaces, so they may never have been there; a tombstone has no title to tell.
+			wants: []want{{uid: "l:" + H(six+enc(1)), url: six + enc(1), exact: false, tomb: false, checkFlags: true}}},
 		{name: "atom two trailing spaces", body: legacyAtom("", `<title>T</title><link href="`+six+pad(2)+`"/>`),
 			wants: []want{
-				{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: true, tomb: true, checkFlags: true},
+				{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: false, tomb: false, checkFlags: true},
 				{uid: "l:" + H(six+enc(2)+sep+"T"), url: six + enc(2), exact: false, tomb: true, checkFlags: true},
 			}},
 		{name: "atom sixteen trailing spaces", body: legacyAtom("", `<title>T</title><link href="`+six+pad(16)+`"/>`),
@@ -134,8 +135,10 @@ func TestLegacyKeys(t *testing.T) {
 			wants: []want{{uid: "l:" + H("https://lk.example.net/dir/post/6"+enc(2)), url: "https://lk.example.net/dir/post/6" + enc(2)}}},
 		{name: "atom line feeds round an uppercase scheme, no base", body: legacyAtom("", `<title>T</title><link href="&#10;HTTPS://lk.example.net/6&#10;"/>`),
 			wants: []want{{uid: "l:" + H("HTTPS://lk.example.net/6"), url: six, exact: true, tomb: true, checkFlags: true}}},
+		// 1.7 trims the line feeds, so this href looks like one without them, which 1.5 gave the form 2.0 gives: .../6 is
+		// another page's address.
 		{name: "atom no-break space inside line feeds", body: legacyAtom("", `<title>T</title><link href="&#10;`+six+`&#160;&#10;"/>`),
-			wants: []want{{uid: "l:" + H(six), exact: false, tomb: false, checkFlags: true}}},
+			wants: []want{{uid: "l:" + H(six), absent: true}}},
 		{name: "atom spaces after a query", body: legacyAtom("", `<title>T</title><link href="https://lk.example.net/?p=6`+pad(2)+`"/>`), none: true},
 		{name: "atom spaces after a bare host", body: legacyAtom("", `<title>T</title><link href="https://lk.example.net`+pad(2)+`"/>`), none: true},
 		{name: "atom line feeds round a normal URL", body: legacyAtom("", `<title>T</title><link href="&#10;`+six+`&#10;"/>`),
@@ -147,11 +150,11 @@ func TestLegacyKeys(t *testing.T) {
 				}
 			}},
 		{name: "link mode with an id", mode: DedupLink, body: legacyAtom("", `<title>T</title><id>urn:lk:6</id><link href="`+six+pad(2)+`"/>`),
-			wants: []want{{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: true, tomb: true, checkFlags: true}}},
+			wants: []want{{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: false, tomb: false, checkFlags: true}}},
 		{name: "repeated id", item: 0, body: legacyAtom("",
 			`<title>T</title><id>urn:lk:dup</id><link href="`+six+pad(2)+`"/>`,
 			`<title>U</title><id>urn:lk:dup</id><link href="https://lk.example.net/7"/>`),
-			wants: []want{{uid: "g:" + H("urn:lk:dup|"+six+enc(2)), exact: true, tomb: true, checkFlags: true}}},
+			wants: []want{{uid: "g:" + H("urn:lk:dup|"+six+enc(2)), exact: false, tomb: true, checkFlags: true}}},
 		{name: "id with dot segments under xml:base", body: legacyAtom("https://lk.example.net/d/",
 			`<title>T</title><id>https://ids.lk.example.org/a/../b</id><link href="one.html"/>`),
 			wants: []want{{uid: "g:" + H("https://ids.lk.example.org/b"), url: "https://lk.example.net/d/one.html", exact: true, tomb: true, checkFlags: true}}},
@@ -166,7 +169,7 @@ func TestLegacyKeys(t *testing.T) {
 			`<title>T</title><id xml:base="https://lk.example.net/">https://ids.lk.example.org/a/../b</id><link href="https://lk.example.net/one.html"/>`),
 			wants: []want{{uid: "g:" + H("https://ids.lk.example.org/b"), exact: true, tomb: true, checkFlags: true}}},
 		{name: "rss link href with trailing spaces", body: legacyRSS(`<title>T</title><link href="https://lk.example.com/1  "/>`),
-			wants: []want{{uid: "l:" + H("https://lk.example.com/1%20%20"), url: "https://lk.example.com/1%20%20", exact: true, tomb: true, checkFlags: true}}},
+			wants: []want{{uid: "l:" + H("https://lk.example.com/1%20%20"), url: "https://lk.example.com/1%20%20", exact: false, tomb: false, checkFlags: true}}},
 		{name: "rss link href with a space in the path", body: legacyRSS(`<title>T</title><link href="https://lk.example.com/a b"/>`),
 			wants: []want{{uid: "l:" + H("https://lk.example.com/a%20b"), url: "https://lk.example.com/a%20b", exact: true, tomb: true, checkFlags: true}}},
 		{name: "counter key", item: 2, body: legacyAtom("",

@@ -32,7 +32,8 @@ var acceptedSinceV15 = []struct {
 	{"atom-hrefs", 1, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},
 		"Atom href with spaces after the URL and no id: 1.5 kept the spaces (.../2%20%20, a broken link); 1.6 and later " +
 			"trim them before Kipple reads the attribute. The link now works and the entry has a new uid; the stored " +
-			"article is found under its 1.5 key and keeps its state; it does not come in again."},
+			"article is found under its 1.5 key and keeps its state; it does not come in again. A trimmed one comes in " +
+			"once more: its tombstone has no title to tell it from a page whose address ends in %20."},
 	{"atom-ids", 5, []string{"alt_uid", "raw_link", "url", "link_hash", "content_hash"},
 		"Atom href with spaces after the URL, entry with an id: the same trim. The uid is kept; one silent update gives " +
 			"the stored article a working link."},
@@ -51,7 +52,7 @@ var acceptedSinceV15 = []struct {
 	{"rss-link-href", 0, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},
 		"RSS link href with spaces after the URL, no guid: 1.5 kept the spaces (.../1%20%20, a broken link); 1.7 trims " +
 			"them. The link now works and the entry has a new uid; the stored article is found under its 1.5 key and " +
-			"keeps its state; it does not come in again."},
+			"keeps its state; it does not come in again. A trimmed one comes in once more, as for Atom."},
 	{"rss-link-href", 1, []string{"uid", "alt_uid", "raw_link"},
 		"RSS link href with a space in the path, no guid: 1.5 keyed it by the escaped form (a%20b), 1.7 by the form as " +
 			"written. The stored URL is the same and the entry has a new uid; the stored article is found under its 1.5 " +

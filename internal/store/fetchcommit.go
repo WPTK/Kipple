@@ -905,6 +905,24 @@ func carryOtherKeys(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Re
 	return out, seen, nil
 }
 
+// legacyRowFits reports whether a live row with url and title, found under the entry's legacy key k, may be the
+// entry's (carryOtherKeys, pass 2; KnownItems). Not when the entry has no URL; not when the row's URL is neither the
+// entry's nor the one 1.8.1 stored under k, unless k is an exact guid key, which 1.8.1 gave this very entry; and for a
+// link key, not when the title differs, unless the row was already adopted: it has the entry's URL, which 1.8.1
+// stored under k only for this very entry (an exact key) or never (it stored another URL under k).
+func legacyRowFits(it *fetch.Item, k fetch.LegacyKey, url, title string) bool {
+	if it.URL == "" {
+		return false
+	}
+	if !(k.Exact && strings.HasPrefix(k.UID, "g:")) && url != it.URL && url != it.LegacyURL(k) {
+		return false
+	}
+	if strings.HasPrefix(k.UID, "l:") && title != it.Title {
+		return url == it.URL && (k.Exact || it.LegacyURL(k) != it.URL)
+	}
+	return true
+}
+
 // legacyHit is what adoptLegacy did with an entry: ok when it is kept (a row adopted or a tombstone found), and the
 // tombstone's key when that is how.
 type legacyHit struct {
@@ -920,10 +938,7 @@ func adoptLegacy(ctx context.Context, tx *sql.Tx, it *fetch.Item, keys []fetch.L
 			continue // another entry of this document owns the key
 		}
 		if e, ok := stored[k.UID]; ok && !st.adopted[e.id] {
-			guidOwn := k.Exact && strings.HasPrefix(k.UID, "g:")
-			if it.URL == "" ||
-				(!guidOwn && e.url != it.URL && e.url != it.LegacyURL(k)) ||
-				(strings.HasPrefix(k.UID, "l:") && e.title != it.Title && !(k.Exact && e.url == it.URL)) {
+			if !legacyRowFits(it, k, e.url, e.title) {
 				hit = true
 				continue
 			}
