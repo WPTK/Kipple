@@ -30,14 +30,13 @@ func resetBody(pw, phrase string) string {
 	return jsonStr(map[string]any{"password": pw, "phrase": phrase})
 }
 
-func TestResetInfoNoLongerReportsAnEnvironmentAccount(t *testing.T) {
+func TestResetIsSignedInOnlyAndHasNoInfoRoute(t *testing.T) {
 	t.Parallel()
 	h, _, _ := newResetHarness(t)
-	code, out, _ := h.api(h.login(), "GET", "/api/reset", "")
-	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, map[string]any{"env_account": false}, out, "the answer the web app still reads, until it stops asking")
-	require.Equal(t, http.StatusUnauthorized, h.do("GET", "/api/reset", "").Code, "signed in only")
 	require.Equal(t, http.StatusUnauthorized, h.do("POST", "/api/reset", resetBody(testPass, resetPhrase)).Code)
+	rec := h.do("GET", "/api/reset", "")
+	require.NotEqual(t, http.StatusOK, rec.Code, "GET /api/reset is gone")
+	require.NotContains(t, rec.Body.String(), "env_account")
 }
 
 func TestResetConfirms(t *testing.T) {

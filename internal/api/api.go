@@ -369,7 +369,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	handle("POST /api/onboarding/complete", s.authed(s.onboardingComplete))
 	handle("GET /api/starter-feeds", s.authed(s.starterFeeds))
 	handle("POST /api/starter-feeds", s.authed(s.starterSubscribe))
-	handle("GET /api/reset", s.authed(s.resetInfo))
 	handle("POST /api/reset", s.authed(s.resetKipple))
 	handle("POST /api/backup", s.authed(s.backupCreate))
 	handle("GET /api/backup/jobs/{id}", s.authed(s.backupJob))
