@@ -33,7 +33,7 @@ var settingsDocs = func() []string {
 
 // settingsTabs reads the Settings tab labels from SETTINGS_GROUPS, the one list the screen is built from.
 func settingsTabs(t *testing.T) []string {
-	src := readRepoFile(t, "web/src/screens/SettingsScreen.tsx")
+	src := readRepoFile(t, "web/src/screens/settingsGroups.ts")
 	i := strings.Index(src, "export const SETTINGS_GROUPS")
 	require.GreaterOrEqual(t, i, 0, "SETTINGS_GROUPS not found")
 	end := strings.Index(src[i:], "] as const")
