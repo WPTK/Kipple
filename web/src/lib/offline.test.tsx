@@ -7,7 +7,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { useRefreshAll } from "@/api/refresh";
 import { applyCounts } from "@/api/events";
 import { ApiError, api, authStore, signingOutStore } from "@/api/client";
-import { applyRead, applyStar, flattenItems, keys, useBootstrap, useItem, useItems, useOpenItem, useToggleStar } from "@/api/queries";
+import { applyRead, applyStar, flattenItems, keys, readBootstrap, readBootstrapBoth, useBootstrap, useItem, useItems, useOpenItem, useToggleStar } from "@/api/queries";
 import type { Bootstrap } from "@/api/types";
 import { OfflineNotice } from "@/shell/OfflineNotice";
 import App, { makeQueryClient } from "@/App";
@@ -1160,6 +1160,20 @@ describe("the badges while offline", () => {
       // A patchy network: the bootstrap gets through, the queued read has not been sent.
       expect(all(await relaunch(stored, true))).toEqual([4, 2, 2, 4, 2, 1]);
       expect(all(await relaunch(stored))).toEqual([4, 2, 2, 4, 2, 1]);
+    });
+
+    it("readBootstrapBoth hands back the server's own counts beside the ones the queue shows", async () => {
+      const c = session();
+      netFail();
+      await applyRead(c, ["1001", "1002"], true, "swipe");
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      onlineManager.setOnline(true);
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => json(stored, 200, {})));
+      const both = await readBootstrapBoth(c, undefined, { fresh: true });
+      expect(all(both.answer)).toEqual([3, 1, 2, 3, 2, 1]);
+      expect(all(both.server)).toEqual([5, 3, 2, 5, 2, 1]);
+      expect(all(await readBootstrap(c, undefined, { fresh: true }))).toEqual([3, 1, 2, 3, 2, 1]);
     });
 
     it("another tab that queued nothing itself does not overwrite them", async () => {

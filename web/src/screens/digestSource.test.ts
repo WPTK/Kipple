@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialLive, liveStore } from "@/api/events";
-import { clearDigestPlaces, digestPageLeftAt, holdPage, oldestAsOf, planDigest, sectionViews, type DigestInput } from "./digestSource";
+import { clearDigestPlaces, digestPageLeftAt, holdPage, liftToServer, oldestAsOf, planDigest, sectionViews, type DigestInput } from "./digestSource";
 
 describe("oldestAsOf", () => {
   it("is the smallest as_of, compared as numbers", () => {
@@ -199,5 +199,17 @@ describe("a section kept for an article that arrived", () => {
       ["Beta", "loading"],
     ]);
     expect(views[1]!.error).toBe(failed.error);
+  });
+});
+
+describe("liftToServer", () => {
+  it("keeps a folder the queue's overlay zeroed, and never lowers a count", () => {
+    const shown = { feeds: [{ id: "1", unread: 0 }, { id: "2", unread: 4 }], folders: [{ id: "10", unread: 0 }, { id: "11", unread: 5 }] };
+    const server = { feeds: [{ id: "1", unread: 2 }, { id: "2", unread: 1 }], folders: [{ id: "10", unread: 2 }, { id: "11", unread: 3 }] };
+    const out = liftToServer(shown.feeds, shown.folders, server);
+    expect(out.feeds.map((f) => f.unread)).toEqual([2, 4]);
+    expect(out.folders.map((f) => f.unread)).toEqual([2, 5]);
+    expect(shown.folders[0]!.unread).toBe(0);
+    expect(liftToServer(shown.feeds, shown.folders)).toEqual(shown);
   });
 });

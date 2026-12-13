@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { InfiniteQueryObserver, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { arrivalsAmong, eventSeq, liveStore } from "@/api/events";
-import { itemsQuery, keys, LIST_KEEP_MS, readBootstrap, readItems, scopeKey, SECTION_SUFFIX, useBootstrap, type BootstrapAnswer } from "@/api/queries";
+import { itemsQuery, keys, LIST_KEEP_MS, readBootstrapBoth, readItems, scopeKey, SECTION_SUFFIX, useBootstrap, type BootstrapAnswer } from "@/api/queries";
 import type { Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
 import { sectionsFor, useDevicePrefs, type DigestOrder, type DigestSections } from "@/lib/devicePrefs";
 import { chainOf, folderTree } from "@/lib/folderTree";
@@ -128,6 +128,24 @@ const sectionScope = (scope: Pick<Scope, "view" | "length" | "after">, s: { scop
 function shape(data: InfiniteData<ItemsPage>, more: boolean): NonNullable<SectionResult["data"]> {
   const last = data.pages[data.pages.length - 1];
   return { cards: listCards(data), more: more || !!last?.next_cursor, asOf: data.pages[0]?.as_of };
+}
+
+/**
+ * The counts a new page is planned from: the larger of what the page shows and what the server says, per feed and
+ * folder. While changes wait in the queue the shown counts are the server's with those changes laid over them, which
+ * can zero a folder that gained its first unread article since; the larger count keeps it. Planning only: it is never
+ * written to the cache, where it would inflate the badges.
+ */
+export function liftToServer<F extends { id: string; unread: number }, G extends { id: string; unread: number }>(
+  feeds: readonly F[],
+  folders: readonly G[],
+  server?: { feeds: readonly F[]; folders: readonly G[] },
+): { feeds: F[]; folders: G[] } {
+  const lift = <T extends { id: string; unread: number }>(shown: readonly T[], theirs: readonly T[] | undefined): T[] => {
+    const by = new Map((theirs ?? []).map((x) => [x.id, x.unread]));
+    return shown.map((x) => ((by.get(x.id) ?? 0) > x.unread ? { ...x, unread: by.get(x.id)! } : x));
+  };
+  return { feeds: lift(feeds, server?.feeds), folders: lift(folders, server?.folders) };
 }
 
 /** The section's list as the cache holds it now (no request is made). */
@@ -489,10 +507,11 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
       // be from before a long absence, and a folder that gained its first unread article since would be left off. A
       // quiet look only counts what arrived, so it reads no bootstrap.
       const began = Date.now();
-      const [reads, boot] = await Promise.all([
+      const [reads, both] = await Promise.all([
         Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal, { fresh: true, quiet })) }))),
-        quiet ? undefined : readBootstrap(qc, signal, { fresh: true, quiet }),
+        quiet ? undefined : readBootstrapBoth(qc, signal, { fresh: true, quiet }),
       ]);
+      const boot = both?.answer;
       return {
         cards: reads.flatMap((r) => r.page.items),
         more: reads.some((r) => !!r.page.next_cursor),
@@ -516,7 +535,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           if (boot && touched >= began) void qc.invalidateQueries({ queryKey: keys.bootstrap });
           // Every section of the new page is covered: read here, or read fresh when the page gets to it.
           const now = latest.current.input;
-          const lists = now ? planDigest({ ...now, ...(boot ? { feeds: boot.feeds, folders: boot.folders } : {}), place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
+          const lists = now ? planDigest({ ...now, ...(boot ? liftToServer(boot.feeds, boot.folders, both?.server) : {}), place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
           // The page drawn is planned again from the new one, even when no section's list moved (a page that was empty).
           setPlace(listKey, (p) => ({ ...p }));
           // The New page's sections are the visit's: what arrives in a folder it did not list is never shown on it, so
