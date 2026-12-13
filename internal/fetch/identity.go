@@ -26,16 +26,27 @@ type legacySource struct {
 	href string // the Atom alternate href as the parser gave it
 }
 
-// oldLink is one form gofeed 1.5 could have given an entry's link. exact: 1.5 gave this entry exactly this form, not
-// only one that trims to it.
+// oldLink is one form gofeed 1.5 could have given an entry's link: link followed by pad escaped spaces (%20 each),
+// kept apart so a padded form is never built unless its URL is asked for. exact: 1.5 gave this entry exactly this
+// form, not only one that trims to it.
 type oldLink struct {
 	link  string
+	pad   int
 	exact bool
+}
+
+// String is the form as 1.8.1 stored it.
+func (l oldLink) String() string {
+	return l.link + strings.Repeat("%20", l.pad)
 }
 
 // shortcut: rows stored by Kipple 1.x (gofeed 1.5) are found for up to 16 trailing spaces; remove by the rule in
 // docs/design.md (legacy keys).
 const maxLegacyPad = 16
+
+// maxLegacyLen is the longest link or id whose gofeed 1.5 forms are rebuilt. shortcut: a longer one has no legacy
+// key, so a 1.x article under one comes in once more; it bounds the work a hostile feed can ask of every fetch.
+const maxLegacyLen = 2048
 
 // keysAt reads the keys of entry i of the parser's original feed. The merged items are built from the original
 // entries one for one and in the same order, so position i is the same entry in both. ok is false when the original
@@ -145,7 +156,7 @@ func atomKeys(e *gatom.Entry) entryKeys {
 // xml:base in scope, which drops its dot segments; 1.7 keeps it as written. The result does not depend on the base,
 // so the 1.5 form is rebuilt without knowing one was there.
 func (s legacySource) oldGUIDs(guid string) []string {
-	if !s.atom {
+	if !s.atom || len(s.id) > maxLegacyLen {
 		return nil
 	}
 	if u, err := url.Parse(strings.TrimLeft(s.id, " ")); err == nil && u.Scheme != "" {
@@ -158,7 +169,7 @@ func (s legacySource) oldGUIDs(guid string) []string {
 
 // oldLinks are the forms gofeed 1.5 could have given an entry's link where 1.7 gives link.
 func (s legacySource) oldLinks(link string) []oldLink {
-	if link == "" || (!s.rss && !s.atom) {
+	if link == "" || (!s.rss && !s.atom) || len(link) > maxLegacyLen || len(s.href) > maxLegacyLen {
 		return nil
 	}
 	var out []oldLink
@@ -166,30 +177,35 @@ func (s legacySource) oldLinks(link string) []oldLink {
 		// gofeed 1.5 put a <link href> through Go's URL parser; 1.7 keeps it as written. A text link was kept as
 		// written by both, and its parsed form names the same page, so it is a safe candidate either way.
 		if a := strings.TrimSpace(atomURI(link)); a != link {
-			out = append(out, oldLink{a, true})
+			out = append(out, oldLink{link: a, exact: true})
 		}
 		return paddedLinks(link, link, out)
 	}
 	// gofeed 1.5 left an href padded with a tab, carriage return or line feed unparsed, and 1.8.1 trimmed it; 1.7
 	// trims the padding first and parses. Inexact when TrimSpace took Unicode spaces too.
 	if h := strings.TrimSpace(s.href); h != link {
-		out = append(out, oldLink{h, h == s.href})
+		out = append(out, oldLink{link: h, exact: h == s.href})
 	}
 	return paddedLinks(s.href, link, out)
 }
 
 // paddedLinks appends what gofeed 1.5 made of href followed by 1..maxLegacyPad spaces, as 1.8.1 stored it: 1.5
-// escaped the spaces (%20), 1.7 trims them. It stops at the first count whose form is link itself: the spaces were
-// trimmed away (after a query, a bare host, an address that does not parse), so no count gives another form.
+// escaped the spaces (%20), 1.7 trims them. One parse is enough: a space added at the end of an address that parses
+// is escaped where it stands, so n spaces give the form of one followed by n-1 more %20. None when the spaces were
+// trimmed away (after a query, a bare host, an opaque address); one form for every count when the padded address
+// does not parse and 1.8.1 stored it trimmed, as written.
 func paddedLinks(href, link string, out []oldLink) []oldLink {
-	for n := 1; n <= maxLegacyPad; n++ {
-		c := strings.TrimSpace(atomURI(href + strings.Repeat(" ", n)))
-		if c == link {
-			break
-		}
-		out = append(out, oldLink{c, true})
+	c := strings.TrimSpace(atomURI(href + " "))
+	if c == link {
+		return out
 	}
-	return out
+	if base, ok := strings.CutSuffix(c, "%20"); ok {
+		for n := 1; n <= maxLegacyPad; n++ {
+			out = append(out, oldLink{link: base, pad: n, exact: true})
+		}
+		return out
+	}
+	return append(out, oldLink{link: c, exact: true})
 }
 
 // atomURI is an Atom id or href as Go's URL parser writes it, or as written when it does not parse. Articles stored

@@ -1,6 +1,9 @@
 package fetch
 
 import (
+	"fmt"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,6 +35,50 @@ func legacyRSS(items ...string) []byte {
 	}
 	b.WriteString(`</channel></rss>`)
 	return []byte(b.String())
+}
+
+// bytesAllocated is the bytes f allocates.
+func bytesAllocated(f func()) uint64 {
+	var a, b runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&a)
+	f()
+	runtime.ReadMemStats(&b)
+	return b.TotalAlloc - a.TotalAlloc
+}
+
+// A hostile feed (long hrefs, ids with dot segments, new ids on every fetch) makes every entry a candidate on every
+// fetch, and three callers ask for its legacy keys (full text, the filters, the commit). The work per entry stays
+// bounded whatever the link's length, and the keys are made once.
+func TestLegacyKeysBoundedWork(t *testing.T) {
+	const n = 200
+	for _, tc := range []struct {
+		name  string
+		href  string
+		limit uint64 // bytes for all entries, three callers
+	}{
+		{"href far past the bound", "https://ex.com/" + strings.Repeat("a", 4<<10), 1 << 20},
+		{"href at the bound", "https://ex.com/" + strings.Repeat("a", maxLegacyLen-20), 8 << 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var entries []string
+			for i := range n {
+				entries = append(entries, fmt.Sprintf(`<title>T%d</title><id>https://ex.com/x/../%d</id><link href="%s%d  "/>`, i, i, tc.href, i))
+			}
+			f, err := ParseFeed(legacyAtom("https://ex.com/", entries...), ParseOptions{FeedURL: "https://ex.com/feed"})
+			require.NoError(t, err)
+			require.Len(t, f.Items, n)
+			got := bytesAllocated(func() {
+				for range 3 {
+					for i := range f.Items {
+						_ = f.Items[i].LegacyKeys()
+					}
+				}
+			})
+			t.Logf("%d bytes for %d entries", got, n)
+			require.LessOrEqual(t, got, tc.limit, "%d bytes for %d entries", got, n)
+		})
+	}
 }
 
 func legacyKey(it Item, uid string) (LegacyKey, bool) {
@@ -96,7 +143,7 @@ func TestLegacyKeys(t *testing.T) {
 				// Only the forms of trailing spaces 1.5 could have read: the line feeds themselves left no other form.
 				require.Len(t, it.LegacyKeys(), 2*maxLegacyPad)
 				for _, k := range it.LegacyKeys() {
-					require.True(t, strings.HasPrefix(k.URL, six+"%20"), k.URL)
+					require.True(t, strings.HasPrefix(it.LegacyURL(k), six+"%20"), it.LegacyURL(k))
 				}
 			}},
 		{name: "link mode with an id", mode: DedupLink, body: legacyAtom("", `<title>T</title><id>urn:lk:6</id><link href="`+six+pad(2)+`"/>`),
@@ -134,7 +181,7 @@ func TestLegacyKeys(t *testing.T) {
 				}
 				require.True(t, ok, "missing legacy key %s in %+v", w.uid, it.LegacyKeys())
 				if w.url != "" {
-					require.Equal(t, w.url, k.URL)
+					require.Equal(t, w.url, it.LegacyURL(k))
 				}
 				if w.checkFlags {
 					require.Equal(t, w.exact, k.Exact, "Exact")
@@ -145,5 +192,49 @@ func TestLegacyKeys(t *testing.T) {
 				tc.check(t, it)
 			}
 		})
+	}
+}
+
+// paddedLinksByParse is paddedLinks as first written, one parse per count: the reference the one-parse form must match.
+func paddedLinksByParse(href, link string) []string {
+	var out []string
+	for n := 1; n <= maxLegacyPad; n++ {
+		c := strings.TrimSpace(atomURI(href + strings.Repeat(" ", n)))
+		if c == link {
+			break
+		}
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// checkPaddedLinks fails when paddedLinks gives other forms than one parse per count, or its hashes differ from H of
+// the built form.
+func checkPaddedLinks(t *testing.T, href string) {
+	t.Helper()
+	link := strings.TrimSpace(atomURI(href))
+	var got []string
+	for _, l := range paddedLinks(href, link, nil) {
+		s := l.String()
+		if h, want := linkHash("p", l, sep, "t"), H("p"+s+sep+"t"); h != want {
+			t.Fatalf("linkHash(%q) = %s, want %s", s, h, want)
+		}
+		got = append(got, s)
+	}
+	if want := paddedLinksByParse(href, link); !slices.Equal(got, want) {
+		t.Fatalf("paddedLinks(%q) = %q, want %q", href, got, want)
+	}
+}
+
+func TestPaddedLinksOneParse(t *testing.T) {
+	for _, href := range []string{
+		"https://lk.example.net/6", "https://lk.example.net/6#frag", "https://lk.example.net/?p=6", "https://lk.example.net",
+		"https://lk.example.net/", "HTTPS://LK.example.net", "https://lk.example.net/café", "post/6", "mailto:a@b", "urn:x:y",
+		"https://lk.example.net/6%", "https://lk.example.net/6%2", "https://lk.example.net/a b", "https://[::1", "", "#",
+		"https://lk.example.net/6#", "https://lk.example.net/6\u00a0", "//host/p", "https://lk.example.net/6;x=1",
+	} {
+		checkPaddedLinks(t, href)
 	}
 }

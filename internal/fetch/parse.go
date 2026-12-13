@@ -66,18 +66,19 @@ type Item struct {
 	AltUID string `json:"-"`
 	// legacy is what LegacyKeys rebuilds the keys a 1.x release stored this entry under from. Never stored and not
 	// in the golden output.
-	legacy legacyState
+	legacy     legacyState
+	legacyKeys *legacyKeys // LegacyKeys once made, shared by the item's copies
 }
 
 // LegacyKey is one key a 1.x release stored an entry under.
 type LegacyKey struct {
 	UID string
-	// URL is the url 1.8.1 stored with the entry under this key.
-	URL string
 	// Exact: the key 1.8.1 gave this very entry for that form of its link or id, not one a similar entry could have.
 	Exact bool
 	// Tomb: a tombstone (a trimmed row) under this key is this entry's.
 	Tomb bool
+	link oldLink // the link form the key was made from (Item.LegacyURL)
+	own  bool    // that form is the entry's current link
 }
 
 // legacyState is the entry's legacySource and what the url 1.8.1 stored is made from (convertItem), with the

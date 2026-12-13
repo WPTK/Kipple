@@ -170,6 +170,18 @@ func (d *DB) KnownItems(ctx context.Context, feedID int64, items []fetch.Item) (
 	if err := d.knownKeys(ctx, feedID, uids, func(uid string, _ bool) { known[uid] = true }); err != nil {
 		return nil, err
 	}
+	if len(known) == 0 {
+		// Nothing found by uid: a feed with no row and no tombstone has nothing a legacy key could find either, so
+		// its items' keys are not made at all (a new feed, or one whose entries all have new ids).
+		var has bool
+		if err := d.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM items WHERE feed_id = ?1)
+			OR EXISTS(SELECT 1 FROM trimmed_items WHERE feed_id = ?1)`, feedID).Scan(&has); err != nil {
+			return nil, err
+		}
+		if !has {
+			return known, nil
+		}
+	}
 	type holder struct {
 		uid  string // the item that has the key
 		tomb bool   // a tombstone under it is that item's

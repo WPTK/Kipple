@@ -922,7 +922,7 @@ func adoptLegacy(ctx context.Context, tx *sql.Tx, it *fetch.Item, keys []fetch.L
 		if e, ok := stored[k.UID]; ok && !st.adopted[e.id] {
 			guidOwn := k.Exact && strings.HasPrefix(k.UID, "g:")
 			if it.URL == "" ||
-				(!guidOwn && e.url != it.URL && e.url != k.URL) ||
+				(!guidOwn && e.url != it.URL && e.url != it.LegacyURL(k)) ||
 				(strings.HasPrefix(k.UID, "l:") && e.title != it.Title && !(k.Exact && e.url == it.URL)) {
 				hit = true
 				continue

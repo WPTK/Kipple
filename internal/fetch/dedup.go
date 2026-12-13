@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/WPTK/kipple/internal/sanitize"
 )
@@ -35,6 +36,31 @@ func hashChunked(x string) string {
 		x = x[n:]
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+// hashParts is H of the parts written one after the other, without building that string: a legacy key is made of a
+// link form that may be long (LegacyKeys).
+func hashParts(parts ...string) string {
+	h := sha256.New()
+	var buf [512]byte
+	for _, p := range parts {
+		for len(p) > 0 {
+			n := copy(buf[:], p)
+			h.Write(buf[:n])
+			p = p[n:]
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+// linkHash is H(pre + link + post) for a link form, its escaped spaces included, without building it.
+func linkHash(pre string, link oldLink, post ...string) string {
+	var a [4 + maxLegacyPad]string
+	parts := append(a[:0], pre, link.link)
+	for range link.pad {
+		parts = append(parts, "%20")
+	}
+	return hashParts(append(parts, post...)...)
 }
 
 // textFallbackUID is the last-resort uid: 'h:' + h(title 0x1f text).
@@ -89,7 +115,7 @@ func AssignUIDs(items []Item, mode string) (kept []Item, notes []string) {
 		}
 
 		n := guidCount[guid]
-		uid, alt := keysFor(mode, guid, it.RawLink, it.Title, guidTotal[guid] > 1, linkTotal[it.RawLink] > 1, n, it.fallbackUID)
+		uid, alt := keysFor(mode, guid, oldLink{link: it.RawLink}, it.Title, guidTotal[guid] > 1, linkTotal[it.RawLink] > 1, n, it.fallbackUID)
 		counter := false
 		if guid != "" && guidTotal[guid] > 1 && mode != DedupLink && mode != DedupLinkTitle {
 			// Pathological: same guid and same link repeated. Keep
@@ -109,6 +135,7 @@ func AssignUIDs(items []Item, mode string) (kept []Item, notes []string) {
 		}
 		seenUID[uid] = true
 		it.UID, it.AltUID = uid, alt
+		it.legacyKeys = new(legacyKeys)
 		l := &it.legacy
 		l.mode, l.guid, l.guidRepeated, l.linkShared, l.n, l.counter = mode, guid, guidTotal[guid] > 1, linkTotal[it.RawLink] > 1, n, counter
 		kept = append(kept, *it)
@@ -136,17 +163,18 @@ func (it Item) CarriesTombstone() bool {
 // keysFor is an entry's uid and its other key (AltUID) in a dedup mode, from its guid (trimmed), link and title and
 // from whether the guid is repeated, or the link shared by guid-less entries, in the document. n is how many entries
 // with this guid came before it. AssignUIDs adds the counter key of a guid and link both repeated.
-func keysFor(mode, guid, link, title string, guidRepeated, linkShared bool, n int, fallback func() string) (uid, alt string) {
+func keysFor(mode, guid string, link oldLink, title string, guidRepeated, linkShared bool, n int, fallback func() string) (uid, alt string) {
+	hasLink := link.link != ""
 	switch mode {
 	case DedupLink:
-		if link != "" {
-			uid = "l:" + H(link)
+		if hasLink {
+			uid = "l:" + linkHash("", link)
 		} else {
 			uid = fallback()
 		}
 	case DedupLinkTitle:
-		if link != "" {
-			uid = "l:" + H(link+sep+title)
+		if hasLink {
+			uid = "l:" + linkHash("", link, sep, title)
 		} else {
 			uid = fallback()
 		}
@@ -154,8 +182,8 @@ func keysFor(mode, guid, link, title string, guidRepeated, linkShared bool, n in
 		switch {
 		case guid != "":
 			uid = "g:" + H(guid)
-			if link != "" {
-				alt = "g:" + H(guid+"|"+link)
+			if hasLink {
+				alt = "g:" + linkHash(guid+"|", link)
 			}
 			if guidRepeated {
 				// Every occurrence of a repeated guid is keyed by its link, so
@@ -163,7 +191,7 @@ func keysFor(mode, guid, link, title string, guidRepeated, linkShared bool, n in
 				// does depend on whether the guid is repeated here: alt is the
 				// key on the other side of that line, and the commit carries a
 				// row stored under it over to uid.
-				if link != "" {
+				if hasLink {
 					uid, alt = alt, uid
 				} else {
 					uid = "g:" + H(guid+"|"+strconv.Itoa(n))
@@ -175,11 +203,11 @@ func keysFor(mode, guid, link, title string, guidRepeated, linkShared bool, n in
 			// link_title key, so none is dropped for its link and none replaces
 			// another's row. Like a repeated guid, this depends on whether the
 			// link is shared in this document; alt is the key on the other side.
-			uid = "l:" + H(link+sep+title)
-			alt = "l:" + H(link)
-		case link != "":
-			uid = "l:" + H(link)
-			alt = "l:" + H(link+sep+title)
+			uid = "l:" + linkHash("", link, sep, title)
+			alt = "l:" + linkHash("", link)
+		case hasLink:
+			uid = "l:" + linkHash("", link)
+			alt = "l:" + linkHash("", link, sep, title)
 		default:
 			uid = fallback()
 		}
@@ -192,9 +220,27 @@ func keysFor(mode, guid, link, title string, guidRepeated, linkShared bool, n in
 // the repeat and shared state of the document AssignUIDs keyed it in. A key that is UID or AltUID, or repeats an
 // earlier one, is left out; a counter key has none. Exact and Tomb are as LegacyKey says: only the primary key of an
 // exact link form is exact, and a tombstone is the entry's under a guid key or a link and title key, as for AltUID
-// (CarriesTombstone). They are rebuilt on each call, which the commit makes only for an entry it did not find under
-// UID; the parse does none of this work.
+// (CarriesTombstone). They are made on the first call, which the store makes only for an entry it did not find under
+// UID, and shared by every copy of the item after that, so the parse does none of this work and a fetch does it once.
+// The work per entry is bounded: no form of a link or id longer than maxLegacyLen, at most maxLegacyPad padded
+// forms, each hashed without being built; the URL of a form is only made when the store asks (LegacyURL).
 func (it *Item) LegacyKeys() []LegacyKey {
+	if it.legacyKeys == nil {
+		return it.makeLegacyKeys()
+	}
+	c := it.legacyKeys
+	c.once.Do(func() { c.keys = it.makeLegacyKeys() })
+	return c.keys
+}
+
+// legacyKeys holds an item's legacy keys once made; AssignUIDs gives each kept item one, which its copies share.
+type legacyKeys struct {
+	once sync.Once
+	keys []LegacyKey
+}
+
+// makeLegacyKeys makes the keys LegacyKeys returns.
+func (it *Item) makeLegacyKeys() []LegacyKey {
 	l := &it.legacy
 	if l.counter || it.UID == "" {
 		return nil
@@ -204,16 +250,7 @@ func (it *Item) LegacyKeys() []LegacyKey {
 		return nil
 	}
 	guids := append([]string{l.guid}, oldGUIDs...)
-	links := append([]oldLink{{it.RawLink, true}}, oldLinks...)
-	// The url 1.8.1 stored for each link form: feedburner:origLink when there is one, as now, else that form
-	// resolved against the feed address.
-	urls := make([]string, len(links))
-	urls[0] = it.URL
-	for i := 1; i < len(links); i++ {
-		if urls[i] = l.origURL; urls[i] == "" {
-			urls[i] = sanitize.ResolveURL(links[i].link, l.feedURL)
-		}
-	}
+	links := append([]oldLink{{link: it.RawLink, exact: true}}, oldLinks...)
 	var out []LegacyKey
 	have := map[string]bool{it.UID: true, it.AltUID: true, "": true}
 	add := func(k LegacyKey) {
@@ -227,13 +264,26 @@ func (it *Item) LegacyKeys() []LegacyKey {
 			if gi == 0 && li == 0 {
 				continue
 			}
-			lu, la := keysFor(l.mode, g, ol.link, it.Title, l.guidRepeated, l.linkShared, l.n, it.fallbackUID)
-			titled := "l:" + H(ol.link+sep+it.Title)
-			add(LegacyKey{UID: lu, URL: urls[li], Exact: ol.exact, Tomb: ol.exact || strings.HasPrefix(lu, "g:") || lu == titled})
-			add(LegacyKey{UID: la, URL: urls[li], Tomb: strings.HasPrefix(la, "g:") || la == titled})
+			lu, la := keysFor(l.mode, g, ol, it.Title, l.guidRepeated, l.linkShared, l.n, it.fallbackUID)
+			titled := "l:" + linkHash("", ol, sep, it.Title)
+			own := li == 0
+			add(LegacyKey{UID: lu, Exact: ol.exact, Tomb: ol.exact || strings.HasPrefix(lu, "g:") || lu == titled, link: ol, own: own})
+			add(LegacyKey{UID: la, Tomb: strings.HasPrefix(la, "g:") || la == titled, link: ol, own: own})
 		}
 	}
 	return out
+}
+
+// LegacyURL is the url 1.8.1 stored with the entry under k: the entry's own URL for a key of its current link, else
+// feedburner:origLink when there is one, as now, else that form of the link resolved against the feed address.
+func (it *Item) LegacyURL(k LegacyKey) string {
+	switch {
+	case k.own:
+		return it.URL
+	case it.legacy.origURL != "":
+		return it.legacy.origURL
+	}
+	return sanitize.ResolveURL(k.link.String(), it.legacy.feedURL)
 }
 
 // ContentHash is h(title | url | author | sanitized content_html). Fields are
