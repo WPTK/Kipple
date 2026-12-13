@@ -63,6 +63,8 @@ describe("the sidebar item list", () => {
   it("cleans a stored list: known ids once each, in order; null for a non-list", () => {
     expect(cleanSidebarItems(["health", "unread", "unread", "stats", "bogus", 3, "feeds"])).toEqual(["health", "unread", "feeds"]);
     expect(cleanSidebarItems([])).toEqual([]);
+    expect(cleanSidebarItems(["x"])).toBeNull();
+    expect(cleanSidebarItems(["stats", 3])).toBeNull();
     expect(cleanSidebarItems(null)).toBeNull();
     expect(cleanSidebarItems("unread")).toBeNull();
     expect(cleanSidebarItems(undefined)).toBeNull();

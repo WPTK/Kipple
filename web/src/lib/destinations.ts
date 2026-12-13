@@ -34,7 +34,10 @@ export const SIDEBAR_ITEM_IDS: readonly DestinationId[] = ["unread", "all", "sta
 /** What the top block shows until a person chooses: Feed health is opt-in. */
 export const DEFAULT_SIDEBAR_ITEMS: readonly DestinationId[] = SIDEBAR_ITEM_IDS.slice(0, 7);
 
-/** A stored list as the sidebar uses it: known ids only, each once, in order. Null (the built-in list) for anything that is not a list. */
+/**
+ * A stored list as the sidebar uses it: known ids only, each once, in order. Null (the built-in list) for anything that is not
+ * a list, and for a non-empty list with no known id (stale), so only a stored [] means "show none".
+ */
 export function cleanSidebarItems(v: unknown): DestinationId[] | null {
   if (!Array.isArray(v)) return null;
   const out: DestinationId[] = [];
@@ -42,7 +45,7 @@ export function cleanSidebarItems(v: unknown): DestinationId[] | null {
     const id = SIDEBAR_ITEM_IDS.find((k) => k === x);
     if (id && !out.includes(id)) out.push(id);
   }
-  return out;
+  return out.length === 0 && v.length > 0 ? null : out;
 }
 
 /** The four lists of the whole library, in the order the sidebar and the Show pills give them. */

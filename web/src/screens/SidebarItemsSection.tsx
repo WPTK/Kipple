@@ -9,7 +9,8 @@ import { CheckboxBox } from "@/ui/kit";
 /**
  * Settings > Appearance > Sidebar: which of the eight entries the sidebar shows and in what order, kept on this device.
  * Shown entries come first in their order, hidden ones follow in the built-in order; only a shown entry moves, with
- * buttons (no dragging, so the keyboard and a screen reader do the same). Stats and Settings stay in the footer.
+ * buttons (no dragging, so the keyboard and a screen reader do the same). The end buttons use aria-disabled so a row moved
+ * to an end keeps keyboard focus on its button. Stats and Settings stay in the footer.
  */
 export function SidebarItemsSection() {
   const dp = useDevicePrefs();
@@ -41,10 +42,10 @@ export function SidebarItemsSection() {
               </label>
               {on ? (
                 <>
-                  <Button variant="ghost" size="icon" aria-label={`Move ${d.label} up`} disabled={i === 0} onClick={() => move(i, -1)}>
+                  <Button variant="ghost" size="icon" aria-label={`Move ${d.label} up`} aria-disabled={i === 0} onClick={() => move(i, -1)}>
                     <ArrowUp aria-hidden="true" />
                   </Button>
-                  <Button variant="ghost" size="icon" aria-label={`Move ${d.label} down`} disabled={i === shown.length - 1} onClick={() => move(i, 1)}>
+                  <Button variant="ghost" size="icon" aria-label={`Move ${d.label} down`} aria-disabled={i === shown.length - 1} onClick={() => move(i, 1)}>
                     <ArrowDown aria-hidden="true" />
                   </Button>
                 </>

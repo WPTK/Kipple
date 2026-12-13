@@ -35,13 +35,26 @@ describe("Settings > Appearance > Sidebar", () => {
   it("moves an entry up and down with buttons, the first and last cannot go further", async () => {
     const user = userEvent.setup();
     render(<SidebarItemsSection />);
-    expect(screen.getByRole("button", { name: "Move Unread up" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Move Latest by feed down" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move Unread up" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Move Latest by feed down" })).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "Move Unread up" }));
+    expect(devicePrefsStore.get().sidebarItems).toBeNull();
     await user.click(screen.getByRole("button", { name: "Move Starred up" }));
     expect(devicePrefsStore.get().sidebarItems?.slice(0, 3)).toEqual(["unread", "starred", "all"]);
     await user.click(screen.getByRole("button", { name: "Move Unread down" }));
     expect(devicePrefsStore.get().sidebarItems?.slice(0, 3)).toEqual(["starred", "unread", "all"]);
     expect(order().slice(0, 3)).toEqual(["Starred", "Unread", "All articles"]);
+  });
+
+  it("keeps keyboard focus on the button when a row reaches the top", async () => {
+    const user = userEvent.setup();
+    render(<SidebarItemsSection />);
+    const up = screen.getByRole("button", { name: "Move Starred up" });
+    up.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Enter}");
+    expect(devicePrefsStore.get().sidebarItems?.slice(0, 3)).toEqual(["starred", "unread", "all"]);
+    expect(screen.getByRole("button", { name: "Move Starred up" })).toHaveFocus();
   });
 
   it("Reset to default writes null and restores the built-in list", async () => {
