@@ -85,7 +85,8 @@ await t.eachViewport(async (page, vp) => {
     check(g.sidebar <= 80, "P3 rail", "the sidebar is an icon rail once collapsed at 1100 px", `the sidebar is ${g.sidebar} px wide`);
     await page.reload({ waitUntil: "load" });
     await page.getByRole("button", { name: "Show sidebar" }).waitFor();
-    check(true, "P3 kept", "the collapsed sidebar is kept after a reload", "");
+    g = await geometry();
+    check(g.sidebar <= 80, "P3 kept", "the collapsed sidebar is still the rail after a reload", `the sidebar is ${g.sidebar} px wide`);
     await page.setViewportSize({ width: 1024, height: 768 });
     check(await page.getByRole("button", { name: "Show sidebar" }).isVisible(), "P3 apart", "below 1100 px the sidebar is still the rail (its own choice)", "");
   });
