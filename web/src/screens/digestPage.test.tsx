@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onlineManager } from "@tanstack/react-query";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
 import { applyCounts } from "@/api/events";
@@ -592,13 +593,15 @@ describe("Digest focus after Retry", () => {
     const elsewhere = within(section(container, "Alpha")).getAllByRole("link")[0]!;
     elsewhere.focus();
     fail.clear();
+    // A reconnect is what refetches a failed section (the client's refetchOnReconnect): the manager must see offline, then online.
     await act(async () => {
-      await retry.ownerDocument.defaultView!.dispatchEvent(new Event("online"));
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await act(async () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
       await vi.advanceTimersByTimeAsync(50);
     });
+    // The refetch did succeed: Beta has its stories, and the reader's focus stayed where it was.
+    await screen.findByText("Beta story 1");
+    expect(within(section(container, "Beta")).queryByRole("alert")).toBeNull();
     expect(document.activeElement).toBe(elsewhere);
   });
 });
