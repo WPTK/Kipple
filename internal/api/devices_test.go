@@ -204,6 +204,11 @@ func TestPatchDeviceValidation(t *testing.T) {
 		{"width low", `{"client.sidebar_width":100}`, "client.sidebar_width"},
 		{"sidebar expanded type", `{"client.sidebar_expanded":"yes"}`, "client.sidebar_expanded"},
 		{"sidebar collapsed type", `{"client.sidebar_collapsed":"yes"}`, "client.sidebar_collapsed"},
+		{"sidebar items not a list", `{"client.sidebar_items":"unread"}`, "client.sidebar_items"},
+		{"sidebar items unknown id", `{"client.sidebar_items":["unread","stats"]}`, "client.sidebar_items"},
+		{"sidebar items repeat", `{"client.sidebar_items":["unread","unread"]}`, "client.sidebar_items"},
+		{"sidebar items not a string", `{"client.sidebar_items":[1]}`, "client.sidebar_items"},
+		{"sidebar items too many", `{"client.sidebar_items":["unread","all","starred","muted","search","feeds","feedIndex","health","unread"]}`, "client.sidebar_items"},
 		{"width fractional", `{"client.list_width":300.5}`, "client.list_width"},
 		{"text size", `{"client.text_size":1.3}`, "client.text_size"},
 		{"bool type", `{"client.large_targets":"yes"}`, "client.large_targets"},
@@ -268,7 +273,7 @@ func TestPatchDeviceAcceptsEveryClientKey(t *testing.T) {
 	 "client.layout":"digest","client.group":"week","client.list_overrides":{"feed":{"12":{"layout":"inbox","order":"oldest","group":"none","view":"all"}},"folder":{"3":{"layout":"compact"},"8":{"view":"unread"},"5":{"layout":"gazette"},"6":{"layout":"headlines"}}},
 	 "client.paper_name":"` + strings.Repeat("é", 60) + `",
 	 "client.order":"oldest","client.search_order":"relevance","client.list_images":false,"client.peek_seen":true,"client.page_tip_seen":true,"client.article_width":"full",
-	 "client.list_width":400,"client.sidebar_width":300,"client.sidebar_expanded":true,"client.sidebar_collapsed":true,"client.link_target":"same","client.unread_badge":"dot",
+	 "client.list_width":400,"client.sidebar_width":300,"client.sidebar_expanded":true,"client.sidebar_collapsed":true,"client.sidebar_items":["health","unread"],"client.link_target":"same","client.unread_badge":"dot",
 	 "client.text_size":0.875,"client.adjust_separately":true,"client.shortcuts":false,"client.spacing":"roomy",
 	 "client.motion":"on","client.font_everywhere":true,"client.large_targets":true,"client.highlight_keywords":false,"client.listen":true,"client.voice":"Samantha","client.rate":1.2,
 	 "client.digest_sections":"length","client.digest_order":"quiet","client.digest_rows":10,
@@ -297,6 +302,7 @@ func TestPatchDeviceAcceptsEveryClientKey(t *testing.T) {
 	_, other, _ := h.newDev().call("GET", "/api/device", "")
 	require.Equal(t, "", other["merged"].(map[string]any)["client.paper_name"], "blank (the web app's default name) unless a device names it")
 	require.Equal(t, false, m["client.shortcuts"])
+	require.Equal(t, []any{"health", "unread"}, m["client.sidebar_items"])
 	require.Equal(t, false, m["client.highlight_keywords"])
 	_, fresh, _ := h.newDev().call("GET", "/api/device", "")
 	require.Equal(t, true, fresh["merged"].(map[string]any)["client.highlight_keywords"], "on unless a device turns it off")

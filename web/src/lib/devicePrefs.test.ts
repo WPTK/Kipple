@@ -241,6 +241,13 @@ describe("the Gazette's order and name (#39)", () => {
     expect(parseDevicePrefs(JSON.stringify({ sidebarCollapsed: "yes" })).sidebarCollapsed).toBe(false);
   });
 
+  it("keeps the chosen sidebar entries clean: known ids once each, null for the built-in list", () => {
+    expect(parseDevicePrefs(null).sidebarItems).toBeNull();
+    expect(parseDevicePrefs(JSON.stringify({ sidebarItems: "unread" })).sidebarItems).toBeNull();
+    expect(parseDevicePrefs(JSON.stringify({ sidebarItems: ["health", "unread", "unread", "stats", "x"] })).sidebarItems).toEqual(["health", "unread"]);
+    expect(parseDevicePrefs(JSON.stringify({ sidebarItems: [] })).sidebarItems).toEqual([]);
+  });
+
   it("keeps a valid name and blanks one the profile would refuse", () => {
     expect(parseDevicePrefs(null).paperName).toBe("");
     expect(parseDevicePrefs(JSON.stringify({ paperName: "Morning Notes" })).paperName).toBe("Morning Notes");

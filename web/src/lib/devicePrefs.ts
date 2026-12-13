@@ -1,3 +1,4 @@
+import { cleanSidebarItems, type DestinationId } from "./destinations";
 import { breaksIntoSections } from "./readingLength";
 import { createStore, useStore } from "./store";
 
@@ -135,6 +136,8 @@ export interface DevicePrefs {
   sidebarExpanded: boolean;
   /** The sidebar is an icon rail from `RAIL_BELOW_PX` up. Its own key: `sidebarExpanded` has false stored on every device that toggled below that width. */
   sidebarCollapsed: boolean;
+  /** The entries of the sidebar's top block, shown in this order; null is the built-in list (`client.sidebar_items`). */
+  sidebarItems: DestinationId[] | null;
   /** Folders collapsed in the sidebar (folder ids). */
   collapsedFolders: string[];
   /** Where external links open. null: the device default (same tab on iOS and iPadOS, a new tab elsewhere). */
@@ -170,6 +173,7 @@ export const DEFAULT_DEVICE_PREFS: DevicePrefs = {
   sidebarWidth: 240,
   sidebarExpanded: false,
   sidebarCollapsed: false,
+  sidebarItems: null,
   collapsedFolders: [],
   linkTarget: null,
   unreadBadge: "count",
@@ -276,6 +280,7 @@ export function parseDevicePrefs(raw: string | null): DevicePrefs {
         typeof v?.sidebarWidth === "number" && Number.isFinite(v.sidebarWidth) ? clampNum(v.sidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX) : d.sidebarWidth,
       sidebarExpanded: v?.sidebarExpanded === true,
       sidebarCollapsed: v?.sidebarCollapsed === true,
+      sidebarItems: cleanSidebarItems(v?.sidebarItems),
       collapsedFolders: Array.isArray(v?.collapsedFolders) ? v.collapsedFolders.filter((x): x is string => typeof x === "string") : [],
       linkTarget: v?.linkTarget === "new" || v?.linkTarget === "same" ? v.linkTarget : null,
       unreadBadge: UNREAD_BADGES.includes(v?.unreadBadge as UnreadBadge) ? (v?.unreadBadge as UnreadBadge) : d.unreadBadge,
