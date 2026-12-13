@@ -30,7 +30,9 @@ var xmlDeclRe = regexp.MustCompile(`(?is)\A\s*<\?xml\b[^>]*?\bencoding\s*=\s*(["
 // declaration, so we decode to UTF-8 ourselves and hand it clean bytes.
 //
 //  1. A BOM wins.
-//  2. Else the XML declaration's encoding, else the HTTP charset, else UTF-8.
+//  2. Else the XML declaration's encoding (as xmlDeclRe reads it, else as the
+//     parser's grammar does, parserDeclEncoding), else the HTTP charset, else
+//     UTF-8.
 //  3. If UTF-8 was chosen but the bytes are not valid UTF-8, retry with the
 //     HTTP charset, then windows-1252.
 //  4. Decode, rewrite encoding= to utf-8 (also where the parser's own reading of
@@ -81,6 +83,12 @@ func DecodeBody(body []byte, httpCharset string) Decoded {
 		declared := ""
 		if m := xmlDeclRe.FindSubmatch(head); m != nil {
 			declared = string(m[2])
+		} else if b := trimLeadingBlank(head); len(b) > 0 {
+			// A declaration only the parser's grammar reads (a NUL before it, a ">" in an earlier quoted value):
+			// the label rewriteParserDecl rewrites is the one the body is decoded from.
+			if from, to, ok := parserDeclEncoding(b); ok {
+				declared = string(b[from:to])
+			}
 		}
 		enc, name = lookup(declared)
 		if enc == nil {
