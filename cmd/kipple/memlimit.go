@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// cgroupMemoryMax is where a container's memory cap shows (cgroup v2).
-const cgroupMemoryMax = "/sys/fs/cgroup/memory.max"
+// cgroupMemoryMax is where a container's memory cap shows (cgroup v2); a var so a test can point it at a file.
+var cgroupMemoryMax = "/sys/fs/cgroup/memory.max"
 
 // setMemoryLimit gives the Go runtime a soft memory limit of a quarter of the container's memory cap, so the
 // garbage collector works harder well before the cap is hit (a 256 MiB cap gives the 64 MiB the compose example

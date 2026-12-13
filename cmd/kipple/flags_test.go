@@ -2,6 +2,10 @@ package main
 
 import (
 	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime/debug"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -82,4 +86,21 @@ func TestCommandsTakeTheDataFlag(t *testing.T) {
 	require.ErrorContains(t, runAPIPassword([]string{"--data", t.TempDir(), "extra"}), "usage: kipple api-password [--data DIR]")
 	dir := t.TempDir()
 	require.ErrorContains(t, runRestore([]string{"--data", dir, "missing.zip", "--yes"}), "missing.zip", "the source is read; the folder is the one given")
+}
+
+// setMemoryLimit leaves a limit the runtime already has alone, and sets a quarter of the cap otherwise.
+func TestSetMemoryLimitKeepsAnExistingLimit(t *testing.T) {
+	oldPath := cgroupMemoryMax
+	oldLimit := debug.SetMemoryLimit(-1)
+	t.Cleanup(func() { cgroupMemoryMax = oldPath; debug.SetMemoryLimit(oldLimit) })
+	cgroupMemoryMax = filepath.Join(t.TempDir(), "memory.max")
+	require.NoError(t, os.WriteFile(cgroupMemoryMax, []byte("4000\n"), 0o600))
+
+	debug.SetMemoryLimit(math.MaxInt64)
+	setMemoryLimit()
+	require.EqualValues(t, 1000, debug.SetMemoryLimit(-1), "no limit yet: a quarter of the cap")
+
+	debug.SetMemoryLimit(123456789)
+	setMemoryLimit()
+	require.EqualValues(t, 123456789, debug.SetMemoryLimit(-1), "a limit already set is kept")
 }

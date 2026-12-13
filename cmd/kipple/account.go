@@ -74,7 +74,10 @@ func setAPIPassword(ctx context.Context, db *store.DB) (string, error) {
 // change within a few seconds and rejects the old token.
 func runAPIPassword(args []string) error {
 	args, dataDir, err := splitDataFlag(args)
-	if err != nil || len(args) != 0 {
+	if err != nil {
+		return fmt.Errorf("%w (usage: kipple api-password [--data DIR])", err)
+	}
+	if len(args) != 0 {
 		return errors.New("usage: kipple api-password [--data DIR]")
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))

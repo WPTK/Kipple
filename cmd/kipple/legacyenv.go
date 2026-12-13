@@ -70,15 +70,12 @@ func (l legacyEnv) names() []string {
 // would move the data or the port away from where the image keeps them.
 func (l legacyEnv) refusal() error {
 	var problems []string
-	if v, ok := l.values["KIPPLE_DATA"]; ok && path.Clean(strings.ReplaceAll(v, `\`, "/")) != defaultDataDir {
-		problems = append(problems, fmt.Sprintf("KIPPLE_DATA is set to %q, but Kipple 2 keeps its data in %s and reads no such variable. "+
-			"Starting now would open an empty library that anyone who can reach this address could claim. "+
-			"Mount your data volume at %s (volumes: - yourvolume:%s), remove KIPPLE_DATA, and start again.",
-			v, defaultDataDir, defaultDataDir, defaultDataDir))
+	if p := l.dataProblem("Starting now would open an empty library that anyone who can reach this address could claim.", dataFix+" Then start again."); p != "" {
+		problems = append(problems, p)
 	}
-	if v, ok := l.values["KIPPLE_ADDR"]; ok && !listensOnTheDefaultPort(v) {
+	if v, ok := l.values["KIPPLE_ADDR"]; ok && !listensOnEveryAddressOfThePort(v) {
 		problems = append(problems, fmt.Sprintf("KIPPLE_ADDR is set to %q, but Kipple 2 always listens on %s inside its container and reads no such variable. "+
-			"Publish the port you want instead (ports: - \"127.0.0.1:8080:1919\" for 8080), remove KIPPLE_ADDR, and start again.",
+			"Publish the port you want instead (ports: - \"127.0.0.1:8080:1919\" for 8080 on this machine only), remove KIPPLE_ADDR, and start again.",
 			v, defaultListen))
 	}
 	if len(problems) == 0 {
@@ -87,15 +84,72 @@ func (l legacyEnv) refusal() error {
 	return errors.New(strings.Join(problems, " "))
 }
 
-// listensOnTheDefaultPort reports whether a KIPPLE_ADDR value names the port the image listens on. The host part is
-// not judged: inside a container the published port is what decides who can connect.
-func listensOnTheDefaultPort(addr string) bool {
-	_, port, err := net.SplitHostPort(addr)
+// dataProblem is the refusal text for a KIPPLE_DATA that names a folder other than the image's, ending with what the
+// caller adds as its own consequence; empty when there is none.
+func (l legacyEnv) dataProblem(consequence, fix string) string {
+	v, ok := l.values["KIPPLE_DATA"]
+	if !ok || path.Clean(strings.ReplaceAll(v, `\`, "/")) == defaultDataDir {
+		return ""
+	}
+	return fmt.Sprintf("KIPPLE_DATA is set to %q, but Kipple 2 keeps its data in %s and reads no such variable. %s %s",
+		v, defaultDataDir, consequence, fix)
+}
+
+// dataFix is the way out of a moved data folder. A folder inside /data needs its contents moved up: mounting the
+// volume at /data alone would leave the library in a subfolder and an empty one beside it.
+var dataFix = fmt.Sprintf("Mount the volume that holds your library at %s (volumes: - yourvolume:%s) and remove KIPPLE_DATA. "+
+	"If the old folder is inside %s (for example %s/kipple), move its contents up into %s first, so the library is not left in a subfolder.",
+	defaultDataDir, defaultDataDir, defaultDataDir, defaultDataDir, defaultDataDir)
+
+// refuseMovedData is the same refusal for the commands that take --data: without the flag they would act on the
+// image's /data while the old variable points at the real library (a restore would report success into the wrong
+// folder). A --data given on the command line is the owner's explicit choice and is never refused.
+func refuseMovedData(dataFlagGiven bool) error {
+	if dataFlagGiven {
+		return nil
+	}
+	if p := readLegacyEnv().dataProblem("This command would use the empty folder "+defaultDataDir+" instead.", dataFix+" Or name the real folder with --data DIR."); p != "" {
+		return errors.New(p)
+	}
+	return nil
+}
+
+// warnAccountVariables says, in setup mode, that the old account variables are set and were not used. Kipple 1.x
+// made the account from them on a first start; 2.0 reads none, so the library is open for whoever reaches the
+// address first to claim, and the owner should know that before the page is opened.
+func (l legacyEnv) warnAccountVariables(logger *slog.Logger) {
+	var set []string
+	for _, name := range []string{"KIPPLE_USERNAME", "KIPPLE_PASSWORD", "KIPPLE_API_PASSWORD"} {
+		if _, ok := l.values[name]; ok {
+			set = append(set, name)
+		}
+	}
+	if len(set) == 0 {
+		return
+	}
+	logger.Warn("old account variables are set, but Kipple 2 reads none of them and no account exists yet: this library is open to whoever "+
+		"reaches it first. Create the account in a browser now, or restore a backup, and remove the variables from your compose file or environment",
+		"variables", set)
+}
+
+// listensOnEveryAddressOfThePort reports whether a KIPPLE_ADDR value is what the image does: the default port on every
+// address (no host, 0.0.0.0 or ::). A named host such as 127.0.0.1 or a LAN address limited Kipple 1.x to that one
+// address; 2.0 listens on all of them inside the container and leaves that to the published port, so such a value is
+// refused or it would quietly open a loopback-only install to the network.
+func listensOnEveryAddressOfThePort(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return false
 	}
 	_, want, _ := net.SplitHostPort(defaultListen)
-	return port == want
+	if port != want {
+		return false
+	}
+	switch host {
+	case "", "0.0.0.0", "::":
+		return true
+	}
+	return false
 }
 
 // legacySetting is an old variable that a setting replaced, with how its text becomes the setting's value.

@@ -460,6 +460,9 @@ func (s *Scheduler) inDispatcher(fn func()) {
 	}
 }
 
+// Limits are the fetch worker count and the per-host limit this scheduler was built with.
+func (s *Scheduler) Limits() (workers, perHost int) { return s.opt.Workers, s.opt.PerHost }
+
 // Busy reports whether a run (refresh-all, import, retention) is active or the
 // scheduler is stopping, for background work that yields to them (the favicon
 // finder). It never waits on the dispatcher, so a loaded dispatcher cannot make

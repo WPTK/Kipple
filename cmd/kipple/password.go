@@ -83,7 +83,7 @@ var promptPassword = func() (string, error) {
 func runPassword(args []string) error {
 	args, dataDir, err := splitDataFlag(args)
 	if err != nil {
-		return errors.New("usage: kipple password [--stdin] [--data DIR]")
+		return fmt.Errorf("%w (usage: kipple password [--stdin] [--data DIR])", err)
 	}
 	fromStdin := false
 	for _, a := range args {

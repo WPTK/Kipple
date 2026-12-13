@@ -58,9 +58,10 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 			issues = append(issues, settingIssue{k, "read-only setting"})
 		case !known:
 			issues = append(issues, settingIssue{k, "unknown setting"})
-		case body[k] == nil && slices.Contains(store.ReachKeys, k):
-			// A reachability reset stores the default, so the row stays and its seed
-			// variable can never fill it again.
+		case body[k] == nil && (slices.Contains(store.ReachKeys, k) || strings.HasPrefix(k, "server.")) && store.DefaultSettings[k] != nil:
+			// A reset of a reachability or server setting stores the default, so the row stays and the old
+			// environment variable of Kipple 1.x (copied once, at the first start with an account) can never
+			// fill it again.
 			set[k] = store.DefaultSettings[k]
 		case body[k] == nil:
 			set[k] = nil

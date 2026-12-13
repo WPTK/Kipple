@@ -238,6 +238,9 @@ func runServe(opts serveOptions) error {
 	if err != nil {
 		return fmt.Errorf("setup: %w", err)
 	}
+	if setupMgr != nil {
+		legacy.warnAccountVariables(logger)
+	}
 
 	// The image cache is optional: if it cannot open (a read-only volume, say), the
 	// proxy still works and streams every image straight from its source.

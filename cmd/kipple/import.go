@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -24,6 +25,11 @@ func runImport(args []string) error {
 	days := fs.Int("mark-read-older-than-days", 0, "mark items older than N days (1-365) read on each new feed's first fetch")
 	move := fs.Bool("move-existing", false, "move feeds that already exist into the file's folders")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	dataGiven := false
+	fs.Visit(func(f *flag.Flag) { dataGiven = dataGiven || f.Name == "data" })
+	if err := refuseMovedData(dataGiven); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {

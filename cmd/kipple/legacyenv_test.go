@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -11,6 +12,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/WPTK/kipple/internal/favicon"
+	"github.com/WPTK/kipple/internal/maint"
+	"github.com/WPTK/kipple/internal/sched"
 	"github.com/WPTK/kipple/internal/store"
 )
 
@@ -38,9 +42,14 @@ func TestLegacyEnvRefusesAMovedDataFolderOrPort(t *testing.T) {
 		{"empty counts as unset", map[string]string{"KIPPLE_DATA": "", "KIPPLE_ADDR": "  "}, nil},
 		{"the image's own values", map[string]string{"KIPPLE_DATA": "/data", "KIPPLE_ADDR": ":1919"}, nil},
 		{"a trailing slash", map[string]string{"KIPPLE_DATA": "/data/"}, nil},
-		{"any host on the default port", map[string]string{"KIPPLE_ADDR": "0.0.0.0:1919"}, nil},
+		{"every address on the default port", map[string]string{"KIPPLE_ADDR": "0.0.0.0:1919"}, nil},
+		{"every address, written the IPv6 way", map[string]string{"KIPPLE_ADDR": "[::]:1919"}, nil},
+		{"loopback only would widen to the network", map[string]string{"KIPPLE_ADDR": "127.0.0.1:1919"}, []string{`KIPPLE_ADDR is set to "127.0.0.1:1919"`, "127.0.0.1:8080:1919"}},
+		{"a LAN address would widen to the network", map[string]string{"KIPPLE_ADDR": "192.168.1.5:1919"}, []string{`KIPPLE_ADDR is set to "192.168.1.5:1919"`}},
+		{"IPv6 loopback would widen to the network", map[string]string{"KIPPLE_ADDR": "[::1]:1919"}, []string{`KIPPLE_ADDR is set to "[::1]:1919"`}},
 		{"tuning values never refuse", map[string]string{"KIPPLE_LOG_LEVEL": "debug", "KIPPLE_FETCH_WORKERS": "99", "KIPPLE_USERNAME": "me"}, nil},
-		{"data moved", map[string]string{"KIPPLE_DATA": "/srv/kipple"}, []string{`KIPPLE_DATA is set to "/srv/kipple"`, "/data", "claim"}},
+		{"data moved", map[string]string{"KIPPLE_DATA": "/srv/kipple"}, []string{`KIPPLE_DATA is set to "/srv/kipple"`, "/data", "claim", "move its contents up"}},
+		{"data inside the image's folder", map[string]string{"KIPPLE_DATA": "/data/kipple"}, []string{`KIPPLE_DATA is set to "/data/kipple"`, "move its contents up into /data"}},
 		{"port moved", map[string]string{"KIPPLE_ADDR": ":8080"}, []string{`KIPPLE_ADDR is set to ":8080"`, ":1919", "ports:"}},
 		{"an address that cannot be a listen address", map[string]string{"KIPPLE_ADDR": "8080"}, []string{`KIPPLE_ADDR is set to "8080"`}},
 		{"both", map[string]string{"KIPPLE_ADDR": "127.0.0.1:9090", "KIPPLE_DATA": "/mnt/k"}, []string{"KIPPLE_DATA", "KIPPLE_ADDR"}},
@@ -174,17 +183,95 @@ func TestRunServeCopiesTheOldVariablesOnTheFirstStart(t *testing.T) {
 	t.Cleanup(func() { newWebHandler, stopSignals, listenTCP = oldH, oldSig, oldListen; slog.SetDefault(oldLog) })
 	newWebHandler = func(func() string) (http.Handler, error) { return http.NotFoundHandler(), nil }
 	quiesceHTTP(t)
+	oldBG := startBackground
+	t.Cleanup(func() { startBackground = oldBG })
+	var workers, perHost int
+	startBackground = func(s *sched.Scheduler, _ *maint.Maint, _ *favicon.Finder) { workers, perHost = s.Limits() }
 	opts, _ := serveSetup(t, "127.0.0.1:0")
 	db := openDir(t, opts.Data)
 	makeAccount(t, db)
 	require.NoError(t, db.Close())
-	withEnv(t, map[string]string{"KIPPLE_FETCH_WORKERS": "7", "KIPPLE_PUBLIC_URL": "https://rss.example.com"})
+	withEnv(t, map[string]string{"KIPPLE_FETCH_WORKERS": "7", "KIPPLE_FETCH_PER_HOST": "3", "KIPPLE_PUBLIC_URL": "https://rss.example.com"})
 
 	_, stop, done := startServe(t, opts)
 	stop()
 	require.NoError(t, waitDone(t, done))
+	require.Equal(t, 7, workers, "the copied values reach the scheduler in the same start")
+	require.Equal(t, 3, perHost)
 	db = openDir(t, opts.Data)
 	defer db.Close()
 	require.Equal(t, 7, db.IntSetting(context.Background(), store.SettingFetchWorkers, 8))
-	require.Equal(t, []string{"KIPPLE_PUBLIC_URL", "KIPPLE_FETCH_WORKERS"}, db.LegacyEnvNames(context.Background()))
+	require.Equal(t, []string{"KIPPLE_PUBLIC_URL", "KIPPLE_FETCH_WORKERS", "KIPPLE_FETCH_PER_HOST"}, db.LegacyEnvNames(context.Background()))
+}
+
+// A fresh volume with the old account variables set opens the claim page; the log says so, and names only the
+// account variables.
+func TestLegacyEnvWarnsWhenSetupModeFollowsOldAccountVariables(t *testing.T) {
+	withEnv(t, map[string]string{"KIPPLE_USERNAME": "me", "KIPPLE_PASSWORD": "secret-left-over", "KIPPLE_LOG_LEVEL": "debug"})
+	var buf bytes.Buffer
+	readLegacyEnv().warnAccountVariables(slog.New(slog.NewTextHandler(&buf, nil)))
+	out := buf.String()
+	require.Contains(t, out, "open to whoever reaches it first")
+	require.Contains(t, out, "KIPPLE_USERNAME")
+	require.Contains(t, out, "KIPPLE_PASSWORD")
+	require.NotContains(t, out, "KIPPLE_LOG_LEVEL")
+	require.NotContains(t, out, "secret-left-over", "a value is never logged")
+
+	withEnv(t, map[string]string{"KIPPLE_LOG_LEVEL": "debug"})
+	buf.Reset()
+	readLegacyEnv().warnAccountVariables(slog.New(slog.NewTextHandler(&buf, nil)))
+	require.Empty(t, buf.String(), "no account variable, nothing to say")
+}
+
+// The same fresh volume through a whole start: the warning is logged by runServe in setup mode, and not with an account.
+func TestRunServeWarnsAboutOldAccountVariablesOnlyInSetupMode(t *testing.T) {
+	oldH, oldSig, oldListen, oldLog := newWebHandler, stopSignals, listenTCP, slog.Default()
+	t.Cleanup(func() { newWebHandler, stopSignals, listenTCP = oldH, oldSig, oldListen; slog.SetDefault(oldLog) })
+	newWebHandler = func(func() string) (http.Handler, error) { return http.NotFoundHandler(), nil }
+	quiesceHTTP(t)
+	withEnv(t, map[string]string{"KIPPLE_USERNAME": "me", "KIPPLE_PASSWORD": "x"})
+	opts, _ := serveSetup(t, "127.0.0.1:0")
+	out := captureStdout(t, func() {
+		_, stop, done := startServe(t, opts)
+		stop()
+		require.NoError(t, waitDone(t, done))
+	})
+	require.Contains(t, out, "old account variables are set")
+}
+
+// captureStdout returns what f writes to os.Stdout (the server's logger opens it when runServe starts).
+func captureStdout(t *testing.T, f func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	old := os.Stdout
+	os.Stdout = w
+	got := make(chan string, 1)
+	go func() { b, _ := io.ReadAll(r); got <- string(b) }()
+	func() {
+		defer func() { os.Stdout = old; _ = w.Close() }()
+		f()
+	}()
+	return <-got
+}
+
+// The commands that take --data refuse a moved data folder like the server does, unless --data names the folder.
+func TestCommandsRefuseAMovedDataFolderUnlessGivenTheFlag(t *testing.T) {
+	withEnv(t, map[string]string{"KIPPLE_DATA": "/srv/old-place"})
+	dir := t.TempDir()
+	for name, run := range map[string]func() error{
+		"restore":      func() error { return runRestore([]string{"x.zip", "--yes"}) },
+		"password":     func() error { return runPassword([]string{"--stdin"}) },
+		"api-password": func() error { return runAPIPassword(nil) },
+		"address":      func() error { return runAddress(nil, io.Discard, io.Discard) },
+		"import":       func() error { return runImport([]string{"-"}) },
+	} {
+		err := run()
+		require.ErrorContains(t, err, `KIPPLE_DATA is set to "/srv/old-place"`, name)
+		require.ErrorContains(t, err, "--data", name)
+	}
+	_, got, err := splitDataFlag([]string{"--data", dir})
+	require.NoError(t, err, "an explicit folder is the owner's choice")
+	require.Equal(t, dir, got)
+	require.NoError(t, refuseMovedData(true))
 }

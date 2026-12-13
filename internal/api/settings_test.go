@@ -746,4 +746,8 @@ func TestServerSettings(t *testing.T) {
 	require.False(t, forms.Load())
 	workers, perHost = h.db.FetchLimits(context.Background())
 	require.Equal(t, [2]int{8, 2}, [2]int{workers, perHost})
+	// The reset keeps a row (the default), so the one-time copy of an old environment variable cannot fill it later.
+	stored, err := h.db.StoredSettings(context.Background(), []string{"server.fetch_workers", "server.log_level"})
+	require.NoError(t, err)
+	require.True(t, stored["server.fetch_workers"] && stored["server.log_level"], "the default is stored, not deleted")
 }

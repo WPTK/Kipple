@@ -73,6 +73,7 @@ func parseHealthcheckFlags(args []string, errOut io.Writer) (string, error) {
 // folder the same way.
 func splitDataFlag(args []string) (rest []string, dir string, err error) {
 	dir = defaultDataDir
+	given := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		name, val, hasVal := strings.Cut(strings.TrimLeft(a, "-"), "=")
@@ -90,7 +91,10 @@ func splitDataFlag(args []string) (rest []string, dir string, err error) {
 		if strings.TrimSpace(val) == "" {
 			return nil, "", errors.New("--data needs a folder")
 		}
-		dir = val
+		dir, given = val, true
+	}
+	if err := refuseMovedData(given); err != nil {
+		return nil, "", err
 	}
 	return rest, dir, nil
 }
