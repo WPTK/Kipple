@@ -71,6 +71,7 @@
     "destructive-look.mjs",
     "skeletons.mjs",
     "unread-dot-forced.mjs",
+    "forced-focus.mjs",
     "header-contract.mjs",
     "kit-adopt.mjs",
     "focus-ring.mjs",
