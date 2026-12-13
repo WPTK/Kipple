@@ -545,7 +545,7 @@ Kipple 1.x was configured with environment variables (a `.env` file or an `envir
 Kipple 2.0 reads none of them. What to do:
 
 1. **Remove them.** Settings, About lists the old variables your server still has set ("These old variables are still set on your server. Kipple
-   no longer reads them, so you can remove them"). Delete those lines from your compose file and your `.env`, then recreate the container. The list holds
+   reads none of them, so you can remove them"). Delete those lines from your compose file and your `.env`, then recreate the container. The list holds
    only variables set to a value; `TZ` and `GOMEMLIMIT` are not Kipple settings and are not on it. The Go runtime still
    honours `GOMEMLIMIT`; when it is set, Kipple sets no memory limit of its own.
 2. **The tuning and logging variables carry over once.** On the first start with an account, a valid log level, Reader API
