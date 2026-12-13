@@ -121,10 +121,6 @@ URL, allowed host names and trusted proxies describe the old server, so they are
 Settings, Advanced, Address and access, before the restore) are kept. The four server settings (Settings, Advanced) also
 stay with this server: a restore or a reset keeps the values this server has.
 
-The old account variables (`KIPPLE_USERNAME`, `KIPPLE_PASSWORD`, `KIPPLE_API_PASSWORD`) are not read either: the
-account is made in the setup wizard. If they are still set, the plain text sits in your compose file or `.env`:
-remove the lines, and keep `.env` somewhere private either way.
-
 Checklist, for a rebuild to be a copy and paste:
 
 1. The data volume, as an export zip (Settings, Account & Devices, Export backup, saved off the server) or a tarball of the
@@ -294,8 +290,6 @@ access) and Account & Devices, where you can also make an app password, or with
   the same `401` as any other `/api/` path.
 - **Setup is not health.** `/healthz` and the container's health check answer `ok` in setup mode: healthy means serving,
   not configured. `/_status` says "Setup is pending" until an account exists.
-- **The environment does not create the account.** `KIPPLE_USERNAME` and `KIPPLE_PASSWORD` are not read, so a first start
-  always shows the wizard, whatever the environment holds. Settings, About lists any that are still set.
 - **Cloudflare Access.** Access proves who may reach the app, not who owns this instance, so it does not replace
   creating the account. The wizard offers "No password, through Cloudflare Access" only on a request that came through
   Access and carries a verified token.
@@ -566,9 +560,11 @@ Kipple 2.0 reads none of them. What to do:
    compose port mapping instead. Running the binary yourself, you name the address and folder with `--listen ADDR` and
    `--data DIR` rather than a variable. The address refusal applies to `serve` only. The data commands (`import`, `restore`, `password`, `api-password`, `address`) refuse
    a moved data folder too, unless you name the folder with `--data DIR`.
-4. **The account and address variables are not read.** An account is created in the browser, or by `kipple restore`.
-   If the old account variables are still set on a server with no account yet, the log warns that the library is open to
-   whoever reaches it first: create the account at once. What the public URL, host names, proxy addresses and
+4. **The account and address variables are not read.** An account is created in the browser, or by `kipple restore`:
+   a first start always shows the setup wizard, whatever the environment holds. If the old account variables
+   (`KIPPLE_USERNAME`, `KIPPLE_PASSWORD`, `KIPPLE_API_PASSWORD`) are still set, their plain text sits in your compose
+   file or `.env`: remove the lines (step 1), and keep `.env` somewhere private either way. On a server with no account
+   yet the log warns that the library is open to whoever reaches it first: create the account at once. What the public URL, host names, proxy addresses and
    Cloudflare Access variables seeded stays in Settings, Advanced, Address and access; check it there.
 
 ## Installing the app and offline reading
