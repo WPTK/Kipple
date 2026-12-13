@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentDestination, DESTINATIONS, LISTS } from "./destinations";
+import { currentDestination, DESTINATIONS, LISTS, sidebarCurrent } from "./destinations";
 
 describe("currentDestination", () => {
   it.each([
@@ -21,6 +21,22 @@ describe("currentDestination", () => {
     ["/setup", "", null],
   ])("%s%s is %s", (path, search, want) => {
     expect(currentDestination(path, search)).toBe(want);
+  });
+
+  it.each([
+    ["/search", "?q=x", "search"],
+    ["/search", "?q=x&ss=s1", null],
+    ["/l/unread", "?feed=3", null],
+    ["/l/all", "?folder=2", null],
+    ["/feeds", "", "feeds"],
+    ["/l/starred", "", "starred"],
+    ["/i/12", "", null],
+  ])("the sidebar marks %s%s as %s", (path, search, want) => {
+    expect(sidebarCurrent(path, search)).toBe(want);
+  });
+
+  it("the tab bar still counts a saved search as Search", () => {
+    expect(currentDestination("/search", "?q=x&ss=s1")).toBe("search");
   });
 
   it("names the four lists once, in order, each with its own icon", () => {

@@ -445,7 +445,9 @@ At most one destination is current at a time. The sidebar and the tab bar read o
 (`currentDestination(pathname, search)`): a list scoped to a feed or a folder belongs to Feeds, not to Unread; Feed
 health belongs to Feeds; Your year belongs to Stats. Other screens (an article, setup) have none. The sidebar shows no
 destination row as current on a feed's or a folder's list, because the tree below it marks the feed or folder itself,
-and none on an article. The tab bar marks Feeds there. The Show pills in a list header are not destinations: they read
+and none on an article. Likewise the results of a saved search (`/search?ss=`) mark only the saved search's row, not Search
+(`sidebarCurrent(pathname, search)`, #985); a saved search that has since been deleted leaves no row current. The tab bar
+marks Feeds on a feed's list and Search on a saved search. The Show pills in a list header are not destinations: they read
 the list's own view (`scope.view`).
 
 ### Resize handles

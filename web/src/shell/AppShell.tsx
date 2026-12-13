@@ -11,7 +11,7 @@ import { useSyncHighlights } from "@/lib/useHighlights";
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, DEFAULT_DEVICE_PREFS, updateDevicePrefs, useDevicePrefs } from "@/lib/devicePrefs";
 import { useRailRange, useShort, useWide } from "@/lib/useMedia";
 import { cn } from "@/lib/cn";
-import { ARTICLES_TAB, currentDestination, DESTINATIONS, isFeeds, isList, isScopedList, type Destination } from "@/lib/destinations";
+import { ARTICLES_TAB, currentDestination, DESTINATIONS, isFeeds, isList, sidebarCurrent, type Destination } from "@/lib/destinations";
 import { navItemClass } from "@/ui/navItem";
 import { FeedTree } from "@/screens/FeedTree";
 import { WhatsNewHost } from "./WhatsNew";
@@ -96,8 +96,8 @@ function Sidebar() {
   const dp = useDevicePrefs();
   const c = boot.data?.counts;
   const { pathname, search } = useLocation();
-  // A feed's or a folder's list marks its own row in the tree below, so the Feeds row above it stays plain: one selection.
-  const here = isScopedList(search) ? null : currentDestination(pathname, search);
+  // A feed's or a folder's list, or a saved search, marks its own row below, so the destination rows stay plain: one selection.
+  const here = sidebarCurrent(pathname, search);
   // The sidebar leaves the list and the article what their controls need (and the notch of a phone held sideways its
   // room), so at the breakpoint it cannot squeeze them.
   const need = useColumnNeeds();
