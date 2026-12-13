@@ -8,6 +8,7 @@ import { Button } from "@/ui/button";
 import { Checkbox, Field, Modal, Notice, inputCls } from "@/ui/kit";
 import { announce } from "@/shell/toasts";
 import { PATH_SEP } from "@/lib/folderTree";
+import { DeleteEmptyFoldersDialog } from "./DeleteEmptyFoldersDialog";
 
 /** The most the server accepts for an OPML upload (maxOPMLBody in internal/api/opml.go). */
 export const OPML_MAX_BYTES = 8 << 20;
@@ -269,8 +270,10 @@ export function OpmlResultSummary({ result, inWizard = false }: { result: OpmlRe
   const invalid = result.invalid_attrs ?? [];
   const ignored = result.ignored_attrs ?? [];
   const priv = result.feeds_private ?? [];
+  const [cleaning, setCleaning] = useState(false);
   return (
     <>
+    {cleaning ? <DeleteEmptyFoldersDialog onClose={() => setCleaning(false)} /> : null}
     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
       <li>
         {result.feeds_added} feed{result.feeds_added === 1 ? "" : "s"} added
@@ -291,7 +294,17 @@ export function OpmlResultSummary({ result, inWizard = false }: { result: OpmlRe
         </li>
       ) : null}
       {moved ? <li>{moved === 1 ? "1 feed you already had was moved into the file's folder" : `${moved} feeds you already had were moved into the file's folders`}</li> : null}
-      {emptied.length ? <li>Folders with no feeds are kept: {emptied.join(", ")}</li> : null}
+      {emptied.length ? (
+        <li>
+          Folders with no feeds are kept: {emptied.join(", ")}
+          {/* A first import in the setup wizard leaves nothing to clean up. */}
+          {inWizard ? null : (
+            <div className="mt-1">
+              <Button onClick={() => setCleaning(true)}>Delete empty folders</Button>
+            </div>
+          )}
+        </li>
+      ) : null}
       {dropped ? (
         <li>
           {dropped === 1
