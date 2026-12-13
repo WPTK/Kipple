@@ -71,10 +71,14 @@ export function AutoReadCatchUp({
   // Numbers counted for another threshold or feed are not shown.
   const preview = held && held.key === key ? held : null;
   // The block of numbers stays on screen, dimmed and not actionable, while a change of threshold is being counted
-  // again. Removing it would unmount the control focus is moving to (Tab right after typing a new number).
-  const stale = !!held && held.key !== key;
+  // again. Removing it would unmount the control focus is moving to (Tab right after typing a new number). Only a
+  // caller that counts again by itself (autoPreview) keeps it: with no recount coming, the old numbers just go.
+  const stale = !!autoPreview && !!held && held.key !== key;
   const keyNow = useLatestRef(key);
   const [busy, setBusy] = useState(false);
+  // The latest count started, and the key it counts for while it is in flight. Only the latest one owns `busy`.
+  const latestCall = useRef(0);
+  const pendingKey = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   // The run that just ended and the count its last progress showed. The note is worked out from what the live state
@@ -101,6 +105,8 @@ export function AutoReadCatchUp({
   const note = over ? finishedNote(fin, over.seen) : null;
 
   const doPreview = async () => {
+    const mine = ++latestCall.current;
+    pendingKey.current = key;
     setBusy(true);
     setError(null);
     setOver(null);
@@ -113,7 +119,10 @@ export function AutoReadCatchUp({
     } catch (e) {
       if (keyNow.current === key) setError(catchUpError(e));
     } finally {
-      setBusy(false);
+      if (latestCall.current === mine) {
+        pendingKey.current = null;
+        setBusy(false);
+      }
     }
   };
 
@@ -125,9 +134,12 @@ export function AutoReadCatchUp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Inside the dialog there is no Preview to press after a change: count again for the new threshold.
+  // That includes a first count still in flight: its result is dropped for the old key, so a new count must start.
   const heldKey = held?.key;
   useEffect(() => {
-    if (!autoPreview || !started.current || heldKey === undefined || heldKey === key) return;
+    if (!autoPreview || !started.current) return;
+    if (heldKey === key || pendingKey.current === key) return; // already shown or already being counted
+    if (heldKey === undefined && pendingKey.current === null) return; // nothing was counted or asked for: Preview is manual
     void doPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
@@ -205,7 +217,7 @@ export function AutoReadCatchUp({
     if (await stillValid()) setConfirm(true);
   };
 
-  const shown = held;
+  const shown = autoPreview ? held : preview;
   const total = shown?.p.total ?? 0;
   const needsConfirm = preview ? total > preview.p.confirm_above : false;
   const running = !!active;
