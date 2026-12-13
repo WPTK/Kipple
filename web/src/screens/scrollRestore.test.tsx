@@ -29,6 +29,8 @@ function keepProps(names: string[]): () => void {
   };
 }
 
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
 function go(path: string) {
   window.history.replaceState({ idx: 0 }, "", path);
   return render(<App client={makeQueryClient({ retry: false })} />);
@@ -36,11 +38,12 @@ function go(path: string) {
 
 /** The cards are dated back from now an hour apart, and the list puts a header at each change of day, so where the
  * headers fall (and so which row is at a given offset) depends on the time of day a test runs at. Every test here
- * runs at this local noon instead, with the clock running on from it. Only Date is replaced: the timers stay real. */
+ * runs at this local noon instead, with the clock running on from it. The timeouts are faked with it, so a test that
+ * lets time pass steps the clock instead of waiting on the machine. */
 const NOON = new Date(2026, 9, 15, 12, 0, 0);
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true, now: NOON });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true, now: NOON });
   authStore.set("unknown");
   liveStore.set(initialLive);
   vi.stubGlobal("EventSource", NoES);
@@ -205,16 +208,12 @@ describe("stale scroll offset over refetched data", () => {
     const scrollTo = vi.spyOn(Element.prototype, "scrollTo");
     await user.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /Articles/ }));
     await screen.findByTestId("list-scroll");
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
+    await pass(50);
     // Later in the same visit the list's watermark moves (a resync, a bulk mark elsewhere refetching the list).
     act(() => {
       qc.setQueryData(keys.items({ view: "unread" }), { pageParams: [""], pages: [pageOf(cards, null, "300")] });
     });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
+    await pass(50);
     expect(scrollTo.mock.calls.some((c) => (c[0] as { top?: number })?.top === 0)).toBe(false);
   });
 });
@@ -302,9 +301,7 @@ describe("coming back to a long list (#94)", () => {
         scroller.scrollTop = y;
         scroller.dispatchEvent(new Event("scroll"));
       });
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 20));
-      });
+      await pass(20);
     }
     const offset = scroller.scrollTop;
     const leftAt = rowAt(scroller, offset);
@@ -316,9 +313,7 @@ describe("coming back to a long list (#94)", () => {
     await user.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /Articles/ }));
     await screen.findByTestId("list-scroll");
     // Longer than the virtualizer's 150 ms "is scrolling" window.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 250));
-    });
+    await pass(250);
     return { offset, leftAt, scroller: screen.getByTestId("list-scroll") };
   }
 
@@ -403,7 +398,6 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     [...scroller.querySelectorAll<HTMLElement>("[data-index]")]
       .map((el) => ({ id: el.querySelector<HTMLElement>("[data-item-id]")?.dataset.itemId, top: Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1]) }))
       .find((r) => r.id && r.top <= scroller.scrollTop && scroller.scrollTop < r.top + row)?.id;
-  const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
   const scrollTo = (scroller: HTMLElement, y: number) =>
     act(() => {
       scroller.scrollTop = y;
@@ -424,9 +418,9 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     // Read down the list a row at a time, and let the settle mark what was scrolled past.
     for (let y = row; y <= 2200; y += row) {
       scrollTo(scroller, y);
-      await wait(20);
+      await pass(20);
     }
-    await wait(800);
+    await pass(800);
     const top = topArticle(scroller);
     expect(top).toBeDefined();
     const sentBefore = calls.filter((c) => c.url.pathname === "/api/items/mark-read").length;
@@ -435,12 +429,12 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     row = 120;
     width = 812;
     act(() => [...observed].forEach(report));
-    await wait(250);
+    await pass(250);
     expect(topArticle(scroller)).toBe(top);
 
     // A short scroll settles as any scroll does: it may mark what was above the top already, never a row below it.
     scrollTo(scroller, scroller.scrollTop + 10);
-    await wait(900);
+    await pass(900);
     const marked = calls
       .filter((c) => c.url.pathname === "/api/items/mark-read")
       .slice(sentBefore)
@@ -467,7 +461,7 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     go("/l/unread");
     await screen.findByText("Article number 1");
     await waitFor(() => expect(screen.getByTestId("list-scroll").scrollTop).toBeGreaterThan(0));
-    await wait(900);
+    await pass(900);
     const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
     expect(marked).not.toContain(cards[0]!.id);
     expect(marked).not.toContain(cards[1]!.id);
@@ -484,16 +478,16 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     const first = render(<App client={qc} />);
     await screen.findByText("Article number 1");
     scrollTo(listOf(first), 10 * row);
-    await wait(50);
+    await pass(50);
     first.unmount();
     // Turned: the phone list takes its place, comes back to the article and is scrolled a little further.
     row = 120;
     width = 812;
     const turned = render(<App client={qc} />);
     await within(turned.container).findAllByText(/Article number/);
-    await wait(250);
+    await pass(250);
     scrollTo(listOf(turned), listOf(turned).scrollTop + 2 * row);
-    await wait(50);
+    await pass(50);
     const top = topArticle(listOf(turned));
     expect(top).toBeDefined();
     // Turned back: the desktop list mounts before the phone list has gone, as when the layouts swap.
@@ -502,7 +496,7 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     const back = render(<App client={qc} />);
     turned.unmount();
     await within(back.container).findAllByText(/Article number/);
-    await wait(250);
+    await pass(250);
     expect(topArticle(listOf(back))).toBe(top);
   });
 
@@ -519,18 +513,18 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     await screen.findByText("Article number 1");
     const scroller = screen.getByTestId("list-scroll");
     scrollTo(scroller, 10 * row);
-    await wait(50);
+    await pass(50);
     const top = topArticle(scroller);
     expect(top).toBeDefined();
 
     row = 120.4;
     width = 812;
     act(() => [...observed].forEach(report));
-    await wait(250);
+    await pass(250);
     row = 232;
     width = 375;
     act(() => [...observed].forEach(report));
-    await wait(250);
+    await pass(250);
     expect(topArticle(scroller)).toBe(top);
   });
 });
@@ -552,9 +546,7 @@ describe("turning mark-read-on-scroll off", () => {
       s.dispatchEvent(new Event("scroll"));
     });
     act(() => updatePrefs({ markReadOnScroll: false }));
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 900));
-    });
+    await pass(900);
     expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")).toBe(false);
   });
 });

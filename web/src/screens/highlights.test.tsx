@@ -82,7 +82,10 @@ beforeEach(() => {
   updateDevicePrefs({ peekSeen: true });
   vi.stubGlobal("EventSource", NoES);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const marks = (el: ParentNode) => Array.from(el.querySelectorAll("mark.kp-hl")).map((m) => m.textContent);
 
@@ -167,11 +170,12 @@ describe("highlights in the article", () => {
     await waitFor(() => expect(marks(body)).toEqual(["Article"]));
     const mark = body.querySelector("mark.kp-hl");
     const store = highlightStore.get();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     // What a `counts` event does to the bootstrap: new feed objects with other unread numbers, same feeds and folders.
     act(() =>
       qc.setQueryData<Bootstrap>(keys.bootstrap, (old) => (old ? { ...old, feeds: old.feeds.map((f) => ({ ...f, unread: f.unread + 7 })) } : old)),
     );
-    await new Promise((r) => setTimeout(r, 20));
+    await act(() => vi.advanceTimersByTimeAsync(20));
     expect(highlightStore.get()).toBe(store);
     expect(body.querySelector("mark.kp-hl")).toBe(mark);
   });

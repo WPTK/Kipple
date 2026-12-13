@@ -78,9 +78,9 @@ function routes({ boot, counts, over = () => ({}), asOf = () => "900000", fail =
   });
 }
 
-function go(path: string) {
+function go(path: string, qc = makeQueryClient({ retry: false })) {
   window.history.replaceState({ idx: 0 }, "", path);
-  return render(<App client={makeQueryClient({ retry: false })} />);
+  return render(<App client={qc} />);
 }
 /** The requests for a section's list (not the app's own prefetch for offline reading). */
 const itemCalls = (calls: { method: string; url: URL }[]) => calls.filter((c) => c.method === "GET" && c.url.pathname === "/api/items" && (c.url.searchParams.has("folder") || c.url.searchParams.has("feed")));
@@ -103,6 +103,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -451,12 +452,11 @@ describe("Digest article order", () => {
     });
     const user = userEvent.setup();
     const lastId = 1000 * FIRST_SECTIONS + 2; // the third story of the last section on the page
-    go(`/i/${lastId}?from=unread`);
+    const qc = makeQueryClient({ retry: false });
+    go(`/i/${lastId}?from=unread`, qc);
     await screen.findByTestId("article-body");
     await waitFor(() => expect(itemCalls(calls)).toHaveLength(FIRST_SECTIONS)); // the page's sections, asked for by the reader's list
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50)); // and answered
-    });
+    await waitFor(() => expect(qc.isFetching()).toBe(0)); // and answered
     await user.click(screen.getByRole("button", { name: "Next article" }));
     expect((await screen.findAllByText(/Couldn.t load more articles/)).length).toBeGreaterThan(0);
     expect(screen.queryByText("End of list")).toBeNull();
@@ -498,8 +498,6 @@ describe("Digest settings in the Show and sort menu", () => {
 });
 
 describe("Digest loading states", () => {
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
   it("keeps asking for sections when the first ones have nothing to show, so later ones are not left unloaded", async () => {
     const counts = [0, 0, 0, 0, 0, 0, 3, 3];
     // The bootstrap counts unread articles; a length filter shows none of them for the first six.
@@ -511,6 +509,8 @@ describe("Digest loading states", () => {
   });
 
   it("a section that fails while the others are still loading does not replace the page with its error", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
     routes({
       boot: library([3, 3]),
       counts: [3, 3],
@@ -519,14 +519,20 @@ describe("Digest loading states", () => {
           const n = u.searchParams.get("folder");
           if (n === "10") return json({ error: "gone" }, 404);
           if (n === "11") {
-            await wait(60);
+            await gate; // still out when the first section's error is drawn
             return json(pageOf(articlesOf(1, 3), null, "500"));
           }
           return json(pageOf([]));
         },
       },
     });
-    const { container } = go("/l/unread");
+    const qc = makeQueryClient({ retry: false });
+    const { container } = go("/l/unread", qc);
+    // The first section has been refused and the second is the one request still out.
+    await waitFor(() => expect(qc.getQueryCache().findAll({ predicate: (q) => q.state.status === "error" })).toHaveLength(1));
+    await waitFor(() => expect(qc.isFetching()).toBe(1));
+    expect(screen.queryByText("Couldn't load articles")).toBeNull();
+    release();
     await screen.findByText("Beta story 1");
     expect(screen.queryByText("Couldn't load articles")).toBeNull();
     expect(within(section(container, "Alpha")).getByRole("button", { name: "Retry" })).toBeInTheDocument();
@@ -572,6 +578,7 @@ describe("Digest loading states", () => {
 
 describe("Digest focus after Retry", () => {
   it("a Retry that fails does not move focus when a later refetch succeeds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const fail = new Set([1]);
     const { calls } = routes({ boot: library([3, 3, 3]), counts: [3, 3, 3], fail });
     const user = userEvent.setup();
@@ -590,7 +597,7 @@ describe("Digest focus after Retry", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.advanceTimersByTimeAsync(50);
     });
     expect(document.activeElement).toBe(elsewhere);
   });
@@ -649,6 +656,7 @@ describe("Digest page memory", () => {
   });
 
   it("looks for a remembered place among a bounded number of sections, not every one", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const boot = library([3]);
     // Twenty-two sections of twenty-five articles; the remembered article is in none of them.
     const many = Array.from({ length: 22 }, (_, i) => ({ id: String(10 + i), name: "S" + i, position: i, is_default: i === 0, unread: 25 }));
@@ -669,7 +677,7 @@ describe("Digest page memory", () => {
     });
     go("/l/unread");
     await waitFor(() => expect(itemCalls(calls).length).toBeGreaterThanOrEqual(6));
-    await new Promise((r) => setTimeout(r, 400));
+    await vi.advanceTimersByTimeAsync(400);
     const asked = new Set(itemCalls(calls).map((c) => c.url.searchParams.get("folder")));
     expect(asked.size).toBeLessThanOrEqual(14);
   });
@@ -762,7 +770,8 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     act(() => void liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: feed, run_ids: [], outcome: "ok", new_items: 1, new_item_ids: [id], trigger } })));
   const title = () => document.querySelector<HTMLButtonElement>("[data-title-target] button")!;
   const count = () => document.getElementById("list-arrivals")!.textContent;
-  const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true }));
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
   const scrollTo = (top: number) => {
     const el = screen.getByTestId("list-scroll");
     Object.defineProperty(el, "scrollTop", { configurable: true, writable: true, value: top });

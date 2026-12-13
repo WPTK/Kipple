@@ -115,6 +115,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -355,6 +356,7 @@ describe("row swipe (touch, iOS Mail directions)", () => {
   });
 
   it("a short slow swipe does not commit and nothing is sent", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = routes();
     go("/l/unread");
     await screen.findByText("Article number 1");
@@ -366,7 +368,7 @@ describe("row swipe (touch, iOS Mail directions)", () => {
     ptr(el, "pointerMove", 160);
     tick(300);
     ptr(el, "pointerUp", 160);
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.advanceTimersByTimeAsync(30);
     expect(calls.some((c) => c.url.pathname === "/api/items/mark-read")).toBe(false);
   });
 
@@ -400,15 +402,17 @@ describe("row swipe (touch, iOS Mail directions)", () => {
   });
 
   it("ignores a touch that starts in the iOS edge zone", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = routes();
     go("/l/unread");
     await screen.findByText("Article number 1");
     swipe(contentOf("1001"), 10, 200);
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.advanceTimersByTimeAsync(30);
     expect(calls.some((c) => c.url.pathname === "/api/items/mark-read")).toBe(false);
   });
 
   it("ignores mouse pointers: they use the buttons", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = routes();
     go("/l/unread");
     await screen.findByText("Article number 1");
@@ -416,7 +420,7 @@ describe("row swipe (touch, iOS Mail directions)", () => {
     fireEvent.pointerDown(el, { pointerType: "mouse", pointerId: 1, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(el, { pointerType: "mouse", pointerId: 1, clientX: 300, clientY: 100 });
     fireEvent.pointerUp(el, { pointerType: "mouse", pointerId: 1, clientX: 300, clientY: 100 });
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.advanceTimersByTimeAsync(30);
     expect(calls.some((c) => c.url.pathname === "/api/items/mark-read")).toBe(false);
   });
 
@@ -518,12 +522,13 @@ describe("mark above and below, and mark all", () => {
   });
 
   it("offers no undo from local guesses when the server answers changed: [] with undoable: true", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = routes({ "POST /api/items/mark-read": () => json({ changed: [], restored: [], count: 0, undoable: true }) });
     go("/l/unread");
     await screen.findByText("Article number 3");
     await markAllFromMenu(userEvent.setup());
     await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/items/mark-read")).toBe(true));
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(50);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
@@ -577,6 +582,7 @@ describe("pull to refresh", () => {
   });
 
   it("does not refresh short of the arm point, and blocks native scroll once pulling", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = routes();
     go("/l/unread");
     await screen.findByText("Article number 1");
@@ -585,7 +591,7 @@ describe("pull to refresh", () => {
     const ev = touchEv(scroller, "touchmove", 100, 190); // 45 px shown
     expect(ev.defaultPrevented).toBe(true);
     touchEv(scroller, "touchend", 100, 190);
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.advanceTimersByTimeAsync(30);
     expect(calls.some((c) => c.url.pathname === "/api/refresh")).toBe(false);
   });
 
@@ -661,16 +667,18 @@ describe("article gestures", () => {
   });
 
   it("does not pop from the left 24 px edge", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     routes();
     go("/i/1001?from=unread");
     await screen.findByTestId("article-body");
     const frame = articleFrame();
     swipe(frame, 10, 250, 300);
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.advanceTimersByTimeAsync(30);
     expect(window.location.pathname).toBe("/i/1001");
   });
 
   it("does not pop when the swipe starts on horizontally scrollable content", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     routes(article('<pre id="code">a very wide line of code</pre><p>text</p>'));
     go("/i/1001?from=unread");
     const body = await screen.findByTestId("article-body");
@@ -680,7 +688,7 @@ describe("article gestures", () => {
     pre.style.overflowX = "auto";
     articleFrame();
     swipe(pre, 60, 250, 300);
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.advanceTimersByTimeAsync(30);
     expect(window.location.pathname).toBe("/i/1001");
     // The same swipe on a paragraph does pop.
     swipe(body.querySelector("p") as HTMLElement, 60, 250, 300);

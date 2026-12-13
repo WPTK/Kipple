@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WIDE_QUERY } from "@/lib/useMedia";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
@@ -45,7 +45,7 @@ async function beaconed(beacon: ReturnType<typeof vi.fn>, kind: string) {
       return rest;
     });
 }
-const settle = () => new Promise((r) => setTimeout(r, 30));
+const settle = () => act(() => vi.advanceTimersByTimeAsync(30));
 
 /** The list, ready, with stats on or off. `nav` adds to the stubbed navigator. */
 async function ready(settings: Record<string, unknown>, nav: Record<string, unknown> = {}) {
@@ -67,6 +67,7 @@ async function ready(settings: Record<string, unknown>, nav: Record<string, unkn
 let stopStats: (() => void) | undefined;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   vi.stubGlobal("EventSource", NoES);
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes(WIDE_QUERY), media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }));
   clearToasts();
@@ -80,6 +81,7 @@ beforeEach(() => {
   updateDevicePrefs({ peekSeen: true, layout: "inbox" });
 });
 afterEach(() => {
+  vi.useRealTimers();
   stopStats?.();
   stopStats = undefined;
   resetStatsForTests();

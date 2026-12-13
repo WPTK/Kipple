@@ -18,6 +18,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
@@ -62,8 +63,9 @@ describe("sign-out", () => {
     const user = userEvent.setup();
     const signOut = await screen.findByRole("button", { name: "Sign out" });
     const late = api("/api/late").catch((e: unknown) => e);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     await user.click(signOut);
-    await new Promise((r) => setTimeout(r, 20));
+    await act(() => vi.advanceTimersByTimeAsync(20));
     expect(authStore.get()).toBe("in"); // still wiping
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
     const sinceLogout = () => calls.slice(calls.findIndex((c) => c.url.pathname === "/api/auth/logout") + 1).map((c) => c.url.pathname);

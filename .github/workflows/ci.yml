@@ -67,25 +67,27 @@ jobs:
           echo "scripts=$scripts" >> "$GITHUB_OUTPUT"
           echo "code=$code scripts=$scripts"
 
-  # The Go tests run on four runners at once: internal/api and internal/store, the two slowest packages under -race,
-  # each get their own, `rest-a` takes the slow packages listed in the step below, and `rest-b` takes every other package
-  # (so a new package is never left out). The required check is the `go` job below, which passes only when every leg
-  # passed.
+  # The Go tests run on six runners at once: internal/api and internal/store, the two slowest packages under -race,
+  # each get two (`api-1`, `api-2`, `store-1`, `store-2`: scripts/ci-go-shard.sh deals the package's tests out by name),
+  # `rest-a` takes the slow packages listed in the step below, and `rest-b` takes every other package (so a new package
+  # is never left out). The required check is the `go` job below, which passes only when every leg passed.
   go-test:
     name: go test (${{ matrix.leg }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     # Longer than the go test -timeout values the leg runs back to back, plus 10 minutes for setup, the build and vet,
-    # so a hung test is stopped by Go (whose panic names it) before the runner kills the job: api, store and rest-a run
-    # one 15-minute step, rest-b runs a 15-minute and a 10-minute one.
+    # so a hung test is stopped by Go (whose panic names it) before the runner kills the job: the api and store
+    # legs and rest-a run one 15-minute step, rest-b runs a 15-minute and a 10-minute one.
     timeout-minutes: ${{ matrix.minutes }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { leg: api, minutes: 25 }
-          - { leg: store, minutes: 25 }
+          - { leg: api-1, minutes: 25 }
+          - { leg: api-2, minutes: 25 }
+          - { leg: store-1, minutes: 25 }
+          - { leg: store-2, minutes: 25 }
           - { leg: rest-a, minutes: 25 }
           - { leg: rest-b, minutes: 35 }
     env:
@@ -123,7 +125,8 @@ jobs:
         run: |
           mod="$(go list -m)"
           case "$LEG" in
-            api | store) pkgs="./internal/$LEG" ;;
+            # api-N, store-N: one of two shares of the package's top-level tests (every name lands in exactly one share).
+            api-[12] | store-[12]) pkgs="./internal/${LEG%-*}"; run="$(bash scripts/ci-go-shard.sh "$pkgs" "${LEG##*-}" 2)" ;;
             # rest-a: the slow packages (measured under -race: 75 to 280 s each), about half of what is left.
             rest-a) pkgs="$mod/internal/backup $mod/internal/greader $mod/internal/hunt $mod/internal/opml $mod/scripts/scalegen" ;;
             # rest-b: everything else, so a package nobody listed still runs.
@@ -131,7 +134,7 @@ jobs:
             *) echo "unknown leg $LEG"; exit 1 ;;
           esac
           # shellcheck disable=SC2086 # one package path per word
-          go test -race -shuffle=on -timeout 15m -covermode=atomic -coverprofile=coverage.out $pkgs
+          go test -race -shuffle=on -timeout 15m -covermode=atomic -coverprofile=coverage.out ${run:+-run "$run"} $pkgs
 
       - run: go tool cover -func=coverage.out | tail -n 1
 
@@ -264,6 +267,9 @@ jobs:
         run: bash ../scripts/ci-changes.test.sh
       - if: needs.changes.outputs.code != 'false'
         run: bash ../scripts/ci-prune-prose.test.sh
+      # Deals one package's tests out to the split go-test legs (api-1, api-2, store-1, store-2).
+      - if: needs.changes.outputs.code != 'false'
+        run: bash ../scripts/ci-go-shard.test.sh
       - if: needs.changes.outputs.code != 'false'
         run: node --test ../scripts/ci-prose.test.mjs
       # The required checks fail open to running everything, not to skipped.

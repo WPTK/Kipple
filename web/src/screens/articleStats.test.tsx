@@ -58,6 +58,7 @@ beforeEach(() => {
   updateDevicePrefs({ peekSeen: true, layout: "inbox" });
 });
 afterEach(() => {
+  vi.useRealTimers();
   stopStats?.();
   stopStats = undefined;
   resetStatsForTests();
@@ -67,6 +68,7 @@ afterEach(() => {
 
 describe("article stats events", () => {
   it("records a share when the sheet resolves, and not when it is dismissed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     routes();
     const beacon = vi.fn().mockReturnValue(true);
     const share = vi.fn().mockRejectedValueOnce(new DOMException("dismissed", "AbortError")).mockResolvedValueOnce(undefined);
@@ -76,7 +78,7 @@ describe("article stats events", () => {
     const user = userEvent.setup();
     await user.click(within(screen.getByRole("toolbar", { name: "Article actions" })).getByRole("button", { name: "Share" }));
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(await beaconed(beacon, "share")).toEqual([]);
     await user.click(within(screen.getByRole("toolbar", { name: "Article actions" })).getByRole("button", { name: "Share" }));
     await waitFor(async () => expect(await beaconed(beacon, "share")).toEqual([{ kind: "share", item_id: 1001 }]));
@@ -96,6 +98,7 @@ describe("article stats events", () => {
   });
 
   it("records nothing when stats are off", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     routes({ "stats.enabled": false });
     const beacon = vi.fn().mockReturnValue(true);
     vi.stubGlobal("navigator", { userAgent: "test", onLine: true, sendBeacon: beacon });
@@ -105,7 +108,7 @@ describe("article stats events", () => {
     await screen.findByTestId("article-body");
     await user.click(within(screen.getByRole("toolbar", { name: "Article actions" })).getByRole("button", { name: "More actions" }));
     await user.click(await screen.findByRole("menuitem", { name: "Open original" }));
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(beacon).not.toHaveBeenCalled();
   });
 });

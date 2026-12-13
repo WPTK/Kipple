@@ -40,6 +40,7 @@ beforeEach(() => {
   clearListMemory();
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
@@ -47,9 +48,10 @@ afterEach(() => {
 describe("live state in the list", () => {
   it("run progress and fetch ticks do not re-render the rows", async () => {
     mockFetch({ "GET /api/bootstrap": () => json(bootstrap), "GET /api/items": () => json(pageOf([card(1), card(2), card(3)])) });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     go("/l/unread");
     await screen.findByText("Article number 3");
-    await act(() => new Promise((r) => setTimeout(r, 50)));
+    await act(() => vi.advanceTimersByTimeAsync(50));
     const before = articleToCalls.n;
     act(() => {
       handleServerEvent(client, { type: "run.start", data: { run_id: "1", kind: "manual", total: 20 } });

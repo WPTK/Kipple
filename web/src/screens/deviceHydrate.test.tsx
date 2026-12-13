@@ -102,9 +102,9 @@ describe("a bootstrap refetch that fails mid-session", () => {
     expired = true;
     await act(() => qc.refetchQueries({ queryKey: keys.bootstrap }));
     expect(qc.getQueryState(keys.bootstrap)?.status).toBe("error"); // TanStack keeps the data alongside the error
-    await act(() => new Promise((r) => setTimeout(r, 100))); // let the error state reach the screen
+    // The notice explains, and its arrival says the error state has reached the screen.
+    await waitFor(() => expect(screen.getByTestId("offline-notice")).toHaveTextContent("Your sign-in has expired"));
     expect(screen.getByText("Article number 1")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Your sign-in has expired" })).toBeNull();
-    expect(screen.getByTestId("offline-notice")).toHaveTextContent("Your sign-in has expired"); // the notice explains
   });
 });

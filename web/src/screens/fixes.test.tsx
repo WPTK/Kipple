@@ -25,6 +25,7 @@ beforeEach(() => {
   clearToasts();
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
@@ -43,13 +44,14 @@ describe("list paging errors", () => {
         return json(pageOf([card(1), card(2)], "c1"));
       },
     });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     go("/l/unread");
     await screen.findByText("Article number 1");
     await screen.findByText(/Couldn.t load more/);
     expect(screen.getByText("Article number 1")).toBeInTheDocument();
     expect(screen.queryByText("Couldn't load articles")).toBeNull();
     const seen = second;
-    await new Promise((r) => setTimeout(r, 300));
+    await act(() => vi.advanceTimersByTimeAsync(300));
     expect(second).toBe(seen);
     expect(calls.filter((c) => c.url.searchParams.get("cursor")).length).toBe(seen);
 

@@ -53,6 +53,7 @@ function fresh() {
   signingOutStore.set(false);
   offlineStore.set({ online: true, pending: 0, updateReady: false, sessionExpired: false });
 }
+afterEach(() => vi.useRealTimers());
 beforeEach(fresh);
 
 const netFail = () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
@@ -141,6 +142,7 @@ describe("the offline queue", () => {
   });
 
   it("is sent only once the app is signed in: never while that is unknown or signed out, and at once on sign-in", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     await queueStar("1", true);
     const { calls } = mockFetch({ "PUT /api/items/1/star": () => json({ starred: true, restored: false }) });
     for (const state of ["unknown", "out"] as const) {
@@ -151,7 +153,7 @@ describe("the offline queue", () => {
     }
     const stop = initOffline(new QueryClient());
     try {
-      await new Promise((r) => setTimeout(r, 20)); // the launch flush, still signed out
+      await vi.advanceTimersByTimeAsync(20); // the launch flush, still signed out
       expect(calls).toHaveLength(0);
       authStore.set("in");
       await waitFor(() => expect(offlineStore.get().pending).toBe(0));
@@ -258,6 +260,7 @@ describe("the offline queue", () => {
   });
 
   it("an online change made while a flush runs is not overwritten by the flush's older copy of the queue", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     await queueRead(["9", "3"], true);
     await queueStar("1", true);
     await queueRead(["2", "3"], true);
@@ -278,7 +281,7 @@ describe("the offline queue", () => {
     let readDone = false;
     const star = supersede({ star: "1" }).then(() => (starDone = true));
     const read = supersede({ read: ["3"] }).then(() => (readDone = true));
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     // Article 3 is in the request already in flight: the online write must land after it, so supersede waits.
     expect(readDone).toBe(false);
     // Article 1 is not: its online write has nothing to wait for.

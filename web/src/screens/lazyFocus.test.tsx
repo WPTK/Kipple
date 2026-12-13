@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore } from "@/api/events";
@@ -24,7 +24,10 @@ beforeEach(() => {
     "GET /api/settings": () => json({ settings: [], values: {} }),
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("arrival focus on a lazily loaded screen", () => {
   it("lands on the heading when it mounts, and later changes in main do not pull focus back", async () => {
@@ -40,9 +43,10 @@ describe("arrival focus on a lazily loaded screen", () => {
     // The user moves on; a DOM change inside main afterwards (a re-render adding nodes) must not take focus back.
     const link = screen.getAllByRole("link")[0]!;
     link.focus();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const main = document.getElementById("main")!;
     main.appendChild(document.createElement("div")).setAttribute("data-route-heading", "");
-    await new Promise((r) => setTimeout(r, 50));
+    await act(() => vi.advanceTimersByTimeAsync(50));
     expect(link).toHaveFocus();
   });
 });
