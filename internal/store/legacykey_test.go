@@ -264,6 +264,39 @@ func TestLegacyKeyAcrossChunks(t *testing.T) {
 	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE title = 'Six'"))
 }
 
+// Two entries whose ids 1.5 made one (dot segments under xml:base) share one legacy key; 1.5 kept only the first. The
+// tombstone under it keeps one of them out, also when they fall in different chunks of a large document: the other
+// comes in as new.
+func TestLegacyKeyTombstoneOncePerCommit(t *testing.T) {
+	t.Parallel()
+	const plain = "https://ids.ex.com/b"
+	filler := func(n int) []atomEntry {
+		out := make([]atomEntry, n)
+		for i := range out {
+			out[i] = atomEntry{fmt.Sprintf("urn:u%d", i), fmt.Sprintf("u%d", i), fmt.Sprintf("https://ex.com/u%d", i)}
+		}
+		return out
+	}
+	a := atomEntry{"https://ids.ex.com/x/../b", "A", "https://ex.com/a"}
+	b := atomEntry{"https://ids.ex.com/y/../b", "B", "https://ex.com/b"}
+	for _, v := range []struct {
+		name    string
+		fillers int
+	}{{"one chunk", 0}, {"two chunks", 510}} {
+		t.Run(v.name, func(t *testing.T) {
+			e := newEnv(t)
+			id := e.addFeed("http://a.example/feed")
+			e.exec("UPDATE feeds SET retention = 0 WHERE id = ?", id)
+			require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{plain, "A", "https://ex.com/a"})).New)
+			e.trimToTombstone(id, "g:"+fetch.H(plain))
+			// No dates: the first entry of the document is the newest, so a and b are in different chunks.
+			doc := append(append([]atomEntry{a}, filler(v.fillers)...), b)
+			require.Equal(t, v.fillers+1, e.fetchBody(id, atomDocBase("https://ex.com/", doc...)).New)
+			require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND title IN ('A', 'B')", id))
+		})
+	}
+}
+
 // 1.5 stored .../6%20 "Part 1" (since trimmed) and .../6 "Part 2"; 1.7 makes both links .../6. Part 1's tombstone
 // sits under a link key without its title, which may be any entry's on that page, so Part 1 comes in once more.
 func TestLegacyKeyLinksBecomeEqual(t *testing.T) {
@@ -366,7 +399,7 @@ func TestKnownItemsRowChecks(t *testing.T) {
 	e.exec("UPDATE items SET url = 'https://ex.com/elsewhere' WHERE feed_id = ? AND title = 'Seven'", id)
 
 	res := e.okResult(e.snap(id), atomDoc(
-		atomEntry{"", "Episode 6", six},           // another title: refused
+		atomEntry{"", "Episode 6", six},            // another title: refused
 		atomEntry{"", "Seven", seven + " "},        // the row has another URL: refused
 		atomEntry{"", "Eight", eight + " "},        // taken
 		atomEntry{"", "Owner", "https://ex.com/9"}, // unrelated

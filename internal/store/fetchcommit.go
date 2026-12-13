@@ -90,6 +90,7 @@ type commitState struct {
 	docUIDs      map[string]bool // the document's keys, built by the first chunk that carries a row (carryOtherKeys)
 	hasTomb      bool            // the feed has a tombstone; read only when it had no items before the fetch
 	adopted      map[int64]bool  // rows found under a legacy key in this commit (carryOtherKeys); never re-keyed
+	tombUsed     map[string]bool // tombstones that kept an entry out under a legacy key in this commit, across chunks
 	legacy       int             // rows found under a legacy key
 	refused      int             // entries a row under a legacy key was found for, but not taken
 }
@@ -843,6 +844,7 @@ func carryOtherKeys(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Re
 	}
 	if st.adopted == nil {
 		st.adopted = map[int64]bool{}
+		st.tombUsed = map[string]bool{}
 	}
 
 	// Pass 1: the other key of this document.
@@ -871,7 +873,7 @@ func carryOtherKeys(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Re
 			}
 			continue
 		}
-		if tomb[it.AltUID] && it.CarriesTombstone() {
+		if tomb[it.AltUID] && it.CarriesTombstone() && !st.tombUsed[it.AltUID] {
 			delete(tomb, it.AltUID)
 			if _, err := tx.ExecContext(ctx, "UPDATE trimmed_items SET uid = ?, last_seen_at = ? WHERE feed_id = ? AND uid = ?",
 				it.UID, now, feedID, it.AltUID); err != nil {
@@ -953,8 +955,8 @@ func adoptLegacy(ctx context.Context, tx *sql.Tx, it *fetch.Item, keys []fetch.L
 			}
 			return legacyHit{ok: true}, hit, nil
 		}
-		if tomb[k.UID] && k.Tomb {
-			delete(tomb, k.UID)
+		if tomb[k.UID] && k.Tomb && !st.tombUsed[k.UID] {
+			st.tombUsed[k.UID] = true // one tombstone keeps out one entry, in every chunk of the commit
 			return legacyHit{ok: true, tomb: k.UID}, hit, nil
 		}
 	}
