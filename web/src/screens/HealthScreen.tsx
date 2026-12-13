@@ -1,9 +1,9 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Check, CheckSquare } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, CheckSquare, RefreshCw } from "lucide-react";
 import { MoreIcon } from "@/lib/itemActionTable";
 import {
   invalidateFeeds,
@@ -30,6 +30,7 @@ import { RevealMore, useReveal } from "@/lib/reveal";
 import { StatusChip } from "./StatusChip";
 import { RepairButtons } from "./FeedRepair";
 import { DeleteDialog, ToggleDialog } from "./feeds/BulkActions";
+import { FeedRowMenu, useFeedMenu, type FeedMenuActions } from "./feeds/feedMenu";
 import { BottomBar } from "@/ui/BottomBar";
 import { DropdownMenu } from "@/ui/menu";
 import { Icon } from "@/ui/Icon";
@@ -132,50 +133,81 @@ function LogDialog({ feed, onClose }: { feed: HealthFeed; onClose: () => void })
   );
 }
 
-function Actions({ f, revealKey, onEdit, onLog }: { f: HealthFeed; revealKey: string; onEdit: () => void; onLog: () => void }) {
+/**
+ * A feed's menu on this screen: the shared feed menu (Edit feed, Refresh now, Mark all as read, Open website, Move to
+ * folder, Delete feed) with this screen's own items in one group before Delete feed. The shared menu works on the full
+ * Feed from the bootstrap; until it has the feed (slow or failed bootstrap, a feed just added), the menu is this screen's
+ * own items alone, which work from the health row.
+ */
+function Actions({ f, feed, actions, revealKey, onLog }: { f: HealthFeed; feed: Feed | undefined; actions: FeedMenuActions; revealKey: string; onLog: () => void }) {
   const qc = useQueryClient();
-  const done = () => invalidateFeeds(qc);
+  const slot = useRef<HTMLSpanElement>(null);
+  // The row's trigger is the control that takes the focus when more rows are drawn (see useReveal).
+  useLayoutEffect(() => {
+    slot.current?.querySelector("button")?.setAttribute("data-reveal-key", revealKey);
+  });
   const run = async (fn: () => Promise<unknown>, ok: string, what: string) => {
     try {
       await fn();
-      done();
+      invalidateFeeds(qc);
       announce(ok);
       toast(ok);
     } catch (e) {
       toast(failed(what, e), "error");
     }
   };
+  const own = (
+    <>
+      <DropdownMenu.Item onSelect={onLog}>Fetch log</DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => void run(() => patchFeed(f.id, { enabled: !f.enabled }), f.enabled ? `Paused ${f.title}` : `Resumed ${f.title}`, f.enabled ? "pause the feed" : "resume the feed")}>
+        {f.enabled ? "Pause this feed" : "Resume this feed"}
+      </DropdownMenu.Item>
+      {f.trimmed_unread_count > 0 ? (
+        <DropdownMenu.Item onSelect={() => void run(() => api(`/api/feeds/${f.id}/trimmed-unread/reset`, { method: "POST" }), "Reset the trimmed-unread count", "reset the count")}>
+          Reset trimmed-unread count
+        </DropdownMenu.Item>
+      ) : null}
+    </>
+  );
+  if (!feed) {
+    return (
+      <span ref={slot} className="contents">
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <Button variant="ghost" size="icon" aria-label={`Actions for ${f.title}`}>
+              <MoreIcon aria-hidden="true" />
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content align="end" sideOffset={4} popoverWidth="min-w-56">
+              {f.enabled ? (
+                <DropdownMenu.Item
+                  onSelect={() =>
+                    void run(
+                      async () => {
+                        const r = await refreshFeed(f.id);
+                        if (r.error) throw new Error(`${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`);
+                      },
+                      `Refreshed ${f.title}`,
+                      "refresh the feed",
+                    )
+                  }
+                >
+                  Refresh now
+                </DropdownMenu.Item>
+              ) : null}
+              {own}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </span>
+    );
+  }
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button variant="ghost" size="icon" aria-label={`Actions for ${f.title}`} data-reveal-key={revealKey}>
-          <MoreIcon aria-hidden="true" />
-        </Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} popoverWidth="min-w-56">
-          {f.enabled ? (
-            <DropdownMenu.Item onSelect={() => void run(async () => { const r = await refreshFeed(f.id); if (r.error) throw new Error(`${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`); }, `Refreshed ${f.title}`, "refresh the feed")}>
-              Refresh now
-            </DropdownMenu.Item>
-          ) : null}
-          <DropdownMenu.Item onSelect={onLog}>
-            Fetch log
-          </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={onEdit}>
-            Edit feed
-          </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => void run(() => patchFeed(f.id, { enabled: !f.enabled }), f.enabled ? `Paused ${f.title}` : `Resumed ${f.title}`, f.enabled ? "pause the feed" : "resume the feed")}>
-            {f.enabled ? "Pause this feed" : "Resume this feed"}
-          </DropdownMenu.Item>
-          {f.trimmed_unread_count > 0 ? (
-            <DropdownMenu.Item onSelect={() => void run(() => api(`/api/feeds/${f.id}/trimmed-unread/reset`, { method: "POST" }), "Reset the trimmed-unread count", "reset the count")}>
-              Reset trimmed-unread count
-            </DropdownMenu.Item>
-          ) : null}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <span ref={slot} className="contents">
+      {/* Refresh now is only for a feed that is switched on: the server answers 409 for a paused one. */}
+      <FeedRowMenu feed={feed} actions={actions} from={`health-${f.id}`} refresh={f.enabled} extra={own} triggerLabel={`Actions for ${f.title}`} />
+    </span>
   );
 }
 
@@ -321,15 +353,18 @@ export function HealthScreen() {
   const [selecting, setSelecting] = useState(false);
   const [sel, setSel] = useState<ReadonlySet<string>>(new Set());
   const [bulk, setBulk] = useState<null | "delete" | "enable" | "disable">(null);
-  // The feed a row's "Delete this feed" is deleting: the same confirmation as the bulk Delete, for one feed.
-  const [deleting, setDeleting] = useState<Feed | null>(null);
-  // The Feed is taken when the button is pressed, so the dialog keeps it as the person saw it even after a refetch drops the row.
+  // The shared feed menu's actions and dialogs, drawn once. A row's "Delete this feed" asks the same question as the menu's
+  // Delete feed. The Feed is taken when the button is pressed, so the dialog keeps it as the person saw it even after a
+  // refetch drops the row. Nothing is open on this screen once a feed is deleted, so there is nowhere to go.
+  const feedMenu = useFeedMenu();
+  const menuActions = useMemo<FeedMenuActions>(() => ({ ...feedMenu.actions, edit: (feed) => setEdit({ id: feed.id, address: false }) }), [feedMenu.actions]);
   const askDelete = (id: string) => {
     const f = boot.data?.feeds.find((x) => x.id === id);
-    if (f) setDeleting(f);
+    if (f) feedMenu.actions.remove(f, `health-${id}`);
     else toast("Your feeds are still loading. Try again in a moment.", "error");
   };
 
+  const feedsById = useMemo(() => new Map((boot.data?.feeds ?? []).map((x) => [x.id, x])), [boot.data?.feeds]);
   const feeds = useMemo(() => (h.data ? healthSort(healthFilter(h.data.feeds, filter, q), sort, dir) : []), [h.data, filter, q, sort, dir]);
   // The summary line: every feed is in exactly one of four groups (a feed has one status), so the counts add up to the
   // total. It is also the filter.
@@ -434,7 +469,7 @@ export function HealthScreen() {
     <th scope="col" aria-sort={sort === k ? (dir === 1 ? "ascending" : "descending") : "none"} className="px-3 py-2 text-left font-semibold">
       <button
         type="button"
-        className="inline-flex min-h-11 items-center gap-1"
+        className="inline-flex min-h-11 min-w-11 items-center gap-1"
         onClick={() => {
           if (sort === k) setDir((d) => (d === 1 ? -1 : 1));
           else {
@@ -466,12 +501,14 @@ export function HealthScreen() {
           </h1>
           <Button
             variant="ghost"
+            aria-label="Update list"
             onClick={() => {
               void qc.invalidateQueries({ queryKey: ["health"] });
               announce("Feed health updated");
             }}
           >
-            Update list
+            <RefreshCw aria-hidden="true" />
+            <span className={selecting ? "hidden min-[560px]:inline" : undefined}>Update list</span>
           </Button>
           {noFeeds ? null : (
             <Button variant="ghost" onClick={() => (selecting ? exitSelect() : setSelecting(true))} aria-label={selecting ? "Done" : "Select"}>
@@ -595,7 +632,7 @@ export function HealthScreen() {
                       <td className="px-3 py-2 whitespace-nowrap">{whenLabel(f.last_success_at)}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{f.enabled ? whenLabel(f.next_fetch_at) : "Paused"}</td>
                       <td className="px-3 py-1">
-                        <Actions f={f} revealKey={f.id} onEdit={() => setEdit({ id: f.id, address: false })} onLog={() => setLog(f)} />
+                        <Actions f={f} feed={feedsById.get(f.id)} actions={menuActions} revealKey={f.id} onLog={() => setLog(f)} />
                       </td>
                     </tr>
                     {hasRowDetail(f) ? (
@@ -634,7 +671,7 @@ export function HealthScreen() {
                           {f.consecutive_failures > 0 ? <span className="block text-xs text-fg2">{f.consecutive_failures} failed in a row</span> : null}
                         </div>
                       </div>
-                      <Actions f={f} revealKey={f.id} onEdit={() => setEdit({ id: f.id, address: false })} onLog={() => setLog(f)} />
+                      <Actions f={f} feed={feedsById.get(f.id)} actions={menuActions} revealKey={f.id} onLog={() => setLog(f)} />
                     </div>
                     <p className="mt-1 text-xs text-fg2">{statusInfo(f.status).hint}</p>
                     <dl className="mt-2 grid grid-cols-2 gap-x-3 text-xs">
@@ -714,7 +751,7 @@ export function HealthScreen() {
           onDone={exitSelect}
         />
       ) : null}
-      {deleting ? <DeleteDialog feeds={[deleting]} onClose={() => setDeleting(null)} onDone={() => undefined} /> : null}
+      {feedMenu.dialogs}
       {bulk === "enable" || bulk === "disable" ? (
         <ToggleDialog feeds={selectedFeeds} notDrawn={notDrawn} enable={bulk === "enable"} onClose={() => setBulk(null)} onDone={exitSelect} />
       ) : null}

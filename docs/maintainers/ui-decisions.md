@@ -673,7 +673,11 @@ Newest rule wins over the earlier sections it names.
   with the same menu (#969 states this for every object). 1.8.1 applies it to feeds: the Feeds screen rows, the Feed
   index blocks and a single feed's list. The feed menu: Edit feed, Refresh now, Mark all N as read (while something is
   unread), Open website (when the feed has a site address and the device is online), Move to folder, a separator, then
-  Delete feed. Feed health keeps its own menu; whether it takes the shared one is not ruled on yet.
+  Delete feed. **Feed health takes the shared menu** (#989, #1006) with its own items in one group before the last
+  separator: Edit feed, Refresh now (only while the feed is on, as the server answers 409 for a paused one), Mark all N
+  as read, Open website, Move to folder, a separator, Fetch log, Pause or Resume this feed, Reset trimmed-unread count
+  (while above zero), a separator, Delete feed, with the same confirmation as elsewhere. Its button keeps the name
+  "Actions for <feed>". "Delete this feed" under a moved feed asks the same question.
 - **The destructive item is last,** in the danger style, and its confirmation names the outcome. A long press or a right
   click is a shortcut to the menu, never the only way to it.
 - **The sidebar tree gets no button.** Its items stay the only Tab stops (the tree's tab-stop rule above). A feed row

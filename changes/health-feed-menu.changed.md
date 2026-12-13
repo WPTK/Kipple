@@ -1,0 +1,1 @@
+Feed health: a feed's menu now has the same items as the feed menu elsewhere (Edit feed, Refresh now, Mark all as read, Open website, Move to folder, Delete feed) beside Fetch log, Pause or Resume and Reset trimmed-unread count. (#989)

@@ -1130,6 +1130,7 @@ describe("Feed health", () => {
   it("offers a one-tap Update to new URL, shows warnings, and opens the fetch log", async () => {
     const { calls } = base({
       "GET /api/health/feeds": () => json(HEALTH),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
       "PATCH /api/feeds/3": () => json(feedDetail({ url: "https://new.test/feed" })),
       "GET /api/health/feeds/2/log": () => json({ log: [{ id: "55", trigger: "schedule", started_at: 900, duration_ms: 120, outcome: "error", http_status: 404, error_class: "http", error: "HTTP 404", new_items: 0, updated_items: 0, trimmed_items: 0, first_item_id: null, last_item_id: null, bytes: null, final_url: null, note: null, keep: false }] }),
     });
@@ -1295,6 +1296,83 @@ describe("Feed health", () => {
     is_archive: false,
     starred_count: 0,
   }));
+
+  it("a feed's menu is the shared feed menu with the screen's own items in one group before Delete feed", async () => {
+    base({
+      "GET /api/health/feeds": () => json({ ...HEALTH, feeds: [HEALTH.feeds[2]!, { ...HEALTH.feeds[0]!, enabled: false }] }),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    await user.click(await screen.findByRole("button", { name: "Actions for Moved Site" }));
+    const menu = await screen.findByRole("menu");
+    const names = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
+    expect(names).toEqual(["Edit feed", "Refresh now", "Open website", "Move to folder", "Fetch log", "Pause this feed", "Reset trimmed-unread count", "Delete feed"]);
+    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
+    await user.keyboard("{Escape}");
+    // A paused feed offers no Refresh now (the server answers 409) and Resume in place of Pause.
+    await user.click(await screen.findByRole("button", { name: "Actions for Zed Blog" }));
+    const paused = within(await screen.findByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent);
+    expect(paused).toEqual(["Edit feed", "Open website", "Move to folder", "Fetch log", "Resume this feed", "Delete feed"]);
+  });
+
+  it("each of the screen's own menu items sends its request, and Edit feed opens the editor", async () => {
+    const { calls } = base({
+      "GET /api/health/feeds": () => json({ ...HEALTH, feeds: [HEALTH.feeds[2]!] }),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
+      "PATCH /api/feeds/3": () => json(feedDetail({ id: "3", enabled: false })),
+      "POST /api/feeds/3/trimmed-unread/reset": () => json({ ok: true }),
+      "GET /api/feeds/3": () => json(feedDetail({ id: "3", title: "Moved Site" })),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    const open = async () => user.click(await screen.findByRole("button", { name: "Actions for Moved Site" }));
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Pause this feed" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH" && c.url.pathname === "/api/feeds/3").map(body)).toEqual([{ enabled: false }]));
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Reset trimmed-unread count" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.url.pathname === "/api/feeds/3/trimmed-unread/reset")).toHaveLength(1));
+    await open();
+    await user.click(await screen.findByRole("menuitem", { name: "Edit feed" }));
+    expect(await screen.findByRole("dialog", { name: "Edit feed" })).toBeInTheDocument();
+  });
+
+  it("a feed's menu still has the screen's own items while the bootstrap has no such feed", async () => {
+    const { calls } = base({
+      "GET /api/health/feeds": () => json({ ...HEALTH, feeds: [HEALTH.feeds[2]!] }),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [] }),
+      "PATCH /api/feeds/3": () => json(feedDetail({ id: "3", enabled: false })),
+      "POST /api/feeds/3/trimmed-unread/reset": () => json({ ok: true }),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    await user.click(await screen.findByRole("button", { name: "Actions for Moved Site" }));
+    const names = within(await screen.findByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent);
+    expect(names).toEqual(["Refresh now", "Fetch log", "Pause this feed", "Reset trimmed-unread count"]);
+    await user.click(await screen.findByRole("menuitem", { name: "Pause this feed" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH" && c.url.pathname === "/api/feeds/3").map(body)).toEqual([{ enabled: false }]));
+  });
+
+  it("Delete feed in a feed's menu asks first, names the outcome and deletes the feed (#1006)", async () => {
+    const { calls } = base({
+      "GET /api/health/feeds": () => json(HEALTH),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
+      "POST /api/feeds/delete": (_u: URL, init?: RequestInit) => json({ deleted: JSON.parse(String(init?.body)).ids.length }),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    await user.click(await screen.findByRole("button", { name: "Actions for NPR" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete feed" }));
+    const dlg = await screen.findByRole("dialog", { name: "Delete NPR?" });
+    expect(calls.some((c) => c.url.pathname === "/api/feeds/delete")).toBe(false);
+    await user.click(within(dlg).getByRole("button", { name: "Delete feed" }));
+    await waitFor(() => expect(calls.filter((c) => c.url.pathname === "/api/feeds/delete").map((c) => JSON.parse(String(c.init?.body)).ids)).toEqual([["2"]]));
+  });
 
   it("selects feeds and bulk-deletes them in one call; a failed call keeps the dialog open to try again", async () => {
     const { calls } = base({
