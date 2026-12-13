@@ -26,7 +26,10 @@ beforeEach(() => {
     "GET /api/health": () => json({}),
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 async function sidebarCurrent(path: string): Promise<string[]> {
   wide();
@@ -106,6 +109,7 @@ describe("restoring focus after a step (#641)", () => {
   });
 
   it("keeps focus in the search box when the first push after a step changes only the query", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     wide();
     window.history.replaceState({ idx: 0, key: "start" }, "", "/search");
     render(<App client={makeQueryClient({ retry: false })} />);
@@ -119,7 +123,7 @@ describe("restoring focus after a step (#641)", () => {
     await user.click(box);
     await user.type(box, "foo");
     await waitFor(() => expect(window.location.search).toContain("q=foo"), { timeout: 3000 });
-    await new Promise((r) => setTimeout(r, 100));
+    await vi.advanceTimersByTimeAsync(100);
     expect(document.activeElement).toBe(box);
   });
 });

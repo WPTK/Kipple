@@ -78,7 +78,6 @@ describe("a Gazette story's menu", () => {
   });
 
   it("opened by a long press while another story has focus, leaves focus off its own More button on close", async () => {
-    vi.useRealTimers();
     draw();
     within(story(1)).getByRole("link").focus();
     const link = within(story(3)).getByRole("link");
@@ -86,12 +85,11 @@ describe("a Gazette story's menu", () => {
     act(() => openRowMenu(cards[2]!.id)); // what the long press calls when it fires
     await userEvent.setup().click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Star" }));
     expect(screen.queryByRole("menu")).toBeNull();
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(document.activeElement).not.toBe(within(story(3)).getByRole("button", { name: `More actions: ${cards[2]!.title}` }));
   });
 
   it("opened with a mouse's context menu while another story has focus, leaves focus off its own More button on close", async () => {
-    vi.useRealTimers();
     const stop = trackLastInput();
     draw();
     within(story(1)).getByRole("link").focus();
@@ -102,7 +100,7 @@ describe("a Gazette story's menu", () => {
     await userEvent.setup().keyboard("{Escape}");
     stop();
     expect(screen.queryByRole("menu")).toBeNull();
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(document.activeElement).not.toBe(within(story(3)).getByRole("button", { name: `More actions: ${cards[2]!.title}` }));
   });
 

@@ -672,6 +672,7 @@ describe("The unsaved default device (id empty)", () => {
   const unsaved = { id: "", name: "", profile: {}, defaults: {}, merged: { "client.layout": "compact" } };
 
   it("keeps the local values, never PATCHes, and says so in Settings > Devices", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = base({
       "GET /api/bootstrap": () => json({ ...bootstrap, device: unsaved }),
       "PATCH /api/device": () => json({ error: "not_found" }, 404),
@@ -690,7 +691,7 @@ describe("The unsaved default device (id empty)", () => {
     await user.click(screen.getByRole("link", { name: "Back to Settings" }));
     await user.click(await screen.findByRole("link", { name: /^Appearance/ }));
     await user.click(await screen.findByRole("radio", { name: /^Compact/ }));
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
     expect(calls.filter((c) => c.url.pathname === "/api/device")).toHaveLength(0);
   });
 

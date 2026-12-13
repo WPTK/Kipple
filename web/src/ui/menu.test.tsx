@@ -15,6 +15,7 @@ function touch(on: boolean) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   syncStore.set({ status: "off", refused: [] });
 });
@@ -107,6 +108,7 @@ describe("MenuContent", () => {
   });
 
   it("stays open when focus moves to the page under a sheet (the mouse events after a long press's lift focus it)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     touch(true);
     render(
       <>
@@ -117,11 +119,13 @@ describe("MenuContent", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Show and sort" }));
     await screen.findByRole("menu");
     act(() => screen.getByRole("button", { name: "Under" }).focus());
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(50);
     expect(screen.queryByRole("menu")).not.toBeNull();
   });
 
   it("closes when focus leaves it after the opening press is over (a screen reader moving to the page)", async () => {
+    // performance too: the menu times the opening press with performance.now().
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"], shouldAdvanceTime: true });
     touch(true);
     render(
       <>
@@ -131,12 +135,14 @@ describe("MenuContent", () => {
     );
     await userEvent.setup().click(screen.getByRole("button", { name: "Show and sort" }));
     await screen.findByRole("menu");
-    await new Promise((r) => setTimeout(r, 450));
+    await vi.advanceTimersByTimeAsync(450);
     act(() => screen.getByRole("button", { name: "Under" }).focus());
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
   it("a later press with the same pointer does not keep the sheet open when focus leaves", async () => {
+    // performance too: the menu times the opening press with performance.now().
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"], shouldAdvanceTime: true });
     touch(true);
     render(
       <>
@@ -146,7 +152,7 @@ describe("MenuContent", () => {
     );
     await userEvent.setup().click(screen.getByRole("button", { name: "Show and sort" }));
     await screen.findByRole("menu");
-    await new Promise((r) => setTimeout(r, 450));
+    await vi.advanceTimersByTimeAsync(450);
     // Straight to window, where the press tracker listens: a press on the page itself would close the menu on its own.
     window.dispatchEvent(Object.assign(new Event("pointerdown"), { pointerId: 1, clientX: 0, clientY: 0 }));
     act(() => screen.getByRole("button", { name: "Under" }).focus());
@@ -484,11 +490,12 @@ describe("MenuContent", () => {
 
 describe("Trigger", () => {
   it("opens on the click with a finger: the press alone opens nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     touch(true);
     render(<Demo />);
     const trigger = screen.getByRole("button", { name: "Show and sort" });
     pointer("pointerdown", trigger, "touch");
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(screen.queryByRole("menu")).toBeNull();
     pointer("pointerup", trigger, "touch");
     fireEvent.click(trigger);
@@ -508,6 +515,7 @@ describe("Trigger", () => {
   });
 
   it("opens nothing when the finger's press becomes a scroll", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     touch(true);
     render(<Demo />);
     const trigger = screen.getByRole("button", { name: "Show and sort" });
@@ -515,7 +523,7 @@ describe("Trigger", () => {
     pointer("pointercancel", trigger, "touch");
     // A click from elsewhere (assistive technology) is not that press's click.
     fireEvent.click(trigger);
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
@@ -536,6 +544,7 @@ describe("Trigger", () => {
   });
 
   it.each(["{Enter}", " "])("stays open when a click follows the %s that opened it", async (key) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     touch(false);
     const user = userEvent.setup();
     render(<Demo />);
@@ -545,11 +554,12 @@ describe("Trigger", () => {
     await screen.findByRole("menu");
     // The click a browser makes for a key on a button, should one arrive.
     fireEvent.click(trigger);
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(screen.queryByRole("menu")).not.toBeNull();
   });
 
   it("closes the open menu on a second tap on its trigger", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     touch(false); // a pen on a fine-pointer screen: the popover leaves the trigger reachable
     render(<Demo />);
     const trigger = screen.getByRole("button", { name: "Show and sort" });
@@ -557,7 +567,7 @@ describe("Trigger", () => {
     pointer("pointerup", trigger, "touch");
     fireEvent.click(trigger);
     await screen.findByRole("menu");
-    await new Promise((r) => setTimeout(r, 20)); // Radix listens for a press outside only after a tick
+    await vi.advanceTimersByTimeAsync(20); // Radix listens for a press outside only after a tick
     pointer("pointerdown", trigger, "touch", { id: 2 });
     pointer("pointerup", trigger, "touch", { id: 2 });
     fireEvent.click(trigger);

@@ -33,7 +33,10 @@ beforeEach(() => {
   liveStore.set(initialLive);
   vi.stubGlobal("EventSource", NoES);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("the session marker", () => {
   it("is read from the cookie the server sets", () => {
@@ -68,18 +71,19 @@ describe("the session marker", () => {
 
 describe("a refused open gate and the retry policy", () => {
   it("a refused open gate gets one bootstrap per launch and one per Try again (#572)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = mockFetch({ "GET /api/bootstrap": () => json({ error: "open_refused", reason: "peer", message: "x" }, 403) });
     const qc = makeQueryClient();
     // The default waits 1 s and 2 s between tries; a second request would arrive well inside this test either way.
     qc.setDefaultOptions({ queries: { ...qc.getDefaultOptions().queries, retryDelay: 0 } });
     launch(qc);
     await screen.findByRole("heading", { level: 1, name: "Kipple can't let you in from here" });
-    await new Promise((r) => setTimeout(r, 100));
+    await vi.advanceTimersByTimeAsync(100);
     const asked = () => paths(calls).filter((p) => p === "/api/bootstrap").length;
     expect(asked()).toBe(1);
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("heading", { level: 1, name: "Kipple can't let you in from here" });
-    await new Promise((r) => setTimeout(r, 100));
+    await vi.advanceTimersByTimeAsync(100);
     expect(asked()).toBe(2);
   });
 });
@@ -96,21 +100,23 @@ describe("a launch without the marker", () => {
   });
 
   it("signed out: the sign-in form starts from the probe's answer and asks /api/instance once (#551)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = mockFetch({ "GET /api/instance": () => json({ setup: false, auth: "password", signed_in: false, open_refused: null }) });
     launch();
     await screen.findByRole("button", { name: "Sign in" });
     // Give a second request (the signed-out screen asking again) every chance to be sent.
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(50);
     expect(paths(calls).filter((p) => p === "/api/instance")).toHaveLength(1);
     const ask = calls.find((c) => c.url.pathname === "/api/instance")!;
     expect(new Headers(ask.init?.headers).get("Accept")).toBe("application/json");
   });
 
   it("no password, a live session the open gate refuses from here: the refused screen, with no bootstrap and no sign-in attempt (#552)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { calls } = mockFetch({ "GET /api/instance": () => json({ setup: false, auth: "open", signed_in: false, open_refused: "peer" }) });
     launch();
     await screen.findByRole("heading", { level: 1, name: "Kipple can't let you in from here" });
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.advanceTimersByTimeAsync(50);
     expect(paths(calls)).toEqual(["/api/instance"]);
     expect(authStore.get()).toBe("unknown");
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();

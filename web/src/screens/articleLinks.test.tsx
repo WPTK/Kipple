@@ -34,6 +34,7 @@ beforeEach(() => {
   updateDevicePrefs({ peekSeen: true, layout: "inbox", linkTarget: "new" });
 });
 afterEach(() => {
+  vi.useRealTimers();
   stopStats?.();
   stopStats = undefined;
   resetStatsForTests();
@@ -151,9 +152,10 @@ describe("an article's links to the original and to its site", () => {
   });
 
   it("does not count the site link as opening the original", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     await openArticle();
     press(siteLink()!);
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(20);
     expect(originals()).toEqual([]);
   });
 
