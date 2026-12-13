@@ -181,11 +181,24 @@ export const patchFolder = (id: string, body: { name?: string; position?: number
   api<Folder>(`/api/folders/${id}`, { method: "PATCH", body });
 export const deleteFolder = (id: string) => api(`/api/folders/${id}`, { method: "DELETE" });
 
+/** A folder with no feed anywhere under it: its names from the top level down, and how many of its own filters go with it. */
+export interface EmptyFolder {
+  id: string;
+  path: string[];
+  filters: number;
+}
+export const emptyFoldersKey = ["folders", "empty"] as const;
+export const getEmptyFolders = () => api<{ folders: EmptyFolder[] }>("/api/folders/empty").then((r) => r.folders);
+/** The server checks again inside the write: `skipped` folders gained a feed since the list was made and were kept. */
+export const deleteEmptyFolders = (ids: string[]) =>
+  api<{ deleted: string[]; skipped: string[] }>("/api/folders/delete-empty", { method: "POST", body: { ids } });
+
 /** Fetch the feeds and folders anew; settles once the bootstrap is back, for a caller that acts on the redrawn list. */
 export const refetchFeeds = async (qc: QueryClient) => {
   // Saved searches that lost a deleted feed or folder as their scope are refetched on the server's
   // feed.changed / folder.changed events (api/events.ts), not here.
   void qc.invalidateQueries({ queryKey: ["health"] });
+  void qc.invalidateQueries({ queryKey: emptyFoldersKey });
   await qc.invalidateQueries({ queryKey: keys.bootstrap });
 };
 export const invalidateFeeds = (qc: QueryClient) => void refetchFeeds(qc);

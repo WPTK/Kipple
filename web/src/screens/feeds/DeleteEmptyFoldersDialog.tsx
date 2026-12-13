@@ -1,0 +1,81 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { deleteEmptyFolders, emptyFoldersKey, getEmptyFolders, invalidateFeeds } from "@/api/admin";
+import { errorMessage } from "@/api/client";
+import { Button } from "@/ui/button";
+import { Modal, Notice } from "@/ui/kit";
+import { PATH_SEP } from "@/lib/folderTree";
+import { toast } from "@/shell/toasts";
+
+const folders = (n: number) => `${n} folder${n === 1 ? "" : "s"}`;
+
+/**
+ * Delete every folder that holds no feed. The list is the server's, fetched when the dialog opens, and each folder is
+ * named by its full path. Filters inside a folder go with it, so the dialog says how many. The server checks again
+ * inside the delete: a folder that gained a feed since is kept and the toast says so.
+ */
+export function DeleteEmptyFoldersDialog({ onClose, onDeleted }: { onClose: () => void; onDeleted?: () => void }) {
+  const qc = useQueryClient();
+  const list = useQuery({ queryKey: emptyFoldersKey, queryFn: getEmptyFolders, gcTime: 0, staleTime: 0 });
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const empty = list.data ?? [];
+  const filters = empty.reduce((n, f) => n + f.filters, 0);
+
+  const run = async () => {
+    setWorking(true);
+    setError(null);
+    try {
+      const r = await deleteEmptyFolders(empty.map((f) => f.id));
+      invalidateFeeds(qc);
+      toast(
+        r.skipped.length
+          ? `Deleted ${folders(r.deleted.length)}. ${folders(r.skipped.length)} gained a feed and ${r.skipped.length === 1 ? "was" : "were"} kept`
+          : `Deleted ${folders(r.deleted.length)}`,
+      );
+      onDeleted?.();
+      onClose();
+    } catch (e) {
+      invalidateFeeds(qc);
+      setError(errorMessage(e));
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && !working && onClose()}
+      title="Delete empty folders"
+      description={empty.length ? "These folders hold no feeds." : undefined}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={working}>
+            Cancel
+          </Button>
+          <Button variant="danger" disabled={working || empty.length === 0} onClick={() => void run()}>
+            {working ? "Deleting…" : empty.length ? `Delete ${folders(empty.length)}` : "Delete folders"}
+          </Button>
+        </>
+      }
+    >
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      {list.isError ? <Notice tone="error">{errorMessage(list.error)}</Notice> : null}
+      {list.isPending ? <p className="text-sm text-fg2">Looking for folders with no feeds…</p> : null}
+      {list.data && empty.length === 0 ? <p className="text-sm">No folders are empty.</p> : null}
+      {empty.length ? (
+        <>
+          <ul aria-label="Folders to delete" className="flex max-h-60 list-disc flex-col gap-1 overflow-y-auto pl-5 text-sm">
+            {empty.map((f) => (
+              <li key={f.id}>{f.path.join(PATH_SEP)}</li>
+            ))}
+          </ul>
+          <p className="text-sm">
+            {filters > 0 ? `${filters === 1 ? "Its 1 filter is" : `Their ${filters} filters are`} deleted too. ` : ""}This can&apos;t be undone.
+          </p>
+        </>
+      ) : null}
+    </Modal>
+  );
+}

@@ -158,6 +158,7 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
   keyboard, favorites are added and taken out on the Feeds screen.
 - A subfolder's or feed's layout menu names where its layout comes from: "Same as Tech (Cards)", or "Same as Settings (Cards)" when no folder sets it: the one phrase every inherited value uses, in the editor's schedule fields too.
 - Deleting a folder says how many subfolders are deleted with it and that its feeds move to the default folder.
+- **Delete empty folders** (Feeds menu, Organize group, shown only while the server lists one; also a button under the OPML result's "Folders with no feeds are kept" line, hidden in the setup wizard). A folder is empty when no feed is anywhere under it; filters do not count. The confirmation lists every folder by its full path (` › `), says how many filters go with them and that it can't be undone. The server re-checks inside the delete: a folder that gained a feed is kept and the toast says how many.
 - OPML import has an opt-in switch, off by default: "Move feeds that already exist into the file's folders".
 
 ### Gestures and keys

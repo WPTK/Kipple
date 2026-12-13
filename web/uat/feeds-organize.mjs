@@ -14,6 +14,8 @@
 //   O3  edit mode: the help line has a "Show move buttons" button that shows the move buttons and hides them again;
 //   O4  a new folder: the dialog is titled New folder, the folder says Empty in place of a count, and its dialog is
 //       titled Folder settings;
+//   O12 Delete empty folders: the menu offers it while a folder has no feed; its confirmation names the empty folder by
+//       its full path, says it can't be undone, and Cancel deletes nothing;
 //   O5  the selection bar: Select all, Move and Delete inside the window (on one row at desktop; the phone's system font
 //       decides whether the bar needs a second row), Delete drawn differently from Move;
 //   O6  the import dialog: a file picker at least 44 px tall and a days field that says what it does;
@@ -176,6 +178,24 @@ await t.eachViewport(async (page, vp) => {
     await t.shot(page, `${tag}-O4-settings`);
     await page.keyboard.press("Escape");
     await dlg.waitFor({ state: "detached", timeout: 5000 });
+  });
+
+  await step(`${tag} O12`, async () => {
+    await page.goto("/feeds", { waitUntil: "load" });
+    await menuButton().click();
+    await page.getByRole("menuitem", { name: "Delete empty folders", exact: true }).click();
+    const dlg = page.getByRole("dialog", { name: "Delete empty folders" });
+    await dlg.waitFor({ timeout: 5000 });
+    const listed = dlg.getByRole("list", { name: "Folders to delete" });
+    await listed.waitFor({ timeout: 10000 });
+    check((await listed.getByText(EMPTY, { exact: true }).count()) === 1, `${tag} O12 named`, "the confirmation names the empty folder", `the list reads ${JSON.stringify(await listed.innerText())}`);
+    check(/This can't be undone\./.test(await dlg.innerText()), `${tag} O12 warns`, "the confirmation says it can't be undone", "no can't-be-undone line");
+    check(inWindow(await dlg.boundingBox()), `${tag} O12 fit`, "the dialog is inside the window", "the dialog runs past the window");
+    await t.shot(page, `${tag}-O12-delete-empty`);
+    await dlg.getByRole("button", { name: "Cancel", exact: true }).click();
+    await dlg.waitFor({ state: "detached", timeout: 5000 });
+    const still = page.locator("main span.truncate").filter({ hasText: new RegExp("^\\s*" + EMPTY + "\\s*$") }).first();
+    check(await still.isVisible(), `${tag} O12 cancel`, "Cancel leaves the folder", "the folder is gone after Cancel");
   });
 
   await step(`${tag} O6`, async () => {

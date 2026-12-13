@@ -4,9 +4,9 @@ import { focusFromScript } from "@/lib/lastInput";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { Link, useLocation, useNavigate } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Check, CheckSquare, ChevronRight, ChevronsDownUp, ChevronsUpDown, Download, FolderInput, FolderPlus, GripVertical, ListFilter, Pencil, Plus, Settings2, Trash2, Upload } from "lucide-react";
-import { createFolder, invalidateFeeds, patchFolder, reorder as reorderApi } from "@/api/admin";
+import { createFolder, emptyFoldersKey, getEmptyFolders, invalidateFeeds, patchFolder, reorder as reorderApi } from "@/api/admin";
 import { ApiError, errorMessage, failed } from "@/api/client";
 import { keys, useBootstrap } from "@/api/queries";
 import type { Bootstrap, Feed, Folder } from "@/api/types";
@@ -53,6 +53,7 @@ import { FirstRun } from "./FirstRun";
 import { SavedSearchesNav } from "./SavedSearchesNav";
 import { CollapseToggle } from "./FeedTree";
 import { DeleteDialog, DeleteFolderDialog, MoveDialog } from "./feeds/BulkActions";
+import { DeleteEmptyFoldersDialog } from "./feeds/DeleteEmptyFoldersDialog";
 import { BottomBar } from "@/ui/BottomBar";
 import { DropdownMenu } from "@/ui/menu";
 import { Icon } from "@/ui/Icon";
@@ -238,6 +239,9 @@ export function FeedsScreen() {
   const [adding, setAdding] = useState(open === "add");
   const [importing, setImporting] = useState(open === "import");
   const [editing, setEditing] = useState<Feed | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+  // The menu offers the cleanup only while the server knows of a folder with no feed (refetched with the feeds).
+  const emptyFolders = useQuery({ queryKey: emptyFoldersKey, queryFn: getEmptyFolders, enabled: !!boot.data, staleTime: 60_000 });
   const [folderDialog, setFolderDialog] = useState<FolderDialog | null>(null);
   // Off by default: the drag handle and each feed's edit (pencil) button only show once the user asks for
   // them, so a plain visit to this screen is just a list of feeds, not a wall of reorder/edit affordances.
@@ -879,6 +883,12 @@ export function FeedsScreen() {
             <Icon of={FolderPlus} />
             New folder
           </DropdownMenu.Item>
+          {emptyFolders.data?.length ? (
+            <DropdownMenu.Item onSelect={() => setCleaning(true)}>
+              <Icon of={Trash2} />
+              Delete empty folders
+            </DropdownMenu.Item>
+          ) : null}
           <DropdownMenu.Label className={menuLabel}>Files</DropdownMenu.Label>
           <DropdownMenu.Item onSelect={() => setImporting(true)}>
             <Icon of={Upload} />
@@ -1037,6 +1047,7 @@ export function FeedsScreen() {
         ) : null}
         {editing ? <FeedEditor feed={editing} onClose={() => setEditing(null)} /> : null}
       </Suspense>
+      {cleaning ? <DeleteEmptyFoldersDialog onClose={() => { setCleaning(false); focusActions(FEED_ACTIONS_ID); }} /> : null}
       {bulk === "move" ? <MoveDialog feeds={selected} folders={folders} allFeeds={feeds} onClose={() => setBulk(null)} onDone={exitSelect} /> : null}
       {bulk === "delete" ? (
         <DeleteDialog

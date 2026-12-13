@@ -1,1 +1,1 @@
-Feeds: the server can list the folders that hold no feed and delete them in one request (#1007).
+Feeds: Delete empty folders in the actions menu and in the OPML import result lists every folder with no feeds by its full path, says how many filters go with them, and deletes them in one step. (#1007)
