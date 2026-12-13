@@ -41,6 +41,16 @@ jobs:
           inputs: .github
           advanced-security: false
 
+      # The lockfile pins every action, and the actions those call, to a commit. Verify only: it writes nothing, so the
+      # full-SHA pins with version comments in the workflows stay as they are. Bump the extension on purpose. Dependabot
+      # updates actions.lock in the same pull request as the action. Local ./ actions are skipped; they live in this repo.
+      - name: Verify the actions lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh extension install github/gh-actions-lock --pin v0.5.1
+          gh actions-lock --verify --ignore-local-actions --no-interactive
+
   # Binary, not tools/go.mod: that module shares one go.yaml.in/yaml/v4 version across the Go linters, and actionlint
   # does not build against the one they need. shellcheck comes preinstalled on the runner and actionlint uses it.
   actionlint:
