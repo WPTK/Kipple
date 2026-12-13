@@ -319,8 +319,8 @@ type Scheme struct{ ID, Name string }
 var Schemes = []Scheme{
 	{"paper", "Paper"}, {"linen", "Linen"}, {"newsprint", "Newsprint"}, {"parchment", "Parchment"},
 	{"directory", "Directory"}, {"cocoa-kraft", "Cocoa Kraft"}, {"airmail", "Airmail"}, {"stationery", "Stationery"},
-	{"tissue", "Tissue"}, {"graphite", "Graphite"}, {"midnight", "Midnight"}, {"cocoa-mid", "Cocoa Mid"},
-	{"fountain", "Fountain"}, {"foolscap", "Foolscap"}, {"tracing", "Tracing"}, {"signal", "Signal"},
+	{"tissue", "Tissue"}, {"legal-pad", "Legal pad"}, {"celadon", "Celadon"}, {"terracotta", "Terracotta"}, {"graphite", "Graphite"}, {"midnight", "Midnight"}, {"cocoa-mid", "Cocoa Mid"},
+	{"fountain", "Fountain"}, {"evergreen", "Evergreen"}, {"plum", "Plum"}, {"oxblood", "Oxblood"}, {"deep-sea", "Deep sea"}, {"foolscap", "Foolscap"}, {"tracing", "Tracing"}, {"signal", "Signal"},
 	{"carbon", "Carbon"}, {"lamplight", "Lamplight"}, {"inkwell", "Inkwell"}, {"teletype", "Teletype"},
 }
 

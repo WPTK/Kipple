@@ -1,0 +1,1 @@
+Themes: seven more colorways, Legal pad, Celadon and Terracotta for light and Evergreen, Plum, Oxblood and Deep sea for dark, under More themes.

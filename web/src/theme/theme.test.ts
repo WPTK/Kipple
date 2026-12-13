@@ -246,7 +246,7 @@ describe("parseThemeSettings", () => {
 describe("scheme roster", () => {
   it("has the decided names and nothing retired", () => {
     const names = SCHEMES.map((s) => s.name);
-    expect(names).toHaveLength(20);
+    expect(names).toHaveLength(27);
     for (const n of ["Directory", "Newsprint", "Cocoa Kraft", "Cocoa Mid", "Foolscap", "Tracing", "Carbon", "Lamplight", "Inkwell", "Teletype", "Airmail", "Stationery", "Tissue", "Fountain", "Signal"]) {
       expect(names).toContain(n);
     }

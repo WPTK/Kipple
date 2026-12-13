@@ -26,7 +26,7 @@ what people see.
 - **Cocoa** is too dark as a background: rework (lighter warm brown).
 - Keep **both Paper and Linen**. Add a **gray** theme with a paper-themed name (candidate: Newsprint).
 - Add more schemes: some accessibility-friendly (color-blind-safe accents, cream/low-glare, high-contrast
-  dark), some purely pretty and legible. Paper-themed names preferred. (Resolved: 20 schemes shipped, see Round 2 and `web/src/theme/schemes.json`.)
+  dark), some purely pretty and legible. Paper-themed names preferred. (Resolved: 20 schemes shipped, 27 since 2.0.0, see Round 2 and `web/src/theme/schemes.json`.)
 - **Follow device** (once called Follow system) stays. Default pair when no custom pair is chosen: Paper (day) / Midnight (night)
   (the owner wrote "paper/onyx"; Onyx was Midnight's alternate name, so Midnight is assumed. Confirm). An
   option lets the owner pick any custom day theme and night theme for follow-system.
@@ -367,7 +367,7 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
   tiles the only outlined ones; with no hover on touch, the pressed state alone would only show after the tap.
 - Tiles that are not buttons (Opens, Avg read, Quick bounce, Opened original, Stars) stay plain: the chevron is the one
   signal for "opens more", so it is not used on anything else in that grid.
-- Checked by `web/uat/stats-tiles.mjs`: the chevron holds 3:1 against the tile and against its selection tint in all 20 schemes; the tint shows on hover (a mouse) and while pressed (touch has no hover); tiles are 44 px (56 px with Large targets, also at the largest text size with a long value such as "12h 40m"), and 44 px on a 667x375 landscape phone. The Read rate card is the same height as its neighbours (56 px).
+- Checked by `web/uat/stats-tiles.mjs`: the chevron holds 3:1 against the tile and against its selection tint in all 27 schemes; the tint shows on hover (a mouse) and while pressed (touch has no hover); tiles are 44 px (56 px with Large targets, also at the largest text size with a long value such as "12h 40m"), and 44 px on a 667x375 landscape phone. The Read rate card is the same height as its neighbours (56 px).
 
 ## Feeds screen rows and header (2026-10-22)
 

@@ -54,7 +54,7 @@ condition:
 | Probe | What it measures |
 |---|---|
 | `base` | Every surface and device in Paper: targets under 24 px (44 px on a phone or tablet) and small targets under 8 px from a neighbour, non-text contrast (icons of icon-only controls, unread markers, control boundaries, selected states), clipped and overlapping text, sideways scrolling, every axe-core WCAG 2.2 AA rule, the accessibility tree (unnamed controls, repeated names, heading levels; the snapshots are saved for reading as copy), layout shift, and the interface inventory |
-| `themes` | Text contrast (axe) and non-text contrast on the busiest surfaces in all 20 themes |
+| `themes` | Text contrast (axe) and non-text contrast on the busiest surfaces in all 27 themes |
 | `reflow` | 320x256 (400% zoom), 280 px, two landscape phones and a desktop at 200%: sideways scroll, cut-off content, clipping, overlap |
 | `spacing` | The WCAG 1.4.12 text-spacing override and the largest text size: only what is newly clipped or overlapping |
 | `reading` | Article line length, body size and leading at every text size on each device, and empty states that sit small at the top of a blank pane |
@@ -125,7 +125,7 @@ Severity uses the issue priorities: **P1** a normal session hits it and it misle
 | Phase | Work | Output |
 |---|---|---|
 | 0 | Milestone, label, the Design note issue template, the design library, the capture script, this page | First captures |
-| 1 | Automated pass: a code audit for duplicate components, values that bypass the theme tokens, unlabelled icon buttons and menu order; measured checks on live pages (touch targets, contrast in all 20 themes, clipped text and sideways scrolling, layout shift, alignment, visible focus) and the conditions in "Beyond the usual checks" | Issues for the objective findings |
+| 1 | Automated pass: a code audit for duplicate components, values that bypass the theme tokens, unlabelled icon buttons and menu order; measured checks on live pages (touch targets, contrast in all 27 themes, clipped text and sideways scrolling, layout shift, alignment, visible focus) and the conditions in "Beyond the usual checks" | Issues for the objective findings |
 | 2 | Review by area, in parallel, against the captures and the rules above | Ranked findings with captures |
 | 3 | Triage with the owner | Rulings; issues on the milestone |
 | 4 | Fixes, grouped by area, each PR with before and after captures | Merged fixes |

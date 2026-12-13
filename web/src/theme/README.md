@@ -1,6 +1,6 @@
 # Theme system
 
-Source of truth: [`schemes.json`](./schemes.json) (20 schemes, 15 tokens each). Everything else is generated
+Source of truth: [`schemes.json`](./schemes.json) (27 schemes, 15 tokens each). Everything else is generated
 from it: [`css.ts`](./css.ts) emits one `:root[data-theme="<id>"]` block per scheme as the virtual stylesheet
 `virtual:kipple-themes.css`, and the theme boot script. Tailwind maps the tokens in `src/index.css`
 (`bg-bg`, `bg-surface`, `text-fg`, `text-fg2`, `border-line`, `text-accent`, `text-link`, `bg-unread`,
@@ -79,10 +79,17 @@ Carbon/Fountain checks; the per-deficiency color-blind check is `npm run contras
 | Airmail | light | color | #e2ecf5 | #d5e3f0 | #16212e | #435466 | #b8cbde | #1c5490 | #1c5490 | #1c5490 | #8f4a00 | #a82a20 | #c3d8ee | #e2ecf5 |
 | Stationery | light | color | #ece8f6 | #e0dbef | #211c2e | #52496a | #c9c1e0 | #5a3d9e | #4f3591 | #5a3d9e | #8a4f00 | #a82a3a | #d3c8ee | #ece8f6 |
 | Tissue | light | color | #f9e9e7 | #f1dbd8 | #3a2424 | #6e4a4a | #e3c3bf | #9b2f5e | #8a2856 | #9b2f5e | #8a4f00 | #b3261e | #f0c9cc | #f9e9e7 |
+| Legal pad | light | color | #fbf2b4 | #f3e89f | #23231a | #55523a | #ddd08a | #1d4f9e | #1d4f9e | #1d4f9e | #8a4e00 | #a3241c | #cfe0e6 | #fbf2b4 |
+| Celadon | light | color | #deeeea | #d0e5e0 | #17282a | #3f5658 | #b3d0ca | #0e6763 | #0e6763 | #0e6763 | #8a5200 | #a52a22 | #b5dcd4 | #deeeea |
+| Terracotta | light | color | #f0d5c4 | #e7c6b2 | #2e1a12 | #5c4034 | #d3ab94 | #8c2d12 | #8c2d12 | #8c2d12 | #7a4a00 | #8a1622 | #f4e3b8 | #f0d5c4 |
 | Graphite | dark | dark | #121212 | #1c1c1e | #e8e8e6 | #b8b8b5 | #2c2c2e | #7cb7ff | #8ec1ff | #7cb7ff | #f2c14e | #ff8a80 | #2b4a6f | #121212 |
 | Midnight | dark | dark | #000000 | #0b0b0c | #e0e0e0 | #a6a6a6 | #232325 | #6db0ff | #7db9ff | #6db0ff | #f2c14e | #ff8a80 | #1f3b5c | #000000 |
 | Cocoa Mid | dark | dark | #58463a | #665244 | #f6eee3 | #e0d2c0 | #7a6552 | #f0b36a | #ffd0a0 | #f0b36a | #f5c85a | #ffc4b8 | #3f3024 | #58463a |
 | Fountain | dark | dark | #13284f | #1b3565 | #f3ead2 | #c6c9d6 | #2f4a80 | #f2a65a | #ffc888 | #f2a65a | #ffe27a | #ff9aa8 | #2f5296 | #13284f |
+| Evergreen | dark | dark | #0f1f18 | #172a21 | #e0eae1 | #a3b8a9 | #2a4034 | #7fd1a0 | #9fddb8 | #7fd1a0 | #f2c14e | #ffb0a3 | #254a37 | #0f1f18 |
+| Plum | dark | dark | #1e1526 | #291d33 | #ece4f2 | #b5a6c2 | #3d2e4a | #c9a2f5 | #d7b9f8 | #c9a2f5 | #f3c65a | #ffb0b8 | #47325c | #1e1526 |
+| Oxblood | dark | dark | #2a1215 | #371a1e | #f3e4dd | #c9aaa4 | #50282d | #f0a57e | #f4bc9e | #f0a57e | #f5cc66 | #ffb8c4 | #5a2a30 | #2a1215 |
+| Deep sea | dark | dark | #0c2229 | #123039 | #dcecee | #9dbac0 | #234650 | #62d0d6 | #89dce0 | #62d0d6 | #f2c14e | #ffb3a6 | #1b4954 | #0c2229 |
 | Foolscap | light | accessibility | #f8f0d6 | #efe6c8 | #2d2a24 | #5a5548 | #dcd2b0 | #24598a | #1f5283 | #24598a | #8f5200 | #a52a20 | #e5d9a8 | #f8f0d6 |
 | Tracing | light | accessibility | #f7f8fa | #edeff3 | #1a1d21 | #565c66 | #d5d9e0 | #0a5ba8 | #0a5ba8 | #0a5ba8 | #9a4a00 | #a3195b | #cde0f5 | #f7f8fa |
 | Signal | light | accessibility | #ffffff | #ffffff | #000000 | #2b2b2b | #000000 | #0033cc | #0033cc | #0033cc | #7a4a00 | #a0006a | #ffe066 | #ffffff |
@@ -107,10 +114,17 @@ Thresholds: text, text2, link, danger 4.5; accent, unread, star 3 (non-text). Al
 | Airmail | 13.59 | 6.50 | 5.96 | 6.45 | 5.91 | 5.82 | 6.45 | 5.58 | 11.14 | 5.33 |
 | Stationery | 13.73 | 6.92 | 6.17 | 7.75 | 6.91 | 5.70 | 6.72 | 5.45 | 10.44 | 5.26 |
 | Tissue | 12.24 | 6.51 | 5.79 | 7.08 | 6.30 | 5.55 | 6.02 | 5.58 | 9.56 | 5.08 |
+| Legal pad | 13.91 | 6.96 | 6.35 | 6.93 | 6.33 | 6.53 | 6.93 | 5.82 | 11.65 | 5.82 |
+| Celadon | 12.76 | 6.53 | 5.95 | 5.58 | 5.09 | 5.93 | 5.58 | 5.33 | 10.31 | 5.27 |
+| Terracotta | 11.80 | 6.71 | 5.86 | 6.01 | 5.25 | 6.77 | 6.01 | 5.35 | 12.99 | 7.38 |
 | Graphite | 15.27 | 9.42 | 8.56 | 10.01 | 9.09 | 8.21 | 8.99 | 11.16 | 7.40 | 4.57 |
 | Midnight | 15.91 | 8.63 | 8.08 | 10.26 | 9.61 | 9.20 | 9.30 | 12.51 | 8.65 | 4.69 |
-| Cocoa Mid | 7.76 | 6.02 | 4.96 | 6.28 | 5.18 | 5.88 | 4.83 | 5.65 | 5.16 | 4.00 |
+| Cocoa Mid | 7.76 | 6.02 | 4.96 | 6.28 | 5.18 | 5.88 | 4.83 | 5.65 | 11.00 | 8.53 |
 | Fountain | 12.13 | 8.81 | 7.30 | 9.60 | 7.95 | 7.23 | 7.19 | 11.36 | 6.33 | 4.60 |
+| Evergreen | 13.85 | 8.12 | 7.19 | 10.99 | 9.72 | 9.75 | 9.38 | 10.18 | 8.06 | 4.73 |
+| Plum | 14.23 | 7.73 | 6.98 | 10.24 | 9.25 | 10.21 | 8.38 | 10.95 | 9.02 | 4.90 |
+| Oxblood | 14.18 | 8.17 | 7.35 | 10.48 | 9.43 | 10.79 | 8.69 | 11.47 | 9.37 | 5.40 |
+| Deep sea | 13.53 | 8.01 | 6.78 | 10.48 | 8.87 | 9.60 | 9.02 | 9.80 | 8.12 | 4.80 |
 | Foolscap | 12.55 | 6.52 | 5.95 | 7.11 | 6.49 | 6.24 | 6.42 | 5.46 | 10.10 | 5.24 |
 | Tracing | 15.92 | 6.34 | 5.85 | 6.43 | 5.93 | 6.94 | 6.43 | 5.89 | 12.55 | 5.00 |
 | Signal | 21.00 | 14.16 | 14.16 | 8.95 | 8.95 | 7.77 | 8.95 | 7.48 | 16.11 | 10.86 |
@@ -136,10 +150,17 @@ Signal are held to that by the script; the others are not claimed color-blind sa
 | Airmail | 7.5 | 17.4 | 26.2 |
 | Stationery | 21.2 | 34.3 | 29.6 |
 | Tissue | 4.3 | 16.0 | 17.6 |
+| Legal pad | 7.2 | 18.9 | 30.8 |
+| Celadon | 9.5 | 21.4 | 32.2 |
+| Terracotta | 5.0 | 12.5 | 6.1 |
 | Graphite | 33.3 | 49.5 | 27.7 |
 | Midnight | 33.3 | 49.5 | 27.7 |
 | Cocoa Mid | 13.5 | 18.3 | 7.2 |
 | Fountain | 15.2 | 20.0 | 7.7 |
+| Evergreen | 8.9 | 9.2 | 8.6 |
+| Plum | 46.7 | 41.7 | 10.5 |
+| Oxblood | 23.2 | 29.2 | 9.8 |
+| Deep sea | 36.9 | 21.4 | 7.7 |
 | Foolscap | 9.6 | 20.7 | 29.6 |
 | Tracing | 46.2 | 32.1 | 15.6 |
 | Signal | 52.1 | 50.7 | 30.9 |
