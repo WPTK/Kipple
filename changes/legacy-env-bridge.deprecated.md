@@ -1,0 +1,1 @@
+Configuration: refusing a start that still sets the 1.x KIPPLE_DATA or KIPPLE_ADDR, and copying the old tuning and logging variables into Settings, ends in 3.0.0. Remove the old variables from your compose file or .env before then. (#1020)
