@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
+import { SHORT_QUERY } from "@/lib/useMedia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetUndo } from "@/lib/undo";
 import { INFO_MS, LiveRegion, Toasts, clearToasts, dismissToast, progressToast, toast } from "./toasts";
@@ -55,6 +56,27 @@ describe("how a toast lays out its actions", () => {
     expect(message.closest(".row-start-1")).not.toBeNull();
     // The tab order is unchanged: the actions, then Dismiss.
     expect(undo.compareDocumentPosition(dismiss) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("on a short screen keeps both actions on one row with the message, as wide as the window", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === SHORT_QUERY, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+    try {
+      render(<Toasts />);
+      act(() => void toast("This feed now opens on the web page.", "info", { label: "Undo", run: () => {} }, undefined, { label: "Just this article", run: () => {} }));
+      const undo = screen.getByRole("button", { name: "Undo" });
+      const just = screen.getByRole("button", { name: "Just this article" });
+      const dismiss = screen.getByRole("button", { name: "Dismiss" });
+      const card = undo.parentElement!;
+      expect(just.parentElement).toBe(card);
+      expect(dismiss.parentElement).toBe(card);
+      expect(card.className).toMatch(/(^| )flex( |$)/);
+      expect(card.className).not.toMatch(/(^| )grid( |$)/);
+      expect(card.className).toMatch(/(^| )max-w-full( |$)/);
+      expect(undo.compareDocumentPosition(just) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(just.compareDocumentPosition(dismiss) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps one action beside the message", () => {
