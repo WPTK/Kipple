@@ -815,48 +815,85 @@ func origLink(gi *gofeed.Item) string {
 // media:content with an image type/medium, media:thumbnail, then inside
 // media:group.
 func mediaImage(m map[string][]ext.Extension, bases []string) string {
+	u, _ := mediaImageSized(m, bases)
+	return u
+}
+
+// mediaImageSized is mediaImage plus whether the element declares the picture small: a width or height
+// attribute, else the URL itself, under SmallPicturePx.
+func mediaImageSized(m map[string][]ext.Extension, bases []string) (string, bool) {
+	pick := func(e ext.Extension) (string, bool) {
+		u := sanitize.ResolveURL(e.Attrs["url"], bases...)
+		if u == "" {
+			return "", false
+		}
+		side := 0
+		for _, k := range []string{"width", "height"} {
+			if n, err := strconv.Atoi(strings.TrimSpace(e.Attrs[k])); err == nil && n > side {
+				side = n
+			}
+		}
+		if side > 0 {
+			return u, side < SmallPicturePx
+		}
+		return u, SmallPicture(u)
+	}
 	for _, c := range m["content"] {
 		if strings.HasPrefix(strings.ToLower(c.Attrs["type"]), "image/") || c.Attrs["medium"] == "image" {
-			if u := sanitize.ResolveURL(c.Attrs["url"], bases...); u != "" {
-				return u
+			if u, small := pick(c); u != "" {
+				return u, small
 			}
 		}
 	}
 	for _, t := range m["thumbnail"] {
-		if u := sanitize.ResolveURL(t.Attrs["url"], bases...); u != "" {
-			return u
+		if u, small := pick(t); u != "" {
+			return u, small
 		}
 	}
 	for _, g := range m["group"] {
-		if u := mediaImage(g.Children, bases); u != "" {
-			return u
+		if u, small := mediaImageSized(g.Children, bases); u != "" {
+			return u, small
 		}
 	}
-	return ""
+	return "", false
 }
 
 // pickImages ranks the item's images, best first, at most imagesPerItem distinct absolute URLs: gofeed's explicit
 // image (itunes:image, media:content image, image enclosure, JSON Feed image or banner_image), media:thumbnail /
 // media:content anywhere in the media namespace (Atom, media:group), image enclosures, then the real <img> tags of
-// the content by sanitize.LeadImages. The first is the lead image.
+// the content by sanitize.LeadImages. The first is the lead image. A feed-named picture that declares a size under
+// SmallPicturePx (width and height, a resize= or w= query, a -WxH suffix) goes behind the content's own pictures.
 func pickImages(gi *gofeed.Item, rawHTML string, bases []string) []string {
-	var out []string
-	add := func(u string) {
-		if u != "" && len(out) < imagesPerItem && !slices.Contains(out, u) {
+	var out, small []string
+	add := func(u string, isSmall bool) {
+		if u == "" || slices.Contains(out, u) || slices.Contains(small, u) {
+			return
+		}
+		if isSmall {
+			small = append(small, u)
+		} else if len(out) < imagesPerItem {
 			out = append(out, u)
 		}
 	}
 	if gi.Image != nil {
-		add(sanitize.ResolveURL(gi.Image.URL, bases...))
+		u := sanitize.ResolveURL(gi.Image.URL, bases...)
+		add(u, SmallPicture(u))
 	}
-	add(mediaImage(gi.Extensions["media"], bases))
+	u, isSmall := mediaImageSized(gi.Extensions["media"], bases)
+	add(u, isSmall)
 	for _, e := range gi.Enclosures {
 		if strings.HasPrefix(strings.ToLower(e.Type), "image/") {
-			add(sanitize.ResolveURL(e.URL, bases...))
+			u := sanitize.ResolveURL(e.URL, bases...)
+			add(u, SmallPicture(u))
 		}
 	}
 	for _, u := range sanitize.LeadImages(rawHTML, imagesPerItem, bases...) {
-		add(u)
+		add(u, false)
+	}
+	for _, u := range small {
+		if len(out) < imagesPerItem {
+			out = append(out, u)
+		}
 	}
 	return out
 }

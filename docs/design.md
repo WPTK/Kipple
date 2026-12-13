@@ -963,6 +963,7 @@ doneCh <- workerExit
   4. Plain text via `StrictPolicy`, word count, and the lead image (absolute).
   5. `content_hash` and `text_hash`.
   - **Picture choice.** A list shows `items.image_url`, except where the feed's picture is missing or declares a size under `fetch.SmallPicturePx` (300 px; a `resize=55,55`, `w=`, `h=`, `width=` or `height=` query or a `-WxH` suffix): there it shows the lead picture of the fetched page (`item_fulltext.image_url`), chosen by `store.ListImage` inside the card and search queries, so no row is rewritten and a refetch cannot undo it. No schema change.
+  - **Feed picture ranking.** `pickImages` puts a feed-named picture (`media:content`, `media:thumbnail`, enclosure, image) that declares a size under `fetch.SmallPicturePx` (the element's `width` and `height`, else the URL's size query or suffix) behind the content's own pictures from `sanitize.LeadImages`. With no body picture it is still the lead. `ThumbWidth` stays 800.
 
 ### 4.5 Per-outcome handling
 

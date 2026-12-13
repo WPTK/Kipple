@@ -205,3 +205,27 @@ func TestSmallPicture(t *testing.T) {
 		require.Equal(t, want, SmallPicture(raw), raw)
 	}
 }
+
+// A picture the feed names with a declared size under 300 px ranks behind the body's own pictures; with no body
+// picture it is still the lead. media:content width and height count as well as the URL.
+func TestPickImagesSmallFeedPictureRanksBehindBodyPictures(t *testing.T) {
+	body := `<p><img src="https://x.example/body.jpg" width="600" height="400"></p>`
+	small := map[string][]ext.Extension{"content": {{Attrs: map[string]string{"type": "image/jpeg", "url": "https://x.example/s.jpg?resize=55%2C55"}}}}
+	got := pickImages(&gofeed.Item{Extensions: map[string]map[string][]ext.Extension{"media": small}}, body, nil)
+	require.Equal(t, []string{"https://x.example/body.jpg", "https://x.example/s.jpg?resize=55%2C55"}, got)
+
+	got = pickImages(&gofeed.Item{Extensions: map[string]map[string][]ext.Extension{"media": small}}, "<p>text</p>", nil)
+	require.Equal(t, []string{"https://x.example/s.jpg?resize=55%2C55"}, got)
+
+	attrs := map[string][]ext.Extension{"content": {{Attrs: map[string]string{"medium": "image", "url": "https://x.example/m.jpg", "width": "100", "height": "80"}}}}
+	got = pickImages(&gofeed.Item{Extensions: map[string]map[string][]ext.Extension{"media": attrs}}, body, nil)
+	require.Equal(t, []string{"https://x.example/body.jpg", "https://x.example/m.jpg"}, got)
+
+	enc := &gofeed.Item{Enclosures: []*gofeed.Enclosure{{URL: "https://x.example/e-150x150.jpg", Type: "image/jpeg"}}}
+	require.Equal(t, []string{"https://x.example/body.jpg", "https://x.example/e-150x150.jpg"}, pickImages(enc, body, nil))
+
+	// A fair size, or none declared, keeps the feed's picture first.
+	big := map[string][]ext.Extension{"content": {{Attrs: map[string]string{"type": "image/jpeg", "url": "https://x.example/b.jpg?resize=800%2C600", "width": "800"}}}}
+	got = pickImages(&gofeed.Item{Extensions: map[string]map[string][]ext.Extension{"media": big}}, body, nil)
+	require.Equal(t, []string{"https://x.example/b.jpg?resize=800%2C600", "https://x.example/body.jpg"}, got)
+}
