@@ -201,6 +201,11 @@ Downloads (`npm run uat:downloads`, `web/uat/downloads.mjs`, same instance, cred
 Download saves a CSV with a header row (D2); Settings, Account & Devices, Export backup, the web password, then the
 download link saves a zip (D3).
 
+Settings search (`node uat/settings-search.mjs`, `web/uat/settings-search.mjs`, same instance, credentials and exit codes), at 1280x800 and
+375x812: typing "font size" lists Text size, keeps ?q= and says how many were found (Q1); choosing it opens Appearance with Text size
+focused, in view and marked, the next input clears the mark and Back returns to the results (Q2); "opml" finds Feeds and folders and
+words that match nothing say so (Q3); Escape clears the field and the address (Q4).
+
 Images (`npm run uat:images`, `web/uat/images.mjs`, same instance, credentials and exit codes), at 1280x800 and 375x812,
 against a feed the flow serves itself on a loopback port: an SVG named as one and an SVG that is not each show "Image
 not shown" with their alt text, no image is left in their place and the cue keeps the box the image declared (I1); the
