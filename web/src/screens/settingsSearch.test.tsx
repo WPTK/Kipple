@@ -41,6 +41,9 @@ const SETTINGS: SettingMeta[] = [
   meta({ key: "stats.week_start", kind: "enum", group: "stats", label: "First day of the week", value: "sunday", default: "sunday", options: [{ value: "sunday", label: "Sunday" }, { value: "monday", label: "Monday" }] }),
   meta({ key: "tz", kind: "text", group: "account", label: "Time zone", value: "America/New_York", default: "America/New_York" }),
   meta({ key: "greader.icon_urls", kind: "bool", group: "advanced", label: "Send feed icons to sync apps", value: true, default: true }),
+  // The server settings Settings, Advanced draws (an enum and an int; the old environment variables are settings now).
+  meta({ key: "server.log_level", kind: "enum", group: "advanced", label: "Log detail", value: "info", default: "info", options: [{ value: "debug", label: "Debug" }, { value: "info", label: "Info" }, { value: "warn", label: "Warnings" }, { value: "error", label: "Errors only" }] }),
+  meta({ key: "server.fetch_workers", kind: "int", group: "advanced", label: "Feeds fetched at once", value: 4, default: 4, min: 1, max: 32, step: 1 }),
   meta({ key: "server.public_url", kind: "text", group: "connection", label: "Public address", value: "", default: "" }),
   meta({ key: "security.allowed_hosts", kind: "json", group: "connection", label: "Other names for this server", value: ["nas.local"], default: [] }),
   meta({ key: "security.trusted_proxies", kind: "json", group: "connection", label: "Proxy addresses", value: ["192.0.2.10"], default: [] }),
@@ -67,6 +70,7 @@ const ABOUT: About = {
   access_enabled: true,
   public_url_set: false,
   web_build: "dev",
+  legacy_env: [],
 };
 
 const DEVICES = [
