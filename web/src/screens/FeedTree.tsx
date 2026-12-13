@@ -359,10 +359,11 @@ export function FeedTree({ onNavigate }: { onNavigate?: () => void }) {
   }, [lib, match]);
   // One shared feed menu for every feed row; its dialogs are drawn once. A deleted feed's open list has gone: Unread.
   const navigate = useNavigate();
-  const here = useLocation();
+  const here = useRef({ pathname: "", search: "" });
   const feedMenu = useFeedMenu({
     onDeleted: (feed) => {
-      if ((here.pathname === "/l" || here.pathname.startsWith("/l/")) && new URLSearchParams(here.search).get("feed") === feed.id) navigate(listTo({ view: "unread" }), { replace: true });
+      const { pathname, search } = here.current;
+      if ((pathname === "/l" || pathname.startsWith("/l/")) && new URLSearchParams(search).get("feed") === feed.id) navigate(listTo({ view: "unread" }), { replace: true });
     },
   });
   // What the tree draws and how: built once per library and collapsed set, not on every render (a focus move re-renders).
@@ -512,7 +513,17 @@ export function FeedTree({ onNavigate }: { onNavigate?: () => void }) {
       </ul>
       {match && top.length === 0 ? <p className="px-3 py-2 text-sm text-fg2">No feeds match.</p> : null}
       <RevealMore reveal={reveal} noun="feeds" />
+      <WhereWeAre intoRef={here} />
       {feedMenu.dialogs}
     </>
   );
+}
+
+// Keeps the current location in a ref. Only this leaf re-renders on a navigation, not the whole tree, which reads it when a feed is deleted.
+function WhereWeAre({ intoRef }: { intoRef: { current: { pathname: string; search: string } } }) {
+  const { pathname, search } = useLocation();
+  useLayoutEffect(() => {
+    intoRef.current = { pathname, search };
+  }, [intoRef, pathname, search]);
+  return null;
 }

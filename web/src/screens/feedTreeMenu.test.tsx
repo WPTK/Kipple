@@ -5,7 +5,7 @@ import App, { makeQueryClient } from "@/App";
 import type { Bootstrap } from "@/api/types";
 import { closeRowMenu } from "@/gestures/rowMenu";
 import { closeFeedEditor } from "@/lib/feedEditor";
-import { trackLastInput } from "@/lib/lastInput";
+import { lastInputWas, trackLastInput } from "@/lib/lastInput";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
 import { resetUndo } from "@/lib/undo";
 import { clearToasts } from "@/shell/toasts";
@@ -100,22 +100,27 @@ describe("the feed menu on a sidebar feed row", () => {
     expect(document.querySelectorAll('[role="treeitem"] [data-row-actions]:not([tabindex="-1"])')).toHaveLength(0);
   });
 
-  it("opens from the Menu key on the focused row, and Escape puts the focus back on the row", async () => {
+  it.each([
+    ["the Menu key", "{ContextMenu}"],
+    ["Shift+F10", "{Shift>}{F10}{/Shift}"],
+  ])("opens from %s on the focused row, and Escape puts the focus back on the row", async (_name, keys) => {
     go("/l/unread");
     const user = userEvent.setup();
-    const alpha = await row(/^Alpha/);
-    trackLastInput();
-    await user.tab();
-    alpha.focus();
-    await user.keyboard("{Escape}");
-    await act(async () => {
-      fireEvent.keyDown(alpha, { key: "ContextMenu" });
+    const stop = trackLastInput();
+    try {
+      const alpha = await row(/^Alpha/);
+      act(() => alpha.focus());
+      await user.keyboard(keys);
+      expect(lastInputWas()).toBe("key");
+      // A browser follows these keys with a contextmenu event on the focused element; user-event does not.
       fireEvent.contextMenu(alpha);
-    });
-    await screen.findByRole("menu");
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(alpha));
+      await screen.findByRole("menu");
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(alpha));
+    } finally {
+      stop();
+    }
   });
 
   it("opens from a long press on touch", async () => {
