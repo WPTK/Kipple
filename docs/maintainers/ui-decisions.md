@@ -676,8 +676,9 @@ Newest rule wins over the earlier sections it names.
   Delete feed. Feed health keeps its own menu; whether it takes the shared one is not ruled on yet.
 - **The destructive item is last,** in the danger style, and its confirmation names the outcome. A long press or a right
   click is a shortcut to the menu, never the only way to it.
-- **The sidebar tree gets no button.** Its items stay the only Tab stops (the tree's tab-stop rule above).
-  A right click there is not built yet.
+- **The sidebar tree gets no button.** Its items stay the only Tab stops (the tree's tab-stop rule above). A feed row
+  opens the same feed menu from a right click, a long press, the Menu key and Shift+F10; its trigger is hidden and out
+  of the Tab order, and closing the menu returns focus to the row. Deleting the feed whose list is open goes to Unread.
 - **"Mark feed as read" is now "Mark all N as read"** in the feed menu, still asked first (the question names no count),
   with an Undo.
 - **An article's title links to the original page,** marked with a small arrow, and its name says it opens the original.
