@@ -123,21 +123,13 @@ bump): `0.9.0-beta.1` (the bug fixes plus those features), then `1.0.0-rc.N`, th
    (amd64 and arm64) image, scans and smoke-tests it, then tags and signs it on `ghcr.io/wptk/kipple` (below).
 9. **Deploy the tag, only the named service.** The tag, not `main`, is what gets built. The commands below build it on the server; to run the signed release image instead, pull it by its digest as shown under "Rollback" (a local helper script can do that too):
 
-       ssh <kipple-server> 'cd <checkout> && git fetch --tags --force && git checkout vX.Y.Z && KIPPLE_VERSION=vX.Y.Z KIPPLE_VCS_REF=$(git rev-parse HEAD) docker compose -f <stack>/docker-compose.yml build kipple && docker compose -f <stack>/docker-compose.yml up -d kipple'
+       ssh <kipple-server> 'cd <checkout> && git fetch --tags --force && git checkout vX.Y.Z && docker compose -f <stack>/docker-compose.yml build --build-arg VERSION=vX.Y.Z --build-arg VCS_REF=$(git rev-parse HEAD) --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) kipple && docker compose -f <stack>/docker-compose.yml up -d kipple'
        ssh <kipple-server> 'cd <checkout> && git checkout main'
 
    `git checkout vX.Y.Z` leaves the checkout on a detached HEAD; the second line puts it back on `main` once the image
-   is built (the running container is not affected). `KIPPLE_VERSION` and `KIPPLE_VCS_REF` reach the build through the
-   service's `build.args` (as in `docker-compose.example.yml`); `.git` is not in the build context, so without them
-   the binary reports version `dev`. Never a bare `up`/`down`.
-
-   The Kipple server's own compose file must pass all three build args, not only the version, or the About screen shows the
-   commit and build date as "unknown". Under the `kipple` service's `build.args`, next to `VERSION`, add:
-
-       VCS_REF: ${KIPPLE_VCS_REF:-unknown}
-       BUILD_DATE: ${KIPPLE_BUILD_DATE:-unknown}
-
-   and pass `KIPPLE_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)` on the build command line next to the other two.
+   is built (the running container is not affected). `VERSION`, `VCS_REF` and `BUILD_DATE` reach the build as `--build-arg` options on `docker compose build`; `.git` is not in
+   the build context, so without them the binary reports version `dev` and the About screen shows the commit and build
+   date as "unknown". Pass all three, not only the version. Never a bare `up`/`down`.
 10. **Verify:** `ssh <kipple-server> 'docker exec kipple /kipple version'` prints `vX.Y.Z`; container healthy; `docker logs kipple` shows the migrations that were expected and no errors;
     `/api/greader.php` answers to a Reader API client; a refresh completes; memory stays flat after a few minutes (`docker stats`).
 11. **GitHub Release** from the tag, with the CHANGELOG section as the notes (`node scripts/changelog.mjs notes X.Y.Z > notes.md`, then `gh release create vX.Y.Z --notes-file notes.md`). `-alpha`, `-beta` and `-rc` releases are marked pre-release
@@ -236,7 +228,7 @@ deploy of step 9 is in use):
        ssh <kipple-server> 'cd <stack> && docker compose stop kipple'
        ssh <kipple-server> 'cd <stack> && docker compose run --rm -T --no-deps kipple restore /data/backup/pre-migration-<old>-<new>-<ns>.db --yes'
        ssh <kipple-server> 'cd <checkout> && git fetch --tags --force && git checkout <previous tag>'
-       ssh <kipple-server> 'cd <stack> && KIPPLE_VERSION=<previous tag> KIPPLE_VCS_REF=$(git -C <checkout> rev-parse HEAD) docker compose build kipple && docker compose up -d kipple'
+       ssh <kipple-server> 'cd <stack> && docker compose build --build-arg VERSION=<previous tag> --build-arg VCS_REF=$(git -C <checkout> rev-parse HEAD) kipple && docker compose up -d kipple'
        ssh <kipple-server> 'cd <checkout> && git checkout main'
 
 With the pull-by-digest deploy, put the previous image's digest back in the `image:` line and `pull kipple` then `up -d kipple`
