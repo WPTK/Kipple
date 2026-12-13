@@ -141,16 +141,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | github.com/mmcdole/goxpp/v2 | v2.0.0 | MIT |
 | github.com/ncruces/go-strftime | v1.1.0 | MIT |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause |
-| golang.org/x/crypto | v0.58.0 | BSD-3-Clause |
-| golang.org/x/image | v0.47.0 | BSD-3-Clause |
-| golang.org/x/net | v0.62.0 | BSD-3-Clause |
-| golang.org/x/sys | v0.50.0 | BSD-3-Clause |
-| golang.org/x/term | v0.47.0 | BSD-3-Clause |
-| golang.org/x/text | v0.43.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
+| golang.org/x/image | v0.48.0 | BSD-3-Clause |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause |
+| golang.org/x/sys | v0.51.0 | BSD-3-Clause |
+| golang.org/x/term | v0.48.0 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
 | modernc.org/libc | v1.80.1 | BSD-3-Clause |
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause |
 | modernc.org/memory | v1.12.1 | BSD-3-Clause |
-| modernc.org/sqlite | v1.62.0 | MIT |
+| modernc.org/sqlite | v1.64.0 | MIT |
 
 ## npm production dependencies
 
@@ -160,89 +160,85 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | @floating-ui/dom | 1.8.0 | MIT |
 | @floating-ui/react-dom | 2.1.9 | MIT |
 | @floating-ui/utils | 0.2.12 | MIT |
-| @radix-ui/number | 1.1.3 | MIT |
-| @radix-ui/primitive | 1.2.0 | MIT |
-| @radix-ui/react-accessible-icon | 1.2.0 | MIT |
-| @radix-ui/react-accordion | 1.3.1 | MIT |
-| @radix-ui/react-alert-dialog | 1.2.1 | MIT |
-| @radix-ui/react-arrow | 1.1.17 | MIT |
-| @radix-ui/react-aspect-ratio | 1.2.0 | MIT |
-| @radix-ui/react-avatar | 1.3.1 | MIT |
-| @radix-ui/react-checkbox | 1.4.1 | MIT |
-| @radix-ui/react-collapsible | 1.2.1 | MIT |
-| @radix-ui/react-collection | 1.2.0 | MIT |
-| @radix-ui/react-compose-refs | 1.1.5 | MIT |
-| @radix-ui/react-context | 1.3.0 | MIT |
-| @radix-ui/react-context-menu | 2.4.1 | MIT |
-| @radix-ui/react-dialog | 1.3.1 | MIT |
-| @radix-ui/react-direction | 1.2.0 | MIT |
-| @radix-ui/react-dismissable-layer | 1.2.1 | MIT |
-| @radix-ui/react-dropdown-menu | 2.2.1 | MIT |
-| @radix-ui/react-focus-guards | 1.2.0 | MIT |
-| @radix-ui/react-focus-scope | 1.3.1 | MIT |
-| @radix-ui/react-form | 0.3.0 | MIT |
-| @radix-ui/react-hover-card | 1.2.1 | MIT |
-| @radix-ui/react-id | 1.1.4 | MIT |
-| @radix-ui/react-label | 2.1.17 | MIT |
-| @radix-ui/react-menu | 2.2.1 | MIT |
-| @radix-ui/react-menubar | 1.2.1 | MIT |
-| @radix-ui/react-navigation-menu | 1.4.1 | MIT |
-| @radix-ui/react-one-time-password-field | 0.2.1 | MIT |
-| @radix-ui/react-password-toggle-field | 0.2.1 | MIT |
-| @radix-ui/react-popover | 1.3.1 | MIT |
-| @radix-ui/react-popper | 1.4.0 | MIT |
-| @radix-ui/react-portal | 1.2.0 | MIT |
-| @radix-ui/react-presence | 1.1.11 | MIT |
-| @radix-ui/react-primitive | 2.2.0 | MIT |
-| @radix-ui/react-progress | 1.2.1 | MIT |
-| @radix-ui/react-radio-group | 1.5.1 | MIT |
-| @radix-ui/react-roving-focus | 1.2.1 | MIT |
-| @radix-ui/react-scroll-area | 1.4.0 | MIT |
-| @radix-ui/react-select | 2.4.1 | MIT |
-| @radix-ui/react-separator | 1.2.0 | MIT |
-| @radix-ui/react-slider | 1.6.1 | MIT |
-| @radix-ui/react-slot | 1.5.0 | MIT |
-| @radix-ui/react-switch | 1.4.1 | MIT |
-| @radix-ui/react-tabs | 1.2.1 | MIT |
-| @radix-ui/react-toast | 1.3.1 | MIT |
-| @radix-ui/react-toggle | 1.2.1 | MIT |
-| @radix-ui/react-toggle-group | 1.2.1 | MIT |
-| @radix-ui/react-toolbar | 1.2.1 | MIT |
-| @radix-ui/react-tooltip | 1.4.1 | MIT |
-| @radix-ui/react-use-callback-ref | 1.1.5 | MIT |
-| @radix-ui/react-use-controllable-state | 1.3.0 | MIT |
-| @radix-ui/react-use-effect-event | 0.0.5 | MIT |
-| @radix-ui/react-use-escape-keydown | 1.1.6 | MIT |
-| @radix-ui/react-use-is-hydrated | 0.1.3 | MIT |
-| @radix-ui/react-use-layout-effect | 1.1.4 | MIT |
-| @radix-ui/react-use-previous | 1.1.4 | MIT |
-| @radix-ui/react-use-rect | 1.1.4 | MIT |
-| @radix-ui/react-use-size | 1.1.5 | MIT |
-| @radix-ui/react-visually-hidden | 1.2.13 | MIT |
-| @radix-ui/rect | 1.1.3 | MIT |
+| @radix-ui/react-accessible-icon | 1.2.3 | MIT |
+| @radix-ui/react-accordion | 1.3.4 | MIT |
+| @radix-ui/react-alert-dialog | 1.2.4 | MIT |
+| @radix-ui/react-arrow | 1.1.20 | MIT |
+| @radix-ui/react-aspect-ratio | 1.2.3 | MIT |
+| @radix-ui/react-avatar | 1.3.4 | MIT |
+| @radix-ui/react-checkbox | 1.4.4 | MIT |
+| @radix-ui/react-collapsible | 1.2.4 | MIT |
+| @radix-ui/react-collection | 1.2.3 | MIT |
+| @radix-ui/react-compose-refs | 1.1.7 | MIT |
+| @radix-ui/react-context | 1.3.2 | MIT |
+| @radix-ui/react-context-menu | 2.4.4 | MIT |
+| @radix-ui/react-dialog | 1.3.4 | MIT |
+| @radix-ui/react-direction | 1.2.2 | MIT |
+| @radix-ui/react-dismissable-layer | 1.2.4 | MIT |
+| @radix-ui/react-dropdown-menu | 2.2.4 | MIT |
+| @radix-ui/react-focus-guards | 1.2.2 | MIT |
+| @radix-ui/react-focus-scope | 1.3.4 | MIT |
+| @radix-ui/react-form | 0.3.3 | MIT |
+| @radix-ui/react-hover-card | 1.2.4 | MIT |
+| @radix-ui/react-id | 1.1.6 | MIT |
+| @radix-ui/react-label | 2.1.20 | MIT |
+| @radix-ui/react-menu | 2.2.4 | MIT |
+| @radix-ui/react-menubar | 1.2.4 | MIT |
+| @radix-ui/react-navigation-menu | 1.4.4 | MIT |
+| @radix-ui/react-one-time-password-field | 0.2.4 | MIT |
+| @radix-ui/react-password-toggle-field | 0.2.4 | MIT |
+| @radix-ui/react-popover | 1.3.4 | MIT |
+| @radix-ui/react-popper | 1.4.3 | MIT |
+| @radix-ui/react-portal | 1.2.3 | MIT |
+| @radix-ui/react-presence | 1.1.13 | MIT |
+| @radix-ui/react-primitive | 2.2.3 | MIT |
+| @radix-ui/react-progress | 1.2.4 | MIT |
+| @radix-ui/react-radio-group | 1.5.4 | MIT |
+| @radix-ui/react-roving-focus | 1.2.4 | MIT |
+| @radix-ui/react-scroll-area | 1.4.3 | MIT |
+| @radix-ui/react-select | 2.4.4 | MIT |
+| @radix-ui/react-separator | 1.2.3 | MIT |
+| @radix-ui/react-slider | 1.6.4 | MIT |
+| @radix-ui/react-slot | 1.5.3 | MIT |
+| @radix-ui/react-switch | 1.4.4 | MIT |
+| @radix-ui/react-tabs | 1.2.4 | MIT |
+| @radix-ui/react-toast | 1.3.4 | MIT |
+| @radix-ui/react-toggle | 1.2.4 | MIT |
+| @radix-ui/react-toggle-group | 1.2.4 | MIT |
+| @radix-ui/react-toolbar | 1.2.4 | MIT |
+| @radix-ui/react-tooltip | 1.4.4 | MIT |
+| @radix-ui/react-use-callback-ref | 1.1.7 | MIT |
+| @radix-ui/react-use-controllable-state | 1.3.3 | MIT |
+| @radix-ui/react-use-effect-event | 0.0.7 | MIT |
+| @radix-ui/react-use-escape-keydown | 1.1.8 | MIT |
+| @radix-ui/react-use-is-hydrated | 0.1.5 | MIT |
+| @radix-ui/react-use-layout-effect | 1.1.6 | MIT |
+| @radix-ui/react-use-previous | 1.1.6 | MIT |
+| @radix-ui/react-use-size | 1.1.7 | MIT |
+| @radix-ui/react-visually-hidden | 1.2.16 | MIT |
+| @radix-ui/utils | 0.0.5 | MIT |
 | @remix-run/route-pattern | 0.22.1 | MIT |
-| @tanstack/query-core | 5.107.1 | MIT |
-| @tanstack/react-query | 5.107.1 | MIT |
-| @tanstack/react-virtual | 3.14.26 | MIT |
-| @tanstack/virtual-core | 3.19.11 | MIT |
+| @tanstack/query-core | 5.108.7 | MIT |
+| @tanstack/react-query | 5.108.7 | MIT |
+| @tanstack/react-virtual | 3.14.32 | MIT |
+| @tanstack/virtual-core | 3.19.17 | MIT |
 | @types/trusted-types | 2.0.7 | MIT |
-| aria-hidden | 1.2.6 | MIT |
 | class-variance-authority | 0.7.1 | Apache-2.0 |
 | clsx | 2.1.1 | MIT |
 | cookie-es | 3.1.1 | MIT |
 | detect-node-es | 1.1.0 | MIT |
 | dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
 | get-nonce | 1.0.1 | MIT |
-| lucide-react | 1.70.0 | MIT |
-| radix-ui | 1.8.1 | MIT |
+| lucide-react | 1.91.0 | MIT |
+| radix-ui | 1.8.4 | MIT |
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
 | react-remove-scroll | 2.7.2 | MIT |
-| react-remove-scroll-bar | 2.3.8 | MIT |
-| react-router | 8.5.1 | MIT |
+| react-remove-scroll-bar | 2.3.9 | MIT |
+| react-router | 8.5.4 | MIT |
 | react-style-singleton | 2.2.3 | MIT |
 | scheduler | 0.28.0 | MIT |
-| tailwind-merge | 3.7.0 | MIT |
+| tailwind-merge | 3.7.3 | MIT |
 | tslib | 2.8.1 | ISC |
 | use-callback-ref | 1.3.3 | MIT |
 | use-sidecar | 1.1.3 | MIT |
@@ -262,95 +258,92 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - **github.com/mmcdole/goxpp/v2** v2.0.0: Copyright (c) 2016 mmcdole
 - **github.com/ncruces/go-strftime** v1.1.0: Copyright (c) 2022 Nuno Cruces
 - **github.com/remyoudompheng/bigfft** v0.0.0-20230129092748-24d4a6f8daec: Copyright (c) 2012 The Go Authors. All rights reserved.
-- **golang.org/x/crypto** v0.58.0: Copyright 2009 The Go Authors.
-- **golang.org/x/image** v0.47.0: Copyright 2009 The Go Authors.
-- **golang.org/x/net** v0.62.0: Copyright 2009 The Go Authors.
-- **golang.org/x/sys** v0.50.0: Copyright 2009 The Go Authors.
-- **golang.org/x/term** v0.47.0: Copyright 2009 The Go Authors.
-- **golang.org/x/text** v0.43.0: Copyright 2009 The Go Authors.
+- **golang.org/x/crypto** v0.60.0: Copyright 2009 The Go Authors.
+- **golang.org/x/image** v0.48.0: Copyright 2009 The Go Authors.
+- **golang.org/x/net** v0.64.0: Copyright 2009 The Go Authors.
+- **golang.org/x/sys** v0.51.0: Copyright 2009 The Go Authors.
+- **golang.org/x/term** v0.48.0: Copyright 2009 The Go Authors.
+- **golang.org/x/text** v0.44.0: Copyright 2009 The Go Authors.
 - **modernc.org/libc** v1.80.1: Copyright (c) 2017 The Libc Authors. All rights reserved.
 - **modernc.org/mathutil** v1.7.1: Copyright (c) 2014 The mathutil Authors. All rights reserved.
 - **modernc.org/memory** v1.12.1: Copyright (c) 2017 The Memory Authors. All rights reserved.; Copyright (c) 2009 The Go Authors. All rights reserved.; Copyright (c) 2011, Evan Shaw <edsrzf@gmail.com>
-- **modernc.org/sqlite** v1.62.0: Copyright (c) 2017 The Sqlite Authors. All rights reserved.; Copyright (c) 2024 Alex Garcia
+- **modernc.org/sqlite** v1.64.0: Copyright (c) 2017 The Sqlite Authors. All rights reserved.; Copyright (c) 2024 Alex Garcia
 - **@floating-ui/core** 1.8.0: Copyright (c) 2021-present Floating UI contributors
 - **@floating-ui/dom** 1.8.0: Copyright (c) 2021-present Floating UI contributors
 - **@floating-ui/react-dom** 2.1.9: Copyright (c) 2021-present Floating UI contributors
 - **@floating-ui/utils** 0.2.12: Copyright (c) 2021-present Floating UI contributors
-- **@radix-ui/number** 1.1.3: Copyright (c) 2022 WorkOS
-- **@radix-ui/primitive** 1.2.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-accessible-icon** 1.2.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-accordion** 1.3.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-alert-dialog** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-arrow** 1.1.17: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-aspect-ratio** 1.2.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-avatar** 1.3.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-checkbox** 1.4.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-collapsible** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-collection** 1.2.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-compose-refs** 1.1.5: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-context** 1.3.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-context-menu** 2.4.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-dialog** 1.3.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-direction** 1.2.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-dismissable-layer** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-dropdown-menu** 2.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-focus-guards** 1.2.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-focus-scope** 1.3.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-form** 0.3.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-hover-card** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-id** 1.1.4: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-label** 2.1.17: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-menu** 2.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-menubar** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-navigation-menu** 1.4.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-one-time-password-field** 0.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-password-toggle-field** 0.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-popover** 1.3.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-popper** 1.4.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-portal** 1.2.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-presence** 1.1.11: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-primitive** 2.2.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-progress** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-radio-group** 1.5.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-roving-focus** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-scroll-area** 1.4.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-select** 2.4.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-separator** 1.2.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-slider** 1.6.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-slot** 1.5.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-switch** 1.4.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-tabs** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-toast** 1.3.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-toggle** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-toggle-group** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-toolbar** 1.2.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-tooltip** 1.4.1: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-use-callback-ref** 1.1.5: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-use-controllable-state** 1.3.0: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-use-effect-event** 0.0.5: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-use-escape-keydown** 1.1.6: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-use-is-hydrated** 0.1.3: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-use-layout-effect** 1.1.4: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-use-previous** 1.1.4: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-use-rect** 1.1.4: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-use-size** 1.1.5: Copyright (c) 2022 WorkOS
-- **@radix-ui/react-visually-hidden** 1.2.13: Copyright (c) 2022 WorkOS
-- **@radix-ui/rect** 1.1.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-accessible-icon** 1.2.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-accordion** 1.3.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-alert-dialog** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-arrow** 1.1.20: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-aspect-ratio** 1.2.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-avatar** 1.3.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-checkbox** 1.4.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-collapsible** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-collection** 1.2.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-compose-refs** 1.1.7: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-context** 1.3.2: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-context-menu** 2.4.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-dialog** 1.3.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-direction** 1.2.2: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-dismissable-layer** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-dropdown-menu** 2.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-focus-guards** 1.2.2: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-focus-scope** 1.3.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-form** 0.3.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-hover-card** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-id** 1.1.6: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-label** 2.1.20: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-menu** 2.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-menubar** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-navigation-menu** 1.4.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-one-time-password-field** 0.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-password-toggle-field** 0.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-popover** 1.3.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-popper** 1.4.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-portal** 1.2.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-presence** 1.1.13: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-primitive** 2.2.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-progress** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-radio-group** 1.5.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-roving-focus** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-scroll-area** 1.4.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-select** 2.4.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-separator** 1.2.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-slider** 1.6.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-slot** 1.5.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-switch** 1.4.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-tabs** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-toast** 1.3.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-toggle** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-toggle-group** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-toolbar** 1.2.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-tooltip** 1.4.4: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-use-callback-ref** 1.1.7: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-use-controllable-state** 1.3.3: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-use-effect-event** 0.0.7: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-use-escape-keydown** 1.1.8: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-use-is-hydrated** 0.1.5: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-use-layout-effect** 1.1.6: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-use-previous** 1.1.6: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-use-size** 1.1.7: Copyright (c) 2022 WorkOS
+- **@radix-ui/react-visually-hidden** 1.2.16: Copyright (c) 2022 WorkOS
+- **@radix-ui/utils** 0.0.5: Copyright (c) 2022 WorkOS
 - **@remix-run/route-pattern** 0.22.1: Copyright (c) 2025 Shopify Inc.
-- **@tanstack/query-core** 5.107.1: Copyright (c) 2021-present Tanner Linsley
-- **@tanstack/react-query** 5.107.1: Copyright (c) 2021-present Tanner Linsley
-- **@tanstack/react-virtual** 3.14.26: Copyright (c) 2021-present Tanner Linsley
-- **@tanstack/virtual-core** 3.19.11: Copyright (c) 2021-present Tanner Linsley
-- **aria-hidden** 1.2.6: Copyright (c) 2017 Anton Korzunov
+- **@tanstack/query-core** 5.108.7: Copyright (c) 2021-present Tanner Linsley
+- **@tanstack/react-query** 5.108.7: Copyright (c) 2021-present Tanner Linsley
+- **@tanstack/react-virtual** 3.14.32: Copyright (c) 2021-present Tanner Linsley
+- **@tanstack/virtual-core** 3.19.17: Copyright (c) 2021-present Tanner Linsley
 - **class-variance-authority** 0.7.1: Copyright 2022 Joe Bell
 - **cookie-es** 3.1.1: Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com>; Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>; Copyright (c) 2015 Nathan Friedly <nathan@nfriedly.com> (http://nfriedly.com/)
 - **detect-node-es** 1.1.0: Copyright (c) 2017 Ilya Kantor
 - **get-nonce** 1.0.1: Copyright (c) 2020 Anton Korzunov
-- **lucide-react** 1.70.0: Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis
-- **radix-ui** 1.8.1: Copyright (c) 2022 WorkOS
+- **lucide-react** 1.91.0: Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis
+- **radix-ui** 1.8.4: Copyright (c) 2022 WorkOS
 - **react-remove-scroll** 2.7.2: Copyright (c) 2017 Anton Korzunov
+- **react-remove-scroll-bar** 2.3.9: Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>
 - **react-style-singleton** 2.2.3: Copyright (c) 2017 Anton Korzunov
-- **tailwind-merge** 3.7.0: Copyright (c) 2021 Dany Castillo
+- **tailwind-merge** 3.7.3: Copyright (c) 2021 Dany Castillo
 - **use-callback-ref** 1.3.3: Copyright (c) 2017 Anton Korzunov
 - **use-sidecar** 1.1.3: Copyright (c) 2017 Anton Korzunov
 
@@ -360,7 +353,7 @@ One copy of each distinct license text, with the packages that use it.
 
 ### MIT
 
-Used by: codeberg.org/readeck/go-readability/v2, github.com/go-shiori/dom, github.com/ncruces/go-strftime, modernc.org/sqlite, @radix-ui/number, @radix-ui/primitive, @radix-ui/react-accessible-icon, @radix-ui/react-accordion, @radix-ui/react-alert-dialog, @radix-ui/react-arrow, @radix-ui/react-aspect-ratio, @radix-ui/react-avatar, @radix-ui/react-checkbox, @radix-ui/react-collapsible, @radix-ui/react-collection, @radix-ui/react-compose-refs, @radix-ui/react-context, @radix-ui/react-context-menu, @radix-ui/react-dialog, @radix-ui/react-direction, @radix-ui/react-dismissable-layer, @radix-ui/react-dropdown-menu, @radix-ui/react-focus-guards, @radix-ui/react-focus-scope, @radix-ui/react-form, @radix-ui/react-hover-card, @radix-ui/react-id, @radix-ui/react-label, @radix-ui/react-menu, @radix-ui/react-menubar, @radix-ui/react-navigation-menu, @radix-ui/react-one-time-password-field, @radix-ui/react-password-toggle-field, @radix-ui/react-popover, @radix-ui/react-popper, @radix-ui/react-portal, @radix-ui/react-presence, @radix-ui/react-primitive, @radix-ui/react-progress, @radix-ui/react-radio-group, @radix-ui/react-roving-focus, @radix-ui/react-scroll-area, @radix-ui/react-select, @radix-ui/react-separator, @radix-ui/react-slider, @radix-ui/react-slot, @radix-ui/react-switch, @radix-ui/react-tabs, @radix-ui/react-toast, @radix-ui/react-toggle, @radix-ui/react-toggle-group, @radix-ui/react-toolbar, @radix-ui/react-tooltip, @radix-ui/react-use-callback-ref, @radix-ui/react-use-controllable-state, @radix-ui/react-use-effect-event, @radix-ui/react-use-escape-keydown, @radix-ui/react-use-is-hydrated, @radix-ui/react-use-layout-effect, @radix-ui/react-use-previous, @radix-ui/react-use-rect, @radix-ui/react-use-size, @radix-ui/react-visually-hidden, @radix-ui/rect, @remix-run/route-pattern, @tanstack/query-core, @tanstack/react-query, @tanstack/react-virtual, @tanstack/virtual-core, aria-hidden, clsx, detect-node-es, get-nonce, radix-ui, react, react-dom, react-remove-scroll, react-router, react-style-singleton, scheduler, tailwind-merge, use-callback-ref, use-sidecar
+Used by: codeberg.org/readeck/go-readability/v2, github.com/go-shiori/dom, github.com/ncruces/go-strftime, modernc.org/sqlite, @radix-ui/react-accessible-icon, @radix-ui/react-accordion, @radix-ui/react-alert-dialog, @radix-ui/react-arrow, @radix-ui/react-aspect-ratio, @radix-ui/react-avatar, @radix-ui/react-checkbox, @radix-ui/react-collapsible, @radix-ui/react-collection, @radix-ui/react-compose-refs, @radix-ui/react-context, @radix-ui/react-context-menu, @radix-ui/react-dialog, @radix-ui/react-direction, @radix-ui/react-dismissable-layer, @radix-ui/react-dropdown-menu, @radix-ui/react-focus-guards, @radix-ui/react-focus-scope, @radix-ui/react-form, @radix-ui/react-hover-card, @radix-ui/react-id, @radix-ui/react-label, @radix-ui/react-menu, @radix-ui/react-menubar, @radix-ui/react-navigation-menu, @radix-ui/react-one-time-password-field, @radix-ui/react-password-toggle-field, @radix-ui/react-popover, @radix-ui/react-popper, @radix-ui/react-portal, @radix-ui/react-presence, @radix-ui/react-primitive, @radix-ui/react-progress, @radix-ui/react-radio-group, @radix-ui/react-roving-focus, @radix-ui/react-scroll-area, @radix-ui/react-select, @radix-ui/react-separator, @radix-ui/react-slider, @radix-ui/react-slot, @radix-ui/react-switch, @radix-ui/react-tabs, @radix-ui/react-toast, @radix-ui/react-toggle, @radix-ui/react-toggle-group, @radix-ui/react-toolbar, @radix-ui/react-tooltip, @radix-ui/react-use-callback-ref, @radix-ui/react-use-controllable-state, @radix-ui/react-use-effect-event, @radix-ui/react-use-escape-keydown, @radix-ui/react-use-is-hydrated, @radix-ui/react-use-layout-effect, @radix-ui/react-use-previous, @radix-ui/react-use-size, @radix-ui/react-visually-hidden, @radix-ui/utils, @remix-run/route-pattern, @tanstack/query-core, @tanstack/react-query, @tanstack/react-virtual, @tanstack/virtual-core, clsx, detect-node-es, get-nonce, radix-ui, react, react-dom, react-remove-scroll, react-remove-scroll-bar, react-router, react-style-singleton, scheduler, tailwind-merge, use-callback-ref, use-sidecar
 
 ```
 MIT License

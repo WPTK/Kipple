@@ -20,6 +20,10 @@ afterEach(() => {
 });
 
 // jsdom has no layout: give the virtualizer a viewport, and stub the rest.
+// Tests patch @tanstack/virtual-core by name (reviewFixes.test.tsx, rowRenders.test.tsx), so exactly one copy must be
+// installed: package.json holds virtual-core at an exact version and react-virtual is ranged. After a react-virtual
+// bump, check `npm ls @tanstack/virtual-core` shows one version; if not, move the exact pin to the one react-virtual
+// wants. Dependabot ignores virtual-core for the same reason (.github/dependabot.yml).
 Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, value: 800 });
 Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, value: 375 });
 // virtual-core 3.19 measures the viewport with client dimensions, which jsdom leaves at 0.
@@ -55,19 +59,18 @@ class IO {
 }
 globalThis.IntersectionObserver = IO as unknown as typeof IntersectionObserver;
 
-if (!window.matchMedia) {
-  window.matchMedia = (query: string) =>
-    ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener() {},
-      removeEventListener() {},
-      addListener() {},
-      removeListener() {},
-      dispatchEvent: () => false,
-    }) as MediaQueryList;
-}
+// jsdom 31 ships a real matchMedia that reads its 1024 px window; the tests expect every query to be false until a test stubs it.
+window.matchMedia = (query: string) =>
+  ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  }) as MediaQueryList;
 
 // Radix menus and the gesture layer call these; jsdom has none of them.
 Element.prototype.hasPointerCapture = function () {
