@@ -32,7 +32,7 @@ COPY starter/ ./starter/
 COPY web/embed.go ./web/embed.go
 COPY --from=web /app/web/dist ./web/dist
 
-# VERSION and VCS_REF come from the build (compose build.args, CI). .git is not in the build context
+# VERSION, VCS_REF and BUILD_DATE come from the build (--build-arg: compose build, CI). .git is not in the build context
 # (.dockerignore), so the image cannot work them out itself; an unset VERSION reports "dev".
 ARG VERSION=dev
 ARG VCS_REF=unknown
