@@ -46,5 +46,19 @@ ok index-over-count-fails 2 "$(fail_of 'TestA' 3 2)"
 ok non-number-fails 2 "$(fail_of 'TestA' x 2)"
 ok missing-args-fails 2 "$(bash "$sh" - 1 >/dev/null 2>&1; echo $?)"
 
+# A name the filter cannot place is a loud failure that names it, not a silent drop.
+odd_out="$(printf '%s\n' $'TestA\nTest\xc3\x89tat\nTestB' | bash "$sh" - 1 2 2>&1 >/dev/null)"
+ok odd-name-fails 1 "$(fail_of $'TestA\nTest\xc3\x89tat\nTestB' 1 2)"
+case "$odd_out" in *$'Test\xc3\x89tat'*) ok odd-name-is-named yes yes ;; *) ok odd-name-is-named yes "no: $odd_out" ;; esac
+ok odd-name-with-dash-fails 1 "$(fail_of $'TestA\nTest-x\nTestB' 1 2)"
+
+# The flags after the count reach go test: a fake go that prints its arguments shows -race came before -list.
+fake="$(mktemp -d)"
+printf '#!/usr/bin/env bash\necho "$*" >"%s/args"\nprintf "TestA\\nTestB\\n"\n' "$fake" >"$fake/go"
+chmod +x "$fake/go"
+PATH="$fake:$PATH" bash "$sh" ./internal/x 1 2 -race -tags=foo >/dev/null
+ok flags-reach-go-test 'test -race -tags=foo -list . ./internal/x' "$(cat "$fake/args")"
+rm -rf "$fake"
+
 if [ "$fails" -ne 0 ]; then echo "$fails failed"; exit 1; fi
 echo "all passed"
