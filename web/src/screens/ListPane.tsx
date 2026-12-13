@@ -1404,11 +1404,14 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // in articles. A burst of feeds finishing is one read. What was seen is kept in the live state, so a pane that was away
   // and comes back still reads.
   const settledEmpty = items.length === 0 && !src.pending && !src.error;
-  // An empty feed list on Unread may be a feed that was never fetched: one look at All tells (#999). On All it is known, unless a
-  // search, length or date limit narrowed it: then an empty list says nothing about the feed.
+  // An empty feed list on Unread may be a feed that was never fetched: a look at All and at Muted tells (#999). On All the
+  // list leaves out muted articles, so it is looked at the same way, unless a search, length or date limit narrowed it:
+  // then an empty list says nothing about the feed.
   const feedProbe = scope.feed ? feedById.get(scope.feed) : undefined;
-  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && scope.view === "unread" && !scope.q && !scope.after && pendingNew === 0);
-  const feedEmpty = !!scope.feed && (scope.view === "all" ? settledEmpty && !scope.q && !scope.length && !scope.after : probed);
+  const probeOn =
+    scope.view === "unread" ? !scope.q && !scope.after && pendingNew === 0 : scope.view === "all" && !scope.q && !scope.length && !scope.after;
+  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && probeOn);
+  const feedEmpty = !!scope.feed && probed;
   const [fetching, setFetching] = useState(false);
   const emptyNow = useRef(false);
   emptyNow.current = settledEmpty;
