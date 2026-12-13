@@ -49,13 +49,13 @@ function KeyboardList() {
   );
 }
 
-/** The old variables still set on the server: Kipple keeps those settings itself now and no longer reads them. */
+/** The old variables still set on the server: Kipple no longer reads them. */
 function LegacyEnvNotice({ names }: { names: readonly string[] }) {
   if (names.length === 0) return null;
   return (
     <Notice>
       <div>
-        <p>Kipple keeps these settings itself now and no longer reads them from your server. They are still set there, and you can remove them:</p>
+        <p>These old variables are still set on your server. Kipple no longer reads them, so you can remove them:</p>
         <ul className="mt-1 list-disc pl-5">
           {names.map((n) => (
             <li key={n}>

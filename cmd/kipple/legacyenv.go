@@ -21,10 +21,12 @@ import (
 // things on behalf of an install that was set up with them:
 //
 //   - it refuses to start when KIPPLE_DATA or KIPPLE_ADDR names a path or port other than the image's: such an
-//     install would otherwise open an empty /data in setup mode, where anyone who can reach it can claim it;
+//     install would otherwise open an empty /data in setup mode, where anyone who can reach it can claim it. A
+//     --data or --listen given on the command line is the owner's explicit choice, so the old variable for it is
+//     not looked at;
 //   - on the first start with an account, it copies the tuning and logging variables into the settings that replaced
-//     them (a value Settings already holds is kept), and records the names of every old variable that was set, so
-//     About can say which ones to remove.
+//     them (a value Settings already holds is kept), and at every start records the names of the old variables that
+//     are set, so About can say which ones to remove.
 //
 // The file goes in 3.0.0, with the two rows it writes (store.SettingLegacyEnvDone, store.SettingLegacyEnvNames).
 
@@ -72,13 +74,14 @@ func (l legacyEnv) names() []string {
 func (l legacyEnv) refusal(listenGiven, dataGiven bool) error {
 	var problems []string
 	if !dataGiven {
-		if p := l.dataProblem("Starting now would open an empty library that anyone who can reach this address could claim.", dataFix+" Then start again."); p != "" {
+		if p := l.dataProblem("Starting now would open an empty library that anyone who can reach this address could claim.", dataFix+" Running the binary yourself? Start it with --data DIR instead. Then start again."); p != "" {
 			problems = append(problems, p)
 		}
 	}
 	if v, ok := l.values["KIPPLE_ADDR"]; ok && !listenGiven && !listensOnEveryAddressOfThePort(v) {
-		problems = append(problems, fmt.Sprintf("KIPPLE_ADDR is set to %q, but Kipple 2 always listens on %s inside its container and reads no such variable. "+
-			"Publish the port you want instead (ports: - \"127.0.0.1:8080:1919\" for 8080 on this machine only), remove KIPPLE_ADDR, and start again.",
+		problems = append(problems, fmt.Sprintf("KIPPLE_ADDR is set to %q, but Kipple 2 listens on %s inside its container unless told otherwise, and reads no such variable. "+
+			"Publish the port you want instead (ports: - \"127.0.0.1:8080:1919\" for 8080 on this machine only), remove KIPPLE_ADDR, and start again. "+
+			"Running the binary yourself? Start it with --listen ADDR instead.",
 			v, defaultListen))
 	}
 	if len(problems) == 0 {
@@ -159,20 +162,23 @@ func listensOnEveryAddressOfThePort(addr string) bool {
 type legacySetting struct {
 	variable, key string
 	parse         func(string) (any, error)
+	// max, when not 0, is the top of a whole number that Kipple 1.x accepted over a wider range: a larger value is
+	// clamped to it, not dropped for the default. A value below the setting's minimum stays invalid (0 meant nothing).
+	max int
 }
 
 // The values a JSON-decoded setting holds: a number is a float64 (api.CheckSetting is the rule PATCH applies).
 var legacySettings = []legacySetting{
-	{"KIPPLE_LOG_LEVEL", store.SettingLogLevel, func(v string) (any, error) {
+	{variable: "KIPPLE_LOG_LEVEL", key: store.SettingLogLevel, parse: func(v string) (any, error) {
 		v = strings.ToLower(v)
 		if v == "warning" {
 			v = "warn" // Kipple 1.x accepted both
 		}
 		return v, nil
 	}},
-	{"KIPPLE_LOG_GREADER_FORMS", store.SettingLogReaderForms, func(v string) (any, error) { return strconv.ParseBool(v) }},
-	{"KIPPLE_FETCH_WORKERS", store.SettingFetchWorkers, parseCount},
-	{"KIPPLE_FETCH_PER_HOST", store.SettingFetchPerHost, parseCount},
+	{variable: "KIPPLE_LOG_GREADER_FORMS", key: store.SettingLogReaderForms, parse: func(v string) (any, error) { return strconv.ParseBool(v) }},
+	{variable: "KIPPLE_FETCH_WORKERS", key: store.SettingFetchWorkers, parse: parseCount, max: store.MaxFetchWorkers},
+	{variable: "KIPPLE_FETCH_PER_HOST", key: store.SettingFetchPerHost, parse: parseCount, max: store.MaxFetchPerHost},
 }
 
 func parseCount(v string) (any, error) {
@@ -207,6 +213,10 @@ func (l legacyEnv) copyInto(ctx context.Context, db *store.DB, logger *slog.Logg
 		if err != nil {
 			logger.Warn("an old environment variable was not copied into Settings: its value is not valid", "variable", s.variable, "setting", s.key, "value", raw)
 			continue
+		}
+		if n, isNum := v.(float64); isNum && s.max != 0 && n > float64(s.max) {
+			logger.Warn("an old environment variable is above the largest value Settings allows: that largest value was copied", "variable", s.variable, "setting", s.key, "value", raw, "copied", s.max)
+			v = float64(s.max)
 		}
 		v, problem := api.CheckSetting(s.key, v)
 		if problem != "" {

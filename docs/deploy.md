@@ -544,13 +544,14 @@ the time zone under Settings, Account & Devices. If a wrong address or access se
 Kipple 1.x was configured with environment variables (a `.env` file or an `environment:` block in the compose file).
 Kipple 2.0 reads none of them. What to do:
 
-1. **Remove them.** Settings, About lists the old variables your server still has set ("set in Settings now, you can
-   remove them"). Delete those lines from your compose file and your `.env`, then recreate the container. The list holds
+1. **Remove them.** Settings, About lists the old variables your server still has set ("These old variables are still set on your server. Kipple
+   no longer reads them, so you can remove them"). Delete those lines from your compose file and your `.env`, then recreate the container. The list holds
    only variables set to a value; `TZ` and `GOMEMLIMIT` are not Kipple settings and are not on it. The Go runtime still
    honours `GOMEMLIMIT`; when it is set, Kipple sets no memory limit of its own.
 2. **The tuning and logging variables carry over once.** On the first start with an account, a valid log level, Reader API
    form logging, fetch worker count or fetches-per-host value is copied into the matching setting, unless the setting
-   already holds a value. An invalid value is logged and left out; it never stops the start.
+   already holds a value. A fetch worker count or fetches-per-host value above the largest the setting allows is copied as that
+   largest value. Any other invalid value is logged and left out; it never stops the start.
 3. **A moved address or data folder stops the start.** A start that names a data folder other than `/data`, or an address
    with a port other than 1919 (a named host, or a value that cannot be read, is refused too), is refused with a message
    that says what to change. Kipple would otherwise open an empty library that anyone who can reach it could claim.
@@ -558,7 +559,8 @@ Kipple 2.0 reads none of them. What to do:
    (`127.0.0.1:8080:1919`). If the old folder was inside `/data`, move its contents up into `/data` first. A 1.x
    `KIPPLE_ADDR=127.0.0.1:1919` is refused for its host: remove the variable and publish `127.0.0.1:1919:1919` in the
    compose port mapping instead. Running the binary yourself, you name the address and folder with `--listen ADDR` and
-   `--data DIR` rather than a variable. The address refusal applies to `serve` only. The data commands (`import`, `restore`, `password`, `api-password`, `address`) refuse
+   `--data DIR` rather than a variable, and `serve` starts when you name the address or folder that way, whatever the old
+   variable holds. The address refusal applies to `serve` only. The data commands (`import`, `restore`, `password`, `api-password`, `address`) refuse
    a moved data folder too, unless you name the folder with `--data DIR`.
 4. **The account and address variables are not read.** An account is created in the browser, or by `kipple restore`:
    a first start always shows the setup wizard, whatever the environment holds. If the old account variables

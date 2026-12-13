@@ -48,9 +48,9 @@ func TestLegacyEnvRefusesAMovedDataFolderOrPort(t *testing.T) {
 		{"a LAN address would widen to the network", map[string]string{"KIPPLE_ADDR": "192.168.1.5:1919"}, []string{`KIPPLE_ADDR is set to "192.168.1.5:1919"`}},
 		{"IPv6 loopback would widen to the network", map[string]string{"KIPPLE_ADDR": "[::1]:1919"}, []string{`KIPPLE_ADDR is set to "[::1]:1919"`}},
 		{"tuning values never refuse", map[string]string{"KIPPLE_LOG_LEVEL": "debug", "KIPPLE_FETCH_WORKERS": "99", "KIPPLE_USERNAME": "me"}, nil},
-		{"data moved", map[string]string{"KIPPLE_DATA": "/srv/kipple"}, []string{`KIPPLE_DATA is set to "/srv/kipple"`, "/data", "claim", "move its contents up"}},
+		{"data moved", map[string]string{"KIPPLE_DATA": "/srv/kipple"}, []string{`KIPPLE_DATA is set to "/srv/kipple"`, "/data", "claim", "move its contents up", "--data DIR"}},
 		{"data inside the image's folder", map[string]string{"KIPPLE_DATA": "/data/kipple"}, []string{`KIPPLE_DATA is set to "/data/kipple"`, "move its contents up into /data"}},
-		{"port moved", map[string]string{"KIPPLE_ADDR": ":8080"}, []string{`KIPPLE_ADDR is set to ":8080"`, ":1919", "ports:"}},
+		{"port moved", map[string]string{"KIPPLE_ADDR": ":8080"}, []string{`KIPPLE_ADDR is set to ":8080"`, ":1919", "ports:", "--listen ADDR"}},
 		{"an address that cannot be a listen address", map[string]string{"KIPPLE_ADDR": "8080"}, []string{`KIPPLE_ADDR is set to "8080"`}},
 		{"both", map[string]string{"KIPPLE_ADDR": "127.0.0.1:9090", "KIPPLE_DATA": "/mnt/k"}, []string{"KIPPLE_DATA", "KIPPLE_ADDR"}},
 	} {
@@ -62,6 +62,7 @@ func TestLegacyEnvRefusesAMovedDataFolderOrPort(t *testing.T) {
 				return
 			}
 			require.Error(t, err)
+			require.NotContains(t, err.Error(), "always") // untrue once --listen is given
 			for _, w := range tc.want {
 				require.Contains(t, err.Error(), w)
 			}
@@ -182,6 +183,18 @@ func TestLegacyEnvLogsInvalidValuesAndStartsAnyway(t *testing.T) {
 	require.Equal(t, 4, strings.Count(buf.String(), "was not copied into Settings"))
 	require.True(t, db.LegacyEnvDone(ctx), "the copy is still marked done, and the names recorded")
 	require.Len(t, db.LegacyEnvNames(ctx), 4)
+}
+
+func TestLegacyEnvClampsAFetchValueAboveTheNewMaximum(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	makeAccount(t, db)
+	withEnv(t, map[string]string{"KIPPLE_FETCH_WORKERS": "64", "KIPPLE_FETCH_PER_HOST": "1000"})
+	var buf bytes.Buffer
+	require.NoError(t, readLegacyEnv().copyInto(ctx, db, slog.New(slog.NewTextHandler(&buf, nil))))
+	require.Equal(t, store.MaxFetchWorkers, db.IntSetting(ctx, store.SettingFetchWorkers, 8), "Kipple 1.x accepted 64; the nearest allowed value is kept")
+	require.Equal(t, store.MaxFetchPerHost, db.IntSetting(ctx, store.SettingFetchPerHost, 2))
+	require.Contains(t, buf.String(), "largest value Settings allows")
 }
 
 func TestLegacyEnvWaitsForTheAccount(t *testing.T) {

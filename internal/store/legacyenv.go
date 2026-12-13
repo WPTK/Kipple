@@ -7,7 +7,7 @@ import (
 
 // The one-time copy of the environment variables of Kipple 1.x (cmd/kipple/legacyenv.go) leaves two rows:
 // SettingLegacyEnvDone ("1" once the copy ran) and SettingLegacyEnvNames (a JSON list of the variable names that
-// were set then, which About shows so the owner knows what to remove). Both go in 3.0.0 with the copy.
+// are set at the latest start, which About shows so the owner knows what to remove). Both go in 3.0.0 with the copy.
 const (
 	SettingLegacyEnvDone  = "sys.legacy_env_done"
 	SettingLegacyEnvNames = "sys.legacy_env_names"
