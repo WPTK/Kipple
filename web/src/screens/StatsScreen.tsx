@@ -324,6 +324,7 @@ export function Sources({ data, onOpen }: { data: StatsSummary; onOpen?: (r: Sou
         />
       </div>
       {data.sources_truncated ? <p className="text-xs text-fg2">Only the most active feeds are shown; folder totals count just those.</p> : null}
+      {rows.length === 0 ? <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-fg2">No starred articles in this range.</p> : null}
       <ul aria-label={`${by === "feeds" ? "Feeds" : "Folders"} by ${metric === "items" ? "articles read" : metric === "stars" ? "stars" : "reading time"}`} className="flex flex-col divide-y divide-line">
         {shown.map((r) => (
           <SourceRowItem key={r.key} r={r} by={by} amount={amount(r)} share={val(r) / max} onOpen={onOpen} />

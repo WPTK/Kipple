@@ -227,6 +227,17 @@ describe("Stats screen", () => {
     expect(items).toHaveLength(3); // feeds without a star are left out
   });
 
+  it("says so when Stars is chosen and nothing in range is starred", async () => {
+    const user = userEvent.setup();
+    setup(() => ({ ...richStats, sources: richStats.sources!.map((r) => ({ ...r, stars: 0 })) }));
+    go();
+    const sources = await screen.findByRole("region", { name: "Sources" });
+    expect(within(sources).queryByText("No starred articles in this range.")).not.toBeInTheDocument();
+    await user.click(within(sources).getByRole("radio", { name: "Stars" }));
+    expect(within(sources).getByText("No starred articles in this range.")).toBeInTheDocument();
+    expect(within(within(sources).getByRole("list", { name: "Feeds by stars" })).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
   it("says when the sources list was capped", async () => {
     setup(() => ({ ...richStats, sources_truncated: true }));
     go();
