@@ -1068,3 +1068,46 @@ func itemTitle(raw string) string {
 		}
 	}
 }
+
+// SmallPicturePx is the size under which a declared picture is a thumbnail: a list does better with the lead
+// picture of the page, and an item's own body pictures rank ahead of it.
+const SmallPicturePx = 300
+
+var sizedQuery = regexp.MustCompile(`^(\d{1,5})\D+(\d{1,5})$`)
+var sizedSuffixDims = regexp.MustCompile(`-(\d{2,5})x(\d{2,5})\.[A-Za-z0-9]{2,5}$`)
+
+// declaredSize is the larger side a picture URL declares: resize=55,55 or fit=, w=, h=, width=, height= in the
+// query, or a -WxH suffix before the extension. 0 means it declares none.
+func declaredSize(raw string) int {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return 0
+	}
+	best := 0
+	num := func(s string) {
+		if n, err := strconv.Atoi(s); err == nil && n > best {
+			best = n
+		}
+	}
+	q := u.Query()
+	for _, k := range []string{"w", "h", "width", "height"} {
+		num(q.Get(k))
+	}
+	for _, k := range []string{"resize", "fit"} {
+		if m := sizedQuery.FindStringSubmatch(q.Get(k)); m != nil {
+			num(m[1])
+			num(m[2])
+		}
+	}
+	if m := sizedSuffixDims.FindStringSubmatch(u.Path); m != nil {
+		num(m[1])
+		num(m[2])
+	}
+	return best
+}
+
+// SmallPicture reports whether a picture URL declares a size under SmallPicturePx.
+func SmallPicture(raw string) bool {
+	n := declaredSize(raw)
+	return n > 0 && n < SmallPicturePx
+}

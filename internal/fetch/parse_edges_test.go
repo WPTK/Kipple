@@ -186,3 +186,22 @@ func TestTTLEdges(t *testing.T) {
 		require.Equal(t, want, f.TTLMinutes, ttl)
 	}
 }
+
+// A picture URL that declares a size under 300 px is small; one that declares none, or a larger one, is not.
+func TestSmallPicture(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://x.example/a.jpg?resize=55%2C55":      true,
+		"https://x.example/a.jpg?resize=55,55":        true,
+		"https://x.example/a.jpg?w=120":               true,
+		"https://x.example/a.jpg?width=299&height=10": true,
+		"https://x.example/logo-150x150.png":          true,
+		"https://x.example/a.jpg?resize=800%2C600":    false,
+		"https://x.example/a.jpg?w=300":               false,
+		"https://x.example/a-1200x630.jpg":            false,
+		"https://x.example/a.jpg":                     false,
+		"https://x.example/a.jpg?id=55":               false,
+		"://bad":                                      false,
+	} {
+		require.Equal(t, want, SmallPicture(raw), raw)
+	}
+}

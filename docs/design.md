@@ -962,6 +962,7 @@ doneCh <- workerExit
   3. bluemonday feed policy with `RequireParseableURLs(true)` and `AllowRelativeURLs(false)`. Iframes survive only for YouTube and Vimeo sources. **In-page anchors.** Every `a[href]` that starts with `#` (any characters after it: `#footnote's-1`, `#a&b`) is swapped for a per-call placeholder URL `https://fragment.kipple.invalid/<random nonce>/<n>` before bluemonday runs and restored to the exact original afterwards, so footnote links survive the no-relative-URL policy. The nonce is fresh per item and unguessable, so a literal `fragment.kipple.invalid` link in feed HTML is left alone. Stored HTML keeps the bare `#frag`; the `kp-` prefixing happens only at serve time (§7.8).
   4. Plain text via `StrictPolicy`, word count, and the lead image (absolute).
   5. `content_hash` and `text_hash`.
+  - **Picture choice.** A list shows `items.image_url`, except where the feed's picture is missing or declares a size under `fetch.SmallPicturePx` (300 px; a `resize=55,55`, `w=`, `h=`, `width=` or `height=` query or a `-WxH` suffix): there it shows the lead picture of the fetched page (`item_fulltext.image_url`), chosen by `store.ListImage` inside the card and search queries, so no row is rewritten and a refetch cannot undo it. No schema change.
 
 ### 4.5 Per-outcome handling
 
