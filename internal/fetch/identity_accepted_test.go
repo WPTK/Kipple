@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -55,6 +56,14 @@ func TestIdentityGoldenAcceptedChanges(t *testing.T) {
 		listed[a.golden] = true
 	}
 	sums := readSums(t, filepath.Join(recDir, "SHA256SUMS"))
+	// Every golden has a 1.5.0 record: one added later without it would never be compared with 1.5.0.
+	goldens, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	require.NoError(t, err)
+	var names []string
+	for _, g := range goldens {
+		names = append(names, filepath.Base(g))
+	}
+	require.ElementsMatch(t, slices.Sorted(maps.Keys(sums)), names, "the goldens are exactly the files SHA256SUMS names")
 	for name, sum := range sums {
 		golden := strings.TrimSuffix(name, ".json")
 		if listed[golden] {
