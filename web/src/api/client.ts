@@ -241,15 +241,19 @@ async function apiOnce<T>(path: string, opts: RequestOptions): Promise<T> {
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/** A wait the server asked for, in words: 5 s when none was given, at least 1 s, minutes from 90 s. */
+function waitWords(ms: number): string {
+  const s = Math.max(1, Math.round((ms || 5_000) / 1000));
+  return s >= 90 ? `${Math.ceil(s / 60)} minutes` : s === 1 ? "1 second" : `${s} seconds`;
+}
+
 /**
  * What a 503 "busy" answer to a password check means. The server gives one answer for two causes (its password checker
  * is occupied, or this address typed several wrong passwords and is being slowed down) and refuses even a correct
  * password until the wait is over, so the message names both and the wait the server asked for.
  */
 export function busyMessage(e: ApiError): string {
-  const s = Math.max(1, Math.round((e.retryAfterMs || 5_000) / 1000));
-  const wait = s >= 90 ? `${Math.ceil(s / 60)} minutes` : s === 1 ? "1 second" : `${s} seconds`;
-  return `Sign-in is paused for about ${wait}: Kipple is busy, or there were several wrong passwords from this address. A correct password is refused until then.`;
+  return `Sign-in is paused for about ${waitWords(e.retryAfterMs)}: Kipple is busy, or there were several wrong passwords from this address. A correct password is refused until then.`;
 }
 
 /** Why a request failed, in the three words a reader needs: no network, no answer, or an answer that was an error. */
@@ -277,6 +281,9 @@ export function failureCause(e: unknown): FailureCause | null {
 
 /** Human message for an error: one sentence, no retry advice (the screen's "Try again" button carries that). */
 export function errorMessage(e: unknown): string {
+  if (e instanceof ApiError && e.status === 503 && e.code === "busy" && e.fromKipple) {
+    return `The site is busy. Try again in about ${waitWords(e.retryAfterMs)}.`;
+  }
   const cause = failureCause(e);
   if (cause) return `${CAUSE_PHRASE[cause]}.`;
   if (e instanceof ApiError) {

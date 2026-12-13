@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, vi } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { ApiError, api, authStore, buildPath, clientKind } from "./client";
+import { ApiError, api, authStore, buildPath, clientKind, errorMessage } from "./client";
 import { flattenItems, parseScopeKey, scopeKey, useItems } from "./queries";
 import { card, json, mockFetch, pageOf } from "@/test/mockApi";
 
@@ -57,6 +57,14 @@ describe("api()", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a 503 busy answer from Kipple reads as a busy site with the wait; one from a proxy stays unreachable", async () => {
+    const busy = (kipple: boolean) => () =>
+      new Response(JSON.stringify({ error: "busy" }), { status: 503, headers: { "Retry-After": "5", ...(kipple ? { "X-Kipple-API": "1" } : {}) } });
+    mockFetch({ "GET /api/a": busy(true), "GET /api/b": busy(false) });
+    expect(errorMessage(await api("/api/a").catch((e: unknown) => e))).toBe("The site is busy. Try again in about 5 seconds.");
+    expect(errorMessage(await api("/api/b").catch((e: unknown) => e))).toBe("Kipple can't be reached.");
   });
 
   it("maps error bodies and network failures", async () => {
