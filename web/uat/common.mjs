@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium, firefox, request, webkit } from "@playwright/test";
-import { faultReason, faultStart } from "./faults.mjs";
+import { NEVER_STARTED, faultReason, faultStart } from "./faults.mjs";
 
 const ENGINES = { chromium, firefox, webkit };
 /** The session cookie the server sets at sign-in (internal/api). */
@@ -403,7 +403,11 @@ export async function start(metaUrl, helpLines, options = {}) {
     let session = null;
     try {
       const page = await context.newPage();
-      await page.goto("/", { waitUntil: "load" });
+      await page.goto("/", { waitUntil: "load" }).catch((e) => {
+        // A load that timed out before the page left about:blank is the browser stalling (faults.mjs).
+        if (e.name === "TimeoutError" && page.url() === "about:blank") e.message = `${NEVER_STARTED}: ${e.message}`;
+        throw e;
+      });
       await page.getByLabel("Username").fill(opt.user);
       await page.getByLabel("Password", { exact: true }).fill(opt.password);
       await page.getByRole("button", { name: "Sign in" }).click();
