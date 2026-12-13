@@ -220,8 +220,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | @remix-run/route-pattern | 0.22.1 | MIT |
 | @tanstack/query-core | 5.108.7 | MIT |
 | @tanstack/react-query | 5.108.7 | MIT |
-| @tanstack/react-virtual | 3.14.34 | MIT |
-| @tanstack/virtual-core | 3.20.0 | MIT |
+| @tanstack/react-virtual | 3.14.32 | MIT |
+| @tanstack/virtual-core | 3.19.17 | MIT |
 | @types/trusted-types | 2.0.7 | MIT |
 | class-variance-authority | 0.7.1 | Apache-2.0 |
 | clsx | 2.1.1 | MIT |
@@ -332,8 +332,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - **@remix-run/route-pattern** 0.22.1: Copyright (c) 2025 Shopify Inc.
 - **@tanstack/query-core** 5.108.7: Copyright (c) 2021-present Tanner Linsley
 - **@tanstack/react-query** 5.108.7: Copyright (c) 2021-present Tanner Linsley
-- **@tanstack/react-virtual** 3.14.34: Copyright (c) 2021-present Tanner Linsley
-- **@tanstack/virtual-core** 3.20.0: Copyright (c) 2021-present Tanner Linsley
+- **@tanstack/react-virtual** 3.14.32: Copyright (c) 2021-present Tanner Linsley
+- **@tanstack/virtual-core** 3.19.17: Copyright (c) 2021-present Tanner Linsley
 - **class-variance-authority** 0.7.1: Copyright 2022 Joe Bell
 - **cookie-es** 3.1.1: Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com>; Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>; Copyright (c) 2015 Nathan Friedly <nathan@nfriedly.com> (http://nfriedly.com/)
 - **detect-node-es** 1.1.0: Copyright (c) 2017 Ilya Kantor
