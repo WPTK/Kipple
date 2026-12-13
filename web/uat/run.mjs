@@ -211,7 +211,7 @@ const SCREENS = [
   ...[
     ["appearance", "Appearance"],
     ["sync", "Sync & Feeds"],
-    ["statistics", "Stats"],
+    ["statistics", "Stats settings"],
     ["filters", "Filters & Saved Searches"],
     ["account", "Account & Devices"],
     ["advanced", "Advanced"],

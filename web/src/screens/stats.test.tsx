@@ -275,7 +275,7 @@ describe("Stats screen", () => {
     go();
     expect(await screen.findByText(/Stats are off/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Export|Delete/ })).toBeNull();
-    expect(screen.getByRole("link", { name: /Turn them on in Settings/ })).toHaveAttribute("href", "/settings/statistics");
+    expect(screen.getByRole("link", { name: /Turn them on in Stats settings/ })).toHaveAttribute("href", "/settings/statistics");
   });
 
   it("keeps the data actions on Settings when the settings request fails", async () => {
@@ -296,7 +296,7 @@ describe("Stats screen", () => {
     go();
     await screen.findByRole("heading", { name: "Daily activity" });
     expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
-    expect(screen.getByRole("link", { name: "Open Settings > Stats" })).toHaveAttribute("href", "/settings/statistics");
+    expect(screen.getByRole("link", { name: "Open Stats settings" })).toHaveAttribute("href", "/settings/statistics");
   });
 
   it("hides the Range control when the server says stats are off", async () => {
@@ -433,7 +433,7 @@ describe("Stats screen", () => {
     const m = setup(() => offStats, { "stats.enabled": false });
     go();
     expect(await screen.findByText(/Stats are off/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Settings > Stats/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Stats settings/ })).toBeInTheDocument();
     expect(statsCalls(m)).toHaveLength(0);
     expect(within(screen.getByRole("navigation", { name: "Primary" })).queryByRole("link", { name: /Stats/ })).toBeNull();
   });

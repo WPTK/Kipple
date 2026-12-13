@@ -239,7 +239,7 @@ Decisions are recorded in full in the private history repository. Summary of wha
   never opened. A feed's row opens its drill-down sheet.
 - **Settings:** first day of week (Sunday or Monday, default Sunday); stats on/off (off stops recording and hides the
   screen, keeps data); Your year on/off; delete a range; delete all (typed confirmation).
-- **Export:** raw events as CSV, JSON or JSON Lines; the summary is JSON only (a summary is several tables, so a CSV or JSON Lines summary was not built). Range, a toggle to leave out article titles and links (feed and folder names, times and the time zone stay), and a data dictionary. Export and delete stay available with statistics off. They live in Settings > Stats only; the Stats screen links there.
+- **Export:** raw events as CSV, JSON or JSON Lines; the summary is JSON only (a summary is several tables, so a CSV or JSON Lines summary was not built). Range, a toggle to leave out article titles and links (feed and folder names, times and the time zone stay), and a data dictionary. Export and delete stay available with statistics off. They live in Stats settings only; the Stats screen links there.
 - **Sender:** 15 s flush, visibilitychange primary and pagehide backup, 2 minute idle cutoff, a random id on every event
   (unique index) for dedup, offline events queued, losses accepted.
 - **Delivery:** alpha.4 sender and settings, alpha.5 screen, alpha.6 export and data controls, alpha.7 Your year.
@@ -432,7 +432,7 @@ word for something listed.
   is the Digest's sections by that estimate. The two words are never swapped.
 - **This device** and **All devices** are the only scope words in Settings and in help text. "Everywhere", "locally"
   and "on the server" do not say where a setting applies.
-- **Stats**, not "Statistics", is the name of the screen and of its Settings group.
+- **Stats**, not "Statistics", is the name of the screen. Its Settings group is **Stats settings**, so no two controls are both named "Stats".
 - **Articles**, not "items" or "entries", in every sentence a reader sees. **Read** and **unread** are the states;
   "opened" is a statistic, not a state.
 - **Pause** is what a feed's off switch does ("Pause this feed"); a feed is never "disabled" or "muted".

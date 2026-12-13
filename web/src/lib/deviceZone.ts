@@ -7,7 +7,7 @@ import type { Bootstrap } from "@/api/types";
 import { createStore } from "./store";
 
 // The stats time zone is empty until someone chooses one, and the server uses UTC meanwhile. A device whose own zone is
-// something else is offered that zone, once and explicitly (Settings > Stats, and a line on the Stats screen); nothing is
+// something else is offered that zone, once and explicitly (Stats settings, and a line on the Stats screen); nothing is
 // written until the person says yes. "Not now" on the Stats screen is remembered per device here, in localStorage: the
 // device profile has no key for it and gets none, because the answer is only about this device.
 

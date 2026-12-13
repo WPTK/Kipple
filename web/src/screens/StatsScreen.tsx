@@ -538,7 +538,7 @@ export function StatsScreen() {
           title="Stats are off"
           action={
             <Link to="/settings/statistics" className="text-link underline underline-offset-2">
-              Turn them on in Settings &gt; Stats
+              Turn them on in Stats settings
             </Link>
           }
         />
@@ -629,7 +629,7 @@ export function StatsScreen() {
         <Section title="Your data">
           <p className="text-sm text-fg2">Export or delete what Kipple has recorded.</p>
           <Link to="/settings/statistics" className="inline-flex min-h-11 items-center text-sm text-link underline underline-offset-2">
-            Open Settings &gt; Stats
+            Open Stats settings
           </Link>
         </Section>
       </div>
