@@ -65,7 +65,7 @@ function InboxSkeleton() {
       <div className="flex min-w-0 flex-1 flex-col gap-[var(--row-gap)]">
         <BoneLines lines={2} className="text-sm leading-snug" />
         <BoneLines lines={1} className="text-xs" />
-        <BoneLines lines={2} max="--snippet-lines" className="text-sm leading-snug" />
+        <BoneLines lines={2} className="text-sm leading-snug" />
       </div>
       <div className="flex shrink-0 flex-col items-end justify-between gap-1">
         <Bone className="size-14 rounded-lg" />

@@ -60,7 +60,7 @@ function DensityPreview({ list, reading }: { list: Step; reading: Step }) {
             Officials confirm the appliance has hired counsel, a second toaster, who has never been seen to toast anything.
           </div>
         </div>
-        <div className="size-[var(--thumb)] shrink-0 rounded-lg bg-surface" />
+        <div className="size-22 shrink-0 rounded-lg bg-surface" />
       </div>
       <div data-reading-density={reading} className="kp-article article-body px-4 py-3">
         <h3>Toaster files formal grievance against the kitchen</h3>
@@ -232,7 +232,6 @@ export function DensityControl({ preview = true }: { preview?: boolean }) {
     <div className="flex flex-col gap-3">
       <Segmented<Step>
         legend="Spacing"
-        hint="Cards and Gazette keep their own list spacing."
         value={p.listDensity}
         onChange={(v) => updatePrefs({ listDensity: v, readingDensity: v, adjustSeparately: false })}
         options={stepOptions}
@@ -241,7 +240,6 @@ export function DensityControl({ preview = true }: { preview?: boolean }) {
       <Disclosure label="Adjust separately" defaultOpen={p.adjustSeparately}>
         <Segmented<Step>
           legend="Lists"
-          hint="Not used by Cards or Gazette."
           value={p.listDensity}
           onChange={(listDensity) => updatePrefs({ listDensity, adjustSeparately: true })}
           options={stepOptions}

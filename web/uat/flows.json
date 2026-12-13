@@ -65,6 +65,7 @@
     "time-zone.mjs",
     "layout-menu.mjs",
     "wording.mjs",
+    "density.mjs",
     "node-budget.mjs",
     "destructive-look.mjs",
     "skeletons.mjs",

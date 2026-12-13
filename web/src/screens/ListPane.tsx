@@ -1597,11 +1597,11 @@ export function ListPane({ scope, activeId, onControls }: Props) {
                   {r.label}
                 </h2>
               ) : r.kind === "group" ? (
-                <div className="grid gap-4 px-4 py-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+                <div className="grid gap-[var(--block-gap)] px-4 py-[calc(var(--block-gap)/2)]" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
                   {r.items.map((item) => renderRow(item, false, false))}
                 </div>
               ) : layout.grid ? (
-                <div className="px-4 py-2">{renderRow(r.item, true, peekOn && r.item.id === firstItemId)}</div>
+                <div className="px-4 py-[calc(var(--block-gap)/2)]">{renderRow(r.item, true, peekOn && r.item.id === firstItemId)}</div>
               ) : (
                 renderRow(r.item, true, peekOn && r.item.id === firstItemId)
               )}

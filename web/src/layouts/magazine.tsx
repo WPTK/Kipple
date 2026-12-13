@@ -83,8 +83,8 @@ function EditorialSkeleton() {
         <Bone className="aspect-[2/1] w-full rounded-xl @[34rem]:aspect-video @[34rem]:w-2/5 @[34rem]:self-start" />
         <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*2)]">
           <BoneLines lines={1} className="text-xs" />
-          <BoneLines lines={2} max="--title-lines" className="text-xl leading-tight" />
-          <BoneLines lines={2} max="--snippet-lines" className="text-base leading-normal" />
+          <BoneLines lines={2} className="text-xl leading-tight" />
+          <BoneLines lines={2} className="text-base leading-normal" />
         </div>
       </div>
     </div>

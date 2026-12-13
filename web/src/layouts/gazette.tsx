@@ -116,7 +116,7 @@ function GazettePage({ page, items, name, date, phone, to, onOpen, actions, sele
     // heading navigation finds.
     <section data-page={page.number} data-front-type={page.type ?? undefined} className={cn(ruled && "mt-8 border-t-[3px] border-double border-fg pt-2")}>
       {front ? <Masthead name={name} date={date} phone={phone} /> : <Folio name={name} date={date} number={page.number} phone={phone} />}
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-[calc(var(--block-gap)*1.5)]">
         {page.blocks.map((b, i) => (
           <GazetteBlock key={i} block={b} items={items} to={to} onOpen={onOpen} actions={actions} phone={phone} selectedId={selectedId} tabStopId={tabStopId} />
         ))}
@@ -179,11 +179,11 @@ function GazetteBlock({ block, items, to, onOpen, actions, phone, selectedId, ta
         <h3 className="mb-3 border-t-2 border-accent pt-1 text-xs font-bold tracking-widest text-fg uppercase">{block.title}</h3>
       ) : null}
       <div
-        className="grid gap-x-5 gap-y-4"
+        className="grid gap-x-5 gap-y-[var(--block-gap)]"
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
       >
         {byColumn.map((slots, c) => (
-          <div key={c} className={cn("flex min-w-0 flex-col gap-4", c > 0 && "border-l border-line pl-5")}>
+          <div key={c} className={cn("flex min-w-0 flex-col gap-[var(--block-gap)]", c > 0 && "border-l border-line pl-5")}>
             {slots.map((s) => (
               <Story
                 key={s.id}
