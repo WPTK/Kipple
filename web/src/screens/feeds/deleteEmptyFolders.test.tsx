@@ -92,6 +92,36 @@ describe("the delete empty folders dialog", () => {
     expect(body.folders.map((f) => f.id)).toEqual(["5", "6", "7"]);
   });
 
+  it("lists the folders fetched after it opens, never a list cached before (the Feeds screen's)", async () => {
+    let served = { folders: [{ id: "9", path: ["Fresh"], filters: 0 }] };
+    const { calls } = mockFetch({
+      "GET /api/folders/empty": () => json(served),
+      "POST /api/folders/delete-empty": () => json({ deleted: ["9"], skipped: [] }),
+      "GET /api/bootstrap": () => json({}),
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(emptyFoldersKey, []); // the Feeds screen saw no empty folder a while ago
+    const dialog = (
+      <QueryClientProvider client={qc}>
+        <DeleteEmptyFoldersDialog onClose={() => undefined} />
+      </QueryClientProvider>
+    );
+    const first = render(dialog);
+    expect(screen.getByText("Looking for folders with no feeds…")).toBeInTheDocument();
+    expect(screen.queryByText("No folders are empty.")).toBeNull();
+    expect(await screen.findByText("Fresh")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Delete 1 folder" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+    const body = JSON.parse(String(calls.find((c) => c.method === "POST")!.init?.body)) as { folders: { id: string }[] };
+    expect(body.folders.map((f) => f.id)).toEqual(["9"]);
+    first.unmount();
+    // Opened again, it takes a fresh list too, not the one the first opening cached.
+    served = { folders: [{ id: "10", path: ["Fresher"], filters: 0 }] };
+    render(dialog);
+    expect(screen.queryByText("Fresh")).toBeNull();
+    expect(await screen.findByText("Fresher")).toBeInTheDocument();
+  });
+
   it("says so when no folder is empty and offers no delete", async () => {
     mockFetch({ "GET /api/folders/empty": () => json({ folders: [] }) });
     render(ui());
