@@ -166,6 +166,79 @@ func TestIdentityGoldenAcceptedChanges(t *testing.T) {
 	}
 }
 
+// notCarried lists the accepted uid changes whose 1.5 key Kipple cannot rebuild from what 1.7 gives it (LegacyKeys):
+// the article comes in once more as new. TestLegacyKeysCoverAcceptedUIDChanges fails for any other uid change whose
+// 1.5 key is not among the entry's keys, and for an entry listed here whose key is found after all.
+var notCarried = []struct {
+	golden string
+	item   int
+	reason string
+}{
+	{"atom-href-control", 0, "1.5 left the href with its line feed unresolved; the xml:base it ignored is not kept by 1.7"},
+	{"atom-href-control", 1, "the same with a tab"},
+	{"atom-href-control", 2, "the same with a carriage return"},
+	{"rss-enclosure-base", 0, "the enclosure URL was resolved against the feed address; 1.7 does not keep the relative URL"},
+	{"rss-comments", 0, "1.7 drops the comment inside the guid; its text is not kept"},
+	{"rss-comments", 1, "the same"},
+	{"rss-comments", 2, "1.7 drops the processing instruction inside the guid; its text is not kept"},
+	{"rss-comments", 3, "1.7 drops the comment inside the link; its text is not kept"},
+	{"atom-comments", 0, "1.7 drops the comment inside the id; its text is not kept"},
+	{"atom-comments", 1, "1.7 drops the processing instruction inside the id; its text is not kept"},
+}
+
+// TestLegacyKeysCoverAcceptedUIDChanges: for every accepted change of an entry's uid, the key 1.5 stored the entry
+// under is one of its keys on 1.7 (UID, AltUID or a legacy key), so the commit finds the stored article; or the entry
+// is in notCarried.
+func TestLegacyKeysCoverAcceptedUIDChanges(t *testing.T) {
+	type at struct {
+		golden string
+		item   int
+	}
+	skip := map[at]bool{}
+	for _, n := range notCarried {
+		skip[at{n.golden, n.item}] = true
+	}
+	checked := map[at]bool{}
+	for _, a := range acceptedSinceV15 {
+		if a.item == feedFields || !slices.ContainsFunc(a.fields, func(f string) bool { return f == "uid" || f == "alt_uid" }) {
+			continue
+		}
+		idx := slices.IndexFunc(identityCases, func(c struct{ name, file, feedURL, httpCharset, mode string }) bool {
+			return c.name == a.golden
+		})
+		require.GreaterOrEqual(t, idx, 0, "%s is not an identity case", a.golden)
+		tc := identityCases[idx]
+		body, err := os.ReadFile(filepath.Join("testdata", filepath.FromSlash(tc.file)))
+		require.NoError(t, err)
+		f, err := parseForIdentity(body, tc.feedURL, tc.httpCharset, tc.mode)
+		require.NoError(t, err)
+		require.Greater(t, len(f.Items), a.item, a.golden)
+		it := f.Items[a.item]
+		keys := []string{it.UID, it.AltUID}
+		for _, k := range it.LegacyKeys() {
+			keys = append(keys, k.UID)
+		}
+		old := readGolden(t, filepath.Join("testdata", "golden", "identity-v1.5", a.golden+".json"))
+		oldItem := old["items"].([]any)[a.item].(map[string]any)
+		for _, field := range []string{"uid", "alt_uid"} {
+			v, _ := oldItem[field].(string)
+			if v == "" || !slices.Contains(a.fields, field) {
+				continue
+			}
+			found := slices.Contains(keys, v)
+			if skip[at{a.golden, a.item}] {
+				require.False(t, found, "%s#%d %s is found on 1.7: take it out of notCarried", a.golden, a.item, field)
+				continue
+			}
+			require.True(t, found, "%s#%d: the 1.5 %s %s is not among the entry's keys", a.golden, a.item, field, v)
+		}
+		checked[at{a.golden, a.item}] = true
+	}
+	for k := range skip {
+		require.True(t, checked[k], "notCarried lists %s#%d, which has no accepted uid change", k.golden, k.item)
+	}
+}
+
 func readSums(t *testing.T, path string) map[string]string {
 	t.Helper()
 	raw, err := os.ReadFile(path)

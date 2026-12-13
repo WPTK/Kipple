@@ -35,7 +35,7 @@ func TestRSSKeys(t *testing.T) {
 		"quoted display name":       {&grss.Item{Author: `"Ida Q" <i@x.example>`}, entryKeys{author: "Ida Q"}},
 		"not valid UTF-8 is absent": {&grss.Item{Author: "\xff"}, entryKeys{}},
 	} {
-		require.Equal(t, tc.want, rssKeys(tc.item), name)
+		require.Equal(t, tc.want, primaryKeys(rssKeys(tc.item)), name)
 	}
 }
 
@@ -53,7 +53,7 @@ func TestAtomKeys(t *testing.T) {
 		"first named author":             {&gatom.Entry{Authors: []*gatom.Person{nil, {Name: " "}, {Name: "\xff"}, {Name: " Dee "}, {Name: "Eli"}}}, entryKeys{author: "Dee"}},
 		"source author never":            {&gatom.Entry{Source: &gatom.Source{Authors: []*gatom.Person{{Name: "S"}}}}, entryKeys{}},
 	} {
-		require.Equal(t, tc.want, atomKeys(tc.entry), name)
+		require.Equal(t, tc.want, primaryKeys(atomKeys(tc.entry)), name)
 	}
 }
 
@@ -81,17 +81,17 @@ func TestConvertItemReadsTheOriginalEntry(t *testing.T) {
 	rss := &grss.Feed{Items: []*grss.Item{{GUID: &grss.GUID{Value: "https://x.example/about"}, Link: "https://x.example/a"}}}
 	it, ok, _ := convertItem(0, merged, rss, "", "", ParseOptions{}, content, nil)
 	require.True(t, ok)
-	require.Equal(t, entryKeys{link: "https://x.example/a"}, entryKeys{it.GUID, it.RawLink, it.Author})
+	require.Equal(t, entryKeys{link: "https://x.example/a"}, entryKeys{guid: it.GUID, link: it.RawLink, author: it.Author})
 
 	atom := &gatom.Feed{Authors: []*gatom.Person{{Name: "Feed Author"}}, Entries: []*gatom.Entry{{ID: "urn:e", Links: []*gatom.Link{{Rel: "alternate", Href: "https://x.example/e"}}}}}
 	it, ok, _ = convertItem(0, merged, atom, "", "", ParseOptions{}, content, nil)
 	require.True(t, ok)
-	require.Equal(t, entryKeys{guid: "urn:e", link: "https://x.example/e"}, entryKeys{it.GUID, it.RawLink, it.Author})
+	require.Equal(t, entryKeys{guid: "urn:e", link: "https://x.example/e"}, entryKeys{guid: it.GUID, link: it.RawLink, author: it.Author})
 
 	json := &gjson.Feed{Author: &gjson.Author{Name: "Feed Author"}, Items: []*gjson.Item{{ID: "j"}}}
 	it, ok, _ = convertItem(0, merged, json, "", "", ParseOptions{}, content, nil)
 	require.True(t, ok)
-	require.Equal(t, entryKeys{guid: "j"}, entryKeys{it.GUID, it.RawLink, it.Author})
+	require.Equal(t, entryKeys{guid: "j"}, entryKeys{guid: it.GUID, link: it.RawLink, author: it.Author})
 
 	// An entry with no original is dropped, like a malformed one.
 	_, ok, _ = convertItem(1, merged, json, "", "", ParseOptions{}, content, nil)
@@ -137,4 +137,9 @@ func TestParsesAfterLeadingBlank(t *testing.T) {
 	}
 	require.Equal(t, []byte("<a/>"), trimLeadingBlank([]byte(" \r\n\t\xfe\xff\x00\xef\xbb\xbf<a/>")))
 	require.Equal(t, []byte("x "), trimLeadingBlank([]byte("x ")))
+}
+
+// primaryKeys is the guid, link and author of k, without the 1.5 forms (TestLegacyKeys covers those).
+func primaryKeys(k entryKeys) entryKeys {
+	return entryKeys{guid: k.guid, link: k.link, author: k.author}
 }

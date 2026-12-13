@@ -73,55 +73,58 @@ func parseForIdentity(body []byte, feedURL, httpCharset, mode string) (*Feed, er
 	return ParseFeed(body, ParseOptions{FeedURL: feedURL, HTTPCharset: httpCharset, DedupMode: mode, Content: sanitize.Content})
 }
 
+// identityCases are the fixtures of TestIdentityGolden: a golden name, the fixture, the feed's final URL, the HTTP
+// charset and the dedup mode.
+var identityCases = []struct {
+	name, file, feedURL, httpCharset, mode string
+}{
+	{"rss2", "rss2.xml", "https://example.com/feed.xml", "", ""},
+	{"rss1", "rss1.xml", "https://rdf.example.org/index.rdf", "", ""},
+	{"atom", "atom.xml", "https://atom.example.net/atom.xml", "", ""},
+	{"jsonfeed", "jsonfeed.json", "https://json.example.com/feed.json", "", ""},
+	{"missing-dates", "missing-dates.xml", "https://nodates.example.com/rss", "", ""},
+	{"dup-guids-auto", "dup-guids.xml", "https://dup.example.com/rss", "", DedupAuto},
+	{"dup-guids-link", "dup-guids.xml", "https://dup.example.com/rss", "", DedupLink},
+	{"dup-guids-link-title", "dup-guids.xml", "https://dup.example.com/rss", "", DedupLinkTitle},
+	{"charset-cp1252", "charset-cp1252.xml", "https://cs.example.com/", "", ""},
+	{"charset-utf8-labelled-latin1", "charset-utf8-labelled-latin1.xml", "https://cs.example.com/", "", ""},
+	{"charset-cp1252-labelled-utf8", "charset-cp1252-labelled-utf8.xml", "https://cs.example.com/", "windows-1252", ""},
+	{"charset-undeclared-cp1252", "charset-undeclared-cp1252.xml", "https://cs.example.com/", "", ""},
+	{"charset-shiftjis", "charset-shiftjis.xml", "https://cs.example.com/", "", ""},
+	{"charset-utf16le-bom", "charset-utf16le-bom.xml", "https://cs.example.com/", "", ""},
+	{"charset-utf8-bom", "charset-utf8-bom.xml", "https://cs.example.com/", "", ""},
+	{"rdf-about", "identity/rdf-about.xml", "https://rdf.example.org/index.rdf", "", ""},
+	{"rss09", "identity/rss09.xml", "https://old.example.org/rss.rdf", "", ""},
+	{"rss-authors", "identity/rss-authors.xml", "https://authors.example.com/rss", "", ""},
+	{"atom-authors", "identity/atom-authors.xml", "https://atom-authors.example.net/atom", "", ""},
+	{"json-authors", "identity/json-authors.json", "https://json-authors.example.com/feed.json", "", ""},
+	{"atom-ids", "identity/atom-ids.xml", "https://atom-ids.example.net/atom", "", ""},
+	{"atom-hrefs", "identity/atom-hrefs.xml", "https://atom-hrefs.example.net/atom", "", ""},
+	{"rss-atomlink", "identity/rss-atomlink.xml", "https://atomlink.example.com/rss", "", ""},
+	{"lead-ws-bom", "identity/lead-ws-bom.xml", "https://lead.example.com/rss", "", ""},
+	{"lead-bom-ws", "identity/lead-bom-ws.xml", "https://lead.example.com/rss", "", ""},
+	{"atom-xhtml", "identity/atom-xhtml.xml", "https://atom-xhtml.example.net/atom", "", ""},
+	{"atom-xhtml-escaped", "identity/atom-xhtml-escaped.xml", "https://atom-xhtml-escaped.example.net/atom", "", ""},
+	{"rss-xmlbase", "identity/rss-xmlbase.xml", "https://rss-base.example.com/feed", "", ""},
+	{"rss-dc", "identity/rss-dc.xml", "https://rss-dc.example.com/rss", "", ""},
+	{"atom-xmlbase", "identity/atom-xmlbase.xml", "https://atom-base.example.net/atom", "", ""},
+	{"json-noversion", "identity/json-noversion.json", "https://json-noversion.example.com/feed.json", "", ""},
+	{"json-bareversion", "identity/json-bareversion.json", "https://json-bare.example.com/feed.json", "", ""},
+	{"rss-rdfabout", "identity/rss-rdfabout.xml", "https://rss-about.example.com/rss", "", ""},
+	{"rss-link-href", "identity/rss-link-href.xml", "https://rss-href.example.com/rss", "", ""},
+	{"rss-enclosure-base", "identity/rss-enclosure-base.xml", "https://rss-enc.example.com/feed/rss", "", ""},
+	{"atom-id-dots", "identity/atom-id-dots.xml", "https://atom-dots.example.net/atom", "", ""},
+	{"atom-href-control", "identity/atom-href-control.xml", "https://atom-ctl.example.net/atom", "", ""},
+	{"rss-comments", "identity/rss-comments.xml", "https://rss-cmt.example.com/rss", "", ""},
+	{"atom-comments", "identity/atom-comments.xml", "https://atom-cmt.example.net/atom", "", ""},
+	{"atom-xhtml-base", "identity/atom-xhtml-base.xml", "https://atom-xb.example.net/atom", "", ""},
+}
+
 // TestIdentityGolden pins, per fixture, every stored article's uid, the inputs it is made from, and both hashes. It
 // must pass unchanged on every version of the feed parser: a golden that changes is an article that comes in again
 // as new, or counts as edited, on every server that upgrades. Regenerate only for a deliberate change, with -update.
 func TestIdentityGolden(t *testing.T) {
-	cases := []struct {
-		name, file, feedURL, httpCharset, mode string
-	}{
-		{"rss2", "rss2.xml", "https://example.com/feed.xml", "", ""},
-		{"rss1", "rss1.xml", "https://rdf.example.org/index.rdf", "", ""},
-		{"atom", "atom.xml", "https://atom.example.net/atom.xml", "", ""},
-		{"jsonfeed", "jsonfeed.json", "https://json.example.com/feed.json", "", ""},
-		{"missing-dates", "missing-dates.xml", "https://nodates.example.com/rss", "", ""},
-		{"dup-guids-auto", "dup-guids.xml", "https://dup.example.com/rss", "", DedupAuto},
-		{"dup-guids-link", "dup-guids.xml", "https://dup.example.com/rss", "", DedupLink},
-		{"dup-guids-link-title", "dup-guids.xml", "https://dup.example.com/rss", "", DedupLinkTitle},
-		{"charset-cp1252", "charset-cp1252.xml", "https://cs.example.com/", "", ""},
-		{"charset-utf8-labelled-latin1", "charset-utf8-labelled-latin1.xml", "https://cs.example.com/", "", ""},
-		{"charset-cp1252-labelled-utf8", "charset-cp1252-labelled-utf8.xml", "https://cs.example.com/", "windows-1252", ""},
-		{"charset-undeclared-cp1252", "charset-undeclared-cp1252.xml", "https://cs.example.com/", "", ""},
-		{"charset-shiftjis", "charset-shiftjis.xml", "https://cs.example.com/", "", ""},
-		{"charset-utf16le-bom", "charset-utf16le-bom.xml", "https://cs.example.com/", "", ""},
-		{"charset-utf8-bom", "charset-utf8-bom.xml", "https://cs.example.com/", "", ""},
-		{"rdf-about", "identity/rdf-about.xml", "https://rdf.example.org/index.rdf", "", ""},
-		{"rss09", "identity/rss09.xml", "https://old.example.org/rss.rdf", "", ""},
-		{"rss-authors", "identity/rss-authors.xml", "https://authors.example.com/rss", "", ""},
-		{"atom-authors", "identity/atom-authors.xml", "https://atom-authors.example.net/atom", "", ""},
-		{"json-authors", "identity/json-authors.json", "https://json-authors.example.com/feed.json", "", ""},
-		{"atom-ids", "identity/atom-ids.xml", "https://atom-ids.example.net/atom", "", ""},
-		{"atom-hrefs", "identity/atom-hrefs.xml", "https://atom-hrefs.example.net/atom", "", ""},
-		{"rss-atomlink", "identity/rss-atomlink.xml", "https://atomlink.example.com/rss", "", ""},
-		{"lead-ws-bom", "identity/lead-ws-bom.xml", "https://lead.example.com/rss", "", ""},
-		{"lead-bom-ws", "identity/lead-bom-ws.xml", "https://lead.example.com/rss", "", ""},
-		{"atom-xhtml", "identity/atom-xhtml.xml", "https://atom-xhtml.example.net/atom", "", ""},
-		{"atom-xhtml-escaped", "identity/atom-xhtml-escaped.xml", "https://atom-xhtml-escaped.example.net/atom", "", ""},
-		{"rss-xmlbase", "identity/rss-xmlbase.xml", "https://rss-base.example.com/feed", "", ""},
-		{"rss-dc", "identity/rss-dc.xml", "https://rss-dc.example.com/rss", "", ""},
-		{"atom-xmlbase", "identity/atom-xmlbase.xml", "https://atom-base.example.net/atom", "", ""},
-		{"json-noversion", "identity/json-noversion.json", "https://json-noversion.example.com/feed.json", "", ""},
-		{"json-bareversion", "identity/json-bareversion.json", "https://json-bare.example.com/feed.json", "", ""},
-		{"rss-rdfabout", "identity/rss-rdfabout.xml", "https://rss-about.example.com/rss", "", ""},
-		{"rss-link-href", "identity/rss-link-href.xml", "https://rss-href.example.com/rss", "", ""},
-		{"rss-enclosure-base", "identity/rss-enclosure-base.xml", "https://rss-enc.example.com/feed/rss", "", ""},
-		{"atom-id-dots", "identity/atom-id-dots.xml", "https://atom-dots.example.net/atom", "", ""},
-		{"atom-href-control", "identity/atom-href-control.xml", "https://atom-ctl.example.net/atom", "", ""},
-		{"rss-comments", "identity/rss-comments.xml", "https://rss-cmt.example.com/rss", "", ""},
-		{"atom-comments", "identity/atom-comments.xml", "https://atom-cmt.example.net/atom", "", ""},
-		{"atom-xhtml-base", "identity/atom-xhtml-base.xml", "https://atom-xb.example.net/atom", "", ""},
-	}
-	for _, tc := range cases {
+	for _, tc := range identityCases {
 		t.Run(tc.name, func(t *testing.T) {
 			body, err := os.ReadFile(filepath.Join("testdata", filepath.FromSlash(tc.file)))
 			require.NoError(t, err)

@@ -12,7 +12,30 @@ import (
 // entryKeys are what an entry's stored identity (AssignUIDs) and content hash (ContentHash) are made from. Kipple reads
 // them from the entry as the document writes it (the parser's format structs, KeepOriginalFeed) by the rules below,
 // never from the parser's merged item, whose fallbacks change between releases. testdata/golden/identity holds them.
-type entryKeys struct{ guid, link, author string }
+type entryKeys struct {
+	guid, link, author string
+	legacy             legacySource // what the gofeed 1.5 forms of the guid and link are rebuilt from (Item.LegacyKeys)
+}
+
+// legacySource is what an entry's gofeed 1.5 forms are rebuilt from, only when the store asks for them: the parse
+// itself does none of that work.
+type legacySource struct {
+	rss  bool   // an RSS item: the link is its own link
+	atom bool   // an Atom entry; neither for JSON Feed, which has no other forms
+	id   string // the Atom id as the parser gave it
+	href string // the Atom alternate href as the parser gave it
+}
+
+// oldLink is one form gofeed 1.5 could have given an entry's link. exact: 1.5 gave this entry exactly this form, not
+// only one that trims to it.
+type oldLink struct {
+	link  string
+	exact bool
+}
+
+// shortcut: rows stored by Kipple 1.x (gofeed 1.5) are found for up to 16 trailing spaces; remove by the rule in
+// docs/design.md (legacy keys).
+const maxLegacyPad = 16
 
 // keysAt reads the keys of entry i of the parser's original feed. The merged items are built from the original
 // entries one for one and in the same order, so position i is the same entry in both. ok is false when the original
@@ -43,6 +66,7 @@ func rssKeys(ri *grss.Item) entryKeys {
 	if ri.GUID != nil && ri.GUID.IsPermalink != "" {
 		k.guid = ri.GUID.Value
 	}
+	k.legacy.rss = true
 	return k
 }
 
@@ -97,10 +121,11 @@ func rssAtomAuthor(ri *grss.Item) string {
 // exactly "alternate" (the parser gives a link without a rel that rel) in the same form, and the author is the first
 // of the entry's own authors with a name. Neither the source's nor the feed's author counts.
 func atomKeys(e *gatom.Entry) entryKeys {
-	k := entryKeys{guid: atomURI(e.ID)}
+	k := entryKeys{guid: atomURI(e.ID), legacy: legacySource{atom: true, id: e.ID}}
 	for _, l := range e.Links {
 		if l != nil && l.Rel == "alternate" {
 			k.link = strings.TrimSpace(atomURI(l.Href))
+			k.legacy.href = l.Href
 			break
 		}
 	}
@@ -114,6 +139,57 @@ func atomKeys(e *gatom.Entry) entryKeys {
 		}
 	}
 	return k
+}
+
+// oldGUIDs is the form gofeed 1.5 gave an Atom id where 1.7 gives guid: 1.5 resolved an id with a scheme against an
+// xml:base in scope, which drops its dot segments; 1.7 keeps it as written. The result does not depend on the base,
+// so the 1.5 form is rebuilt without knowing one was there.
+func (s legacySource) oldGUIDs(guid string) []string {
+	if !s.atom {
+		return nil
+	}
+	if u, err := url.Parse(strings.TrimLeft(s.id, " ")); err == nil && u.Scheme != "" {
+		if c := new(url.URL).ResolveReference(u).String(); c != guid {
+			return []string{c}
+		}
+	}
+	return nil
+}
+
+// oldLinks are the forms gofeed 1.5 could have given an entry's link where 1.7 gives link.
+func (s legacySource) oldLinks(link string) []oldLink {
+	if link == "" || (!s.rss && !s.atom) {
+		return nil
+	}
+	var out []oldLink
+	if s.rss {
+		// gofeed 1.5 put a <link href> through Go's URL parser; 1.7 keeps it as written. A text link was kept as
+		// written by both, and its parsed form names the same page, so it is a safe candidate either way.
+		if a := strings.TrimSpace(atomURI(link)); a != link {
+			out = append(out, oldLink{a, true})
+		}
+		return paddedLinks(link, link, out)
+	}
+	// gofeed 1.5 left an href padded with a tab, carriage return or line feed unparsed, and 1.8.1 trimmed it; 1.7
+	// trims the padding first and parses. Inexact when TrimSpace took Unicode spaces too.
+	if h := strings.TrimSpace(s.href); h != link {
+		out = append(out, oldLink{h, h == s.href})
+	}
+	return paddedLinks(s.href, link, out)
+}
+
+// paddedLinks appends what gofeed 1.5 made of href followed by 1..maxLegacyPad spaces, as 1.8.1 stored it: 1.5
+// escaped the spaces (%20), 1.7 trims them. It stops at the first count whose form is link itself: the spaces were
+// trimmed away (after a query, a bare host, an address that does not parse), so no count gives another form.
+func paddedLinks(href, link string, out []oldLink) []oldLink {
+	for n := 1; n <= maxLegacyPad; n++ {
+		c := strings.TrimSpace(atomURI(href + strings.Repeat(" ", n)))
+		if c == link {
+			break
+		}
+		out = append(out, oldLink{c, true})
+	}
+	return out
 }
 
 // atomURI is an Atom id or href as Go's URL parser writes it, or as written when it does not parse. Articles stored

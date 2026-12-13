@@ -64,6 +64,32 @@ type Item struct {
 	// entries, differs in the document (AssignUIDs). "" when there is none: no link, a counter key, link and
 	// link_title modes. Never stored and not in the golden output; the commit carries a row stored under it over to UID.
 	AltUID string `json:"-"`
+	// legacy is what LegacyKeys rebuilds the keys a 1.x release stored this entry under from. Never stored and not
+	// in the golden output.
+	legacy legacyState
+}
+
+// LegacyKey is one key a 1.x release stored an entry under.
+type LegacyKey struct {
+	UID string
+	// URL is the url 1.8.1 stored with the entry under this key.
+	URL string
+	// Exact: the key 1.8.1 gave this very entry for that form of its link or id, not one a similar entry could have.
+	Exact bool
+	// Tomb: a tombstone (a trimmed row) under this key is this entry's.
+	Tomb bool
+}
+
+// legacyState is the entry's legacySource and what the url 1.8.1 stored is made from (convertItem), with the
+// document's repeat and shared state its uid was keyed in (AssignUIDs).
+type legacyState struct {
+	src                      legacySource
+	origURL                  string // the resolved feedburner:origLink, "" when none
+	feedURL                  string
+	mode, guid               string
+	guidRepeated, linkShared bool
+	counter                  bool // the uid is a counter key, which has no stable other form
+	n                        int  // entries with this guid before this one
 }
 
 // Feed is the normalized parse result.
@@ -606,10 +632,12 @@ func convertItem(i int, gi *gofeed.Item, orig any, siteURL, feedTitle string, op
 		Author:  k.author,
 	}
 	var bases []string
-	it.URL = sanitize.ResolveURL(origLink(gi), opt.FeedURL)
+	origURL := sanitize.ResolveURL(origLink(gi), opt.FeedURL)
+	it.URL = origURL
 	if it.URL == "" {
 		it.URL = sanitize.ResolveURL(it.RawLink, opt.FeedURL)
 	}
+	it.legacy = legacyState{src: k.legacy, origURL: origURL, feedURL: opt.FeedURL}
 	if it.URL != "" {
 		it.LinkHash = H(it.URL)
 		bases = []string{it.URL, siteURL, opt.FeedURL}

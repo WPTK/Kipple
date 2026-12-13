@@ -86,6 +86,17 @@ func FuzzParseFeed(f *testing.F) {
 					t.Fatalf("empty or duplicate UID %q (mode %q)", it.UID, mode)
 				}
 				seen[it.UID] = true
+				lk := it.LegacyKeys()
+				if len(lk) > 4*(2+maxLegacyPad) {
+					t.Fatalf("%d legacy keys (mode %q)", len(lk), mode)
+				}
+				legacy := map[string]bool{}
+				for _, k := range lk {
+					if k.UID == "" || k.UID == it.UID || legacy[k.UID] {
+						t.Fatalf("legacy key %q empty, the uid or repeated (mode %q)", k.UID, mode)
+					}
+					legacy[k.UID] = true
+				}
 				// it.GUID is not text: it is only hashed into the uid, so it stays as the parser returned it.
 				strs := []string{it.RawLink, it.URL, it.Title, it.Author, it.ContentHTML, it.ContentText, it.ImageURL}
 				strs = append(strs, it.Categories...)
