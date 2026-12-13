@@ -113,6 +113,7 @@ func TestIdentityGolden(t *testing.T) {
 		{"json-noversion", "identity/json-noversion.json", "https://json-noversion.example.com/feed.json", "", ""},
 		{"json-bareversion", "identity/json-bareversion.json", "https://json-bare.example.com/feed.json", "", ""},
 		{"rss-rdfabout", "identity/rss-rdfabout.xml", "https://rss-about.example.com/rss", "", ""},
+		{"rss-link-href", "identity/rss-link-href.xml", "https://rss-href.example.com/rss", "", ""},
 		{"rss-enclosure-base", "identity/rss-enclosure-base.xml", "https://rss-enc.example.com/feed/rss", "", ""},
 		{"atom-id-dots", "identity/atom-id-dots.xml", "https://atom-dots.example.net/atom", "", ""},
 		{"atom-href-control", "identity/atom-href-control.xml", "https://atom-ctl.example.net/atom", "", ""},

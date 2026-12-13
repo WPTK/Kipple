@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+  <channel>
+    <title>RSS links given as an href attribute</title>
+    <link>https://rss-href.example.com/</link>
+    <description>Item links written as link href, without a guid</description>
+    <item>
+      <title>Href with spaces after the URL, no guid</title>
+      <link href="https://rss-href.example.com/posts/1  "/>
+      <pubDate>Sun, 20 Sep 2026 10:00:00 GMT</pubDate>
+      <description>One.</description>
+    </item>
+    <item>
+      <title>Href with a space in the path, no guid</title>
+      <link href="https://rss-href.example.com/a b"/>
+      <pubDate>Sun, 20 Sep 2026 09:00:00 GMT</pubDate>
+      <description>Two.</description>
+    </item>
+    <item>
+      <title>Href with an uppercase scheme, no guid</title>
+      <link href="HTTPS://RSS-Href.example.com/Up"/>
+      <pubDate>Sun, 20 Sep 2026 08:00:00 GMT</pubDate>
+      <description>Three.</description>
+    </item>
+    <item>
+      <title>Text link with a space in the path, no guid</title>
+      <link>https://rss-href.example.com/t x</link>
+      <pubDate>Sun, 20 Sep 2026 07:00:00 GMT</pubDate>
+      <description>Four.</description>
+    </item>
+  </channel>
+</rss>

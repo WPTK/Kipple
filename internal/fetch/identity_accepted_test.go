@@ -45,6 +45,18 @@ var acceptedSinceV15 = []struct {
 			"text into live tags; they are now shown as the text they are. The text changes, so a Google Reader " +
 			"compatible app may list the article as changed once."},
 
+	// An RSS <link href="..."> was put through Go's URL parser by 1.5 (shared/xmlbase.go resolveAttrs, on every start
+	// tag); 1.7 only trims it of XML whitespace.
+	{"rss-link-href", 0, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},
+		"RSS link href with spaces after the URL, no guid: 1.5 kept the spaces (.../1%20%20, a broken link); 1.7 trims " +
+			"them. The link now works; the entry has a new uid and comes in once more."},
+	{"rss-link-href", 1, []string{"uid", "alt_uid", "raw_link"},
+		"RSS link href with a space in the path, no guid: 1.5 keyed it by the escaped form (a%20b), 1.7 by the form as " +
+			"written. The stored URL is the same; the entry has a new uid and comes in once more."},
+	{"rss-link-href", 2, []string{"uid", "alt_uid", "raw_link"},
+		"RSS link href with an uppercase scheme, no guid: 1.5 keyed it with the scheme in lower case, 1.7 as written. " +
+			"The stored URL is the same; the entry has a new uid and comes in once more."},
+
 	// xml:base now applies to RSS media URLs: shared/xmlbase.go lists url among the attributes it resolves.
 	{"rss-enclosure-base", 0, []string{"uid", "guid", "enclosures"},
 		"RSS item with only an enclosure, under xml:base: 1.5 left the enclosure URL relative and Kipple resolved it " +
