@@ -76,30 +76,30 @@ describe("Stats screen", () => {
     expect(within(habits).getByText("Average read").nextSibling?.textContent).toBe("3 min");
     expect(within(habits).getByRole("link", { name: "A very long essay" })).toHaveAttribute("href", "/i/77?from=all");
     expect(within(habits).getByText(/Long Reads, 22 min/)).toBeInTheDocument();
-    expect(screen.getByText("Most starred: Gamma Daily (5), Alpha Blog (2), Beta News (1).")).toBeInTheDocument();
+    expect(screen.queryByText(/Most starred/)).toBeNull();
     expect(screen.getByText("Quiet Feed")).toBeInTheDocument();
     expect(screen.getByText(/subscribed on Aug 15, 2026/)).toBeInTheDocument();
     expect(screen.queryByText(/Only \d+ days? of reading/)).toBeNull(); // 12 active days
   });
 
-  it("says what counts as a read, and how many reads are unmeasured legacy opens", async () => {
+  it("notes unmeasured legacy opens only when there are some, and leaves the read rule to the empty states", async () => {
     setup(() => ({ ...richStats, totals: { ...richStats.totals!, legacy_opens: 0 } }));
     const r = go();
     const summary = await screen.findByRole("region", { name: "Summary" });
-    expect(within(summary).getByText(/counts as read after 10 seconds of reading, or 3 seconds once you.ve scrolled a quarter of the way down./)).toBeInTheDocument();
-    expect(within(summary).queryByText(/before reading time was recorded/)).toBeNull();
+    expect(within(summary).queryByText(/counts as read after/)).toBeNull();
+    expect(within(summary).queryByText(/before time was recorded/)).toBeNull();
     r.unmount();
 
     setup(() => ({ ...richStats, totals: { ...richStats.totals!, legacy_opens: 7 } }));
     const r2 = go();
     const s2 = await screen.findByRole("region", { name: "Summary" });
-    expect(within(s2).getByText(/7 articles were read before reading time was recorded. They count as read but add no time\./)).toBeInTheDocument();
+    expect(within(s2).getByText(/7 articles read before time was recorded add no time\./)).toBeInTheDocument();
     r2.unmount();
 
     setup(() => ({ ...richStats, totals: { ...richStats.totals!, legacy_opens: 1 } }));
     go();
     const s3 = await screen.findByRole("region", { name: "Summary" });
-    expect(within(s3).getByText(/1 article was read before reading time was recorded. It counts as read but adds no time/)).toBeInTheDocument();
+    expect(within(s3).getByText(/1 article read before time was recorded adds no time/)).toBeInTheDocument();
   });
 
   it("says once, for the whole screen, that nothing has been read, and shows nothing else", async () => {
@@ -154,7 +154,6 @@ describe("Stats screen", () => {
     await screen.findByRole("heading", { name: "Weekly activity" });
     expect(screen.queryByRole("heading", { name: "Daily activity" })).toBeNull();
     expect(screen.getByRole("group", { name: /Articles read per week/ })).toBeInTheDocument();
-    expect(screen.getByText("Select a bar for its week.")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Week of" })).toBeInTheDocument();
   });
 
@@ -175,47 +174,6 @@ describe("Stats screen", () => {
     await screen.findByRole("heading", { name: "Daily activity" });
     expect(statsCalls(m)[0]?.url.searchParams.get("range")).toBe("week");
     expect(screen.getByRole("radio", { name: "Week" })).toBeChecked();
-  });
-
-  it("notes a young history, not a sparse week", async () => {
-    setup(() => ({ ...richStats, first_event_date: "2026-09-22" })); // to = 2026-09-26: five days of history
-    go();
-    expect(await screen.findByText("Only 5 days of reading so far.")).toBeInTheDocument();
-  });
-
-  it("does not note low data when the history is old, however few days were active in the range", async () => {
-    setup(() => ({ ...richStats, totals: { ...richStats.totals!, days_active: 3 } }));
-    go();
-    await screen.findByRole("heading", { name: "Daily activity" });
-    expect(screen.queryByText(/Only \d+ days? of reading/)).toBeNull();
-  });
-
-  it("does not note low data for All", async () => {
-    localStorage.setItem("kipple.stats.range", "all");
-    setup(() => ({ ...richStats, first_event_date: "2026-09-22" }));
-    go();
-    await screen.findByRole("heading", { name: "Daily activity" });
-    expect(screen.queryByText(/Only 5 days/)).toBeNull();
-  });
-
-  it("does not show the low-data note while a new range loads", async () => {
-    const user = userEvent.setup();
-    let release: () => void = () => {};
-    const gate = new Promise<void>((r) => (release = r));
-    mockFetch({
-      "GET /api/bootstrap": () => json({ ...bootstrap, settings: {} }),
-      "GET /api/stats/summary": async (u) => {
-        if (u.searchParams.get("range") === "year") await gate;
-        return json({ ...richStats, first_event_date: "2026-09-22" });
-      },
-      "GET /api/items": () => json({ items: [], next_cursor: null }),
-    });
-    go();
-    await screen.findByText(/Only 5 days of reading/);
-    await user.click(screen.getByRole("radio", { name: "Year" }));
-    await waitFor(() => expect(screen.queryByText(/Only 5 days of reading/)).toBeNull());
-    release();
-    expect(await screen.findByText(/Only 5 days of reading/)).toBeInTheDocument();
   });
 
   it("says a running longest streak is still going, and dates a finished one", async () => {
@@ -254,10 +212,36 @@ describe("Stats screen", () => {
     expect(item).toHaveTextContent("(unsubscribed)");
     expect(item).toHaveTextContent("30 articles");
   });
+  it("ranks sources by stars when Stars is chosen, in place of a Most starred sentence", async () => {
+    const user = userEvent.setup();
+    setup(() => richStats);
+    go();
+    const sources = await screen.findByRole("region", { name: "Sources" });
+    await user.click(within(sources).getByRole("radio", { name: "Stars" }));
+    const list = within(sources).getByRole("list", { name: "Feeds by stars" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Gamma Daily");
+    expect(items[0]).toHaveTextContent("5 stars");
+    expect(items[1]).toHaveTextContent("Alpha Blog");
+    expect(items[1]).toHaveTextContent("2 stars");
+    expect(items).toHaveLength(3); // feeds without a star are left out
+  });
+
+  it("says so when Stars is chosen and nothing in range is starred", async () => {
+    const user = userEvent.setup();
+    setup(() => ({ ...richStats, sources: richStats.sources!.map((r) => ({ ...r, stars: 0 })) }));
+    go();
+    const sources = await screen.findByRole("region", { name: "Sources" });
+    expect(within(sources).queryByText("No starred articles in this range.")).not.toBeInTheDocument();
+    await user.click(within(sources).getByRole("radio", { name: "Stars" }));
+    expect(within(sources).getByText("No starred articles in this range.")).toBeInTheDocument();
+    expect(within(within(sources).getByRole("list", { name: "Feeds by stars" })).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
   it("says when the sources list was capped", async () => {
     setup(() => ({ ...richStats, sources_truncated: true }));
     go();
-    expect(await screen.findByText("Showing the most active feeds only. Folder totals count just those.")).toBeInTheDocument();
+    expect(await screen.findByText("Only the most active feeds are shown; folder totals count just those.")).toBeInTheDocument();
   });
 
   it("does not call an untimed opens cell empty when the range also has timed reading", async () => {
@@ -267,7 +251,7 @@ describe("Stats screen", () => {
     expect(cell).toHaveAttribute("data-level", "1");
     expect(screen.getByText("Tuesday 8 pm: 12 min").closest("td")).toHaveAttribute("data-level", "4");
     expect(screen.getByText("Wednesday 3 pm: none").closest("td")).toHaveAttribute("data-level", "0");
-    expect(screen.getByText(/Reads with no recorded time show as the lightest shade/)).toBeInTheDocument();
+    expect(screen.getByText(/The lightest shade has no recorded time/)).toBeInTheDocument();
   });
 
   it("has no export or delete buttons when statistics are off: Settings has them", async () => {
@@ -296,7 +280,7 @@ describe("Stats screen", () => {
     go();
     await screen.findByRole("heading", { name: "Daily activity" });
     expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
-    expect(screen.getByRole("link", { name: "Open Stats settings" })).toHaveAttribute("href", "/settings/statistics");
+    expect(screen.getByRole("link", { name: "Export or delete your stats data" })).toHaveAttribute("href", "/settings/statistics");
   });
 
   it("hides the Range control when the server says stats are off", async () => {
@@ -409,7 +393,6 @@ describe("Stats screen", () => {
     setup(() => richStats);
     go();
     const chart = await screen.findByRole("group", { name: /Articles read per day/ });
-    expect(screen.getByText("Select a bar for its day.")).toBeInTheDocument();
     chart.focus();
     await user.keyboard("{End}");
     expect(screen.getByText(/^Sep 26: \d+ articles?, /)).toBeInTheDocument();
@@ -472,7 +455,7 @@ describe("Stats screen", () => {
     expect(statsCalls(m).some((c) => c.url.searchParams.get("from"))).toBe(false); // nothing fetched until asked
     await user.click(within(summary).getByRole("button", { name: /Articles read/ }));
     expect(await within(summary).findByText("+20% from 70")).toBeInTheDocument();
-    expect(within(summary).getByText("Complete days only, so today is left out of both: compared with the previous 29 days.")).toBeInTheDocument();
+    expect(within(summary).getByText("Compared with the previous 29 days; today left out.")).toBeInTheDocument();
     // Both sides are complete days: the range without today, and the 29 days before it.
     const spans = statsCalls(m).filter((c) => c.url.searchParams.get("from")).map((c) => [c.url.searchParams.get("from"), c.url.searchParams.get("to")]);
     expect(spans).toContainEqual(["2026-08-28", "2026-09-25"]);
@@ -519,7 +502,7 @@ describe("Stats screen", () => {
     await user.click(within(summary).getByRole("button", { name: /Articles read/ }));
     expect(await within(summary).findByText("Not enough history")).toBeInTheDocument();
     expect(within(summary).queryByText(/from 0/)).toBeNull();
-    expect(within(summary).queryByText(/Complete days only/)).toBeNull(); // nothing is compared, so nothing to explain
+    expect(within(summary).queryByText(/Compared with/)).toBeNull(); // nothing is compared, so nothing to explain
     expect(within(summary).getByRole("button", { name: /Articles read/ })).not.toHaveAttribute("aria-describedby"); // no dangling reference
     expect(statsCalls(m).some((c) => c.url.searchParams.get("from"))).toBe(false); // nothing to fetch for it
   });
@@ -550,7 +533,7 @@ describe("Stats screen", () => {
     const summary = await screen.findByRole("region", { name: "Summary" });
     const tile = within(summary).getByRole("button", { name: /Articles read/ });
     await user.click(tile);
-    const line = await within(summary).findByText("Complete days only, so today is left out of both: compared with the same days last week.");
+    const line = await within(summary).findByText("Compared with the same days last week; today left out.");
     expect(tile.getAttribute("aria-describedby")).toBe(line.id);
   });
 

@@ -240,9 +240,13 @@ Decisions are recorded in full in the private history repository. Summary of wha
   share sheet, aggregates only by default. No goals, targets, badges, comparisons with other people or directives.
 - **Reading:** every open is recorded; views count an item as read at 10 s active time, or 25% scroll with at least 3 s active time (a scroll alone stopped counting with issue #120). List-preview
   opens count. Reading stats (open, read time, scroll, open original, share) are web-only; Reader API clients are not tracked for reading, though their stars are recorded.
-- **Screen:** one Stats nav entry, phone first. Range Week/Month/Year/Monthly/All (default Month); tapping a summary tile shows its previous-period value (none for Monthly and All, and none when the earlier period starts before recording did). Items/Minutes toggle with
-  folder rollup; average read length, quick-bounce rate, open-original rate, read rate per feed, most-starred feeds;
-  never opened. A feed's row opens its drill-down sheet.
+- **Screen:** one Stats nav entry, phone first. Range Week/Month/Year/Monthly/All (default Month); tapping a summary tile shows its previous-period value (none for Monthly and All, and none when the earlier period starts before recording did). Articles, Time and Stars measures
+  with folder rollup (a Stars measure replaced the "Most starred" sentence); average read length, quick-bounce rate,
+  open-original rate, read rate per feed; never opened. A feed's row opens its drill-down sheet.
+  Blocks explain themselves by title, figure or graphic: no intro sentence repeats a title, and no hint line sits under a
+  chart (its status line stays, so nothing shifts). Notes stay only where they apply (the legacy-opens count, the
+  untimed-reads shade, the capped list, the comparison period). Your year shows Busiest day, hour and month as one
+  "Busiest" card with three labelled values, and its top sources carry a proportional bar as Sources does.
 - **Settings:** first day of week (Sunday or Monday, default Sunday); stats on/off (off stops recording and hides the
   screen, keeps data); Your year on/off; delete a range; delete all (typed confirmation).
 - **Export:** raw events as CSV, JSON or JSON Lines; the summary is JSON only (a summary is several tables, so a CSV or JSON Lines summary was not built). Range, a toggle to leave out article titles and links (feed and folder names, times and the time zone stay), and a data dictionary. Export and delete stay available with statistics off. They live in Stats settings only; the Stats screen links there.

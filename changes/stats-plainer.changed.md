@@ -1,0 +1,1 @@
+Stats and Your year: blocks that repeat their title lose the extra text, Sources has a Stars measure in place of the Most starred sentence, and Your year shows Busiest day, hour and month as one card. (#1012)

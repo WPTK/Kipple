@@ -8,7 +8,6 @@ import {
   folderRows,
   heatLevel,
   hourLabel,
-  mostStarred,
   parseDay,
   pctLabel,
   readRateNote,
@@ -116,10 +115,10 @@ describe("rollup", () => {
     expect(folderRows(legacyHeavy)[0]?.avg_read_seconds).toBe(60); // not 900 / 105
     expect(folderRows([src({ items_read: 4 })])[0]?.avg_read_seconds).toBeNull();
   });
-  it("sorts by the chosen measure and lists most starred", () => {
+  it("sorts by the chosen measure", () => {
     expect(sortRows(feedRows(list), "items").map((r) => r.name)).toEqual(["A", "B", "C"]);
     expect(sortRows(feedRows(list), "minutes").map((r) => r.name)[0]).toBe("B");
-    expect(mostStarred(feedRows(list)).map((r) => r.name)).toEqual(["A", "B"]);
+    expect(sortRows(feedRows(list), "stars").filter((r) => r.stars > 0).map((r) => r.name)).toEqual(["A", "B"]);
   });
 });
 

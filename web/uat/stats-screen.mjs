@@ -161,7 +161,7 @@ await t.eachViewport(async (page, vp) => {
     check((await sources.getByText("Quiet Feed").count()) === 1 && (await sources.getByText("Brand New Feed").count()) === 0, `${tag} T5 never opened`, "Never opened is under Sources and leaves out a feed from yesterday", "Never opened is misplaced or lists a feed from yesterday");
     const last = await page.getByRole("region").last().getAttribute("aria-labelledby");
     const heading = await page.locator(`[id="${last}"]`).innerText();
-    const settingsLink = page.getByRole("region").last().getByRole("link", { name: "Open Stats settings" }); // uat-labels: ignore
+    const settingsLink = page.getByRole("region").last().getByRole("link", { name: "Export or delete your stats data" }); // uat-labels: ignore
     check(heading === "Your data" && (await page.getByRole("button", { name: /^(Export|Delete)/ }).count()) === 0 && (await settingsLink.count()) === 1, `${tag} T5 export`, "the last section links to Settings and has no export or delete button", `the last section is "${heading}"`); // uat-labels: ignore
     await settingsLink.click();
     await page.getByRole("button", { name: "Export…" }).waitFor({ timeout: 10000 });
@@ -219,9 +219,9 @@ await t.eachViewport(async (page, vp) => {
     const hero = page.getByRole("region", { name: /Articles read in \d{4}/ });
     await hero.waitFor({ timeout: 10000 });
     const titles = await page.locator("section.wrapped-card h2").allInnerTexts();
-    const want = [/^Articles read in/, /^Active reading$/, /^Days with reading$/, /^Longest streak$/, /^Busiest day$/, /^Busiest hour$/, /^Busiest month$/, /^Top sources$/, /^Longest read$/];
+    const want = [/^Articles read in/, /^Active reading$/, /^Days with reading$/, /^Longest streak$/, /^Busiest$/, /^Top sources$/, /^Longest read$/];
     check(want.length === titles.length && want.every((re, i) => re.test(titles[i])), `${tag} T7 order`, "the cards follow the share image", `cards: ${titles.join(" | ")}`);
-    const value = await page.getByRole("region", { name: "Busiest day" }).locator("p").first().innerText();
+    const value = await page.getByRole("region", { name: "Busiest" }).locator("dd").first().innerText();
     check(/^[A-Z][a-z]+day$/.test(value), `${tag} T7 value`, `a card's value stands alone ("${value}")`, `a busiest day card reads "${value}"`);
     const clamp = await page.getByRole("region", { name: "Longest read" }).locator("p").first().evaluate((el) => el.scrollHeight <= el.clientHeight * 1.05 || globalThis.getComputedStyle(el).webkitLineClamp === "2");
     check(clamp, `${tag} T7 clamp`, "the longest read's title is held to two lines", "the longest read's title is not clamped");
@@ -231,7 +231,7 @@ await t.eachViewport(async (page, vp) => {
     await open("/stats/wrapped", "low");
     await page.getByRole("region", { name: /Articles read in/ }).waitFor({ timeout: 10000 });
     const some = [];
-    for (const name of ["Longest streak", "Busiest day", "Busiest hour", "Busiest month"]) if (await page.getByRole("region", { name }).count()) some.push(name);
+    for (const name of ["Longest streak", "Busiest"]) if (await page.getByRole("region", { name }).count()) some.push(name);
     check(some.length === 0 && (await page.getByRole("button", { name: "Share" }).count()) === 0, `${tag} T7 low`, "under a week: totals only, no superlatives, no Share", `under a week still shows: ${some.join(", ") || "Share"}`);
     check((await page.getByText(/of reading in [0-9]{4} so far/).count()) === 1, `${tag} T7 keep`, "one note says how little there is so far", "the low-data note is missing or said twice");
     await t.shot(page, `${tag}-T7-low`);
