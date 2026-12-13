@@ -549,6 +549,35 @@ describe("Auto-read (Settings > Library)", () => {
     expect(await screen.findByText(/using 60 days/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
+
+  it("keeps the preview block on screen, dimmed and not actionable, while a changed number is counted", async () => {
+    let release: (() => void) | undefined;
+    let n = 0;
+    base({
+      "POST /api/library/auto-read/preview": () => {
+        n++;
+        if (n === 1) return json({ ...PREVIEW, total: 5, feeds: [] });
+        return new Promise<Response>((res) => {
+          release = () => res(json({ ...PREVIEW, total: 9, feeds: [] }));
+        });
+      },
+    });
+    go("/settings/sync");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    const tryBox = await screen.findByRole("spinbutton", { name: "Try a different number of days" });
+    const box = await screen.findByTestId("auto-read-preview");
+    await user.clear(tryBox);
+    await user.type(tryBox, "60");
+    await user.tab(); // the number is handed on as focus leaves
+    await waitFor(() => expect(n).toBe(2));
+    expect(screen.getByTestId("auto-read-preview")).toBe(box); // still mounted, not replaced
+    expect(box).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Preview again" })).toBeDisabled(); // nothing can be started on the old count
+    act(() => release?.());
+    await waitFor(() => expect(screen.getByTestId("auto-read-preview")).not.toHaveAttribute("aria-busy"));
+    expect(await screen.findByText(/using 60 days/)).toBeInTheDocument();
+  });
 });
 
 describe("Auto-read per feed", () => {
