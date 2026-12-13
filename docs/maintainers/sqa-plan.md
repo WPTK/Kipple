@@ -81,7 +81,7 @@ Playwright + axe-core (an in-repo script, not a third-party installed skill — 
 ## 10. Media/configuration control
 
 `.gitattributes` (`* text=auto eol=lf`) avoids CRLF drift. Docker image builds are reproducible and
-attributable (`KIPPLE_VERSION`, `KIPPLE_VCS_REF` build args). Git tags are immutable once pushed — a bad
+attributable (`VERSION`, `VCS_REF` build args). Git tags are immutable once pushed — a bad
 release gets a new version, never a moved tag. Migrations are one-way with a pre-migration snapshot written
 automatically; rollback goes through that snapshot, never a hand-copied `kipple.db`.
 

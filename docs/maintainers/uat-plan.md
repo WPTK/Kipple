@@ -395,7 +395,7 @@ same tag pulls a `linux/arm64` variant and `kipple version -v` reports `linux/ar
 **Run E: build from source (the shorter "For developers" check).** On a Linux host with Git and Docker only, follow the
 deploy guide's "Build from source" (`docs/deploy.md`): clone, `cp docker-compose.example.yml docker-compose.yml`, `docker compose build kipple`, `docker compose up -d kipple`, then A2, A3, A7 and
 A11, and create no `.env` at any point. Expected: the build succeeds with no Go or Node installed; the port is 1919;
-the version reads `dev` unless `KIPPLE_VERSION` was passed, which the deploy guide says.
+the version reads `dev` unless `--build-arg VERSION` was passed, which the deploy guide says.
 
 **Also check, on any run:** the container runs as uid 65532 (`docker inspect`), and read-only with capabilities dropped and a memory cap on the compose-file and hardened `docker run` paths (the README's one-line command does not set those); a named volume (as in the
 README and deploy guide) works without a `chown`, while a bind mount without one fails with a permissions error that the deploy guide's

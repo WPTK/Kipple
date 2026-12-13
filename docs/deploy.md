@@ -517,8 +517,8 @@ Then open <http://127.0.0.1:1919> and create your account, as in "First run" abo
 before that: no `.env`, no variable.
 
 The image reports its version as `dev` unless you pass it (it shows in `kipple version`, the startup log and backups).
-To stamp it with the release you cloned, set `KIPPLE_VERSION=$(git describe --tags --always)` and
-`KIPPLE_VCS_REF=$(git rev-parse HEAD)` in the environment of the build step. These two only label the image at build
+To stamp it with the release you cloned, add `--build-arg VERSION=$(git describe --tags --always)` and
+`--build-arg VCS_REF=$(git rev-parse HEAD)` to `docker compose build kipple`. These only label the image at build
 time; the running Kipple reads neither.
 
 ## Configuration: settings and the two flags
@@ -684,7 +684,7 @@ earlier one (for example 8-11, not 9-11), as described above. Then:
     #    Published image: put the old tag in the service's image: line, then
     docker compose pull kipple && docker compose up -d kipple
     #    Built from source: check out the old tag, then
-    KIPPLE_VERSION=<old tag> KIPPLE_VCS_REF=$(git rev-parse HEAD) docker compose build kipple && docker compose up -d kipple
+    docker compose build --build-arg VERSION=<old tag> --build-arg VCS_REF=$(git rev-parse HEAD) kipple && docker compose up -d kipple
 
 The restore prints the snapshot's counts and moves the migrated database to
 `backup/pre-restore-<ts>/`, so the roll-forward is one more restore away. Sign in again afterwards.

@@ -16,13 +16,11 @@ services:
       # Stamped into the binary (`kipple version`, the startup log, the fetch
       # User-Agent) and into the image labels.
       # .git is not in the build context, so pass them from the checkout:
-      #   KIPPLE_VERSION=$(git describe --tags --always) KIPPLE_VCS_REF=$(git rev-parse HEAD) \
-      #     docker compose build kipple
-      # Unset, the build reports version "dev".
-      args:
-        VERSION: ${KIPPLE_VERSION:-dev}
-        VCS_REF: ${KIPPLE_VCS_REF:-unknown}
-        BUILD_DATE: ${KIPPLE_BUILD_DATE:-unknown}
+      #   docker compose build \
+      #     --build-arg VERSION=$(git describe --tags --always) \
+      #     --build-arg VCS_REF=$(git rev-parse HEAD) \
+      #     --build-arg BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) kipple
+      # Left out, the build reports version "dev" and commit and date "unknown".
     image: kipple:latest
     container_name: kipple
     # Come back after a crash or reboot, but stay down if you stopped it on purpose.
