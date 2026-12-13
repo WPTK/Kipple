@@ -2,19 +2,17 @@
 
 ## Quick start
 
-1. Install Docker with Compose.
-2. Download [`docker-compose.pull.example.yml`](../docker-compose.pull.example.yml), save it as `docker-compose.yml`,
-   set the image tag to the newest version on the [releases page](https://github.com/WPTK/Kipple/releases), and run
-   `docker compose up -d kipple`.
-3. Open <http://127.0.0.1:1919> on that machine and create your account. If Kipple runs on another machine, open an
-   SSH tunnel to it from the computer you browse on, and leave it open:
+Kipple runs in Docker. If you don't have [Docker](https://docs.docker.com/get-started/get-docker/) yet, install it first. Then run this:
 
-   ```
-   ssh -L 1919:127.0.0.1:1919 you@your-server
-   ```
+```
+docker run -d --name kipple --restart unless-stopped -p 127.0.0.1:1919:1919 -v kipple_data:/data ghcr.io/wptk/kipple:latest
+```
 
-   Then open the same address on that computer.
-4. Only after you have an account, widen the port (see [Ports](#ports)).
+Open <http://127.0.0.1:1919> in your browser. The first screen creates your account, or restores a backup if you are moving from another Kipple. The next one offers some feeds to start with.
+
+That address only works on the computer running Docker. If you have a separate Docker box, change `127.0.0.1:1919:1919` to `1919:1919` in the command and open that box's address instead. Either way, create your account right away. Until you do, whoever reaches Kipple first can claim it.
+
+To use a Compose file instead, start from [`docker-compose.pull.example.yml`](../docker-compose.pull.example.yml). Later options are in [Ports](#ports), [Health check and container hardening](#health-check-and-container-hardening), the [reverse proxy guide](reverse-proxy.md) and [Open mode](#open-mode-no-password).
 
 The rest of this page is the operations manual: backups, upgrades, proxies and recovery.
 
