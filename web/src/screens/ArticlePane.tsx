@@ -419,10 +419,14 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
           </div>
         ) : (
           // Drawn in the open article's own scroller, frame, header and column (ArticleSkeleton), so what loads in takes the place held.
-          <div aria-busy="true" role="status" className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
-            <span className="sr-only-live">Loading article</span>
+          // The close button sits at the same place in the tree as in the loaded article (first in the scroller, outside the
+          // busy region), so it is kept, with its focus, when the article arrives.
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
             {pane && <div className="sticky top-0 z-10 h-0">{closeButton}</div>}
-            <ArticleSkeleton card={cachedCard} pane={pane} />
+            <div aria-busy="true" role="status">
+              <span className="sr-only-live">Loading article</span>
+              <ArticleSkeleton card={cachedCard} pane={pane} />
+            </div>
           </div>
         )}
       </div>

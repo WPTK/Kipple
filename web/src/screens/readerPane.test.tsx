@@ -284,6 +284,26 @@ describe("reader pane: Close article", () => {
     expect(window.location.pathname).not.toMatch(/^\/i\//);
   });
 
+  it("keeps focus on Close article when the article arrives while it has focus", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    routes({
+      "GET /api/items/1002": async () => {
+        await held;
+        return json(detail(2));
+      },
+    });
+    go("/i/1002?from=unread");
+    await screen.findByText("Loading article");
+    const close = screen.getByRole("button", { name: "Close article" });
+    close.focus();
+    expect(close).toHaveFocus();
+    expect(close.closest('[aria-busy="true"]')).toBeNull(); // not inside the live region that says the article is loading
+    release();
+    await screen.findByTestId("article-body");
+    expect(screen.getByRole("button", { name: "Close article" })).toHaveFocus();
+  });
+
   it("is there from the first frame while the article loads", async () => {
     routes({ "GET /api/items/1002": () => new Promise<Response>(() => {}) });
     go("/i/1002?from=unread");
