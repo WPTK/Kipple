@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
+import { emptyFoldersKey } from "./admin";
 import { api, authStore } from "./client";
 import { filtersKey } from "./filters";
 import { wasFilterTouched } from "./filterEdits";
@@ -517,10 +518,12 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
       // A folder was created, renamed, reordered or deleted (here or elsewhere). Deleting one drops it as the scope of
       // saved searches on the server, so those are refetched too; item lists are not (no full list invalidation).
       void qc.invalidateQueries({ queryKey: keys.bootstrap });
+      void qc.invalidateQueries({ queryKey: emptyFoldersKey }); // the Feeds menu offers "Delete empty folders" from it
       invalidateSavedSearches(qc);
       break;
     case "feed.changed":
       void qc.invalidateQueries({ queryKey: keys.bootstrap });
+      void qc.invalidateQueries({ queryKey: emptyFoldersKey });
       // Deleting a feed drops it as the scope of a saved search on the server, silently.
       invalidateSavedSearches(qc);
       break;

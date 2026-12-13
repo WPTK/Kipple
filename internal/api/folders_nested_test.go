@@ -228,20 +228,31 @@ func TestEmptyFoldersAPI(t *testing.T) {
 
 	// A feed arrives in Apple after the list was made: Apple is kept, News goes.
 	h.exec("UPDATE feeds SET folder_id = ? WHERE id = ?", appleID, feed)
-	code, body, _ = h.api(c, "POST", "/api/folders/delete-empty", `{"ids":["`+apple+`","`+news+`"]}`)
+	code, body, _ = h.api(c, "POST", "/api/folders/delete-empty", `{"folders":[{"id":"`+apple+`","filters":0},{"id":"`+news+`","filters":0},{"id":"`+news+`","filters":0}]}`)
 	require.Equal(t, 200, code, body)
 	require.Equal(t, []any{news}, body["deleted"])
 	require.Equal(t, []any{apple}, body["skipped"])
 	require.Equal(t, 1, h.count("SELECT count(*) FROM feeds WHERE id = ? AND folder_id = ?", feed, appleID))
 
-	for _, b := range []string{`{}`, `{"ids":[]}`, `{"ids":["x"]}`, `{"ids":[0]}`, `{"ids":["1"],"extra":1}`} {
+	// A filter lands in a listed folder after the list was made: the folder is kept, with its filter.
+	late := mk("Late", "")
+	h.mustFilter(c, map[string]any{"action": "mute", "terms": []string{"spam"}, "scope": "folder", "folder_id": late})
+	code, body, _ = h.api(c, "POST", "/api/folders/delete-empty", `{"folders":[{"id":"`+late+`","filters":0}]}`)
+	require.Equal(t, 200, code, body)
+	require.Equal(t, []any{late}, body["skipped"])
+	require.Empty(t, body["deleted"])
+
+	tooMany := make([]string, maxBulkDelete+1)
+	for i := range tooMany {
+		tooMany[i] = `{"id":"` + strconv.Itoa(i+1) + `","filters":0}`
+	}
+	for _, b := range []string{`{}`, `{"folders":[]}`, `{"ids":["1"]}`, `{"folders":["1"]}`, `{"folders":[{"id":"x","filters":0}]}`, `{"folders":[{"id":0,"filters":0}]}`,
+		`{"folders":[{"id":"1"}]}`, `{"folders":[{"id":"1","filters":-1}]}`, `{"folders":[{"id":"1","filters":"0"}]}`, `{"folders":[` + strings.Join(tooMany, ",") + `]}`} {
 		code, _, _ = h.api(c, "POST", "/api/folders/delete-empty", b)
-		if b == `{"ids":["1"],"extra":1}` {
-			require.Equal(t, 200, code, b) // an unknown key is ignored, like the other bulk routes
-			continue
-		}
 		require.Equal(t, 400, code, b)
 	}
+	code, _, _ = h.api(c, "POST", "/api/folders/delete-empty", `{"folders":[{"id":"1","filters":0}],"extra":1}`)
+	require.Equal(t, 200, code, "an unknown key is ignored, like the other bulk routes")
 	require.Equal(t, 401, h.do("GET", "/api/folders/empty", "").Code)
-	require.Equal(t, 401, h.do("POST", "/api/folders/delete-empty", `{"ids":["1"]}`).Code)
+	require.Equal(t, 401, h.do("POST", "/api/folders/delete-empty", `{"folders":[{"id":"1","filters":0}]}`).Code)
 }

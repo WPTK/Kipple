@@ -4,6 +4,7 @@ import type { InfiniteData } from "@tanstack/react-query";
 import { FINISHED_KEEP_MAX, FINISHED_KEEP_MS, isRefreshKind, announcementFor, applyCounts, arrivalsAmong, clearPending, pendingFor, handleServerEvent, initialLive, liveStore, noteArrivals, takesArrivals, parseServerEvent, pollInterval, pollStatus, reduceEvent, resetCountsGuard, seedRun, seedRuns } from "./events";
 import { keys, scopeKey } from "./queries";
 import { savedSearchesKey } from "./savedSearches";
+import { emptyFoldersKey } from "./admin";
 import { noteFilterTouched, resetFilterTouched } from "./filterEdits";
 import type { ItemsPage, ServerEvent } from "./types";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
@@ -593,6 +594,18 @@ describe("cache reconciliation", () => {
     handleServerEvent(qc, { type: "feed.changed", data: { feed_id: "1" } });
     expect(qc.getQueryState(keys.bootstrap)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(savedSearchesKey)?.isInvalidated).toBe(true);
+  });
+
+  it("a feed or folder change from another device refetches the empty-folders list the Feeds menu is built from", () => {
+    for (const ev of [
+      { type: "feed.changed", data: { feed_id: "1" } },
+      { type: "folder.changed", data: { folder_id: "10" } },
+    ] as const) {
+      const qc = seeded();
+      qc.setQueryData(emptyFoldersKey, []);
+      handleServerEvent(qc, ev);
+      expect(qc.getQueryState(emptyFoldersKey)?.isInvalidated, ev.type).toBe(true);
+    }
   });
 
   it("folder.changed refetches the bootstrap and saved searches, not the item lists", () => {

@@ -683,13 +683,22 @@ func (d *DB) EmptyFolders(ctx context.Context) ([]EmptyFolder, error) {
 	return emptyFolders(ctx, d.reader)
 }
 
+// EmptyFolderAsk is one folder the caller wants deleted and the number of folder filters its confirmation showed for
+// it.
+type EmptyFolderAsk struct {
+	ID      int64
+	Filters int
+}
+
 // DeleteEmptyFolders deletes the listed folders that are still empty. The emptiness check runs again inside the
 // write, so a feed that arrived after the caller's list was made keeps its folder (and every folder above it): that
 // id is skipped. A folder that is not listed as empty, is missing or is the default folder is skipped too. The
 // subfolders of a deleted folder go with it and are reported as deleted, but only when the caller listed them too: a
-// folder that gained a subfolder since the list was made is skipped. Filters, favorites
-// and saved-search scopes of the deleted folders are dropped as DeleteFolder drops them; feeds are never moved.
-func (d *DB) DeleteEmptyFolders(ctx context.Context, ids []int64) (deleted, skipped []int64, err error) {
+// folder that gained a subfolder since the list was made is skipped. So is a folder, or a subfolder going with it,
+// whose filter count is not the one the caller was shown: a filter added since was never confirmed. Filters,
+// favorites and saved-search scopes of the deleted folders are dropped as DeleteFolder drops them; feeds are never
+// moved.
+func (d *DB) DeleteEmptyFolders(ctx context.Context, asks []EmptyFolderAsk) (deleted, skipped []int64, err error) {
 	err = d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		deleted, skipped = nil, nil
 		empty, err := emptyFolders(ctx, tx)
@@ -697,15 +706,18 @@ func (d *DB) DeleteEmptyFolders(ctx context.Context, ids []int64) (deleted, skip
 			return err
 		}
 		isEmpty := make(map[int64]bool, len(empty))
+		filtersNow := make(map[int64]int, len(empty))
 		for _, e := range empty {
 			isEmpty[e.ID] = true
+			filtersNow[e.ID] = e.Filters
 		}
-		asked := make(map[int64]bool, len(ids))
-		for _, id := range ids {
-			asked[id] = true
+		shown := make(map[int64]int, len(asks))
+		for _, a := range asks {
+			shown[a.ID] = a.Filters
 		}
 		gone := map[int64]bool{}
-		for _, id := range ids {
+		for _, a := range asks {
+			id := a.ID
 			if !isEmpty[id] {
 				skipped = append(skipped, id)
 				continue
@@ -717,13 +729,14 @@ func (d *DB) DeleteEmptyFolders(ctx context.Context, ids []int64) (deleted, skip
 			if err != nil {
 				return err
 			}
-			unlisted := false
+			unconfirmed := false
 			for _, fid := range tree {
-				if !asked[fid] {
-					unlisted = true // a subfolder made after the caller's list: it was never confirmed
+				want, listed := shown[fid]
+				if !listed || want != filtersNow[fid] {
+					unconfirmed = true // a subfolder or a filter made after the caller's list: it was never confirmed
 				}
 			}
-			if unlisted {
+			if unconfirmed {
 				skipped = append(skipped, id)
 				continue
 			}

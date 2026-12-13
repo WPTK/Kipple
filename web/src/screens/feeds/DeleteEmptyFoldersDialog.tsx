@@ -12,7 +12,7 @@ const folders = (n: number) => `${n} folder${n === 1 ? "" : "s"}`;
 /**
  * Delete every folder that holds no feed. The list is the server's, fetched when the dialog opens, and each folder is
  * named by its full path. Filters inside a folder go with it, so the dialog says how many. The server checks again
- * inside the delete: a folder that gained a feed since is kept and the toast says so.
+ * inside the delete: a folder that changed since (a feed, a subfolder or a filter arrived, or it is gone) is kept and the toast says so.
  */
 export function DeleteEmptyFoldersDialog({ onClose, onDeleted }: { onClose: () => void; onDeleted?: () => void }) {
   const qc = useQueryClient();
@@ -26,11 +26,11 @@ export function DeleteEmptyFoldersDialog({ onClose, onDeleted }: { onClose: () =
     setWorking(true);
     setError(null);
     try {
-      const r = await deleteEmptyFolders(empty.map((f) => f.id));
+      const r = await deleteEmptyFolders(empty.map((f) => ({ id: f.id, filters: f.filters })));
       invalidateFeeds(qc);
       toast(
         r.skipped.length
-          ? `Deleted ${folders(r.deleted.length)}. ${folders(r.skipped.length)} gained a feed and ${r.skipped.length === 1 ? "was" : "were"} kept`
+          ? `Deleted ${folders(r.deleted.length)}. ${folders(r.skipped.length)} changed since the list was made and ${r.skipped.length === 1 ? "was" : "were"} kept`
           : `Deleted ${folders(r.deleted.length)}`,
       );
       onDeleted?.();

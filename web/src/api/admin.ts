@@ -189,9 +189,13 @@ export interface EmptyFolder {
 }
 export const emptyFoldersKey = ["folders", "empty"] as const;
 export const getEmptyFolders = () => api<{ folders: EmptyFolder[] }>("/api/folders/empty").then((r) => r.folders);
-/** The server checks again inside the write: `skipped` folders gained a feed since the list was made and were kept. */
-export const deleteEmptyFolders = (ids: string[]) =>
-  api<{ deleted: string[]; skipped: string[] }>("/api/folders/delete-empty", { method: "POST", body: { ids } });
+/**
+ * Each folder goes with the number of filters the list showed for it. The server checks again inside the write: a
+ * `skipped` folder changed since the list was made (a feed, a subfolder or a filter arrived, or it was already gone) and
+ * was kept.
+ */
+export const deleteEmptyFolders = (folders: { id: string; filters: number }[]) =>
+  api<{ deleted: string[]; skipped: string[] }>("/api/folders/delete-empty", { method: "POST", body: { folders } });
 
 /** Fetch the feeds and folders anew; settles once the bootstrap is back, for a caller that acts on the redrawn list. */
 export const refetchFeeds = async (qc: QueryClient) => {

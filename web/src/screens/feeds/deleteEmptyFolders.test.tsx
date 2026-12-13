@@ -57,7 +57,13 @@ describe("the delete empty folders dialog", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const post = calls.filter((c) => c.method === "POST");
     expect(post).toHaveLength(1);
-    expect(JSON.parse(String(post[0]!.init?.body))).toEqual({ ids: ["5", "6", "7"] });
+    expect(JSON.parse(String(post[0]!.init?.body))).toEqual({
+      folders: [
+        { id: "5", filters: 1 },
+        { id: "6", filters: 1 },
+        { id: "7", filters: 0 },
+      ],
+    });
   });
 
   it("says so when no folder is empty and offers no delete", async () => {
@@ -67,7 +73,7 @@ describe("the delete empty folders dialog", () => {
     expect(screen.getByRole("button", { name: "Delete folders" })).toBeDisabled();
   });
 
-  it("says which folders gained a feed and were kept", async () => {
+  it("says which folders changed and were kept", async () => {
     const onClose = vi.fn();
     mockFetch({
       "GET /api/folders/empty": () => json(list),
@@ -77,7 +83,7 @@ describe("the delete empty folders dialog", () => {
     render(ui(onClose));
     await userEvent.setup().click(await screen.findByRole("button", { name: "Delete 3 folders" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(toast).toHaveBeenCalledWith("Deleted 2 folders. 1 folder gained a feed and was kept");
+    expect(toast).toHaveBeenCalledWith("Deleted 2 folders. 1 folder changed since the list was made and was kept");
   });
 
   it("shows the error and stays open when the delete fails", async () => {

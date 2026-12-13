@@ -173,30 +173,38 @@ func (s *Server) emptyFolders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"folders": out})
 }
 
-// POST /api/folders/delete-empty {ids}: delete those folders that are still empty when the write runs. Answers
-// {"deleted": [id], "skipped": [id]}: skipped ids gained a feed since the list was made (or are not empty folders at
-// all) and are kept. A folder's subfolders go with it and are named in deleted.
+// POST /api/folders/delete-empty {folders: [{id, filters}]}: delete those folders that are still empty when the write
+// runs; filters is the number of filters the confirmation showed for the folder. Answers {"deleted": [id],
+// "skipped": [id]}: a skipped folder changed since the list was made (it gained a feed, a subfolder or a filter, or it
+// is gone or not an empty folder at all) and is kept. A folder's subfolders go with it and are named in deleted.
 func (s *Server) deleteEmptyFolders(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		IDs []json.RawMessage `json:"ids"`
+		Folders []struct {
+			ID      json.RawMessage `json:"id"`
+			Filters *int            `json:"filters"`
+		} `json:"folders"`
 	}
 	if !decodeBody(w, r, &body, false) {
 		return
 	}
-	if len(body.IDs) == 0 || len(body.IDs) > maxBulkDelete {
-		writeErrorMsg(w, http.StatusBadRequest, "bad_request", "give between 1 and "+strconv.Itoa(maxBulkDelete)+" folder ids")
+	if len(body.Folders) == 0 || len(body.Folders) > maxBulkDelete {
+		writeErrorMsg(w, http.StatusBadRequest, "bad_request", "give between 1 and "+strconv.Itoa(maxBulkDelete)+" folders")
 		return
 	}
-	ids := make([]int64, len(body.IDs))
-	for i, raw := range body.IDs {
-		id, ok := parseID(raw)
-		if !ok {
-			writeErrorMsg(w, http.StatusBadRequest, "bad_request", "ids must be folder ids")
+	asks := make([]store.EmptyFolderAsk, 0, len(body.Folders))
+	seen := make(map[int64]bool, len(body.Folders))
+	for _, f := range body.Folders {
+		id, ok := parseID(f.ID)
+		if !ok || f.Filters == nil || *f.Filters < 0 {
+			writeErrorMsg(w, http.StatusBadRequest, "bad_request", "folders is a list of {id, filters}: a folder id and the number of filters it showed")
 			return
 		}
-		ids[i] = id
+		if !seen[id] { // a repeated id counts once, as the feed bulk routes do
+			seen[id] = true
+			asks = append(asks, store.EmptyFolderAsk{ID: id, Filters: *f.Filters})
+		}
 	}
-	deleted, skipped, err := s.db.DeleteEmptyFolders(r.Context(), ids)
+	deleted, skipped, err := s.db.DeleteEmptyFolders(r.Context(), asks)
 	if err != nil {
 		s.serverError(w, "delete empty folders", err)
 		return
