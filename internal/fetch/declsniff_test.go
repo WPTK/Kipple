@@ -65,29 +65,75 @@ func TestDeclaredCharsetParserReads(t *testing.T) {
 	}
 }
 
+// declGrammarRows are declarations and the encoding value the parser's grammar reads from each, "" for none.
+var declGrammarRows = map[string]string{
+	`<?xml version="1.0" encoding="x"?>`:                    "x",
+	`<?xml version="1.0" encoding = 'x'?>`:                  "x",
+	"<?xml\tversion='1.0'\nencoding\t=\r\"x\"?>":            "x",
+	`<?xml version="1.0" standalone="a>b" encoding="x"?>`:   "x",
+	`<?xml version="encoding='y'" encoding="x"?>`:           "x",
+	`<?xml version="1.0" encoding=" x "?>`:                  " x ",
+	`<?xml version="1.0" bogus encoding="x"?>`:              "",
+	`<?xml version="1.0" encoding=x?>`:                      "",
+	`<?xml-stylesheet encoding="x"?>`:                       "",
+	`<?xml version="1.0" encoding="x"`:                      "",
+	`<?xml version="1.0"?><rss encoding="x"/>`:              "",
+	`<!-- c --><?xml version="1.0" encoding="x"?>`:          "",
+	` <?xml version="1.0" encoding="x"?>`:                   "x",
+	`<?xml version="1.0" myencoding="y" encoding="x"?><r/>`: "x",
+}
+
 // TestParserDeclEncodingGrammar pins the copy of the parser's reading of an XML declaration.
 func TestParserDeclEncodingGrammar(t *testing.T) {
-	for in, want := range map[string]string{
-		`<?xml version="1.0" encoding="x"?>`:                    "x",
-		`<?xml version="1.0" encoding = 'x'?>`:                  "x",
-		"<?xml\tversion='1.0'\nencoding\t=\r\"x\"?>":            "x",
-		`<?xml version="1.0" standalone="a>b" encoding="x"?>`:   "x",
-		`<?xml version="encoding='y'" encoding="x"?>`:           "x",
-		`<?xml version="1.0" encoding=" x "?>`:                  " x ",
-		`<?xml version="1.0" bogus encoding="x"?>`:              "",
-		`<?xml version="1.0" encoding=x?>`:                      "",
-		`<?xml-stylesheet encoding="x"?>`:                       "",
-		`<?xml version="1.0" encoding="x"`:                      "",
-		`<?xml version="1.0"?><rss encoding="x"/>`:              "",
-		`<!-- c --><?xml version="1.0" encoding="x"?>`:          "",
-		` <?xml version="1.0" encoding="x"?>`:                   "x",
-		`<?xml version="1.0" myencoding="y" encoding="x"?><r/>`: "x",
-	} {
+	for in, want := range declGrammarRows {
 		got := ""
 		if from, to, ok := parserDeclEncoding([]byte(in)); ok {
 			got = in[from:to]
 		}
 		require.Equal(t, want, got, in)
+	}
+}
+
+// TestDeclarationShapesHideNoNesting runs the hidden-nesting check of TestDeclarationParserReadsIsRewritten through
+// ParseFeed for every declaration shape the parser's grammar reads an encoding from, with ISO-2022-JP as that value.
+// Whatever charset Kipple decodes the body from, the parser must read the same text: a document Kipple's scan finds
+// too deep is refused by that scan, and one it reads otherwise parses as the scan read it. A release of the parser that
+// read one of these declarations differently would decode the body again, see nesting the scan did not, and fail here.
+func TestDeclarationShapesHideNoNesting(t *testing.T) {
+	nest := strings.Repeat("<x:a>\x1b$B</x:a>\x1b(B", 3000)
+	jis, err := japanese.ISO2022JP.NewEncoder().String("日本語")
+	require.NoError(t, err)
+	for in, want := range declGrammarRows {
+		if want == "" {
+			continue
+		}
+		from, to, ok := parserDeclEncoding([]byte(in))
+		require.True(t, ok, in)
+		decl := in[:from] + "iso-2022-jp" + in[to:strings.Index(in, "?>")+2]
+		body := decl + `<rss version="2.0" xmlns:x="urn:x"><channel><title>t</title>` + nest +
+			`<item><title>one</title><guid>g1</guid></item></channel></rss>`
+
+		dec := DecodeBody([]byte(body), "")
+		require.Equal(t, "utf-8", parserLabel(dec.Body), "%q", decl)
+		_, err := ParseFeed([]byte(body), ParseOptions{FeedURL: "https://decl.example.com/rss"})
+		if dec.Source == "iso-2022-jp" {
+			require.ErrorIs(t, err, errTooDeep, "%q: the scan sees the nesting", decl)
+			// The same declaration over a shallow document: the parser returns the text as Kipple decoded it, so it
+			// read the rewritten declaration as utf-8 and decoded nothing again.
+			text := decl + `<rss version="2.0"><channel><title>t</title><item><title>` + jis +
+				`</title><guid>g1</guid></item></channel></rss>`
+			f, err := ParseFeed([]byte(text), ParseOptions{FeedURL: "https://decl.example.com/rss"})
+			require.NoError(t, err, "%q", decl)
+			require.Len(t, f.Items, 1)
+			require.Equal(t, "日本語", f.Items[0].Title, "%q", decl)
+			continue
+		}
+		// Decoded from another label (an earlier "encoding=" inside a quoted value): the scan reads the closing
+		// tags, so neither its check nor the parser's own depth limit may be what stops the document.
+		require.NotErrorIs(t, err, errTooDeep, "%q", decl)
+		if err != nil {
+			require.NotContains(t, err.Error(), "nesting", "%q: the parser decoded the body again", decl)
+		}
 	}
 }
 
