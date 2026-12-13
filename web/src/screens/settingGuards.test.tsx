@@ -10,7 +10,10 @@ import { PRESETS } from "./SettingsScreen";
 import { SettingField } from "./SettingField";
 import { ImageCachePanel } from "./ImageCachePanel";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const cache = (value: number): SettingMeta =>
   ({ key: "imgproxy.cache_mb", label: "Image cache size", description: "", kind: "int", value, default: 1024, min: 0, max: 20480, step: 64, unit: "MB", group: "images", surface: "settings" }) as SettingMeta;
@@ -141,9 +144,10 @@ describe("ImageCachePanel", () => {
         <ImageCachePanel watch={watch} />
       </QueryClientProvider>
     );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     const { rerender } = render(wrap("1024|all"));
     await screen.findByTestId("imgcache-card");
-    await act(async () => void (await new Promise((r) => setTimeout(r, 1100))));
+    await act(() => vi.advanceTimersByTimeAsync(1100));
     expect(calls.filter((c) => c.url.pathname === "/api/imgcache")).toHaveLength(1);
     rerender(wrap("512|all"));
     await waitFor(() => expect(calls.filter((c) => c.url.pathname === "/api/imgcache")).toHaveLength(2));

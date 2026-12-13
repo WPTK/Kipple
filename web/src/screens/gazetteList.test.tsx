@@ -63,6 +63,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -267,6 +268,8 @@ describe("mark as read while scrolling in the Gazette", () => {
   beforeEach(() => {
     story = 100;
     subpixel = 0;
+    // performance too: the list asks it whether the reader is still scrolling.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"], shouldAdvanceTime: true });
     updatePrefs({ markReadOnScroll: true });
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
       const all = [...document.querySelectorAll("article[data-item-id]")];
@@ -332,7 +335,8 @@ describe("mark as read while scrolling in the Gazette", () => {
       s.scrollTop = y;
       s.dispatchEvent(new Event("scroll"));
     });
-  const settle = () => act(() => new Promise((r) => setTimeout(r, 900)));
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const settle = () => pass(900);
 
   it("marks the stories that were on screen and then scrolled above the top, and no others", async () => {
     const { calls } = routes(() => pageOf(many(1, 20)));
@@ -492,7 +496,7 @@ describe("mark as read while scrolling in the Gazette", () => {
     await frame();
     story = 50;
     resized();
-    await act(() => new Promise((r) => setTimeout(r, 300)));
+    await pass(300);
     expect(list.scrollTop).toBe(460);
     // Once they let go and stop, it scrolls back so story 5, 40 px below the top at 460, is there again (at 250 px now).
     act(() => void window.dispatchEvent(new Event("touchend")));
@@ -501,7 +505,7 @@ describe("mark as read while scrolling in the Gazette", () => {
     act(() => void list.dispatchEvent(new Event("pointerdown")));
     story = 100;
     resized();
-    await act(() => new Promise((r) => setTimeout(r, 300)));
+    await pass(300);
     expect(list.scrollTop).toBe(210);
     act(() => void window.dispatchEvent(new Event("pointerup")));
     await waitFor(() => expect(list.scrollTop).toBe(460));
@@ -525,7 +529,7 @@ describe("mark as read while scrolling in the Gazette", () => {
     scrollTo(3000);
     await frame();
     act(() => void window.dispatchEvent(new Event("touchend")));
-    await act(() => new Promise((r) => setTimeout(r, 400)));
+    await pass(400);
     expect(list.scrollTop).toBe(3000);
   });
 
@@ -541,7 +545,7 @@ describe("mark as read while scrolling in the Gazette", () => {
     act(() => void list.dispatchEvent(new Event("pointerdown")));
     story = 50;
     resized();
-    await act(() => new Promise((r) => setTimeout(r, 300)));
+    await pass(300);
     expect(list.scrollTop).toBe(460); // held while the button is down
     act(() => void list.dispatchEvent(new Event("contextmenu"))); // no pointerup follows
     await waitFor(() => expect(list.scrollTop).toBe(210));
@@ -560,7 +564,7 @@ describe("mark as read while scrolling in the Gazette", () => {
     act(() => void last.dispatchEvent(new Event("pointerdown", { bubbles: true })));
     story = 50;
     resized();
-    await act(() => new Promise((r) => setTimeout(r, 300)));
+    await pass(300);
     expect(list.scrollTop).toBe(460);
     // The touched node goes (a re-plan moved it to another column): its release is never sent to the page.
     await act(async () => {
@@ -577,7 +581,7 @@ describe("mark as read while scrolling in the Gazette", () => {
     resized();
     story = 50;
     resized();
-    await act(() => new Promise((r) => setTimeout(r, 300)));
+    await pass(300);
     expect(screen.getByTestId("list-scroll").scrollTop).toBe(0);
   });
 

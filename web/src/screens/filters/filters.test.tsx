@@ -71,6 +71,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  vi.useRealTimers();
   closeFilterEditor();
   vi.unstubAllGlobals();
 });
@@ -489,9 +490,10 @@ describe("deleting a filter", () => {
 describe("background runs in the app shell (review findings 8 and 12)", () => {
   it("does not fetch the filters until a filter apply runs, and shows auto-read quietly", async () => {
     const { calls } = routes({ "GET /api/filters": () => json({ filters: [filter(5)] }) });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     go("/");
     await screen.findByRole("main").catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 200));
+    await act(() => vi.advanceTimersByTimeAsync(200));
     expect(calls.some((c) => c.url.pathname === "/api/filters")).toBe(false);
     act(() => handleServerEvent(qc, { type: "run.start", data: { run_id: "40", kind: "auto_read", total: 10 } }));
     expect(await screen.findByTestId("auto-read-status")).toHaveTextContent("Marking old articles as read");

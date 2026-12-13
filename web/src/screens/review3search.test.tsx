@@ -119,15 +119,19 @@ describe("Mark all while the search is still being typed", () => {
 describe("An article opened from a search", () => {
   it("follows the list's fallback flag when the list loads after the article first drew", async () => {
     wide();
+    let answerList!: () => void;
+    const articleDrawn = new Promise<void>((r) => (answerList = r));
     base({
       "GET /api/items": async () => {
-        await new Promise((r) => setTimeout(r, 150));
+        await articleDrawn;
         return json(items({ fallback: true }));
       },
       "GET /api/items/1001": () => json(detail(1)),
       "POST /api/items/1001/open": () => json({ session_key: "k", item: detail(1) }),
     });
     go(`/i/1001?from=${encodeURIComponent("all|q:red%20dogs")}`);
+    await screen.findByTestId("article-body");
+    answerList();
     await waitFor(() => expect(searchHighlightStore.get().key).toBe("red dogs|f|"));
   });
 });
