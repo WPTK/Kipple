@@ -81,6 +81,34 @@ func TestLegacyKeysBoundedWork(t *testing.T) {
 	}
 }
 
+// A long id or title is hashed into every key of the entry: past the bound the entry has no legacy key.
+func TestLegacyKeysBoundedByIDAndTitle(t *testing.T) {
+	const n = 200
+	long := strings.Repeat("x", 64<<10)
+	for _, tc := range []struct{ name, id, title string }{
+		{"long id", "urn:" + long, "T"},
+		{"long title", "urn:id", long},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var entries []string
+			for i := range n {
+				entries = append(entries, fmt.Sprintf(`<title>%s%d</title><id>%s%d</id><link href="https://ex.com/%d  "/>`, tc.title, i, tc.id, i, i))
+			}
+			f, err := ParseFeed(legacyAtom("", entries...), ParseOptions{FeedURL: "https://ex.com/feed", DedupMode: DedupAuto})
+			require.NoError(t, err)
+			require.Len(t, f.Items, n)
+			got := bytesAllocated(func() {
+				for i := range f.Items {
+					_ = f.Items[i].LegacyKeys()
+				}
+			})
+			t.Logf("%d bytes for %d entries", got, n)
+			require.LessOrEqual(t, got, uint64(1<<20))
+			require.Empty(t, f.Items[0].LegacyKeys())
+		})
+	}
+}
+
 func legacyKey(it Item, uid string) (LegacyKey, bool) {
 	for _, k := range it.LegacyKeys() {
 		if k.UID == uid {
@@ -231,7 +259,7 @@ func checkPaddedLinks(t *testing.T, href string) {
 	var got []string
 	for _, l := range paddedLinks(href, link, nil) {
 		s := l.String()
-		if h, want := linkHash("p", l, sep, "t"), H("p"+s+sep+"t"); h != want {
+		if h, want := linkHash("p", "|", l, sep, "t"), H("p|"+s+sep+"t"); h != want {
 			t.Fatalf("linkHash(%q) = %s, want %s", s, h, want)
 		}
 		got = append(got, s)

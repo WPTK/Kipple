@@ -53,10 +53,10 @@ func hashParts(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
-// linkHash is H(pre + link + post) for a link form, its escaped spaces included, without building it.
-func linkHash(pre string, link oldLink, post ...string) string {
-	var a [4 + maxLegacyPad]string
-	parts := append(a[:0], pre, link.link)
+// linkHash is H(guid + mark + link + post) for a link form, its escaped spaces included, without building it.
+func linkHash(guid, mark string, link oldLink, post ...string) string {
+	var a [5 + maxLegacyPad]string
+	parts := append(a[:0], guid, mark, link.link)
 	for range link.pad {
 		parts = append(parts, "%20")
 	}
@@ -168,13 +168,13 @@ func keysFor(mode, guid string, link oldLink, title string, guidRepeated, linkSh
 	switch mode {
 	case DedupLink:
 		if hasLink {
-			uid = "l:" + linkHash("", link)
+			uid = "l:" + linkHash("", "", link)
 		} else {
 			uid = fallback()
 		}
 	case DedupLinkTitle:
 		if hasLink {
-			uid = "l:" + linkHash("", link, sep, title)
+			uid = "l:" + linkHash("", "", link, sep, title)
 		} else {
 			uid = fallback()
 		}
@@ -183,7 +183,7 @@ func keysFor(mode, guid string, link oldLink, title string, guidRepeated, linkSh
 		case guid != "":
 			uid = "g:" + H(guid)
 			if hasLink {
-				alt = "g:" + linkHash(guid+"|", link)
+				alt = "g:" + linkHash(guid, "|", link)
 			}
 			if guidRepeated {
 				// Every occurrence of a repeated guid is keyed by its link, so
@@ -203,11 +203,11 @@ func keysFor(mode, guid string, link oldLink, title string, guidRepeated, linkSh
 			// link_title key, so none is dropped for its link and none replaces
 			// another's row. Like a repeated guid, this depends on whether the
 			// link is shared in this document; alt is the key on the other side.
-			uid = "l:" + linkHash("", link, sep, title)
-			alt = "l:" + linkHash("", link)
+			uid = "l:" + linkHash("", "", link, sep, title)
+			alt = "l:" + linkHash("", "", link)
 		case hasLink:
-			uid = "l:" + linkHash("", link)
-			alt = "l:" + linkHash("", link, sep, title)
+			uid = "l:" + linkHash("", "", link)
+			alt = "l:" + linkHash("", "", link, sep, title)
 		default:
 			uid = fallback()
 		}
@@ -242,10 +242,15 @@ type legacyKeys struct {
 // makeLegacyKeys makes the keys LegacyKeys returns.
 func (it *Item) makeLegacyKeys() []LegacyKey {
 	l := &it.legacy
-	if l.counter || it.UID == "" {
+	// Every key hashes the guid and the title too: past maxLegacyLen there is none, so the work stays bounded.
+	if l.counter || it.UID == "" || len(l.guid) > maxLegacyLen || len(it.Title) > maxLegacyLen {
 		return nil
 	}
-	oldGUIDs, oldLinks := l.src.oldGUIDs(it.GUID), l.src.oldLinks(it.RawLink)
+	var oldGUIDs []oldGUID
+	if l.mode != DedupLink && l.mode != DedupLinkTitle {
+		oldGUIDs = l.src.oldGUIDs(it.GUID) // the link modes key by the link alone
+	}
+	oldLinks := l.src.oldLinks(it.RawLink)
 	if len(oldGUIDs) == 0 && len(oldLinks) == 0 {
 		return nil
 	}
@@ -265,7 +270,7 @@ func (it *Item) makeLegacyKeys() []LegacyKey {
 				continue
 			}
 			lu, la := keysFor(l.mode, g.guid, ol, it.Title, l.guidRepeated, l.linkShared, l.n, it.fallbackUID)
-			titled := "l:" + linkHash("", ol, sep, it.Title)
+			titled := "l:" + linkHash("", "", ol, sep, it.Title)
 			own := li == 0
 			// A guid key names the entry only when the guid form is its own; a link key does not depend on the guid.
 			named := func(k string) bool { return (g.exact && strings.HasPrefix(k, "g:")) || k == titled }
