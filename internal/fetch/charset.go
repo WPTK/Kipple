@@ -182,6 +182,22 @@ func rewriteDecl(b []byte) []byte {
 	return slices.Concat(b[:loc[4]], []byte(want), b[loc[5]:])
 }
 
+// leadingBlank are the bytes that may come before the first markup of a feed document: XML whitespace, NUL and the
+// bytes of a byte order mark. They are exactly the bytes gofeed 1.5's type detection skipped, so a document that
+// parsed then still parses.
+const leadingBlank = " \r\n\t\xfe\xff\x00\xef\xbb\xbf"
+
+// trimLeadingBlank drops the leading run of leadingBlank bytes. The parse starts at the first markup whatever comes
+// before it, so whitespace before a byte order mark or a byte order mark before whitespace never decides whether a
+// document parses.
+func trimLeadingBlank(b []byte) []byte {
+	i := 0
+	for i < len(b) && strings.IndexByte(leadingBlank, b[i]) >= 0 {
+		i++
+	}
+	return b[i:]
+}
+
 // rewriteProlog rewrites the encoding of every <?xml ...?> instruction between the start of the document and its
 // first element, as rewriteDecl does for the first. encoding/xml honours the encoding of every such instruction it
 // meets, wrapping one more converter round the rest of the document each time, so an instruction left in a body that
@@ -192,7 +208,7 @@ func rewriteProlog(b []byte) []byte {
 	var out []byte // the rewritten body, built only when an instruction needs it
 	last, i := 0, 0
 	for {
-		for i < len(b) && strings.IndexByte(" \r\n\t\xfe\xff\x00\xef\xbb\xbf", b[i]) >= 0 {
+		for i < len(b) && strings.IndexByte(leadingBlank, b[i]) >= 0 {
 			i++ // the bytes gofeed.DetectFeedType skips
 		}
 		rest := b[i:]

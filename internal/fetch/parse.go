@@ -125,7 +125,8 @@ var decodeBody = DecodeBody
 // fetcher decodes once for the body-hash check and parses the same bytes
 // (opt.HTTPCharset is not used).
 func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
-	if err := checkNesting(dec.Body); err != nil {
+	body := trimLeadingBlank(dec.Body) // dec.BodyHash stays the hash of the whole body
+	if err := checkNesting(body); err != nil {
 		return nil, err
 	}
 	fp := gofeed.NewParser()
@@ -133,7 +134,7 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 	// The default RSS translator runs a full HTML parse per item to find an
 	// image; we do our own pick (with tracker filtering and the base chain).
 	fp.RSSTranslator = &gofeed.DefaultRSSTranslator{DisableContentImageScan: true}
-	gf, err := fp.Parse(bytes.NewReader(dec.Body))
+	gf, err := fp.Parse(bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -190,9 +191,10 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 	}
 	items := make([]Item, 0, len(keep))
 	skipped, cut := 0, 0
+	orig := gf.OriginalFeed()
 	for _, i := range keep {
 		gi := entries[i]
-		it, ok, wasCut := convertItem(i, gi, out.SiteURL, out.Title, opt, content, jsonItems)
+		it, ok, wasCut := convertItem(i, gi, orig, out.SiteURL, out.Title, opt, content, jsonItems)
 		if wasCut {
 			cut++ // counted whatever becomes of the entry: a repeat of another one is dropped below
 		}
@@ -354,7 +356,7 @@ var errTagTooLong = fmt.Errorf("document has a tag with more than %d bytes of ma
 // only in the RSS and Atom parsers), so this part is checked unfiltered as well.
 func checkProlog(body []byte) error {
 	i := 0
-	for i < len(body) && strings.IndexByte(" \r\n\t\xfe\xff\x00\xef\xbb\xbf", body[i]) >= 0 {
+	for i < len(body) && strings.IndexByte(leadingBlank, body[i]) >= 0 {
 		i++ // the bytes gofeed.DetectFeedType skips
 	}
 	if i == len(body) || body[i] != '<' {
@@ -539,12 +541,13 @@ func (f xmlFilter) Read(p []byte) (int, error) {
 	}
 }
 
-// convertItem turns one gofeed item into an Item. ok is false for an entry that
-// cannot be used: a nil entry, one with no title, link, guid, text, enclosure or
+// convertItem turns one gofeed item into an Item. orig is the parser's original feed, which the guid, link and author
+// are read from (keysAt). ok is false for an entry that
+// cannot be used: a nil entry, one with no original, one with no title, link, guid, text, enclosure or
 // image at all (every such entry would share one uid), or one whose conversion panics on
 // hostile input. One bad entry is dropped and counted, never fatal to the
 // fetch (design §4.8, parse-time behavior).
-func convertItem(i int, gi *gofeed.Item, siteURL, feedTitle string, opt ParseOptions, content func(string, ...string) (string, string), jsonItems []*gjson.Item) (it Item, ok, cut bool) {
+func convertItem(i int, gi *gofeed.Item, orig any, siteURL, feedTitle string, opt ParseOptions, content func(string, ...string) (string, string), jsonItems []*gjson.Item) (it Item, ok, cut bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			it, ok = Item{}, false
@@ -553,11 +556,15 @@ func convertItem(i int, gi *gofeed.Item, siteURL, feedTitle string, opt ParseOpt
 	if gi == nil {
 		return Item{}, false, false
 	}
+	k, found := keysAt(orig, i)
+	if !found {
+		return Item{}, false, false
+	}
 	it = Item{
-		GUID:    gi.GUID,
-		RawLink: strings.TrimSpace(gi.Link),
+		GUID:    k.guid,
+		RawLink: k.link,
 		Title:   itemTitle(gi.Title),
-		Author:  itemAuthor(gi),
+		Author:  k.author,
 	}
 	var bases []string
 	it.URL = sanitize.ResolveURL(origLink(gi), opt.FeedURL)
@@ -778,25 +785,6 @@ func firstTime(ts ...*time.Time) *time.Time {
 		}
 	}
 	return nil
-}
-
-func itemAuthor(gi *gofeed.Item) string {
-	if gi.Author != nil && strings.TrimSpace(gi.Author.Name) != "" {
-		return strings.TrimSpace(gi.Author.Name)
-	}
-	for _, a := range gi.Authors {
-		if a != nil && strings.TrimSpace(a.Name) != "" {
-			return strings.TrimSpace(a.Name)
-		}
-	}
-	if gi.DublinCoreExt != nil {
-		for _, c := range gi.DublinCoreExt.Creator {
-			if c = strings.TrimSpace(c); c != "" {
-				return c
-			}
-		}
-	}
-	return ""
 }
 
 // origLink returns feedburner:origLink, the real article URL behind a
