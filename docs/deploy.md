@@ -557,8 +557,10 @@ Kipple 2.0 reads none of them. What to do:
    with a port other than 1919 (a named host, or a value that cannot be read, is refused too), is refused with a message
    that says what to change. Kipple would otherwise open an empty library that anyone who can reach it could claim.
    Mount the volume that holds your library at `/data` and publish the port you want in the compose port mapping
-   (`127.0.0.1:8080:1919`). If the old folder was inside `/data`, move its contents up into `/data` first. The address
-   refusal applies to `serve` only. The data commands (`import`, `restore`, `password`, `api-password`, `address`) refuse
+   (`127.0.0.1:8080:1919`). If the old folder was inside `/data`, move its contents up into `/data` first. A 1.x
+   `KIPPLE_ADDR=127.0.0.1:1919` is refused for its host: remove the variable and publish `127.0.0.1:1919:1919` in the
+   compose port mapping instead. Running the binary yourself, you name the address and folder with `--listen ADDR` and
+   `--data DIR` rather than a variable. The address refusal applies to `serve` only. The data commands (`import`, `restore`, `password`, `api-password`, `address`) refuse
    a moved data folder too, unless you name the folder with `--data DIR`.
 4. **The account and address variables are not read.** An account is created in the browser, or by `kipple restore`.
    If the old account variables are still set on a server with no account yet, the log warns that the library is open to

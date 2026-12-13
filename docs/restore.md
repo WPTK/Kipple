@@ -90,6 +90,41 @@ that, after a reset, Kipple has no owner: an unclaimed instance is open to first
 the page that waits for the restart both say so. Finish setup right away, and if you cannot, stop Kipple or close its
 port until you can.
 
+## A restore or reset that is waiting
+
+Confirming a restore in the setup wizard or a reset in Settings does not change the database at once. It leaves two
+files in the data folder, `restore-staged.db` (the database to install) and `restore-pending.json` (the confirmation),
+and stops Kipple; the next start installs it before the database opens. Until then
+nothing has changed, so you can cancel: stop Kipple, delete both files, and start it again. If installing fails (the
+`backup` folder is not writable, say), the reason is in the log at every start and the files stay, so fix the cause or
+delete the files. A confirmation older than seven days is not applied: the next start deletes it and says so in the log,
+so an old one cannot surprise you after a downgrade and a later upgrade.
+
+## Restore from the command line
+
+`kipple restore` replaces the database with a backup zip (or a bare `.db` such as a snapshot). It
+refuses while the server runs (the lock), verifies checksums and integrity, refuses a database
+from a newer Kipple than this binary, keeps the current database under
+`/data/backup/pre-restore-<timestamp>/` (unless it is provably empty: no account, feed or item), and signs every web session out. Without `--yes` it only
+verifies and reports (and then exits with status 1 and "nothing was changed", which is expected).
+
+Runbook, with the backup zip in the current directory (it is piped in; the container user cannot read `/import`):
+
+    # 1. Stop the server (named service only).
+    docker compose stop kipple
+
+    # 2. Verify without changing anything. Read the counts and the date it prints. It ends with "nothing was changed ..." and exit status 1; that is expected.
+    docker compose run --rm -T --no-deps kipple restore - < kipple-backup-YYYYMMDD-HHMMSS.zip
+
+    # 3. Restore for real.
+    docker compose run --rm -T --no-deps kipple restore - --yes < kipple-backup-YYYYMMDD-HHMMSS.zip
+
+    # 4. Start it and check the feed count and last fetch on /_status.
+    docker compose up -d kipple && docker logs --tail 20 kipple
+
+A backup from an older Kipple is upgraded on that start, after the usual `pre-migration-*` snapshot. Then sign in
+again. A restore never touches a backup `.zip`.
+
 **What a zip restore brings back, and what it does not.** Back: everything in the database column of "What to back up"
 (account and account secret, settings, feeds, filters, read and starred state, statistics). Not back: the environment
 (compose file, proxy or tunnel, Access setup), the image cache (`/data/imgcache`, fetched again on demand), and
