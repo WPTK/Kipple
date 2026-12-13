@@ -17,16 +17,16 @@
       "link_hash": "8c9d7a3b71712aa51e425e212c72a4b0",
       "title": "Escaped markup and CDATA inside XHTML",
       "author": "",
-      "content_html": "\u003cdiv\u003e\u003cp\u003eWrite \u003ccode\u003e in angle brackets.\u003c/p\u003e\u003cp\u003eRaw: \u003cb\u003enot bold\u003c/b\u003e \u0026amp; more after.\u003c/p\u003e\u003c/div\u003e",
-      "content_text": "Write in angle brackets. Raw: not bold \u0026 more after.",
+      "content_html": "\u003cp\u003eWrite \u0026lt;code\u0026gt; in angle brackets.\u003c/p\u003e\u003cp\u003eRaw: \u0026lt;b\u0026gt;not bold\u0026lt;/b\u0026gt; \u0026amp; more after.\u003c/p\u003e",
+      "content_text": "Write \u003ccode\u003e in angle brackets. Raw: \u003cb\u003enot bold\u003c/b\u003e \u0026 more after.",
       "image_url": "",
       "published": "2026-09-20T10:00:00Z",
       "updated": "2026-09-20T10:00:00Z",
       "enclosures": null,
       "categories": null,
-      "word_count": 10,
-      "content_hash": "b48fedbd9ea9272611f4fed5d4637fac",
-      "text_hash": "e4970215ba1b6840cd340f8d5aa68b97"
+      "word_count": 11,
+      "content_hash": "d21ef969a85936eb4c1bb14c18f9dfb3",
+      "text_hash": "42607795c0d1db85c259f2c235b90f34"
     }
   ]
 }

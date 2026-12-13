@@ -110,11 +110,11 @@
     },
     {
       "uid": "g:dc777abf37f97d1aff71c8b6257dbbb2",
-      "alt_uid": "g:693f42d3e31b7d0b85a29009e4030e64",
+      "alt_uid": "g:37d5c1e25ad506cc2723d046f13b6966",
       "guid": "urn:ids:6",
-      "raw_link": "https://atom-ids.example.net/6%20%20",
-      "url": "https://atom-ids.example.net/6%20%20",
-      "link_hash": "b1f5b311a9508d49a30f810c7b508475",
+      "raw_link": "https://atom-ids.example.net/6",
+      "url": "https://atom-ids.example.net/6",
+      "link_hash": "36b892b2a754554985b6187c9076790c",
       "title": "Href padded with whitespace",
       "author": "",
       "content_html": "",
@@ -125,7 +125,7 @@
       "enclosures": null,
       "categories": null,
       "word_count": 0,
-      "content_hash": "b8a5943affc73a844f7f7a2f20f512b3",
+      "content_hash": "cdb412b1fe7be9d317832bb88206d818",
       "text_hash": "f3502a2bbd2e0b2b8d6d2405dc995771"
     }
   ]

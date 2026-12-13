@@ -1,0 +1,32 @@
+{
+  "format": "atom",
+  "title": "Atom XHTML escaped",
+  "site_url": "https://atom-xhtml-escaped.example.net/",
+  "description": "",
+  "updated": "2026-09-20T10:00:00Z",
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "g:334c6c406cecc2e4eb1e3b691ab9b58b",
+      "alt_uid": "g:fba5fee8a31c96ee7f8a942505a240d6",
+      "guid": "urn:atom-xhtml-escaped:1",
+      "raw_link": "https://atom-xhtml-escaped.example.net/1",
+      "url": "https://atom-xhtml-escaped.example.net/1",
+      "link_hash": "8c9d7a3b71712aa51e425e212c72a4b0",
+      "title": "Escaped markup and CDATA inside XHTML",
+      "author": "",
+      "content_html": "\u003cdiv\u003e\u003cp\u003eWrite \u003ccode\u003e in angle brackets.\u003c/p\u003e\u003cp\u003eRaw: \u003cb\u003enot bold\u003c/b\u003e \u0026amp; more after.\u003c/p\u003e\u003c/div\u003e",
+      "content_text": "Write in angle brackets. Raw: not bold \u0026 more after.",
+      "image_url": "",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": "2026-09-20T10:00:00Z",
+      "enclosures": null,
+      "categories": null,
+      "word_count": 10,
+      "content_hash": "b48fedbd9ea9272611f4fed5d4637fac",
+      "text_hash": "e4970215ba1b6840cd340f8d5aa68b97"
+    }
+  ]
+}

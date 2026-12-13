@@ -17,7 +17,7 @@
       "link_hash": "8294e177258135a3407d231586067d3d",
       "title": "Void elements, a comment and entities",
       "author": "",
-      "content_html": "\u003cp\u003eOne\u003cbr/\u003etwo\u003cbr/\u003e\u003cbr/\u003ethree\u003c/p\u003e\u003chr/\u003e\u003cp\u003eFish \u0026amp; chips \u0026lt;not a tag\u0026gt; © 2026\u003c/p\u003e\u003cimg src=\"https://atom-xhtml.example.net/one.jpg\"/\u003e",
+      "content_html": "\u003cp\u003eOne\u003cbr/\u003etwo\u003cbr/\u003ethree\u003c/p\u003e\u003chr/\u003e\u003cp\u003eFish \u0026amp; chips \u0026lt;not a tag\u0026gt; © 2026\u003c/p\u003e\u003cimg src=\"https://atom-xhtml.example.net/one.jpg\"/\u003e",
       "content_text": "One two three Fish \u0026 chips \u003cnot a tag\u003e © 2026",
       "image_url": "https://atom-xhtml.example.net/one.jpg",
       "published": "2026-09-20T10:00:00Z",
@@ -25,7 +25,7 @@
       "enclosures": null,
       "categories": null,
       "word_count": 11,
-      "content_hash": "7af26ce1ccb09e13692a07e97df6cdba",
+      "content_hash": "fbdef454eb39a185804722c5be247735",
       "text_hash": "9cd8264e4d127348886ebff5f19c3737"
     },
     {
@@ -37,15 +37,15 @@
       "link_hash": "3922a4f26b1ad2aba065a6eb0e34c173",
       "title": "Prefixed XHTML",
       "author": "",
-      "content_html": "Para bold \u0026amp; more",
+      "content_html": "\u003cp\u003ePara \u003cb\u003ebold\u003c/b\u003e \u0026amp; \u003ca href=\"https://atom-xhtml.example.net/more\" rel=\"nofollow\"\u003emore\u003c/a\u003e\u003c/p\u003e\u003cimg src=\"https://atom-xhtml.example.net/two.jpg\"/\u003e",
       "content_text": "Para bold \u0026 more",
-      "image_url": "",
+      "image_url": "https://atom-xhtml.example.net/two.jpg",
       "published": "2026-09-20T09:00:00Z",
       "updated": "2026-09-20T09:00:00Z",
       "enclosures": null,
       "categories": null,
       "word_count": 4,
-      "content_hash": "4aa844eaa390f51aff17e1e8f8eb7b61",
+      "content_hash": "ce14dadccfaa11ab19aa980f032d5be2",
       "text_hash": "75ce60ce3781e723d970a69f04ef6d7a"
     }
   ]
