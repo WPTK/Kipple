@@ -11,7 +11,7 @@ import { articleTo } from "@/lib/routes";
 import { planGazette, type Block, type GazettePlan, type PagePlan, type Slot } from "./gazettePlan";
 import { ROW_KEYSHORTCUTS } from "./rowTabStop";
 import { Bone } from "@/ui/kit";
-import { ListImage, useImageFailure, PublishedTime, RowMenu, StarButton, UnreadDot, rowLinkProps, useOneFeed } from "./parts";
+import { FrameProbe, ListImage, useImageFailure, PublishedTime, RowMenu, StarButton, UnreadDot, rowLinkProps, useOneFeed } from "./parts";
 import { RowTabStop } from "./rowTabStop";
 import type { ListLayout, PageProps, RowMenuActions } from "./types";
 
@@ -237,7 +237,7 @@ function headlineClass(slot: Slot, phone: boolean): string {
 const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen, actions, phone, selected, tabStop }: StoryProps) {
   const press = useLongPressMenu(item.id);
   const oneFeed = useOneFeed();
-  const failure = useImageFailure(item.image, planned.kind);
+  const failure = useImageFailure(item.image);
   const fingerOnly = useFingerOnly();
   // A picture that cannot be shown takes the slot back to what it is without one: a lead without a picture is the
   // headline lead, a photo cell is an ordinary story with its standfirst.
@@ -247,6 +247,10 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
   const brief = slot.kind === "brief";
   // A lead without a picture runs a longer standfirst; a story a short one; photos and briefs none.
   const standfirst = lead ? (slot.picture ? "clamp-snippet" : "line-clamp-5") : slot.kind === "story" ? "line-clamp-3" : null;
+  // The planned picture's frame: the story's full width, 4:3 for a photo cell and 16:9 for a lead. The story stays drawn
+  // when the picture is dropped, so its FrameProbe measures the frame in every slot, column count and page width.
+  const plannedPicture = !!item.image && (planned.kind === "photo" || ((planned.kind === "lead" || planned.kind === "co-lead") && !!planned.picture));
+  const frameShape = cn("w-full", planned.kind === "photo" ? "aspect-[4/3]" : "aspect-video");
   return (
     <article
       data-item-id={item.id}
@@ -263,7 +267,7 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
           src={item.image!}
           failure={failure}
           shaped
-          frame={{ className: cn("w-full bg-surface", slot.kind === "photo" ? "aspect-[4/3]" : "aspect-video") }}
+          frame={{ className: cn(frameShape, "bg-surface") }}
           className={cn("size-full", item.read && "opacity-60")}
         />
       ) : null}
@@ -300,6 +304,7 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
       <RowTabStop.Provider value={tabStop}>
         <RowMenu item={item} actions={actions} ranges={false} revealOnHover className="row-touch-unseen absolute right-0 bottom-0 bg-bg/80" />
       </RowTabStop.Provider>
+      {plannedPicture && !failure.failed ? <FrameProbe failure={failure} layers={[frameShape]} /> : null}
     </article>
   );
 }, sameStory);

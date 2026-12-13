@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { cn } from "@/lib/cn";
 import { Bone, BoneLines } from "@/ui/kit";
-import { ListImage, useImageFailure, RowActions, SourceTimeMeta, UnreadDot, rowLinkProps, rowState, titleTone } from "./parts";
+import { FrameProbe, ListImage, useImageFailure, RowActions, SourceTimeMeta, UnreadDot, rowLinkProps, rowState, titleTone } from "./parts";
 import type { RowLayout, RowProps } from "./types";
 import { Hl } from "@/lib/useHighlights";
 import { useRowTabIndex, ROW_KEYSHORTCUTS } from "./rowTabStop";
@@ -14,26 +14,33 @@ import { useRowTabIndex, ROW_KEYSHORTCUTS } from "./rowTabStop";
  * full-strength text, never color alone; read rows dim to the secondary color. (The layout id stays
  * "magazine" so saved choices keep working; only the name shown to people changed.)
  */
+// The row's frame, drawn and measured (FrameProbe) from the same classes: the row's side padding, the flow that puts the
+// picture beside the text once the row is wide, and the picture's box (2:1 across the row, 16:9 and 2/5 wide beside it).
+const EDITORIAL_INSET = "px-4";
+const EDITORIAL_FLOW = "flex flex-col @[34rem]:flex-row";
+const EDITORIAL_PICTURE = "aspect-[2/1] w-full @[34rem]:aspect-video @[34rem]:w-2/5 @[34rem]:self-start";
+
 function EditorialRow({ item, feed, selected, to, onOpen, onToggleStar, actions, swipe }: RowProps) {
   const tabIndex = useRowTabIndex();
   const unread = !item.read;
-  const failure = useImageFailure(item.image, "magazine");
+  const failure = useImageFailure(item.image);
   return (
     <article
       data-item-id={item.id}
       data-selected={selected || undefined}
       className={cn(
-        "row-host @container relative flex flex-col border-b border-line bg-bg px-4",
+        "row-host @container relative flex flex-col border-b border-line bg-bg",
+        EDITORIAL_INSET,
         rowState(selected),
       )}
     >
-      <div className="flex flex-col gap-3 py-[var(--row-py)] @[34rem]:flex-row @[34rem]:gap-5 @[34rem]:py-[calc(var(--row-py)+0.5rem)]">
+      <div className={cn(EDITORIAL_FLOW, "gap-3 py-[var(--row-py)] @[34rem]:gap-5 @[34rem]:py-[calc(var(--row-py)+0.5rem)]")}>
         {item.image ? (
           <ListImage
             src={item.image}
             failure={failure}
             shaped
-            className={cn("aspect-[2/1] w-full rounded-xl bg-surface @[34rem]:aspect-video @[34rem]:w-2/5 @[34rem]:self-start", item.read && "opacity-60")}
+            className={cn(EDITORIAL_PICTURE, "rounded-xl bg-surface", item.read && "opacity-60")}
           />
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*2)]">
@@ -52,6 +59,7 @@ function EditorialRow({ item, feed, selected, to, onOpen, onToggleStar, actions,
           {item.excerpt ? <p className="clamp-snippet text-base leading-normal text-fg2"><Hl text={item.excerpt} field="content" feedId={item.feed_id} /></p> : null}
         </div>
       </div>
+      {item.image && !failure.failed ? <FrameProbe failure={failure} layers={[EDITORIAL_INSET, EDITORIAL_FLOW, EDITORIAL_PICTURE]} /> : null}
     </article>
   );
 }
@@ -79,7 +87,7 @@ export function editorialRowHeight(hasImage: boolean, width: number, rem = 16): 
 function EditorialSkeleton() {
   return (
     <div aria-hidden="true" className="@container flex flex-col border-b border-line px-4">
-      <div className="flex flex-col gap-3 py-[var(--row-py)] @[34rem]:flex-row @[34rem]:gap-5 @[34rem]:py-[calc(var(--row-py)+0.5rem)]">
+      <div className={cn(EDITORIAL_FLOW, "gap-3 py-[var(--row-py)] @[34rem]:gap-5 @[34rem]:py-[calc(var(--row-py)+0.5rem)]")}>
         <Bone className="aspect-[2/1] w-full rounded-xl @[34rem]:aspect-video @[34rem]:w-2/5 @[34rem]:self-start" />
         <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*2)]">
           <BoneLines lines={1} className="text-xs" />

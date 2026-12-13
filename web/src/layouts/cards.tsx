@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { cn } from "@/lib/cn";
 import { BoneLines } from "@/ui/kit";
-import { ListImage, useImageFailure, RowActions, SourceTimeMeta, UnreadDot, rowLinkProps, titleTone } from "./parts";
+import { FrameProbe, ListImage, useImageFailure, RowActions, SourceTimeMeta, UnreadDot, rowLinkProps, titleTone } from "./parts";
 import type { RowLayout, RowProps } from "./types";
 import { Hl } from "@/lib/useHighlights";
 import { useRowTabIndex, ROW_KEYSHORTCUTS } from "./rowTabStop";
@@ -19,7 +19,10 @@ import { useRowTabIndex, ROW_KEYSHORTCUTS } from "./rowTabStop";
 function CardRow({ item, feed, selected, to, onOpen, onToggleStar, actions, swipe }: RowProps) {
   const tabIndex = useRowTabIndex();
   const unread = !item.read;
-  const failure = useImageFailure(item.image, "cards");
+  const failure = useImageFailure(item.image);
+  // The picture's frame: inset by the padding, 2:1 alone on its line, 16:9 in the grid. Drawn and measured (FrameProbe) from the same classes.
+  const inset = "p-2 pb-0";
+  const shape = cn("w-full", swipe ? "aspect-[2/1]" : "aspect-video");
   return (
     <article
       data-item-id={item.id}
@@ -30,7 +33,7 @@ function CardRow({ item, feed, selected, to, onOpen, onToggleStar, actions, swip
       )}
     >
       {item.image ? (
-        <ListImage src={item.image} failure={failure} shaped frame={{ className: "p-2 pb-0" }} className={cn("w-full rounded-lg bg-bg", swipe ? "aspect-[2/1]" : "aspect-video", item.read && "opacity-60")} />
+        <ListImage src={item.image} failure={failure} shaped frame={{ className: inset }} className={cn(shape, "rounded-lg bg-bg", item.read && "opacity-60")} />
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*1.5)] px-3 py-[var(--row-py)]">
         <SourceTimeMeta item={item} feed={feed} dot={<UnreadDot unread={unread} />} end={<RowActions item={item} onToggleStar={onToggleStar} actions={actions} swipe={swipe} />} />
@@ -47,6 +50,7 @@ function CardRow({ item, feed, selected, to, onOpen, onToggleStar, actions, swip
         </h3>
         {item.excerpt ? <p className="line-clamp-3 text-sm leading-snug text-fg2"><Hl text={item.excerpt} field="content" feedId={item.feed_id} /></p> : null}
       </div>
+      {item.image && !failure.failed ? <FrameProbe failure={failure} layers={[inset, shape]} /> : null}
     </article>
   );
 }

@@ -6,7 +6,7 @@ import { compact } from "./compact";
 import { headlines } from "./headlines";
 import { inbox } from "./inbox";
 import { magazine } from "./magazine";
-import { OneFeed, ListImage, rowState, titleTone, useImageFailure } from "./parts";
+import { FrameProbe, OneFeed, ListImage, rowState, titleTone, useImageFailure } from "./parts";
 import { results } from "./results";
 import type { RowLayout, RowMenuActions } from "./types";
 
@@ -103,12 +103,20 @@ describe("search results rows", () => {
 });
 
 describe("a lead picture's fit", () => {
+  // A shaped picture's row measures its frame from a FrameProbe: `load` gives the probe the frame's size, then loads the picture.
   function Pic({ src }: { src: string }) {
     const failure = useImageFailure(src);
-    return <ListImage src={src} failure={failure} shaped frame={{ className: "frame" }} className="pic" />;
+    return (
+      <div data-pic="" className="relative">
+        <ListImage src={src} failure={failure} shaped frame={{ className: "frame" }} className="pic" />
+        <FrameProbe failure={failure} layers={["probe"]} />
+      </div>
+    );
   }
   const load = (img: HTMLImageElement, nw: number, nh: number, cw: number, ch: number) => {
-    for (const [k, v] of Object.entries({ naturalWidth: nw, naturalHeight: nh, clientWidth: cw, clientHeight: ch })) Object.defineProperty(img, k, { value: v, configurable: true });
+    const probe = img.closest("[data-pic]")!.querySelector(".probe")!;
+    for (const [k, v] of Object.entries({ clientWidth: cw, clientHeight: ch })) Object.defineProperty(probe, k, { value: v, configurable: true });
+    for (const [k, v] of Object.entries({ naturalWidth: nw, naturalHeight: nh })) Object.defineProperty(img, k, { value: v, configurable: true });
     fireEvent.load(img);
   };
 
