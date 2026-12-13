@@ -1410,7 +1410,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const feedProbe = scope.feed ? feedById.get(scope.feed) : undefined;
   const probeOn =
     scope.view === "unread" ? !scope.q && !scope.after && pendingNew === 0 : scope.view === "all" && !scope.q && !scope.length && !scope.after;
-  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && probeOn);
+  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && probeOn, scope.view === "all" ? "all" : "unread");
   const feedEmpty = !!scope.feed && probed;
   const [fetching, setFetching] = useState(false);
   const emptyNow = useRef(false);
