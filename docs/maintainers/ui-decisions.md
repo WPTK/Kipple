@@ -124,6 +124,12 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
 - Ship **all five**: Magazine (default), Cards, Compact, Inbox, Headlines (shipped; Magazine is labelled
   Editorial and Headlines, ids unchanged). Columns, Reader list and Expanded
   stream were dropped (see "Additional layouts (#39)" below).
+- **Cards stays one column below 600 px (#1015).** The column count comes from the list's own width (`columnsFor`): 1 under
+  600 px, 2 under 900, else 3. A phone held upright always gets one; a phone held sideways or a tablet already gets two.
+  Two columns at 360 to 430 px would make cards 160 to 190 px wide: a 16:9 picture under 110 px, titles wrapping at about
+  15 characters (clamped at 3 lines), and the star and More on the source line squeezed against the 44 px target rule. The
+  phone card is also built around the swipe layout (2:1 picture). The 600 px threshold stays. Revisit only with a real
+  two-up design (a smaller card, no swipe). Large text needs no fallback rule: one column is already the answer.
 - Layout is choosable **per feed and per folder** (override), plus a global/device default. UI in phase 2.
 - A folder's layout override applies to its subfolders and their feeds too; the nearest override up the tree wins
   (feed, then its folder, then each folder above, then the device default).
