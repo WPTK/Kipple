@@ -80,7 +80,7 @@ Carbon/Fountain checks; the per-deficiency color-blind check is `npm run contras
 | Stationery | light | color | #ece8f6 | #e0dbef | #211c2e | #52496a | #c9c1e0 | #5a3d9e | #4f3591 | #5a3d9e | #8a4f00 | #a82a3a | #d3c8ee | #ece8f6 |
 | Tissue | light | color | #f9e9e7 | #f1dbd8 | #3a2424 | #6e4a4a | #e3c3bf | #9b2f5e | #8a2856 | #9b2f5e | #8a4f00 | #b3261e | #f0c9cc | #f9e9e7 |
 | Legal pad | light | color | #fbf2b4 | #f3e89f | #23231a | #55523a | #ddd08a | #1d4f9e | #1d4f9e | #1d4f9e | #8a4e00 | #a3241c | #cfe0e6 | #fbf2b4 |
-| Celadon | light | color | #deeeea | #d0e5e0 | #17282a | #3f5658 | #b3d0ca | #0e6763 | #0e6763 | #0e6763 | #8a5200 | #a52a22 | #b5dcd4 | #deeeea |
+| Celadon | light | color | #dcedf0 | #cde5e9 | #16282c | #3d5659 | #aecfd5 | #0b6672 | #0b6672 | #0b6672 | #8a5200 | #a52a22 | #b0dce2 | #dcedf0 |
 | Terracotta | light | color | #f0d5c4 | #e7c6b2 | #2e1a12 | #5c4034 | #d3ab94 | #8c2d12 | #8c2d12 | #8c2d12 | #7a4a00 | #8a1622 | #f4e3b8 | #f0d5c4 |
 | Graphite | dark | dark | #121212 | #1c1c1e | #e8e8e6 | #b8b8b5 | #2c2c2e | #7cb7ff | #8ec1ff | #7cb7ff | #f2c14e | #ff8a80 | #2b4a6f | #121212 |
 | Midnight | dark | dark | #000000 | #0b0b0c | #e0e0e0 | #a6a6a6 | #232325 | #6db0ff | #7db9ff | #6db0ff | #f2c14e | #ff8a80 | #1f3b5c | #000000 |
@@ -115,7 +115,7 @@ Thresholds: text, text2, link, danger 4.5; accent, unread, star 3 (non-text). Al
 | Stationery | 13.73 | 6.92 | 6.17 | 7.75 | 6.91 | 5.70 | 6.72 | 5.45 | 10.44 | 5.26 |
 | Tissue | 12.24 | 6.51 | 5.79 | 7.08 | 6.30 | 5.55 | 6.02 | 5.58 | 9.56 | 5.08 |
 | Legal pad | 13.91 | 6.96 | 6.35 | 6.93 | 6.33 | 6.53 | 6.93 | 5.82 | 11.65 | 5.82 |
-| Celadon | 12.76 | 6.53 | 5.95 | 5.58 | 5.09 | 5.93 | 5.58 | 5.33 | 10.31 | 5.27 |
+| Celadon | 12.67 | 6.51 | 5.98 | 5.52 | 5.06 | 5.90 | 5.52 | 5.30 | 10.32 | 5.30 |
 | Terracotta | 11.80 | 6.71 | 5.86 | 6.01 | 5.25 | 6.77 | 6.01 | 5.35 | 12.99 | 7.38 |
 | Graphite | 15.27 | 9.42 | 8.56 | 10.01 | 9.09 | 8.21 | 8.99 | 11.16 | 7.40 | 4.57 |
 | Midnight | 15.91 | 8.63 | 8.08 | 10.26 | 9.61 | 9.20 | 9.30 | 12.51 | 8.65 | 4.69 |
