@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mmcdole/gofeed"
 	"github.com/stretchr/testify/require"
@@ -227,4 +228,25 @@ func TestFetchRefusesBodyOverTheCapOnceDecoded(t *testing.T) {
 	require.Equal(t, ClassTooLarge, res.ErrClass, res.ErrMsg)
 	res = doFetch(t, NewClient(ClientOptions{MaxResponseBody: 2048}), snapFor(srv.URL))
 	require.NotEqual(t, ClassTooLarge, res.ErrClass, res.ErrMsg)
+}
+
+// A JSON document nests no deeper than an XML one may, counting objects as well as arrays: a body of unclosed objects
+// far past the limit is refused at the limit, before the rest of it is read, and a feed nested exactly to the limit
+// parses.
+func TestRefusesJSONNestedTooDeep(t *testing.T) {
+	deep := strings.Repeat(`{"":`, 200*MaxNesting)
+	start := time.Now()
+	err := checkNesting([]byte(deep))
+	require.ErrorContains(t, err, fmt.Sprintf("deeper than %d levels", MaxNesting))
+	require.Less(t, time.Since(start), time.Second)
+
+	// The feed object, its items array and the item are three levels.
+	doc := func(depth int) string {
+		return `{"version":"https://jsonfeed.org/version/1.1","title":"t","items":[{"id":"1","content_text":"x","_x":` +
+			strings.Repeat(`{"a":`, depth-3) + `1` + strings.Repeat(`}`, depth-3) + `}]}`
+	}
+	require.NoError(t, parseErr(doc(MaxNesting)))
+	require.ErrorContains(t, parseErr(doc(MaxNesting+1)), "deeper than")
+	arrays := `{"version":"https://jsonfeed.org/version/1.1","items":[{"id":"1","_x":` + strings.Repeat("[", MaxNesting) + strings.Repeat("]", MaxNesting) + `}]}`
+	require.ErrorContains(t, parseErr(arrays), "deeper than")
 }

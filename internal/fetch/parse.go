@@ -348,6 +348,9 @@ var errCharsetSwitch = errors.New("document declares a charset after it was deco
 // refuseCharset is the CharsetReader of a decoder that checks a body before gofeed reads it.
 func refuseCharset(string, io.Reader) (io.Reader, error) { return nil, errCharsetSwitch }
 
+// errTooDeep refuses a document nested deeper than MaxNesting: XML elements, or JSON objects and arrays.
+var errTooDeep = fmt.Errorf("document nests elements deeper than %d levels", MaxNesting)
+
 // errTagTooLong is what a decoder reading through a tagGuard stops on when a tag passes MaxTagBytes.
 var errTagTooLong = fmt.Errorf("document has a tag with more than %d bytes of markup", MaxTagBytes)
 
@@ -416,7 +419,7 @@ func checkNesting(body []byte) error {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if len(scope) == MaxNesting {
-				return fmt.Errorf("document nests elements deeper than %d levels", MaxNesting)
+				return errTooDeep
 			}
 			if elements++; elements > MaxElements {
 				return fmt.Errorf("document has more than %d elements", MaxElements)
@@ -453,9 +456,10 @@ func checkNesting(body []byte) error {
 	}
 }
 
-// checkJSON walks the tokens of a JSON document once, building nothing, and refuses one with more than
-// MaxDocumentEntries values in its top-level "items" array (the key may repeat, and gofeed decodes every one) or more
-// than MaxElements values in any other array. Keys and the scalar fields of objects are not counted: they cost
+// checkJSON walks the tokens of a JSON document once, building nothing, and refuses one nested deeper than
+// MaxNesting (objects and arrays alike: a decoder walks both recursively), one with more than MaxDocumentEntries
+// values in its top-level "items" array (the key may repeat, and gofeed decodes every one) or one with more than
+// MaxElements values in any other array. Keys and the scalar fields of objects are not counted: they cost
 // nothing that the array values around them do not.
 func checkJSON(body []byte) error {
 	type frame struct {
@@ -499,6 +503,9 @@ func checkJSON(body []byte) error {
 			items, err := value(true)
 			if err != nil {
 				return err
+			}
+			if len(stack) == MaxNesting {
+				return errTooDeep
 			}
 			if items && t == '[' {
 				entries = 0 // a repeated "items" key is a second array: the count restarts
