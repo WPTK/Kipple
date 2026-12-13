@@ -453,6 +453,20 @@ the list's own view (`scope.view`).
 A resize handle draws a thin line on the column's edge and has a 24 px hit area wholly outside the column, so it never
 covers the column's scrollbar, and what sits in the column stays at least 8 px clear of it. The sidebar's handle stays
 a Tab stop: the arrow keys, Home and End are the only keyboard way to resize, and a splitter is focusable by its pattern.
+
+The line alone was hard to find, so each handle also draws a grip: a 4 x 40 px rounded pill in the secondary text colour
+(`fg2`, already contrast-checked), always visible, centred on the column edge, turning to the accent on hover, focus and
+drag. One component serves the list edge and the sidebar edge. The list stays limited to 720 px: the server holds the same
+limit, and a list that is not a grid is held to 672 px, so more width would only be empty margin; Cards beside an article
+already get two columns from 600 px.
+
+### Closing an article beside the list (#1004)
+
+With an article open beside the list, a 44 px "Close article" button floats over the pane's top-right corner (title "Close
+article (Esc)"). It does what Escape does: back to the list, with focus on the article's row; Cards and Gazette then
+take the full width again. It is not a toolbar control: the toolbar's seven controls set the 316 px article floor and so
+the 900 px three-pane breakpoint, and an eighth would move it. The article header and the loading skeleton keep 48 px clear
+on the right so no text sits under it. On a phone there is no pane, and the top bar's Back stays.
 ## The Digest (#39, Phase C)
 
 - **What it is.** One page of sections, a section for each folder (or feed, a device setting), each with its name in the

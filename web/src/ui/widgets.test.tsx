@@ -89,6 +89,16 @@ describe("ResizeHandle", () => {
   });
 });
 
+describe("ResizeHandle grip", () => {
+  it("draws a grip that is always visible and hidden from assistive technology", () => {
+    render(<ResizeHandle label="Resize list" value={300} min={200} max={400} onChange={() => {}} />);
+    const grip = screen.getByTestId("resize-grip");
+    expect(grip).toHaveAttribute("aria-hidden", "true");
+    expect(grip.className).toMatch(/\bbg-fg2\b/);
+    expect(grip.className).not.toMatch(/\bopacity-0\b|\bhidden\b/);
+  });
+});
+
 describe("ResizeHandle drag", () => {
   const p = (type: "pointerDown" | "pointerMove" | "pointerUp" | "pointerCancel", el: Element, x: number) =>
     fireEvent[type](el, { pointerId: 1, clientX: x, button: 0 });

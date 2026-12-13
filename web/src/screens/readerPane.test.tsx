@@ -273,6 +273,18 @@ describe("reader pane: Escape", () => {
   });
 });
 
+describe("reader pane: Close article", () => {
+  it("a click on Close article returns to the list and keeps focus on its row", async () => {
+    routes();
+    go("/i/1002?from=unread");
+    await screen.findByTestId("article-body");
+    await waitFor(() => expect(rowOf(2)).not.toBeNull());
+    await userEvent.setup().click(screen.getByRole("button", { name: "Close article" }));
+    await waitFor(() => expect(document.activeElement?.closest('[data-item-id="1002"]')).not.toBeNull());
+    expect(window.location.pathname).not.toMatch(/^\/i\//);
+  });
+});
+
 describe("reader pane: sort order", () => {
   it("the Oldest first toggle re-sorts the list while an article is open", async () => {
     const { calls } = routes();
