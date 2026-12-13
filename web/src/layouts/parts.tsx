@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Star } from "lucide-react";
 import type { Card, Feed, Scope } from "@/api/types";
 import { closeRowMenu, openRowMenu, rowMenuFromFocus, rowMenuStore } from "@/gestures/rowMenu";
@@ -48,17 +48,21 @@ export const useOneFeed = (): boolean => useContext(OneFeedContext);
  */
 export interface ImageFailure {
   failed: boolean;
+  /** The picture is too small for the frame it was drawn in (a verdict about this frame, not about the address: see useImageFailure). */
   tooSmall: boolean;
   onError: () => void;
   onTooSmall: () => void;
+  /** Forget the verdict: the frame changed (the window turned, the pane was dragged), so the picture is measured again. */
+  onFrameChange: () => void;
 }
 
 // Addresses that failed to load, kept across remounts: a list that comes back (from an article) lays a failed picture
 // out without its box from the first render, so the scroll position it restores is not moved when the picture fails
-// again. Capped; the oldest is forgotten first. Addresses too small for a wide frame are kept the same way, apart.
+// again. Capped; the oldest is forgotten first.
 const FAILED_MAX = 500;
 const failedImages = new Set<string>();
-const tooSmallImages = new Set<string>();
+// Addresses whose picture is under PICTURE_MIN in a direction: that holds in every frame, so it is kept like a failed one.
+const tinyImages = new Set<string>();
 
 function remember(set: Set<string>, src: string): void {
   set.delete(src);
@@ -68,19 +72,28 @@ function remember(set: Set<string>, src: string): void {
 
 export function useImageFailure(src: string | null | undefined): ImageFailure {
   const [, bump] = useState(0);
+  // "Too small" depends on the frame and the pixel ratio at the moment it was drawn (fitOf), so it is held by this row
+  // alone and forgotten when the frame changes: never kept for the address, where another frame would inherit it.
+  const [small, setSmall] = useState<string | null>(null);
+  const isSmall = !!src && small === src;
+  const onFrameChange = useCallback(() => setSmall(null), []);
+  useEffect(() => {
+    if (!isSmall) return;
+    window.addEventListener("resize", onFrameChange);
+    return () => window.removeEventListener("resize", onFrameChange);
+  }, [isSmall, onFrameChange]);
   return {
     failed: !!src && failedImages.has(src),
-    tooSmall: !!src && tooSmallImages.has(src),
+    tooSmall: isSmall || (!!src && tinyImages.has(src)),
     onError: () => {
       if (!src) return;
       remember(failedImages, src);
       bump((n) => n + 1);
     },
     onTooSmall: () => {
-      if (!src || tooSmallImages.has(src)) return;
-      remember(tooSmallImages, src);
-      bump((n) => n + 1);
+      if (src) setSmall(src);
     },
+    onFrameChange,
   };
 }
 // The natural size of each lead picture that has loaded, kept across remounts like the failed ones. The fit is worked
@@ -187,6 +200,29 @@ export function ListImage({ src, failure, className, frame, shaped }: { src: str
   useEffect(() => {
     if (shaped && !failure.failed && verdict === "failed") failure.onTooSmall();
   });
+  // The frame measured for a verdict is not kept once the verdict is forgotten: set in the render that sees it, so the
+  // old size is never judged again, and the picture is measured afresh.
+  const [wasSmall, setWasSmall] = useState(failure.tooSmall);
+  if (wasSmall !== failure.tooSmall) {
+    setWasSmall(failure.tooSmall);
+    if (wasSmall) setBox({ w: 0, h: 0 });
+  }
+  // A picture dropped for its size leaves nothing to measure, so the space it was drawn in is watched instead: when that
+  // gets another width (the pane dragged), the verdict is forgotten and the picture tried again. The window turning
+  // (resize, pixel ratio) is watched by useImageFailure.
+  const mark = useRef<HTMLSpanElement>(null);
+  const droppedForSize = !failure.failed && !!shaped && gone;
+  const { onFrameChange } = failure;
+  useEffect(() => {
+    const host = mark.current?.parentElement;
+    if (!droppedForSize || !host || typeof ResizeObserver === "undefined") return;
+    const width = host.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (Math.abs(host.clientWidth - width) >= 1) onFrameChange();
+    });
+    watch.observe(host);
+    return () => watch.disconnect();
+  }, [droppedForSize, onFrameChange]);
   // The frame's size, now and whenever it changes.
   useLayoutEffect(() => {
     const img = el.current;
@@ -201,7 +237,7 @@ export function ListImage({ src, failure, className, frame, shaped }: { src: str
     watch.observe(img);
     return () => watch.disconnect();
   }, [shaped, gone]);
-  if (gone) return null;
+  if (gone) return droppedForSize ? <span ref={mark} hidden /> : null;
   const fit: Fit = verdict === "failed" ? "cover" : verdict;
   // A small picture is drawn at its natural size in device pixels (natural over the pixel ratio in CSS pixels), centred:
   // the padding leaves it a content box of that size, which object-scale-down never enlarges past.
@@ -225,6 +261,7 @@ export function ListImage({ src, failure, className, frame, shaped }: { src: str
         setBox((b) => (b.w === img.clientWidth && b.h === img.clientHeight ? b : { w: img.clientWidth, h: img.clientHeight }));
         const had = naturals.get(src);
         if (!img.naturalWidth || !img.naturalHeight || (had && had.w === img.naturalWidth && had.h === img.naturalHeight)) return;
+        if (Math.min(img.naturalWidth, img.naturalHeight) < PICTURE_MIN) remember(tinyImages, src);
         naturals.delete(src);
         naturals.set(src, { w: img.naturalWidth, h: img.naturalHeight });
         if (naturals.size > FAILED_MAX) naturals.delete(naturals.keys().next().value!);

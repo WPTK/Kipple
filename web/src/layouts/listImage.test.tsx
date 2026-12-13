@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
 import { MAX_LIST_IMAGES, takeImageSlot } from "@/lib/imageSlots";
 import { ListImage, useImageFailure } from "./parts";
@@ -62,5 +62,55 @@ describe("ListImage", () => {
     fireEvent.load(img);
     expect(container.querySelector("img")).toHaveClass("object-cover");
     expect(container.querySelector("img")).not.toBeNull();
+  });
+
+  describe("a lead picture that needs more than four times its size", () => {
+    // The frame is as wide as `frameW` says, in the 16:9 shape; the picture is 220 x 165 at a pixel ratio of 2.
+    let frameW = 467;
+    const proto = HTMLElement.prototype;
+    const kept = { w: Object.getOwnPropertyDescriptor(proto, "clientWidth")!, h: Object.getOwnPropertyDescriptor(proto, "clientHeight")! };
+    const dpr = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
+    afterEach(() => {
+      Object.defineProperty(proto, "clientWidth", kept.w);
+      Object.defineProperty(proto, "clientHeight", kept.h);
+      if (dpr) Object.defineProperty(window, "devicePixelRatio", dpr);
+      else delete (window as { devicePixelRatio?: number }).devicePixelRatio;
+    });
+    function Lead({ src }: { src: string }) {
+      const failure = useImageFailure(src);
+      return <ListImage src={src} failure={failure} shaped className="pic" />;
+    }
+    function setup(src: string) {
+      frameW = 467;
+      Object.defineProperty(proto, "clientWidth", { configurable: true, get: () => frameW });
+      Object.defineProperty(proto, "clientHeight", { configurable: true, get: () => Math.round((frameW * 9) / 16) });
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
+      const view = render(<Lead src={src} />);
+      const img = view.container.querySelector("img")!;
+      for (const [k, v] of Object.entries({ naturalWidth: 220, naturalHeight: 165 })) Object.defineProperty(img, k, { value: v, configurable: true });
+      fireEvent.load(img);
+      return view;
+    }
+    it("is shown again once the frame is narrower (the window turned)", () => {
+      const { container } = setup("/lead-turn.jpg");
+      expect(container.querySelector("img")).toBeNull(); // 467 px at 2x needs 4.2 times: too small
+      frameW = 300; // 2.7 times: shown at its own size
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(container.querySelector("img")).not.toBeNull();
+    });
+    it("is shown in another layout's narrower frame, not hidden for the rest of the page", () => {
+      const first = setup("/lead-layout.jpg");
+      expect(first.container.querySelector("img")).toBeNull();
+      first.unmount();
+      frameW = 300;
+      const { container } = render(<Lead src="/lead-layout.jpg" />);
+      const img = container.querySelector("img")!;
+      expect(img).not.toBeNull();
+      for (const [k, v] of Object.entries({ naturalWidth: 220, naturalHeight: 165 })) Object.defineProperty(img, k, { value: v, configurable: true });
+      fireEvent.load(img);
+      expect(container.querySelector("img")).not.toBeNull();
+    });
   });
 });
