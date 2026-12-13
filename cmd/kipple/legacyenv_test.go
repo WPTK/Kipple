@@ -56,7 +56,7 @@ func TestLegacyEnvRefusesAMovedDataFolderOrPort(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withEnv(t, tc.vars)
-			err := readLegacyEnv().refusal()
+			err := readLegacyEnv().refusal(false, false)
 			if tc.want == nil {
 				require.NoError(t, err)
 				return
@@ -117,7 +117,40 @@ func TestLegacyEnvCopiesTheTuningValuesOnce(t *testing.T) {
 	require.NoError(t, readLegacyEnv().copyInto(ctx, db, quiet))
 	require.Equal(t, 5, db.IntSetting(ctx, store.SettingFetchWorkers, 8))
 	require.Equal(t, "WARN", db.LogLevel(ctx).String())
-	require.Len(t, db.LegacyEnvNames(ctx), 8, "the record is the first start's")
+	require.Equal(t, []string{"KIPPLE_LOG_LEVEL", "KIPPLE_FETCH_WORKERS"}, db.LegacyEnvNames(ctx), "the record follows the variables set at this start")
+
+	// The owner removes them: the next start clears the list, so About stops naming them.
+	withEnv(t, nil)
+	require.NoError(t, readLegacyEnv().copyInto(ctx, db, quiet))
+	require.Empty(t, db.LegacyEnvNames(ctx))
+	require.True(t, db.LegacyEnvDone(ctx))
+	require.Equal(t, 5, db.IntSetting(ctx, store.SettingFetchWorkers, 8))
+}
+
+func TestLegacyEnvExplicitFlagsAreNotRefused(t *testing.T) {
+	withEnv(t, map[string]string{"KIPPLE_DATA": "/srv/old", "KIPPLE_ADDR": "127.0.0.1:1919"})
+	require.Error(t, readLegacyEnv().refusal(false, false))
+	require.Error(t, readLegacyEnv().refusal(true, false), "the data folder is still wrong")
+	require.Error(t, readLegacyEnv().refusal(false, true), "the address is still wrong")
+	require.NoError(t, readLegacyEnv().refusal(true, true))
+
+	opts, err := parseServeFlags([]string{"--listen", "127.0.0.1:0", "--data", t.TempDir()}, io.Discard)
+	require.NoError(t, err)
+	require.True(t, opts.ListenGiven && opts.DataGiven)
+	opts, err = parseServeFlags(nil, io.Discard)
+	require.NoError(t, err)
+	require.False(t, opts.ListenGiven || opts.DataGiven)
+}
+
+func TestRunServeAcceptsExplicitFlagsOverOldVariables(t *testing.T) {
+	withEnv(t, map[string]string{"KIPPLE_DATA": "/srv/old", "KIPPLE_ADDR": ":8080"})
+	opts, _ := serveSetup(t, "127.0.0.1:0")
+	opts.ListenGiven, opts.DataGiven = true, true
+	oldH, oldSig, oldListen, oldLog := newWebHandler, stopSignals, listenTCP, slog.Default()
+	t.Cleanup(func() { newWebHandler, stopSignals, listenTCP = oldH, oldSig, oldListen; slog.SetDefault(oldLog) })
+	_, stop, done := startServe(t, opts)
+	stop()
+	require.NoError(t, waitDone(t, done), "the flags were given, so the old variables are not looked at")
 }
 
 func TestLegacyEnvKeepsWhatSettingsAlreadyHolds(t *testing.T) {

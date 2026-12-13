@@ -21,6 +21,10 @@ const (
 type serveOptions struct {
 	Listen string // an address for net.Listen, such as ":1919" or "127.0.0.1:9090"
 	Data   string // the data directory
+
+	// ListenGiven and DataGiven say the flag was on the command line: an explicit choice, so an old KIPPLE_ADDR or
+	// KIPPLE_DATA still in the shell is not refused for it (legacyEnv.refusal).
+	ListenGiven, DataGiven bool
 }
 
 // defaultServeOptions are the image's fixed values.
@@ -50,6 +54,14 @@ func parseServeFlags(args []string, errOut io.Writer) (serveOptions, error) {
 	if strings.TrimSpace(opts.Listen) == "" || strings.TrimSpace(opts.Data) == "" {
 		return serveOptions{}, errors.New("--listen and --data cannot be empty")
 	}
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "listen":
+			opts.ListenGiven = true
+		case "data":
+			opts.DataGiven = true
+		}
+	})
 	return opts, nil
 }
 

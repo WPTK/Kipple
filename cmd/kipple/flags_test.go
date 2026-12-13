@@ -18,7 +18,7 @@ func TestParseServeFlags(t *testing.T) {
 
 	got, err = parseServeFlags([]string{"--listen", "127.0.0.1:9090", "--data=/tmp/k"}, io.Discard)
 	require.NoError(t, err)
-	require.Equal(t, serveOptions{Listen: "127.0.0.1:9090", Data: "/tmp/k"}, got)
+	require.Equal(t, serveOptions{Listen: "127.0.0.1:9090", Data: "/tmp/k", ListenGiven: true, DataGiven: true}, got)
 	got, err = parseServeFlags([]string{"-listen", ":8080"}, io.Discard)
 	require.NoError(t, err)
 	require.Equal(t, ":8080", got.Listen, "one dash works too")

@@ -67,13 +67,16 @@ func (l legacyEnv) names() []string {
 }
 
 // refusal is why a start must not go on, in words that say what to change; nil when nothing in the old variables
-// would move the data or the port away from where the image keeps them.
-func (l legacyEnv) refusal() error {
+// would move the data or the port away from where the image keeps them. A --listen or --data given on the command
+// line is the owner's explicit choice, so the old variable for it is not looked at (as in refuseMovedData).
+func (l legacyEnv) refusal(listenGiven, dataGiven bool) error {
 	var problems []string
-	if p := l.dataProblem("Starting now would open an empty library that anyone who can reach this address could claim.", dataFix+" Then start again."); p != "" {
-		problems = append(problems, p)
+	if !dataGiven {
+		if p := l.dataProblem("Starting now would open an empty library that anyone who can reach this address could claim.", dataFix+" Then start again."); p != "" {
+			problems = append(problems, p)
+		}
 	}
-	if v, ok := l.values["KIPPLE_ADDR"]; ok && !listensOnEveryAddressOfThePort(v) {
+	if v, ok := l.values["KIPPLE_ADDR"]; ok && !listenGiven && !listensOnEveryAddressOfThePort(v) {
 		problems = append(problems, fmt.Sprintf("KIPPLE_ADDR is set to %q, but Kipple 2 always listens on %s inside its container and reads no such variable. "+
 			"Publish the port you want instead (ports: - \"127.0.0.1:8080:1919\" for 8080 on this machine only), remove KIPPLE_ADDR, and start again.",
 			v, defaultListen))
@@ -180,10 +183,15 @@ func parseCount(v string) (any, error) {
 // copyInto is the one-time copy. It runs on a database that has an account and has not had it yet: each old tuning
 // value that passes its setting's rule becomes the setting, unless Settings already holds one (the setting is the
 // only owner), a value that fails is logged and left out (it never stops a start), and the names of every old
-// variable that was set are recorded, all in one write. Without an account (setup mode) nothing is done and
-// nothing is recorded: the first start after the wizard does it.
+// variable that is set are recorded, all in one write. Without an account (setup mode) nothing is done and
+// nothing is recorded: the first start after the wizard does it. Every later start only refreshes the recorded names
+// to the variables set at that start.
 func (l legacyEnv) copyInto(ctx context.Context, db *store.DB, logger *slog.Logger) error {
 	if db.LegacyEnvDone(ctx) {
+		// The copy is over; the list About shows is the variables set now, so removing them clears it.
+		if err := db.SetSettings(ctx, map[string]any{store.SettingLegacyEnvNames: l.names()}); err != nil {
+			return fmt.Errorf("recording the old environment variables that are still set: %w", err)
+		}
 		return nil
 	}
 	if _, exists, err := db.Account(ctx); err != nil || !exists {

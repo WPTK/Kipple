@@ -144,7 +144,7 @@ func runServe(opts serveOptions) error {
 	// The old variables are read once, here, and only to refuse a start that would open an empty library
 	// (legacyenv.go); everything else about them waits until the database is open.
 	legacy := readLegacyEnv()
-	if err := legacy.refusal(); err != nil {
+	if err := legacy.refusal(opts.ListenGiven, opts.DataGiven); err != nil {
 		return err
 	}
 	// The logger starts at info and takes its level from the server.log_level setting as soon as the database
