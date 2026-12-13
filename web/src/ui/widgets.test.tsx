@@ -89,6 +89,21 @@ describe("ResizeHandle", () => {
   });
 });
 
+describe("ResizeHandle grip", () => {
+  it("draws a grip that is always visible and hidden from assistive technology", () => {
+    render(<ResizeHandle label="Resize list" value={300} min={200} max={400} onChange={() => {}} />);
+    const grip = screen.getByTestId("resize-grip");
+    expect(grip).toHaveAttribute("aria-hidden", "true");
+    expect(grip.className).toMatch(/\bbg-fg2\b/);
+    expect(grip.className).not.toMatch(/\bopacity-0\b|\bhidden\b/);
+    // It sits wholly in the 24 px strip outside the column (docs: 8 px clear of content): inset from the line, never centred on it.
+    expect(grip.className).toMatch(/\bleft-0\.5\b/);
+    expect(grip.className).not.toMatch(/-translate-x-/);
+    expect(grip).toBeVisible();
+    expect(grip.parentElement).toHaveAttribute("role", "separator");
+  });
+});
+
 describe("ResizeHandle drag", () => {
   const p = (type: "pointerDown" | "pointerMove" | "pointerUp" | "pointerCancel", el: Element, x: number) =>
     fireEvent[type](el, { pointerId: 1, clientX: x, button: 0 });

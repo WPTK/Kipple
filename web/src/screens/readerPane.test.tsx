@@ -273,6 +273,50 @@ describe("reader pane: Escape", () => {
   });
 });
 
+describe("reader pane: Close article", () => {
+  it("a click on Close article returns to the list and keeps focus on its row", async () => {
+    routes();
+    go("/i/1002?from=unread");
+    await screen.findByTestId("article-body");
+    await waitFor(() => expect(rowOf(2)).not.toBeNull());
+    await userEvent.setup().click(screen.getByRole("button", { name: "Close article" }));
+    await waitFor(() => expect(document.activeElement?.closest('[data-item-id="1002"]')).not.toBeNull());
+    expect(window.location.pathname).not.toMatch(/^\/i\//);
+  });
+
+  it("is there from the first frame while the article loads", async () => {
+    routes({ "GET /api/items/1002": () => new Promise<Response>(() => {}) });
+    go("/i/1002?from=unread");
+    await screen.findByText("Loading article");
+    expect(screen.getByRole("button", { name: "Close article" })).toBeInTheDocument();
+  });
+
+  it("is there when the article fails to load, and closes it", async () => {
+    routes({ "GET /api/items/1002": () => new Response("", { status: 500 }) });
+    go("/i/1002?from=unread");
+    await screen.findByRole("alert");
+    await waitFor(() => expect(rowOf(2)).not.toBeNull());
+    await userEvent.setup().click(screen.getByRole("button", { name: "Close article" }));
+    await waitFor(() => expect(window.location.pathname).not.toMatch(/^\/i\//));
+  });
+
+  it("is absent on a phone, where the page has Back", async () => {
+    media();
+    routes();
+    go("/i/1002?from=unread");
+    await screen.findByTestId("article-body");
+    expect(screen.queryByRole("button", { name: "Close article" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+  });
+
+  it("is backed by a solid or blurred fill, so body text passing under it stays clear", async () => {
+    routes();
+    go("/i/1002?from=unread");
+    await screen.findByTestId("article-body");
+    expect(screen.getByRole("button", { name: "Close article" }).className).toMatch(/\bbg-bg\/\d+\b/);
+  });
+});
+
 describe("reader pane: sort order", () => {
   it("the Oldest first toggle re-sorts the list while an article is open", async () => {
     const { calls } = routes();

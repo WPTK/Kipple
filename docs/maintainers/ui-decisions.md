@@ -124,6 +124,12 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
 - Ship **all five**: Magazine (default), Cards, Compact, Inbox, Headlines (shipped; Magazine is labelled
   Editorial and Headlines, ids unchanged). Columns, Reader list and Expanded
   stream were dropped (see "Additional layouts (#39)" below).
+- **Cards stays one column below 600 px (#1015).** The column count comes from the list's own width (`columnsFor`): 1 under
+  600 px, 2 under 900, else 3. A phone held upright always gets one; a phone held sideways or a tablet already gets two.
+  Two columns at 360 to 430 px would make cards 160 to 190 px wide: a 16:9 picture under 110 px, titles wrapping at about
+  15 characters (clamped at 3 lines), and the star and More on the source line squeezed against the 44 px target rule. The
+  phone card is also built around the swipe layout (2:1 picture). The 600 px threshold stays. Revisit only with a real
+  two-up design (a smaller card, no swipe). Large text needs no fallback rule: one column is already the answer.
 - Layout is choosable **per feed and per folder** (override), plus a global/device default. UI in phase 2.
 - A folder's layout override applies to its subfolders and their feeds too; the nearest override up the tree wins
   (feed, then its folder, then each folder above, then the device default).
@@ -453,6 +459,20 @@ the list's own view (`scope.view`).
 A resize handle draws a thin line on the column's edge and has a 24 px hit area wholly outside the column, so it never
 covers the column's scrollbar, and what sits in the column stays at least 8 px clear of it. The sidebar's handle stays
 a Tab stop: the arrow keys, Home and End are the only keyboard way to resize, and a splitter is focusable by its pattern.
+
+The line alone was hard to find, so each handle also draws a grip: a 4 x 40 px rounded pill in the secondary text colour
+(`fg2`, already contrast-checked), always visible, centred on the column edge, turning to the accent on hover, focus and
+drag. One component serves the list edge and the sidebar edge. The list stays limited to 720 px: the server holds the same
+limit, and a list that is not a grid is held to 672 px, so more width would only be empty margin; Cards beside an article
+already get two columns from 600 px.
+
+### Closing an article beside the list (#1004)
+
+With an article open beside the list, a 44 px "Close article" button floats over the pane's top-right corner (title "Close
+article (Esc)"). It does what Escape does: back to the list, with focus on the article's row; Cards and Gazette then
+take the full width again. It is not a toolbar control: the toolbar's seven controls set the 316 px article floor and so
+the 900 px three-pane breakpoint, and an eighth would move it. The article header and the loading skeleton keep 48 px clear
+on the right so no text sits under it. On a phone there is no pane, and the top bar's Back stays.
 ## The Digest (#39, Phase C)
 
 - **What it is.** One page of sections, a section for each folder (or feed, a device setting), each with its name in the
