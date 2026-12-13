@@ -81,7 +81,7 @@ Each item gives the decision, the reason, and the alternative that was **rejecte
     - The FTS triggers carry `WHEN old.x IS NOT new.x` guards, so markup-only churn never touches the index (validated).
     - *Rejected:* insert-only.
 
-16. **Retention ranks by `sort_at = min(published_at, crawl_second)`**, then `id`: the UI order. The trim is a window query, `row_number() OVER (PARTITION BY muted_by IS NOT NULL ORDER BY sort_at DESC, id DESC)`, over the feed's unstarred, unretained items, so muted and real items are kept against separate allowances (the muted one is at least N/5). Items with `retain_until > now` are exempt; they come from a mark-unread restore (§5). *Rejected:* pure arrival id.
+16. **Retention ranks by `sort_at = min(published_at, crawl_second)`**, then `id`: the UI order. The trim is a window query, `row_number() OVER (PARTITION BY muted_by IS NOT NULL ORDER BY sort_at DESC, id DESC)`, over the feed's unstarred, unretained items, so muted and real items are kept against separate allowances (the muted one is at least N/5). Items with `retain_until > now` are exempt; they come from a mark-unread restore (§5). *Rejected:* pure arrival id. *Reconsidered 2026-12 (#1019):* the rule stands. An unread article is not exempt from the fetch that brought it, because the per-feed cap must hold and the item stays restorable (it is not counted as trimmed unread, keeps its stub for `retention.restore_days`, and a star or restore exempts it). *Rejected:* exempting arrivals from their own fetch (a republishing feed or a large backfill would pass its cap, or be trimmed at the next pass anyway).
 
 17. **Trimmed ledger plus restore stubs.**
     - A trim writes the ledger row (id, feed, uid, read) and, for `retention.restore_days` (default **90**, matching a client's article window), a `trimmed_content` stub that holds everything needed to rebuild the item.
@@ -1580,7 +1580,7 @@ The continuation is an id cursor on purpose: each page seeks past the last id (`
 ```sql
 SELECT i.id, i.feed_id, i.url, i.title, i.author, c.content_html, i.published_at, i.updated_at,
        i.read, i.starred, c.enclosures_json, i.origin_title,
-       COALESCE(f.custom_title, f.title) AS feed_title, f.site_url, fo.name AS folder_name,
+       COALESCE(f.custom_title, f.title) AS feed_title, siteURLSQL(f), fo.name AS folder_name,
        <shows web>, ft.content_html AS fulltext_html
 FROM items i JOIN item_content c ON c.item_id = i.id
 JOIN feeds f ON f.id = i.feed_id JOIN folders fo ON fo.id = f.folder_id
@@ -1611,7 +1611,7 @@ There is never a `continuation` here. With zero matches it is still 200 with `it
  "content":{"direction":"ltr","content":"<the same html>"},
  "categories":["user/-/state/com.google/reading-list","user/-/label/<folder>" (not for an archived item),
                "user/-/state/com.google/read"?,"user/-/state/com.google/starred"?],
- "origin":{"streamId":"feed/<feed_id>","title":"<COALESCE(origin_title, feed title)>","htmlUrl":"<site_url or ''>"},
+ "origin":{"streamId":"feed/<feed_id>","title":"<COALESCE(origin_title, feed title)>","htmlUrl":"<the site address, or '' when the channel link is the feed file>"},
  "enclosure":[{"href":u,"url":u,"type":t,"length":n}]}
 ```
 
@@ -1677,7 +1677,7 @@ On the narrow table each changed row rewrites one small cell. This never produce
 **`GET subscription/list`.** `output` is ignored; JSON is always returned.
 
 ```sql
-SELECT f.id, feedTitleSQL(f), f.url, f.site_url, fp.path, fi.hash
+SELECT f.id, feedTitleSQL(f), f.url, siteURLSQL(f), fp.path, fi.hash
 FROM feeds f JOIN folder_paths fp ON fp.id = f.folder_id
 LEFT JOIN feed_icons fi ON fi.feed_id = f.id
 WHERE f.disabled_reason IS NOT 'archive'          -- listedFeedSQL
@@ -1685,7 +1685,7 @@ WHERE f.disabled_reason IS NOT 'archive'          -- listedFeedSQL
 ORDER BY fp.sort_key, f.position, feedTitleSQL(f);
 ```
 
-It returns `{"subscriptions":[{"id":"feed/12","title":…,"categories":[{"id":"user/-/label/Comics","label":"Comics"}],"url":…,"htmlUrl":"<site_url or ''>","iconUrl":"<icon url or ''>"}]}`.
+It returns `{"subscriptions":[{"id":"feed/12","title":…,"categories":[{"id":"user/-/label/Comics","label":"Comics"}],"url":…,"htmlUrl":"<the site address, or '' when the channel link is the feed file>","iconUrl":"<icon url or ''>"}]}`.
 
 - There is always exactly one category per feed: its own folder's full path.
 - **Folders and the Reader API.** Folders nest (migration 0012, at most 8 levels), but Reader labels are flat and clients build one folder level from them. A nested folder is therefore a flat label named by its full path (`user/-/label/Tech/Apple`), which clients show as one folder named `Tech/Apple`. A label's stream, mark-all-as-read and `unread-count` row cover that folder's own feeds only: if they rolled up the subfolders, the counts would disagree with the folder each client builds from `subscription/list`. `tag/list` leaves out pure containers (a folder with subfolders and no listed feed of its own), which a client would show as an empty folder; an empty folder without subfolders stays listed. So a parent becomes a visible empty folder again when its last subfolder goes: a `disable-tag` of its only child, or a `rename-tag` that moves the child to the top level, leaves a parent with no feeds of its own listed in `tag/list` (clients show it as an empty folder, which the client can delete). Full paths are unique ignoring ASCII case, so a label always names one folder: a top-level folder literally named `AC/DC` and a folder `DC` inside `AC` cannot both exist. A library with no nesting gets exactly the bytes it got before folders could nest. The tree itself is a web app feature.
@@ -1861,6 +1861,7 @@ Optional, and off unless the `security.cloudflare_access` setting holds a team d
 | `POST /api/feeds/{id}/redirect/keep` | — | Keeps a feed whose permanent redirect leads to a feed you already have: stores that address in `feeds.redirect_ack` and clears the pending redirect (`redirect_to`, `redirect_kind`, `redirect_count`). Later fetches do not record the same redirect again while the other feed exists (§4.7), so the feed leaves Moved and the attention list. `204`; `404` for an unknown feed; `409 no_redirect` when the feed has no pending permanent redirect to a feed you have (nothing is stored) |
 | `POST /api/archive/purge-unstarred` | — | Deletes unstarred items of the archive feed. `{deleted}` |
 | `POST/PATCH/DELETE /api/folders[/{id}]` | `{name, position, parent_id}` (`name` trimmed, 1 to 100 characters, no control characters; `position` 0 to 1,000,000; `parent_id` a folder id string, or `null` for the top level, the default when absent on POST; a PATCH with `parent_id` moves the folder and its subfolders) | `201` folder (POST), `200` folder (PATCH), `204` (DELETE). A folder is `{id, parent_id, name, position, is_default, unread}`, its `unread` counting its whole subtree. Deleting a folder deletes its subfolders too, moves all their feeds to the default and publishes `feed.changed` for each moved feed, then `folder.changed {folder_id}`. Errors: `409 folder_exists` (create, rename or move onto a name taken among the new siblings, or onto a full path another folder has, such as a top-level `AC/DC` against `DC` inside `AC`), `409 folder_cycle` (a move inside itself or one of its subfolders), `409 folder_too_deep` (more than 8 levels), `409 default_folder` (deleting or moving the default folder, or a subfolder of it), `400 folder_not_found` (no such parent), `400 unknown_field`, `400 bad_request`, `404` |
+| `GET /api/folders/empty`, `POST /api/folders/delete-empty` | GET: none. POST: `{ids:[folder ids]}`, 1 to 20,000, each a positive integer string or number | GET `{folders:[{id, path:[names from the top level down], filters}]}`, in tree order: every folder with no feed anywhere under it (a feed being deleted does not count; the default folder is never listed), `filters` the number of its own folder filters, which go with it. POST `{deleted:[ids], skipped:[ids]}`: the emptiness check runs again inside the write, so a folder that gained a feed (or whose subfolder did) is skipped and kept, as is an id that is not an empty folder; the subfolders of a deleted folder go with it and are listed in `deleted`. Feeds are never moved (unlike `DELETE /api/folders/{id}`). Drops the folders' filters, favorites and saved-search scopes in the same transaction. Publishes `folder.changed {folder_id}` per deleted id. Errors: `400 bad_request` (no ids, too many, or an id that is not a positive integer) |
 | `POST /api/refresh` | — | `202 {run_id, total, joined, event_id}` (`event_id`: §7.3, read after the run started); `503 shutting_down` |
 | `GET /api/status` | — | `{runs:[{id,kind,done,total,new_items,errors}], event_id, inflight, unread_total, muted}`. The SSE fallback. `event_id` is the id of the last event published before the runs were read (§7.3). `runs` is the scheduler's runs plus, while active, the filter apply run and the auto-read catch-up run (as in bootstrap); `muted` is the muted-item count (as `counts.muted`) |
 | `GET /api/events` | `Last-Event-ID` header, or `?last_event_id=<seq>` (the header wins when both are sent) | SSE (§7.3) |

@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -194,4 +195,53 @@ func TestReorderMovesFolders(t *testing.T) {
 	require.Equal(t, 409, code)
 	require.Equal(t, "folder_too_deep", body["error"])
 	require.Equal(t, before, positions(h, "folders"))
+}
+
+// GET /api/folders/empty lists the folders with no feed under them; POST /api/folders/delete-empty deletes the ones
+// still empty when it runs, answers {deleted, skipped}, and moves no feed.
+func TestEmptyFoldersAPI(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	c := h.login()
+	mk := func(name, parent string) string {
+		b := `{"name":"` + name + `"}`
+		if parent != "" {
+			b = `{"name":"` + name + `","parent_id":"` + parent + `"}`
+		}
+		code, body, _ := h.api(c, "POST", "/api/folders", b)
+		require.Equal(t, 201, code, body)
+		return body["id"].(string)
+	}
+	tech := mk("Tech", "")
+	apple := mk("Apple", tech)
+	news := mk("News", "")
+	techID, _ := strconv.ParseInt(tech, 10, 64)
+	appleID, _ := strconv.ParseInt(apple, 10, 64)
+	feed := h.addFeed("Kept feed", techID)
+
+	code, body, _ := h.api(c, "GET", "/api/folders/empty", "")
+	require.Equal(t, 200, code, body)
+	require.Equal(t, []any{
+		map[string]any{"id": apple, "path": []any{"Tech", "Apple"}, "filters": float64(0)},
+		map[string]any{"id": news, "path": []any{"News"}, "filters": float64(0)},
+	}, body["folders"])
+
+	// A feed arrives in Apple after the list was made: Apple is kept, News goes.
+	h.exec("UPDATE feeds SET folder_id = ? WHERE id = ?", appleID, feed)
+	code, body, _ = h.api(c, "POST", "/api/folders/delete-empty", `{"ids":["`+apple+`","`+news+`"]}`)
+	require.Equal(t, 200, code, body)
+	require.Equal(t, []any{news}, body["deleted"])
+	require.Equal(t, []any{apple}, body["skipped"])
+	require.Equal(t, 1, h.count("SELECT count(*) FROM feeds WHERE id = ? AND folder_id = ?", feed, appleID))
+
+	for _, b := range []string{`{}`, `{"ids":[]}`, `{"ids":["x"]}`, `{"ids":[0]}`, `{"ids":["1"],"extra":1}`} {
+		code, _, _ = h.api(c, "POST", "/api/folders/delete-empty", b)
+		if b == `{"ids":["1"],"extra":1}` {
+			require.Equal(t, 200, code, b) // an unknown key is ignored, like the other bulk routes
+			continue
+		}
+		require.Equal(t, 400, code, b)
+	}
+	require.Equal(t, 401, h.do("GET", "/api/folders/empty", "").Code)
+	require.Equal(t, 401, h.do("POST", "/api/folders/delete-empty", `{"ids":["1"]}`).Code)
 }
