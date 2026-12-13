@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mmcdole/gofeed"
+	gatom "github.com/mmcdole/gofeed/atom"
 	ext "github.com/mmcdole/gofeed/extensions"
 	gjson "github.com/mmcdole/gofeed/json"
 	grss "github.com/mmcdole/gofeed/rss"
@@ -219,6 +220,16 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 	items := make([]Item, 0, len(keep))
 	skipped, cut := 0, 0
 	orig := gf.OriginalFeed()
+	var underBase map[string]bool // Atom entry ids an xml:base was in scope for, when one may matter (oldGUIDs)
+	if af, ok := orig.(*gatom.Feed); ok {
+		ids := make([]string, 0, len(af.Entries))
+		for _, e := range af.Entries {
+			if e != nil {
+				ids = append(ids, e.ID)
+			}
+		}
+		underBase = atomIDsUnderBase(body, ids)
+	}
 	for _, i := range keep {
 		gi := entries[i]
 		it, ok, wasCut := convertItem(i, gi, orig, out.SiteURL, out.Title, opt, content, jsonItems)
@@ -229,6 +240,7 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 			skipped++
 			continue
 		}
+		it.legacy.src.base = underBase[strings.TrimSpace(it.legacy.src.id)]
 		items = append(items, it)
 	}
 

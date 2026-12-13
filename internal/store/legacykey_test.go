@@ -237,15 +237,45 @@ func TestLegacyKeyLinksBecomeEqual(t *testing.T) {
 	require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Part 1", six + " "}, atomEntry{"", "Part 2", six})).New)
 }
 
-// An Atom id with dot segments that 1.5 resolved is found under that form, even after the entry's link changed.
+// atomDocBase is atomDoc with an xml:base on the feed element, in scope for every entry.
+func atomDocBase(base string, es ...atomEntry) []byte {
+	const open = `<feed xmlns="http://www.w3.org/2005/Atom">`
+	return []byte(strings.Replace(string(atomDoc(es...)), open, `<feed xmlns="http://www.w3.org/2005/Atom" xml:base="`+base+`">`, 1))
+}
+
+// An Atom id with dot segments that 1.5 resolved under xml:base is found under that form, even after the entry's link
+// changed. Without a base 1.5 kept the id as written, so the form without dots is another entry's id, and a row under
+// it is not taken.
 func TestLegacyKeyIDDots(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
-	id := e.addFeed("http://a.example/feed")
-	require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"https://ids.ex.com/b", "Dots", "https://ex.com/one"})).New)
-	row := scalar[int64](t, e.db.Reader(), "SELECT id FROM items WHERE feed_id = ?", id)
-	require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"https://ids.ex.com/a/../b", "Dots", "https://ex.com/two"})).New)
-	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ? AND url = 'https://ex.com/two'", row, "g:"+fetch.H("https://ids.ex.com/b")))
+	const dotted, plain = "https://ids.ex.com/a/../b", "https://ids.ex.com/b"
+	t.Run("under a base", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{plain, "Dots", "https://ex.com/one"})).New)
+		row := scalar[int64](t, e.db.Reader(), "SELECT id FROM items WHERE feed_id = ?", id)
+		require.Equal(t, 0, e.fetchBody(id, atomDocBase("https://ex.com/", atomEntry{dotted, "Dots", "two"})).New)
+		require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ? AND url = 'https://ex.com/two'", row, "g:"+fetch.H(plain)))
+	})
+	t.Run("no base: another article's id", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"https://ex.com/b", "Old post", "https://ex.com/old"})).New)
+		row := scalar[int64](t, e.db.Reader(), "SELECT id FROM items WHERE feed_id = ?", id)
+		e.exec("UPDATE items SET read = 1, starred = 1 WHERE id = ?", row)
+		info := e.fetchBody(id, atomDoc(atomEntry{"https://ex.com/x/../b", "New post", "/new"}))
+		require.Equal(t, 1, info.New)
+		require.Equal(t, 0, info.Updated)
+		require.Equal(t, 1, e.count(`SELECT count(*) FROM items WHERE id = ? AND title = 'Old post' AND url = 'https://ex.com/old'
+			AND read = 1 AND starred = 1`, row))
+	})
+	t.Run("no base: a tombstone under the form without dots is not the entry's", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"https://ex.com/b", "Old post", "https://ex.com/old"})).New)
+		e.trimToTombstone(id, "g:"+fetch.H("https://ex.com/b"))
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"https://ex.com/x/../b", "New post", "/new"})).New)
+	})
 }
 
 // KnownItems, which full text and the filters' pre-evaluation use before the commit, knows an item by its legacy keys

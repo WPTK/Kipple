@@ -1,6 +1,8 @@
 package fetch
 
 import (
+	"bytes"
+	"encoding/xml"
 	"net/url"
 	"strings"
 
@@ -24,6 +26,13 @@ type legacySource struct {
 	atom bool   // an Atom entry; neither for JSON Feed, which has no other forms
 	id   string // the Atom id as the parser gave it
 	href string // the Atom alternate href as the parser gave it
+	base bool   // an xml:base was in scope for the Atom id (atomIDsUnderBase)
+}
+
+// oldGUID is the form gofeed 1.5 gave an entry's guid; exact as for oldLink.
+type oldGUID struct {
+	guid  string
+	exact bool
 }
 
 // oldLink is one form gofeed 1.5 could have given an entry's link: link followed by pad escaped spaces (%20 each),
@@ -154,17 +163,92 @@ func atomKeys(e *gatom.Entry) entryKeys {
 
 // oldGUIDs is the form gofeed 1.5 gave an Atom id where 1.7 gives guid: 1.5 resolved an id with a scheme against an
 // xml:base in scope, which drops its dot segments; 1.7 keeps it as written. The result does not depend on the base,
-// so the 1.5 form is rebuilt without knowing one was there.
-func (s legacySource) oldGUIDs(guid string) []string {
+// but whether there was one does: without one, 1.5 kept the id as written too, and the form without dots is another
+// entry's id. It is exact only when a base was in scope for this entry (legacySource.base); otherwise it is offered
+// inexact, so the commit takes a row under it only with the entry's URL, and never takes a tombstone under it.
+func (s legacySource) oldGUIDs(guid string) []oldGUID {
 	if !s.atom || len(s.id) > maxLegacyLen {
 		return nil
 	}
-	if u, err := url.Parse(strings.TrimLeft(s.id, " ")); err == nil && u.Scheme != "" {
-		if c := new(url.URL).ResolveReference(u).String(); c != guid {
-			return []string{c}
-		}
+	if c, ok := dotFreeID(s.id, guid); ok {
+		return []oldGUID{{c, s.base}}
 	}
 	return nil
+}
+
+// dotFreeID is the form gofeed 1.5 gave an Atom id with a scheme under an xml:base, when it differs from guid.
+func dotFreeID(id, guid string) (string, bool) {
+	if u, err := url.Parse(strings.TrimLeft(id, " ")); err == nil && u.Scheme != "" {
+		if c := new(url.URL).ResolveReference(u).String(); c != guid {
+			return c, true
+		}
+	}
+	return "", false
+}
+
+// xmlNS is the namespace of the xml: prefix as the decoder names it, which gofeed's parser compares xml:base with.
+const xmlNS = "http://www.w3.org/XML/1998/namespace"
+
+// atomIDsUnderBase reads an Atom document's entry ids, by their text, trimmed, and reports for each whether an
+// xml:base was in scope for it on some entry: gofeed 1.7 keeps no trace of the base (oldGUIDs). It reads only when an
+// entry has an id whose 1.5 form differs and the document names xml:base at all. The read uses a decoder set up as
+// gofeed's; one it cannot finish gives what it read before, and an id it did not read counts as having no base, so
+// its 1.5 form is not exact: the safe side.
+func atomIDsUnderBase(body []byte, ids []string) map[string]bool {
+	need := false
+	for _, id := range ids {
+		if len(id) <= maxLegacyLen {
+			if _, ok := dotFreeID(id, atomURI(id)); ok {
+				need = true
+				break
+			}
+		}
+	}
+	if !need || !(bytes.Contains(body, []byte("xml:base")) || bytes.Contains(body, []byte(xmlNS))) {
+		return nil
+	}
+	d := xml.NewDecoder(xmlFilter{bytes.NewReader(body)})
+	d.Strict = false
+	d.CharsetReader = refuseCharset
+	out := map[string]bool{}
+	var base []bool    // per open element: an xml:base is in scope inside it
+	var names []string // per open element: its local name
+	var text []byte    // the text of the entry id being read
+	inID := false
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return out
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			b := len(base) > 0 && base[len(base)-1]
+			for _, a := range t.Attr {
+				if a.Name.Space == xmlNS && a.Name.Local == "base" {
+					if _, err := url.Parse(strings.TrimSpace(a.Value)); err == nil {
+						b = true // an address that does not parse is no base, as for the parser
+					}
+				}
+			}
+			inID = t.Name.Local == "id" && len(names) > 0 && names[len(names)-1] == "entry"
+			text = text[:0]
+			base, names = append(base, b), append(names, t.Name.Local)
+		case xml.EndElement:
+			if len(names) == 0 {
+				return out
+			}
+			if inID {
+				id := strings.TrimSpace(string(text))
+				out[id] = out[id] || base[len(base)-1]
+				inID = false
+			}
+			base, names = base[:len(base)-1], names[:len(names)-1]
+		case xml.CharData:
+			if inID && len(text) <= maxLegacyLen {
+				text = append(text, t...)
+			}
+		}
+	}
 }
 
 // oldLinks are the forms gofeed 1.5 could have given an entry's link where 1.7 gives link.
