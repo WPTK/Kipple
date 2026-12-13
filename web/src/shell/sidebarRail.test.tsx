@@ -147,3 +147,51 @@ describe("the sidebar is an icon rail under 1100 px, or from 1100 px when collap
     expect(screen.queryByRole("link", { name: "Latest by feed" })).toBeNull();
   });
 });
+
+describe("the entries this device chose", () => {
+  const names = (nav: HTMLElement) => within(nav).getAllByRole("link").map((l) => l.textContent?.replace(/\d+$/, "").trim() || l.getAttribute("aria-label"));
+
+  it("draws the built-in list, then a chosen order with Feed health, in the open sidebar", async () => {
+    wide();
+    const nav = await open();
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Latest by feed" })).toBeInTheDocument());
+    expect(within(nav).queryByRole("link", { name: "Feed health" })).toBeNull();
+    updateDevicePrefs({ sidebarItems: ["health", "starred", "unread"] });
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Feed health" })).toBeInTheDocument());
+    expect(within(nav).queryByRole("link", { name: "Latest by feed" })).toBeNull();
+    const order = within(nav).getAllByRole("link").map((l) => l.textContent ?? "");
+    expect(order.findIndex((t) => t.startsWith("Feed health"))).toBeLessThan(order.findIndex((t) => t.startsWith("Starred")));
+    expect(order.findIndex((t) => t.startsWith("Starred"))).toBeLessThan(order.findIndex((t) => t.startsWith("Unread")));
+    expect(within(nav).getByRole("link", { name: "Settings" })).toBeInTheDocument();
+    expect(names(nav).length).toBeGreaterThan(3);
+  });
+
+  it("an empty list leaves Settings in the footer", async () => {
+    updateDevicePrefs({ sidebarItems: [] });
+    wide();
+    const nav = await open();
+    expect(within(nav).getByRole("link", { name: "Settings" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Unread" })).toBeNull();
+  });
+
+  it("marks Feed health current on /health only while its row is shown", async () => {
+    window.history.replaceState({ idx: 0 }, "", "/health");
+    wide();
+    const nav = await open();
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Feeds" })).toHaveAttribute("aria-current", "page"));
+    updateDevicePrefs({ sidebarItems: ["feeds", "health"] });
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Feed health" })).toHaveAttribute("aria-current", "page"));
+    expect(within(nav).getByRole("link", { name: "Feeds" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("the rail follows the list too, and leaves Latest by feed to the open sidebar", async () => {
+    rail();
+    updateDevicePrefs({ sidebarItems: ["health", "feedIndex", "all"] });
+    const nav = await open();
+    expect(within(nav).getByRole("link", { name: "Feed health" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "All articles" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Unread, 3 unread" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Latest by feed" })).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Settings" })).toBeInTheDocument();
+  });
+});

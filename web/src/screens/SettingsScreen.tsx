@@ -47,6 +47,7 @@ import { ConnectionSection } from "./ConnectionSection";
 import { AutoReadCatchUp } from "./AutoReadCatchUp";
 import { ImageCachePanel } from "./ImageCachePanel";
 import { SavedSearchesSection } from "./SavedSearchesSection";
+import { SidebarItemsSection } from "./SidebarItemsSection";
 import { SettingField } from "./SettingField";
 import { SETTINGS_GROUPS, groupById, type SettingsGroup, type SettingsGroupId } from "./settingsGroups";
 import { SettingAnchor } from "./settingsIndex/anchor";
@@ -422,6 +423,12 @@ function AppearancePage() {
           <Link to="/feeds" className="inline-flex min-h-11 items-center self-start text-sm text-link underline underline-offset-2">
             Feeds and folders
           </Link>
+        </SettingAnchor>
+      </Section>
+
+      <Section stack title="Sidebar" aside={<ScopeMark scope="device" />}>
+        <SettingAnchor id="appearance.sidebar-items">
+          <SidebarItemsSection />
         </SettingAnchor>
       </Section>
 

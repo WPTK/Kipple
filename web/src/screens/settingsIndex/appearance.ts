@@ -6,6 +6,7 @@ const READING = "Reading appearance";
 const LISTS = "Lists";
 const ARTICLES = "Articles";
 const ACCESS = "Accessibility";
+const SIDEBAR = "Sidebar";
 
 /** Settings > Appearance: every control that is kept on this device. The server's own settings on this page (Articles) are indexed from their metadata. */
 export const APPEARANCE_ENTRIES: readonly SettingEntry[] = [
@@ -101,6 +102,16 @@ export const APPEARANCE_ENTRIES: readonly SettingEntry[] = [
     kind: "link",
     help: "Add, import, export, rename and organize your feeds.",
     keywords: ["opml", "import feeds", "export feeds", "subscriptions", "manage feeds", "add feed"],
+  },
+  {
+    id: "appearance.sidebar-items",
+    group: "appearance",
+    section: SIDEBAR,
+    label: "Sidebar entries",
+    kind: "setting",
+    help: "Show, hide and reorder the entries at the top of the sidebar. Stats and Settings stay at the bottom.",
+    options: ["Unread", "All articles", "Starred", "Muted", "Search", "Feeds", "Latest by feed", "Feed health", "Reset to default"],
+    keywords: ["menu", "navigation", "left menu", "reorder", "hide", "feed health", "rail"],
   },
   {
     id: "appearance.article-width",

@@ -11,7 +11,7 @@ import { useSyncHighlights } from "@/lib/useHighlights";
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, DEFAULT_DEVICE_PREFS, updateDevicePrefs, useDevicePrefs } from "@/lib/devicePrefs";
 import { useRailRange, useShort, useWide } from "@/lib/useMedia";
 import { cn } from "@/lib/cn";
-import { ARTICLES_TAB, currentDestination, DESTINATIONS, isFeeds, isList, sidebarCurrent, type Destination } from "@/lib/destinations";
+import { ARTICLES_TAB, currentDestination, DEFAULT_SIDEBAR_ITEMS, DESTINATIONS, isFeeds, isList, sidebarCurrent, type Destination } from "@/lib/destinations";
 import { navItemClass } from "@/ui/navItem";
 import { FeedTree } from "@/screens/FeedTree";
 import { WhatsNewHost } from "./WhatsNew";
@@ -97,7 +97,9 @@ function Sidebar() {
   const c = boot.data?.counts;
   const { pathname, search } = useLocation();
   // A feed's or a folder's list, or a saved search, marks its own row below, so the destination rows stay plain: one selection.
-  const here = sidebarCurrent(pathname, search);
+  // The top block shows the entries this device chose (or the built-in list); Stats and Settings are pinned below it.
+  const shown = dp.sidebarItems ?? DEFAULT_SIDEBAR_ITEMS;
+  const here = sidebarCurrent(pathname, search, shown);
   // The sidebar leaves the list and the article what their controls need (and the notch of a phone held sideways its
   // room), so at the breakpoint it cannot squeeze them.
   const need = useColumnNeeds();
@@ -127,7 +129,7 @@ function Sidebar() {
       {count}
     </Link>
   );
-  const { unread, all, starred, muted, search: find, feeds, feedIndex, stats: st, settings } = DESTINATIONS;
+  const { unread, stats: st, settings } = DESTINATIONS;
   if (rail) {
     // The primary destinations, each named by its label (a tooltip for a pointer, the name for a screen reader). The feed
     // tree and Latest by feed need the room, so they are in the open sidebar.
@@ -149,7 +151,7 @@ function Sidebar() {
           <Button variant="ghost" size="icon" data-sidebar-toggle="" aria-label="Show sidebar" aria-expanded={false} title="Show sidebar" className="my-1 w-full shrink-0" onClick={() => toggle(true)}>
             <Icon of={PanelLeftOpen} />
           </Button>
-          {[unread, all, starred, muted, find, feeds].map(railRow)}
+          {shown.filter((id) => id !== "feedIndex").map((id) => railRow(DESTINATIONS[id]))}
           <div className="pb-safe mt-auto flex shrink-0 flex-col gap-1 border-t border-line py-2">
             {stats ? railRow(st) : null}
             {railRow(settings)}
@@ -168,13 +170,7 @@ function Sidebar() {
               <Icon of={PanelLeftClose} />
             </Button>
           </div>
-          {row(unread, <UnreadCount n={c?.unread ?? 0} noun="" />)}
-          {row(all)}
-          {row(starred)}
-          {row(muted, <MutedCount n={c?.muted ?? 0} />)}
-          {row(find)}
-          {row(feeds)}
-          {row(feedIndex)}
+          {shown.map((id) => row(DESTINATIONS[id], id === "unread" ? <UnreadCount n={c?.unread ?? 0} noun="" /> : id === "muted" ? <MutedCount n={c?.muted ?? 0} /> : undefined))}
         </div>
         <div data-reveal-root="" className="min-h-0 flex-1 overflow-y-auto pb-2">
           <FeedTree />

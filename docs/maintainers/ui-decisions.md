@@ -422,7 +422,8 @@ The area packages (the sidebar and tab bar, Settings, Stats, setup, feed managem
 word for something listed.
 
 - **Destinations** (the sidebar and the tab bar; `web/src/lib/destinations.ts` is the one list):
-  Unread, All articles, Starred, Muted (the four lists of the whole library), Search, Feeds, Stats, Settings.
+  Unread, All articles, Starred, Muted (the four lists of the whole library), Search, Feeds, Latest by feed, Feed health,
+  Stats, Settings.
   The tab bar's first tab is "Articles" because it holds the four lists as pills; it is not a fifth list.
 - **Feeds** is the one word for the place that manages feeds. "Manage feeds", "Feed list" and "Subscriptions" are not
   used. Feed health is a screen of Feeds and Feeds is the current destination while it is open.
@@ -463,6 +464,18 @@ The sidebar has a Hide sidebar button from 900 px, where the sidebar starts. Und
 One key for both ranges was rejected: false is already stored under 1100 px on every device that toggled there, so it
 would have collapsed every laptop at a wide width. The rail scrolls on a short screen (#994); the open sidebar has the
 same cut-off under about 480 px tall and is not fixed yet.
+
+### Choosing the sidebar entries (#1011)
+
+Settings > Appearance > Sidebar lets a person show, hide and reorder the eight entries at the top of the sidebar and the
+rail (Unread, All articles, Starred, Muted, Search, Feeds, Latest by feed, Feed health), kept per device
+(`client.sidebar_items`, absent = the built-in list, which leaves Feed health out) and carried by "make this device the
+default". Shown entries move with Move up and Move down buttons; hidden ones sit below in the built-in order. Reset to
+default clears the choice. Stats (own switch in Settings > Stats) and Settings stay pinned in the footer, so Settings
+cannot be hidden. Feed health is current on its page only while its row is shown, otherwise Feeds stays current. The
+rail leaves out Latest by feed, as before. Parked: hiding or reordering the Favorites and Feeds sections, adding a
+particular feed or folder (the Favorites star does it), dragging to reorder, phone tabs. shortcut: a stored list never
+shows entries added later; Reset to default picks them up.
 
 ### Resize handles
 
