@@ -50,6 +50,17 @@ describe("the sidebar under 1100 px is an icon rail", () => {
     expect(show.className).toContain("size-11"); // a 44 px target
   });
 
+  it("scrolls on a short screen: only the rail scrolls, the toggle and the footer keep their size", async () => {
+    rail();
+    const nav = await open();
+    expect(nav.className).toContain("overflow-y-auto");
+    expect(nav.className).toContain("min-h-0");
+    expect(within(nav).getByRole("button", { name: "Show sidebar" }).className).toContain("shrink-0");
+    const footer = within(nav).getByRole("link", { name: "Settings" }).parentElement;
+    expect(footer?.className).toContain("shrink-0");
+    expect(footer?.className).toContain("pb-safe");
+  });
+
   it("marks Unread with a dot while anything is unread, and says how many in its name", async () => {
     rail();
     const nav = await open();

@@ -144,12 +144,12 @@ function Sidebar() {
     };
     return (
       <div className="relative h-full w-16 shrink-0">
-        <nav aria-label="Primary" className="pt-safe pl-safe flex h-full flex-col gap-1 border-r border-line bg-surface px-1">
-          <Button variant="ghost" size="icon" data-sidebar-toggle="" aria-label="Show sidebar" aria-expanded={false} title="Show sidebar" className="my-1 w-full" onClick={() => toggle(true)}>
+        <nav aria-label="Primary" className="pt-safe pl-safe flex h-full min-h-0 flex-col gap-1 overflow-y-auto border-r border-line bg-surface px-1">
+          <Button variant="ghost" size="icon" data-sidebar-toggle="" aria-label="Show sidebar" aria-expanded={false} title="Show sidebar" className="my-1 w-full shrink-0" onClick={() => toggle(true)}>
             <Icon of={PanelLeftOpen} />
           </Button>
           {[unread, all, starred, muted, find, feeds].map(railRow)}
-          <div className="mt-auto flex flex-col gap-1 border-t border-line py-2">
+          <div className="pb-safe mt-auto flex shrink-0 flex-col gap-1 border-t border-line py-2">
             {stats ? railRow(st) : null}
             {railRow(settings)}
           </div>
