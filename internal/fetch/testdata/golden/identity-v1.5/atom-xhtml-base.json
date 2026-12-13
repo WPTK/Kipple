@@ -1,0 +1,32 @@
+{
+  "format": "atom",
+  "title": "Atom XHTML content with its own xml:base",
+  "site_url": "",
+  "description": "",
+  "updated": "2026-09-20T10:00:00Z",
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "g:a6c4dfaa9016af2c2a57b0575df1dac0",
+      "alt_uid": "g:d3c50ca4e8ae059c6e7af52bda46a526",
+      "guid": "urn:atom-xb:1",
+      "raw_link": "https://atom-xb.example.net/dir/one.html",
+      "url": "https://atom-xb.example.net/dir/one.html",
+      "link_hash": "9fadc1d2c95e0f09375a62d330250d98",
+      "title": "Base on the wrapper div",
+      "author": "",
+      "content_html": "\u003cp\u003eSee \u003ca href=\"https://atom-xb.example.net/dir/x.html\" rel=\"nofollow\"\u003ex\u003c/a\u003e.\u003c/p\u003e\u003cp\u003e\u003cimg src=\"https://atom-xb.example.net/dir/p.jpg\" alt=\"p\"/\u003e\u003c/p\u003e",
+      "content_text": "See x.",
+      "image_url": "https://atom-xb.example.net/dir/p.jpg",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": "2026-09-20T10:00:00Z",
+      "enclosures": null,
+      "categories": null,
+      "word_count": 2,
+      "content_hash": "ecb03e4a73f7cc2e89003bff32fa7387",
+      "text_hash": "1bb866cfeb2a6870a21e1ff09c9aed1a"
+    }
+  ]
+}

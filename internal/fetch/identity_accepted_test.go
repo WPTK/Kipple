@@ -97,6 +97,12 @@ var acceptedSinceV15 = []struct {
 	{"atom-comments", 2, []string{"author", "content_hash"},
 		"Atom author name with a comment in it: the comment is dropped from the name. The uid and text are kept; one " +
 			"silent update."},
+
+	// Atom XHTML content is now walked as XML, so an xml:base inside it applies (atom/parser.go).
+	{"atom-xhtml-base", 0, []string{"content_html", "image_url", "content_hash"},
+		"Atom type=\"xhtml\" content whose wrapper div sets its own xml:base: 1.5 resolved the links and pictures " +
+			"inside against the entry's base only, 1.7 against the div's base too (dir/x.html becomes dir/sub/x.html). " +
+			"The uid and text are kept; one silent update, and the lead picture moves with the base."},
 }
 
 // feedFields is the item value of an acceptedSinceV15 entry that lists fields of the feed, not of one of its items.

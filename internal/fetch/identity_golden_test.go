@@ -118,6 +118,7 @@ func TestIdentityGolden(t *testing.T) {
 		{"atom-href-control", "identity/atom-href-control.xml", "https://atom-ctl.example.net/atom", "", ""},
 		{"rss-comments", "identity/rss-comments.xml", "https://rss-cmt.example.com/rss", "", ""},
 		{"atom-comments", "identity/atom-comments.xml", "https://atom-cmt.example.net/atom", "", ""},
+		{"atom-xhtml-base", "identity/atom-xhtml-base.xml", "https://atom-xb.example.net/atom", "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
