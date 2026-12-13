@@ -378,7 +378,7 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
   Rejected: patching the Favorites rows in place, which left two drawings of one row to drift apart again.
 - **A plain visit is the list.** No help sentence under the title; the sentences for Edit and for Select stay, where a
   mode needs them. The header is Edit, Add feed and the Feed actions menu; Select feeds, Show only unread feeds, New
-  folder, OPML and move buttons are in that menu. The top of the screen lists only the Feed index and Feed health (the
+  folder, OPML and move buttons are in that menu. The top of the screen lists only Latest by feed and Feed health (the
   whole-library lists are the Articles tab's pills, so the Feeds screen does not repeat them; Settings > Sync & Feeds also
   links to Feed health), and the star stays on every row (the Feeds screen is where favorites are made). Since 1.8.1
   every feed row on the Feeds screen also has a visible menu button (the sidebar tree does not); see Phone fixes
@@ -394,7 +394,7 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
 - **Find a feed** is offered when there are more than 12 feeds (`FIND_MIN_FEEDS`). Below that the whole list fits a screen and a field is one more thing to skip. On the Feeds screen it is a field at the top; in the sidebar it is a button beside the Feeds label that opens the field, and Escape on an empty field closes it and returns to the button. It keeps feeds whose title or short address holds the text, and every feed under a folder whose name holds it; folders with no match go, the ones with a match stay. It works over what is loaded (no request per keystroke). While there is text, collapsed folders draw open so a match is never hidden, and what is saved is not changed. The count is announced politely in Feed health's words ("Showing 3 of 137 feeds"). Escape clears the text.
 - **Collapse all folders** and **Expand all folders** sit in the Feeds screen's Feed actions menu and as one button beside the sidebar's Feeds label. They write the same per-device list as a single folder's chevron. Neither is offered with one folder or fewer, and the Feeds screen's item is left out while a find is active.
 - **Badge numbers.** A folder or feed badge shows the number, and `1.2k`, `13k`, `1.2m` above 999 (the sidebar's Muted count keeps its 99+), instead of stopping at 99+. The accessible name is always the exact figure ("1,234 unread"). The tab bar keeps its 99+ cap, where the room is a few characters. The header's count is unchanged. Dot only and Off are unchanged and no stored choice is migrated. Rejected: a higher cap (999+), which loses the size of a backlog exactly where it is large.
-- **Feed index.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Amended in 1.8.1: every block has the feed menu, and the item reads "Mark all N as read" (Phone fixes (1.8.1, #965 to #971)). Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
+- **Latest by feed.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Amended in 1.8.1: every block has the feed menu, and the item reads "Mark all N as read" (Phone fixes (1.8.1, #965 to #971)). Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
 
 ## Item actions (design review 1.5, issue #613)
 
@@ -495,11 +495,11 @@ a Tab stop: the arrow keys, Home and End are the only keyboard way to resize, an
 - **Rejected:** moving the mark on opening (a phone call would lose the page); on every scroll (a half-read page would
   not come back); a per-device mark (the point is that the second device knows what the first showed).
 
-## The Feed index (#39, Phase C)
+## Latest by feed (#39, Phase C)
 
 - **What it is.** One block for every feed: its name (a link to the feed), "N unread" or "All read", and its newest
   three headlines. It answers "what is each of my feeds up to", which no list of articles does.
-- **Name and place.** "Feed index", under Feeds: a row after Feeds in the sidebar and a link on the Feeds screen, where
+- **Name and place.** "Latest by feed", under Feeds: a row after Feeds in the sidebar and a link on the Feeds screen, where
   the Feeds tab stays current. It is not a list view, so it has no pills.
 - **Newest means newest of all.** Read articles count, so a feed that is all read still shows its last three. The
   unread count beside the name says what is left to read.

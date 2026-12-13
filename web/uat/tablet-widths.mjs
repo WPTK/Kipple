@@ -13,7 +13,7 @@
 //   W4  at 900 px nothing scrolls sideways and the list pane keeps its floor width;
 //   W6  in Cards and the Gazette (which fill the pane) the header is held to the same 42 rem column at 1000 and 1400 px;
 //   W7  at 899 and at 900 px in a window 480 px tall the header has the same controls (the order does not depend on height);
-//   W5  at 1400 px the Digest page and the Feed index are at most 42 rem wide.
+//   W5  at 1400 px the Digest page and Latest by feed are at most 42 rem wide.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start } from "./common.mjs";
@@ -105,7 +105,7 @@ await t.eachViewport(async (page, vp) => {
     }
     check(seen[0] === seen[1] && seen[1].includes("Oldest first"), "W7 short flip", "a 480 px tall window has the same header controls at 899 and 900 px", `at 899 px: ${seen[0]}; at 900 px: ${seen[1]}`);
   });
-  // W5: the pages that fill the whole pane (the Digest, the Feed index) hold their sections to the column too.
+  // W5: the pages that fill the whole pane (the Digest, Latest by feed) hold their sections to the column too.
   await step("pages at 1400", async () => {
     await patch(page, { "client.layout": "digest" });
     await page.setViewportSize({ width: 1400, height: 900 });
@@ -116,7 +116,7 @@ await t.eachViewport(async (page, vp) => {
     await page.goto("/feeds/index", { waitUntil: "load" });
     await page.locator("[data-feed-index]").waitFor({ timeout: 15000 });
     const index = await page.locator("[data-feed-index]").evaluate((el) => [el.getBoundingClientRect().width, parseFloat(getComputedStyle(document.documentElement).fontSize)]);
-    check(index[0] <= 42 * index[1] + 1, "feed index W5", "the Feed index is at most 42 rem wide", `the Feed index is ${index[0]} px wide`);
+    check(index[0] <= 42 * index[1] + 1, "feed index W5", "Latest by feed is at most 42 rem wide", `Latest by feed is ${index[0]} px wide`);
   });
   await patch(page, { "client.layout": null });
 });

@@ -129,7 +129,7 @@ function Sidebar() {
   const { unread, all, starred, muted, search: find, feeds, feedIndex, stats: st, settings } = DESTINATIONS;
   if (rail) {
     // The primary destinations, each named by its label (a tooltip for a pointer, the name for a screen reader). The feed
-    // tree and the Feed index need the room, so they are in the open sidebar.
+    // tree and Latest by feed need the room, so they are in the open sidebar.
     // Unread alone keeps an indicator: a dot while anything is unread, unless the Unread badge setting is Off (the count and the
     // Muted count need room, so they are in the open sidebar). Its name carries the same words the open sidebar's badge does.
     const railRow = (d: Destination) => {

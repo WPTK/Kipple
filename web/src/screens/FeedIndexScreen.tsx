@@ -32,7 +32,7 @@ import { FeedMenuItems, FeedMenuLabel, useFeedMenu, type FeedMenuActions } from 
 import { useFocusActions } from "./focusActions";
 import { focusFromScript } from "@/lib/lastInput";
 
-// The Feed index (docs/design.md 7.14): one block for every feed, in the order of the sidebar or the quietest feeds
+// Latest by feed (docs/design.md 7.14): one block for every feed, in the order of the sidebar or the quietest feeds
 // first (the Digest's order setting), each with the feed's name, how many articles are unread and its newest headlines,
 // read ones included. A failing feed says so, in the words its own list uses. The whole screen is one Tab stop; the
 // arrow keys move between the feed names and the headlines, as they do in the Digest.
@@ -127,7 +127,7 @@ const FeedBlock = memo(function FeedBlock({ feed, unread, cards, tabStopId, acti
 });
 
 export function FeedIndexScreen() {
-  useDocumentTitle("Feed index");
+  useDocumentTitle("Latest by feed");
   const wide = useWide();
   const navigate = useNavigate();
   const boot = useBootstrap();
@@ -243,7 +243,7 @@ export function FeedIndexScreen() {
     body = failedLoad ? (
       <div className="p-4">
         <Notice tone="error">
-          Couldn&apos;t load the feed index. Check your connection.{" "}
+          Couldn&apos;t load Latest by feed. Check your connection.{" "}
           <Button
             variant="link"
             onClick={() => {
@@ -256,7 +256,7 @@ export function FeedIndexScreen() {
         </Notice>
       </div>
     ) : (
-      <Skeleton rows={6} label="Loading the feed index" />
+      <Skeleton rows={6} label="Loading Latest by feed" />
     );
   } else if (blocks.length === 0) {
     body = <EmptyState title="No feeds yet" action={<Button onClick={() => navigate("/feeds", { state: { open: "add" } })}>Add a feed</Button>} />;
@@ -317,7 +317,7 @@ export function FeedIndexScreen() {
         <div className={cn("flex items-center gap-1 pt-2", LIST_COLUMN)}>
           {!wide ? <BackButton to="/feeds" ariaLabel="Back to Feeds" /> : null}
           <h1 className="min-w-0 flex-1 truncate text-xl font-bold" tabIndex={-1} data-route-heading>
-            Feed index
+            Latest by feed
           </h1>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>

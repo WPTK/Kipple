@@ -14,7 +14,7 @@
 //   N2  the Gazette prints every loaded article, so it is held to its own ceiling of 20 nodes per article (it measures
 //       about 15), which still catches a page growing heavier.
 // Not measured here: the feed axis. The counts are taken with the seed's small library. The sidebar and the Feeds
-// screen draw up to 300 rows before "Show more" (src/lib/reveal.tsx), and the Feed index and Feed health draw one block
+// screen draw up to 300 rows before "Show more" (src/lib/reveal.tsx), and Latest by feed and Feed health draw one block
 // or row per feed, so a library of a few hundred feeds is over 1,400 nodes before the list is counted. Nor is a list
 // scrolled, loaded a page at a time, searched, or shown beside an open article.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.

@@ -50,7 +50,7 @@ export async function refreshNow(qc: QueryClient, feed: Feed): Promise<void> {
   try {
     const r = await refreshFeed(feed.id);
     invalidateFeeds(qc);
-    // The Feed index shows the feed's newest headlines: a fetch that changed them asks for them again, as the event
+    // Latest by feed shows the feed's newest headlines: a fetch that changed them asks for them again, as the event
     // stream's fetch.done does (it may not be open).
     if (!r.pending && !r.error && r.new_items) void qc.invalidateQueries({ queryKey: keys.feedsLatest });
     if (r.pending) toast(`Still fetching ${name}. Check Feed health in a moment.`);

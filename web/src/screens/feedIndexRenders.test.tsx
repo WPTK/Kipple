@@ -9,7 +9,7 @@ import { resetDevicePrefs } from "@/lib/devicePrefs";
 import { clearToasts } from "@/shell/toasts";
 import { bootstrap, json, mockFetch } from "@/test/mockApi";
 
-// A key press on the Feed index moves the Tab stop between two rows. It must not redraw the other feeds' blocks.
+// A key press on Latest by feed moves the Tab stop between two rows. It must not redraw the other feeds' blocks.
 
 const drawn = vi.hoisted(() => ({ rows: new Map<string, number>() }));
 vi.mock("@/layouts/digest", async (original) => {
@@ -45,7 +45,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the Feed index with many feeds", () => {
+describe("Latest by feed with many feeds", () => {
   it("redraws only the blocks a key press moves between", async () => {
     const feeds = Array.from({ length: FEEDS }, (_, i) => feed(i + 1));
     mockFetch({

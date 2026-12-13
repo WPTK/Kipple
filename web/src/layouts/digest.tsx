@@ -22,7 +22,7 @@ import { focusFromScript } from "@/lib/lastInput";
 // it, in that order, so the DOM order is the reading order. A read article keeps its place: its title turns to the
 // secondary color (which meets 4.5:1 in every theme) and its picture fades.
 
-/** What a row draws of an article. A Card has all of it; the Feed index sends only the headline. */
+/** What a row draws of an article. A Card has all of it; Latest by feed sends only the headline. */
 export type RowItem = Headline & { source?: string; image?: string | null };
 
 interface RowProps<T extends RowItem> {

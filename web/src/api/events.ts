@@ -444,7 +444,7 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
   // numbering and cannot be told apart from a newer one, so it is forgotten.
   if (ev.type === "resync" && id !== undefined && id > 0 && id < liveStore.get().lastId) dropHeldCounts();
   liveStore.set((s) => reduceEvent(s, ev, id));
-  // The Feed index shows each feed's newest articles with their read state. Read and starred changes are patched in
+  // Latest by feed shows each feed's newest articles with their read state. Read and starred changes are patched in
   // place below (patchItems). What changes which articles a feed shows asks for the index again: a mute or an
   // un-mute, a restored article, a changed feed, a gap in the stream. A `counts` event changes no headline.
   // A request for the index that was already on its way may have been answered before the change it would show, and
