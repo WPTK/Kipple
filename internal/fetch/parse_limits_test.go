@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/mmcdole/gofeed"
 	"github.com/stretchr/testify/require"
@@ -249,4 +250,40 @@ func TestRefusesJSONNestedTooDeep(t *testing.T) {
 	require.ErrorContains(t, parseErr(doc(MaxNesting+1)), "deeper than")
 	arrays := `{"version":"https://jsonfeed.org/version/1.1","items":[{"id":"1","_x":` + strings.Repeat("[", MaxNesting) + strings.Repeat("]", MaxNesting) + `}]}`
 	require.ErrorContains(t, parseErr(arrays), "deeper than")
+}
+
+// A UTF-16 body without a byte order mark is refused with a plain message, in either byte order: DecodeBody converts
+// UTF-16 only from its mark, so the limits above would read such a body's raw bytes, not the text a parser that
+// recognises it by its zero bytes would read. With the mark it is converted and parses as before.
+func TestRefusesUTF16WithoutByteOrderMark(t *testing.T) {
+	doc := `<?xml version="1.0"?><rss version="2.0"><channel><title>Caf` + "\u00e9" + `</title><item><title>a</title><link>https://example.com/a</link></item></channel></rss>`
+	le := utf16Bytes(doc, false)
+	be := utf16Bytes(doc, true)
+	for name, body := range map[string][]byte{
+		"le": le, "be": be, "le after blanks": append([]byte(" \n"), le...), "be after blanks": append([]byte("\t"), be...),
+	} {
+		err := parseErr(string(body))
+		require.ErrorIs(t, err, errUTF16WithoutMark, name)
+		require.Contains(t, err.Error(), "byte order mark", name)
+	}
+	f, err := ParseFeed(append([]byte{0xFF, 0xFE}, le...), ParseOptions{FeedURL: "https://example.com/feed"})
+	require.NoError(t, err)
+	require.Equal(t, "Caf\u00e9", f.Title)
+	require.Len(t, f.Items, 1)
+	f, err = ParseFeed(append([]byte{0xFE, 0xFF}, be...), ParseOptions{FeedURL: "https://example.com/feed"})
+	require.NoError(t, err)
+	require.Equal(t, "Caf\u00e9", f.Title)
+}
+
+// utf16Bytes is s in UTF-16, without a byte order mark.
+func utf16Bytes(s string, bigEndian bool) []byte {
+	var out []byte
+	for _, u := range utf16.Encode([]rune(s)) {
+		if bigEndian {
+			out = append(out, byte(u>>8), byte(u))
+		} else {
+			out = append(out, byte(u), byte(u>>8))
+		}
+	}
+	return out
 }

@@ -351,6 +351,11 @@ func refuseCharset(string, io.Reader) (io.Reader, error) { return nil, errCharse
 // errTooDeep refuses a document nested deeper than MaxNesting: XML elements, or JSON objects and arrays.
 var errTooDeep = fmt.Errorf("document nests elements deeper than %d levels", MaxNesting)
 
+// errUTF16WithoutMark refuses a body in UTF-16 (or UTF-32) that has no byte order mark. DecodeBody converts those
+// encodings only from their mark, so the checks below would read such a body's raw bytes, not the text a parser that
+// recognises it by its zero bytes reads. Feeds in UTF-16 carry the mark.
+var errUTF16WithoutMark = errors.New("document is in UTF-16 without a byte order mark, which Kipple does not read")
+
 // errTagTooLong is what a decoder reading through a tagGuard stops on when a tag passes MaxTagBytes.
 var errTagTooLong = fmt.Errorf("document has a tag with more than %d bytes of markup", MaxTagBytes)
 
@@ -383,7 +388,7 @@ func checkProlog(body []byte) error {
 }
 
 // checkNesting reads a body once before gofeed does, building nothing, and refuses a document gofeed would spend
-// unbounded memory on: one that changes charset after DecodeBody converted it, one nested deeper than MaxNesting, one
+// unbounded memory on: one in UTF-16 without a byte order mark, one that changes charset after DecodeBody converted it, one nested deeper than MaxNesting, one
 // with more than MaxNamespaces namespace declarations in scope, one with a tag longer than MaxTagBytes (the decoder
 // reads through a tagGuard), and one with more than MaxElements elements or MaxDocumentEntries entries. For RSS and Atom it reads the bytes gofeed's XML parsers read (C0 control bytes
 // dropped, see xmlFilter) with the same non-strict decoder, and counts start and end tokens as that decoder yields
@@ -392,6 +397,11 @@ func checkProlog(body []byte) error {
 // description) without recursing into them. A token error refuses the body: the parser's decoder would stop there
 // too, so only the message differs. The scan ends where the parser does, when the root element closes.
 func checkNesting(body []byte) error {
+	// The first markup of a UTF-16 document without its mark: "<" beside a zero byte, in either order (ParseDecoded
+	// has dropped leading blank bytes, NUL among them, so a big-endian body reaches here as "<" then zero too).
+	if len(body) >= 2 && (body[0] == '<' && body[1] == 0 || body[0] == 0 && body[1] == '<') {
+		return errUTF16WithoutMark
+	}
 	if err := checkProlog(body); err != nil {
 		return err
 	}
