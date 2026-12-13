@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
 import { liveStore, initialLive } from "@/api/events";
@@ -252,5 +253,41 @@ describe("which failures are current", () => {
     go(`/l/all?folder=${failing.folder_id}`, fine, [card(1)]);
     await screen.findByText(card(1).title);
     expect(screen.queryByTestId("feed-failure-note")).not.toBeInTheDocument();
+  });
+});
+
+describe("a feed that was never fetched", () => {
+  const fresh: Feed = { ...failing, status: "ok", last_error: null, last_error_class: null, unread: 0 };
+
+  function goEmpty(path: string, articles: ReturnType<typeof card>[]) {
+    const m = mockFetch({
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [fresh], counts: { unread: 0, starred: 0 } }),
+      "GET /api/items": (url) => json(pageOf(url.searchParams.get("view") === "all" ? articles : [])),
+      "POST /api/feeds/1/refresh": () => json({ new_items: 0 }),
+    });
+    window.history.replaceState({ idx: 0 }, "", path);
+    render(<App client={makeQueryClient({ retry: false })} />);
+    return m;
+  }
+
+  it("says No articles yet on Unread, not All caught up", async () => {
+    goEmpty("/l?feed=1", []);
+    expect(await screen.findByText("No articles yet")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Refresh now" })).toBeInTheDocument();
+    expect(screen.queryByText("All caught up")).not.toBeInTheDocument();
+  });
+
+  it("says No articles yet on All, and Refresh now fetches the feed", async () => {
+    const m = goEmpty("/l/all?feed=1", []);
+    const button = await screen.findByRole("button", { name: "Refresh now" });
+    await userEvent.setup().click(button);
+    await waitFor(() => expect(m.calls.some((c) => c.method === "POST" && c.url.pathname === "/api/feeds/1/refresh")).toBe(true));
+  });
+
+  it("keeps All caught up for a feed whose articles are all read", async () => {
+    goEmpty("/l?feed=1", [card(1)]);
+    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Refresh now" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Show all articles" })).toBeInTheDocument();
   });
 });

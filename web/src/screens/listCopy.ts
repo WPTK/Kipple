@@ -7,7 +7,7 @@ export interface EmptyCopy {
   title: string;
   body: string;
   health?: boolean;
-  next?: "all" | "add";
+  next?: "all" | "add" | "refresh";
 }
 
 /**
@@ -15,7 +15,14 @@ export interface EmptyCopy {
  * (issue #476). `scopeFeeds` is how many feeds the list covers (a folder with none cannot have articles), so the reason
  * given is the real one, not the view's.
  */
-export function emptyCopy(scope: Scope, pendingNew = 0, feed?: Feed, scopeFeeds?: number): EmptyCopy {
+export function emptyCopy(
+  scope: Scope,
+  pendingNew = 0,
+  feed?: Feed,
+  scopeFeeds?: number,
+  /** `feedEmpty`: the feed's list holds no article at all. */
+  state: { feedEmpty?: boolean } = {},
+): EmptyCopy {
   if (scope.q) {
     // Only a search narrowed to a feed or folder has a wider place to try (the chip on the Search screen widens it).
     const narrowed = scope.feed || scope.folder;
@@ -28,6 +35,10 @@ export function emptyCopy(scope: Scope, pendingNew = 0, feed?: Feed, scopeFeeds?
   // The server sends last_error only while the feed is failing. New articles waiting mean a fetch has worked since.
   const failure = feed && showsFailure(scope.view, pendingNew, feed) ? failureCopy(feed) : null;
   if (failure) return { title: failure.title, body: failure.body, health: true };
+  // A feed that has never given an article has nothing to catch up on, whichever view shows it.
+  if (scope.feed && state.feedEmpty) {
+    return { title: "No articles yet", body: "Kipple hasn't fetched anything from this feed yet.", next: "refresh" };
+  }
   if (scope.view === "unread") {
     return pendingNew > 0
       ? { title: "All caught up", body: `${pendingNew} new article${pendingNew === 1 ? "" : "s"} arrived. Tap the title to load ${pendingNew === 1 ? "it" : "them"}.` }

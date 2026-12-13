@@ -49,6 +49,8 @@ import { FeedFailureNote } from "./FeedFailureNote";
 import { FeedRepair } from "./FeedRepair";
 import { listPlace, rememberListTop, showingPlaceList } from "@/lib/listPlace";
 import { emptyCopy, endCopy, tooBroadMessage } from "./listCopy";
+import { useFeedEmpty } from "./useFeedEmpty";
+import { refreshNow } from "./feeds/feedMenu";
 import { memory, memoryFor, openingMemory, placeState, topItemId } from "./listMemory";
 import { MutedStrip } from "./MutedStrip";
 import { useListSelection, type VRow } from "./useListSelection";
@@ -1396,6 +1398,11 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // in articles. A burst of feeds finishing is one read. What was seen is kept in the live state, so a pane that was away
   // and comes back still reads.
   const settledEmpty = items.length === 0 && !src.pending && !src.error;
+  // An empty feed list on Unread may be a feed that was never fetched: one look at All tells (#999). On All it is known.
+  const feedProbe = scope.feed ? feedById.get(scope.feed) : undefined;
+  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && scope.view === "unread" && !scope.q && !scope.after && pendingNew === 0);
+  const feedEmpty = !!scope.feed && (scope.view === "all" ? settledEmpty : probed);
+  const [fetching, setFetching] = useState(false);
   const emptyNow = useRef(false);
   emptyNow.current = settledEmpty;
   const { fill } = arrivals;
@@ -1510,6 +1517,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
         pendingNew,
         failing,
         scope.folder ? feedsInFolder(scope.folder, boot.data?.feeds ?? [], boot.data?.folders ?? []).length : undefined,
+        { feedEmpty },
       );
       return (
         <EmptyState
@@ -1524,6 +1532,17 @@ export function ListPane({ scope, activeId, onControls }: Props) {
               ) : null}
               {c.next === "add" ? (
                 <Button onClick={() => navigate("/feeds", { state: { open: "add" } })}>Add a feed</Button>
+              ) : null}
+              {c.next === "refresh" && failing ? (
+                <Button
+                  disabled={fetching}
+                  onClick={() => {
+                    setFetching(true);
+                    void refreshNow(qc, failing).finally(() => setFetching(false));
+                  }}
+                >
+                  Refresh now
+                </Button>
               ) : null}
               {c.health && failing ? <FeedRepair feed={failing} /> : null}
               {scope.view === "muted" && !scope.q ? (
