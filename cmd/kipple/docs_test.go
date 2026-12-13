@@ -32,7 +32,7 @@ func TestInstallPathsNameTheContainer(t *testing.T) {
 	require.Contains(t, deploy, "docker logs kipple")
 }
 
-// #132: the docs describe TZ and the port as they work.
+// #132: the docs describe the time zone and the port as they work.
 func TestDocsDescribeTheZoneAndPortAsTheyWork(t *testing.T) {
 	design := readRepoFile(t, "docs/design.md")
 	for _, stale := range []string{"store.LoadLocation", "The container `TZ` only sets `time.Local`", "in the `tz` setting (default `America/New_York`"} {
@@ -42,7 +42,6 @@ func TestDocsDescribeTheZoneAndPortAsTheyWork(t *testing.T) {
 	for name, re := range map[string]string{
 		"docker-compose.example.yml":      `"127\.0\.0\.1:1919:1919"`,
 		"docker-compose.pull.example.yml": `"127\.0\.0\.1:1919:1919"`,
-		".env.example":                    `(?m)^# KIPPLE_ADDR=:1919$`,
 		"README.md":                       `-p 127\.0\.0\.1:1919:1919`,
 		"docs/deploy.md":                  "default listen address is `:1919`",
 	} {
@@ -52,7 +51,7 @@ func TestDocsDescribeTheZoneAndPortAsTheyWork(t *testing.T) {
 
 // userDocs are what a self-hoster or a new contributor reads to run Kipple.
 var userDocs = []string{"README.md", "CONTRIBUTING.md", "SECURITY.md", "docs/deploy.md", "docs/troubleshooting.md",
-	"docs/reverse-proxy.md", "docs/compatibility.md", "docs/performance.md", "docs/threat-model.md", ".env.example",
+	"docs/reverse-proxy.md", "docs/compatibility.md", "docs/performance.md", "docs/threat-model.md",
 	"docker-compose.example.yml", "docker-compose.pull.example.yml", "web/README.md", "web/ACCESSIBILITY.md"}
 
 // Terms with no current use in the user docs: each only ever told the story of an earlier version.

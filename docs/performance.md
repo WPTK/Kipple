@@ -52,7 +52,7 @@ Item content is larger or smaller in other libraries; see "Sizing" for how to sc
 - Each metric is taken three times and the table reports the median. An API call is made six times per run: the
   first call is "first" and the median of the other five is "warm". The server process is stopped by killing it, not
   by a graceful shutdown, so the WAL checkpoint at close is measured separately (`open.current_schema.close_ms`).
-- Without `GOMEMLIMIT` unless stated. The compose example sets `GOMEMLIMIT=64MiB` with `mem_limit: 256m`; the
+- Without a soft memory limit unless stated. In the compose example, `mem_limit: 256m` gives Kipple a 64 MiB soft limit (a quarter of the cap); the
   last section of the memory results covers that.
 
 ## Results
@@ -248,7 +248,7 @@ A soak of 5 rounds of 60 mixed list, search and bootstrap calls kept the residen
 round, 77 right after the searches), so nothing grew with the number of requests. The peak is during the bulk trim and
 the refresh, where it stays under 130 MB, within the 256 MB of the compose example.
 
-With the compose example's `GOMEMLIMIT=64MiB` (three runs, on the library before nested folders) nothing moved: idle
+With the compose example's 64 MiB soft limit (three runs, on the library before nested folders) nothing moved: idle
 62 MB, peaks 128 MB (bulk trim) and 103 MB (refresh), common-word search 203 ms, refresh 2.9 s, bulk trim 65 s. The soft
 limit is below the working set during a refresh or trim, and the Go runtime keeps going past it instead of stalling.
 

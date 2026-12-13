@@ -17,7 +17,7 @@ followable for a stranger to self-host from a clean machine.
 
 `docs/design.md` (data model, API contract, design rationale), `docs/README.md`
 (the docs index), `docs/maintainers/uat-plan.md`, `docs/maintainers/risk-register.md`, `docs/maintainers/RELEASING.md`, `docs/deploy.md`,
-`CHANGELOG.md`, `SECURITY.md`, `.env.example`; outside this repository, the private `kipple-history` repo (meetings, decisions, diary, audits: the project's
+`CHANGELOG.md`, `SECURITY.md`; outside this repository, the private `kipple-history` repo (meetings, decisions, diary, audits: the project's
 institutional memory).
 
 ## 3. Management
@@ -40,7 +40,7 @@ for a newcomer (gap 3 below, since closed).
 - **Coding/product conventions:** the "do not relitigate" decisions in `docs/design.md` (stack, sync API, retention model,
   media policy, fonts/themes, non-goals).
 - **Resource budgets, enforced as pass/fail gates, not aspirations:** image < 50 MB, idle RSS < 100 MB,
-  `GOMEMLIMIT=64MiB`, compose `mem_limit: 256m`, content cap 500 KB per item, image cache default 1 GiB.
+  a soft Go memory limit of a quarter of the compose `mem_limit: 256m`, content cap 500 KB per item, image cache default 1 GiB.
 - **Style/lint:** gofmt, go vet, staticcheck, ESLint (web), theme contrast check in CI.
 - **Coverage:** `go test -cover` and `npm run test:coverage` print coverage in CI and in
   `scripts/ci-local.ps1`, for visibility only, not as a gate (gap 2 below, since closed).

@@ -41,8 +41,7 @@ Things to know:
   verify the request, or the open-mode gate refuses it), the wizard asks for a new password first.
   You can set a new password in any case.
 - **The address is not restored.** The public URL, allowed host names and trusted proxies describe the old server, so
-  a wizard restore drops the backup's and keeps this server's own (from `KIPPLE_PUBLIC_URL`, `KIPPLE_ALLOWED_HOSTS` and
-  `KIPPLE_TRUSTED_PROXY_IPS`, or set in Settings, Advanced, Address and access, before the restore, as after a
+  a wizard restore drops the backup's and keeps this server's own (the ones set in Settings, Advanced, Address and access, before the restore, as after a
   reset). The same goes for the Cloudflare Access sign-in settings: the backup's are dropped, which is why a backup whose
   account has no password asks for a new one here.
 - **Disk space.** The data volume needs room for the zip while it arrives, then for the database inside it (its size is
@@ -91,49 +90,9 @@ that, after a reset, Kipple has no owner: an unclaimed instance is open to first
 the page that waits for the restart both say so. Finish setup right away, and if you cannot, stop Kipple or close its
 port until you can.
 
-If `KIPPLE_USERNAME` and `KIPPLE_PASSWORD` are set, Kipple ignores them until a new account exists (it writes
-`/data/no-env-account` and removes the file once an account exists), because a restart reuses the same environment and
-would otherwise create that account again and skip setup. You can delete the variables from your compose file or `.env`
-whenever convenient.
-
-## A restore or reset that is waiting
-
-Confirming a restore in the setup wizard or a reset in Settings does not change the database at once. It leaves two
-files in the data folder, `restore-staged.db` (the database to install) and `restore-pending.json` (the confirmation),
-and stops Kipple; the next start installs it before the database opens. Until then
-nothing has changed, so you can cancel: stop Kipple, delete both files, and start it again. If installing fails (the
-`backup` folder is not writable, say), the reason is in the log at every start and the files stay, so fix the cause or
-delete the files. A confirmation older than seven days is not applied: the next start deletes it and says so in the log,
-so an old one cannot surprise you after a downgrade and a later upgrade.
-
-## Restore from the command line
-
-`kipple restore` replaces the database with a backup zip (or a bare `.db` such as a snapshot). It
-refuses while the server runs (the lock), verifies checksums and integrity, refuses a database
-from a newer Kipple than this binary, keeps the current database under
-`/data/backup/pre-restore-<timestamp>/` (unless it is provably empty: no account, feed or item), and signs every web session out. Without `--yes` it only
-verifies and reports (and then exits with status 1 and "nothing was changed", which is expected).
-
-Runbook, with the backup zip in the current directory (it is piped in; the container user cannot read `/import`):
-
-    # 1. Stop the server (named service only).
-    docker compose stop kipple
-
-    # 2. Verify without changing anything. Read the counts and the date it prints. It ends with "nothing was changed ..." and exit status 1; that is expected.
-    docker compose run --rm -T --no-deps kipple restore - < kipple-backup-YYYYMMDD-HHMMSS.zip
-
-    # 3. Restore for real.
-    docker compose run --rm -T --no-deps kipple restore - --yes < kipple-backup-YYYYMMDD-HHMMSS.zip
-
-    # 4. Start it and check the feed count and last fetch on /_status.
-    docker compose up -d kipple && docker logs --tail 20 kipple
-
-A backup from an older Kipple is upgraded on that start, after the usual `pre-migration-*` snapshot. Then sign in
-again. A restore never touches a backup `.zip`.
-
 **What a zip restore brings back, and what it does not.** Back: everything in the database column of "What to back up"
 (account and account secret, settings, feeds, filters, read and starred state, statistics). Not back: the environment
-(compose file, `.env`, proxy or tunnel, Access setup), the image cache (`/data/imgcache`, fetched again on demand), and
+(compose file, proxy or tunnel, Access setup), the image cache (`/data/imgcache`, fetched again on demand), and
 web sessions (all signed out). Things kept in each browser or installed app, such as the offline queue and the local
 appearance cache, stay on that device and are not part of any backup.
 
@@ -149,7 +108,7 @@ volume) and compare its feed count with `/_status`. Do this now and then: a back
 **Restore leaves setup mode.** A backup that contains the account puts the instance in normal mode at the next start:
 the setup screens are gone. Only a backup taken
 in setup mode (no account in it) returns the instance to setup mode: the account form again.
-The listen port is never part of a backup: it comes from `KIPPLE_ADDR` (1919 when unset), so a restore does not
+The listen port is never part of a backup: it is the container's own 1919 and your compose port mapping, so a restore does not
 change it.
 
 **Undo a restore.** Stop `kipple`, then restore the previous database from the volume (list it with
@@ -179,7 +138,7 @@ creates the named volume, and a new named volume is filled from the image's `/da
 already owned by uid 65532 (Kipple's user), so nothing needs a `chown`. Only a bind mount (a host
 directory at `/data`) needs `chown 65532:65532` on that directory first.
 
-    # 1. The compose service and your .env exist; the service is not running and has never started on this volume.
+    # 1. The compose service exists; the service is not running and has never started on this volume.
     # 2. Verify, then restore (the second command creates <project>_kipple_data if it is missing):
     docker compose run --rm -T --no-deps kipple restore - < kipple-backup-YYYYMMDD-HHMMSS.zip
     docker compose run --rm -T --no-deps kipple restore - --yes < kipple-backup-YYYYMMDD-HHMMSS.zip
@@ -187,8 +146,7 @@ directory at `/data`) needs `chown 65532:65532` on that directory first.
     docker compose up -d kipple && docker logs --tail 20 kipple
 
 The account comes from the backup: sign in with the web password and use the app password
-that were current when the backup was taken. `KIPPLE_USERNAME`, `KIPPLE_PASSWORD` and
-`KIPPLE_API_PASSWORD` in `.env` are ignored because the account already exists. The restore prints
+that were current when the backup was taken. The restore prints
 "There was no previous database to keep." on an empty volume. If a Reader API client reports an
 authentication error, sign in again in the app with that password. If the backed-up account had no web
 password (removed through Cloudflare Access), sign in through Access (the backup keeps its Access setting), or set

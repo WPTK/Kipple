@@ -23,8 +23,8 @@ compose file; `kipple` is the container name both example compose files set. For
     docker ps --filter name=kipple
 
 `version -v` prints the version, commit, build date, Go version, platform and database schema. The logs are JSON, one
-object per line, with a `level` field; `WARN` and `ERROR` lines are the ones to read first. Set `KIPPLE_LOG_LEVEL=debug`
-in your `.env` for more detail, and put it back afterwards. Settings > About shows the same facts in the app, with a
+object per line, with a `level` field; `WARN` and `ERROR` lines are the ones to read first. Choose Debug under **Log detail** in
+Settings, Advanced for more detail, and put it back afterwards. Settings > About shows the same facts in the app, with a
 **Copy debug info** button whose text holds no user name, host name, URL, path or secret, so it is safe to paste into an
 issue. When you report a problem, include the `version -v` output, how you run Kipple, whether a reverse proxy or tunnel
 is in front, and the relevant log lines.
@@ -37,21 +37,19 @@ setup is pending.
 "Healthy" means the process answers on its own address inside the container (`/healthz`), nothing more. It says
 nothing about whether your browser can reach it.
 
-1. **The port mapping does not match the port Kipple listens on.** Kipple listens on 1919 unless `KIPPLE_ADDR` says
-   otherwise, and the container side of the mapping must be that port: `127.0.0.1:8080:1919` is right for the default,
-   `127.0.0.1:8080:8080` is wrong unless `KIPPLE_ADDR=:8080`. A wrong mapping answers nothing while the health check
-   still passes. See what the container really runs with:
+1. **The port mapping does not match the port Kipple listens on.** Kipple listens on 1919 inside the container, and the
+   container side of the mapping must be that port: `127.0.0.1:8080:1919` is right, `127.0.0.1:8080:8080` is wrong. A
+   wrong mapping answers nothing while the health check still passes. See what the container publishes:
 
        docker port kipple
-       docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' kipple
 
-   If you set `KIPPLE_ADDR`, change the container side of the mapping to the same port. If you only want a different
-   port on your machine, change only the left-hand number and leave `KIPPLE_ADDR` unset.
+   To use a different port on your machine, change only the left-hand number.
 2. **The address is not the one published.** The example files publish on `127.0.0.1`, which is this machine only.
    See the next section.
 3. **The container is restarting.** `docker ps` shows `Restarting` or an uptime of seconds. `docker logs kipple` names
    the reason: a port already in use (change the host side of the mapping), a bind mount at `/data` that the container
-   user cannot write (`chown 65532:65532` the directory), or a refused start after an upgrade (see below).
+   user cannot write (`chown 65532:65532` the directory), a refused start after an upgrade (see below), or an old `KIPPLE_DATA` or `KIPPLE_ADDR` variable that
+   names another data folder or port: the log says which, and [deploy.md](deploy.md#upgrading-from-1x) says what to change.
 4. **Setup is pending.** A new Kipple answers with the setup form, not a sign-in screen. That is normal.
 
 ## It works on this machine but not from another device
@@ -73,8 +71,8 @@ Then check, in order:
 
 This is the Host check; it protects against DNS rebinding. The name in the address bar is not one Kipple expects.
 Open Kipple by its IP address, then add the name (for example `nas.local` or `rss.example.com`) under **Other names for
-this server** in Settings, Advanced, Address and access; it applies at once. On a headless install with no browser on the
-network, set `KIPPLE_ALLOWED_HOSTS` for the first start instead. Which names are answered in each mode is in
+this server** in Settings, Advanced, Address and access; it applies at once. If you are locked out and cannot open the page at all, `docker exec kipple /kipple address`
+shows the names and `docker exec kipple /kipple address clear allowed-hosts --yes` empties them ([cli.md](cli.md)). Which names are answered in each mode is in
 [deploy.md](deploy.md#open-mode-no-password).
 
 ## Sign-in says "busy"
@@ -129,7 +127,7 @@ a trusted `X-Forwarded-Proto: https`, makes every action fail with 403 while the
 - An authentication error after a password reset or a restore: resetting the web password revokes every Reader API
   token, so re-enter the app password in the app.
 - Use `https://` when the app connects through a proxy or tunnel, and `http://` plus the port on a LAN.
-- To see what a client sends, set `KIPPLE_LOG_LEVEL=debug` and `KIPPLE_LOG_GREADER_FORMS=1` for a while (passwords and
+- To see what a client sends, choose Debug under **Log detail** and turn on **Log sync app form values** in Settings, Advanced for a while (passwords and
   tokens are always redacted).
 
 ## Kipple will not start after an upgrade

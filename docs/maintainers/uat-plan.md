@@ -26,7 +26,7 @@ triage scheme since it's a reasonable, well-known scale), each with steps to rep
   three are, as of 2026-09-27), and deployed to the test environment below.
 - CI green on the commit under test; the pending `changes/` fragments (`node scripts/changelog.mjs preview`) reflect everything in scope.
 - A representative test environment: either the Kipple server deployment on a pre-release build, or the local dev stack
-  (`npm run seed` / `KIPPLE_ADDR`+`KIPPLE_DATA`) seeded with a realistic OPML set (the existing
+  (`npm run seed`, or `kipple serve --listen`+`--data`) seeded with a realistic OPML set (the existing
   138-feed OPML export works, or a smaller fixture for faster runs).
 - A Reader API client available on the owner's devices, already configured against the test instance.
 
@@ -328,7 +328,7 @@ Results of the past drills are kept in the history repo.
 The "first-time Docker setup walkthrough" release step doubles as UAT when it is followed literally rather than
 paraphrased: on a machine with nothing Kipple-related installed, do exactly what `README.md` says, from nothing to a
 claimed, working instance, and note every place a real newcomer would get stuck. That walkthrough is the
-**setup wizard**, not a `.env` edit: there is no `.env` and no password in any file. Findings go in the same
+**setup wizard**, not a file edit: no password is in any file. Findings go in the same
 `uat-findings` doc as the other suites.
 
 **Where and with what.**
