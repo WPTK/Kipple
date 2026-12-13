@@ -87,6 +87,32 @@ const menuButton = async (name: string) => screen.findByRole("button", { name: `
 const sent = (http: ReturnType<typeof go>, path: string) => http.calls.filter((c) => c.url.pathname === path).map((c) => JSON.parse(String(c.init?.body ?? "null")) as unknown);
 const FEED_MENU = ["Edit feed", "Refresh now", "Mark all 3 as read", "Open website", "Move to folder", "Delete feed"];
 
+describe("Mark all as read from the feed menu", () => {
+  it("sends the as_of read when the question opened, so a later article stays unread (#988)", async () => {
+    let asOf = "500";
+    const http = go("/feeds", library(), undefined, { "GET /api/items": () => json(pageOf([], null, asOf)) });
+    const user = userEvent.setup();
+    await user.click(await menuButton("Alpha"));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark all 3 as read" }));
+    const confirm = await screen.findByRole("dialog", { name: "Mark all as read" });
+    // An article arrives while the question is open: the server's as_of moves on.
+    asOf = "900";
+    await user.click(within(confirm).getByRole("button", { name: "Mark all as read" }));
+    await waitFor(() => expect(sent(http, "/api/items/mark-read")).toHaveLength(1));
+    expect(sent(http, "/api/items/mark-read")[0]).toMatchObject({ scope: { feed_id: "1", view: "unread" }, max_id: "500" });
+  });
+
+  it("does not open the question when the as_of cannot be read", async () => {
+    const http = go("/feeds", library(), undefined, { "GET /api/items": () => json({ error: "boom" }, 500) });
+    const user = userEvent.setup();
+    await user.click(await menuButton("Alpha"));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark all 3 as read" }));
+    expect(await within(screen.getByTestId("toast-region")).findByText(/mark that feed read/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Mark all as read" })).toBeNull();
+    expect(sent(http, "/api/items/mark-read")).toHaveLength(0);
+  });
+});
+
 describe("the feed menu on the Feeds screen", () => {
   it("is on every feed row, in one order, with Delete feed last, after a separator, in the danger style", async () => {
     go("/feeds");

@@ -4,7 +4,7 @@ import { FolderInput, Globe, RefreshCw, Trash2 } from "lucide-react";
 import { Link, type LinkProps } from "react-router";
 import { invalidateFeeds, refreshFeed } from "@/api/admin";
 import { failed } from "@/api/client";
-import { keys, useBootstrap } from "@/api/queries";
+import { keys, readItems, useBootstrap } from "@/api/queries";
 import type { Feed } from "@/api/types";
 import { closeRowMenu, openRowMenu, rowMenuFromFocus, rowMenuStore } from "@/gestures/rowMenu";
 import { useLongPressMenu } from "@/gestures/useLongPressMenu";
@@ -97,14 +97,20 @@ export function useFeedMenu(place: Place = {}): { actions: FeedMenuActions; dial
       },
       markRead: (feed) => {
         const scope = { view: "unread", feed: feed.id } as const;
-        // The question names no count: it marks what is unread when confirmed, which a count from the menu could understate.
-        // shortcut: unbounded, as the feed list carries no as_of to send as max_id; bound it once the server gives one.
-        now.current.ask(markAllLabel(scope, null), markAllReach(scope, feedName(feed)), () => {
-          void now.current.act.markAll(scope, undefined, []).then(() => {
-            invalidateFeeds(now.current.qc);
-            void now.current.qc.invalidateQueries({ queryKey: keys.feedsLatest });
-          });
-        });
+        // The question names no count. What it marks is bounded by the moment it opened: the server's as_of for the feed
+        // is read first and sent as max_id, so an article that arrives while the question is open stays unread. If that
+        // read fails the question is not opened, rather than marking without a bound.
+        void readItems(scope, "", 1, undefined, { fresh: true }).then(
+          ({ page }) => {
+            now.current.ask(markAllLabel(scope, null), markAllReach(scope, feedName(feed)), () => {
+              void now.current.act.markAll(scope, page.as_of, []).then(() => {
+                invalidateFeeds(now.current.qc);
+                void now.current.qc.invalidateQueries({ queryKey: keys.feedsLatest });
+              });
+            });
+          },
+          (e) => toast(failed("mark that feed read", e), "error"),
+        );
       },
       move: (feed, from) => setAsking({ kind: "move", feed, from }),
       remove: (feed, from) => setAsking({ kind: "delete", feed, from }),
@@ -139,7 +145,25 @@ function FeedDialog({ asking: { kind, feed, from }, place, onClose }: { asking: 
  * where it could not open (as an article's links are). Mark all is offered while there is something unread; a list
  * whose own Mark all covers the whole feed passes `markAll={false}`.
  */
-export function FeedMenuItems({ feed, actions, from = "", unread = feed.unread, markAll = true }: { feed: Feed; actions: FeedMenuActions; from?: string; unread?: number; markAll?: boolean }) {
+export function FeedMenuItems({
+  feed,
+  actions,
+  from = "",
+  unread = feed.unread,
+  markAll = true,
+  refresh = true,
+  extra,
+}: {
+  feed: Feed;
+  actions: FeedMenuActions;
+  from?: string;
+  unread?: number;
+  markAll?: boolean;
+  /** Refresh now: a screen whose feed may be paused (the server answers 409) passes whether it is enabled. */
+  refresh?: boolean;
+  /** The screen's own items, drawn after Move to folder between separators; Delete feed stays last. */
+  extra?: ReactNode;
+}) {
   const target = resolveLinkTarget(useDevicePrefs().linkTarget);
   const online = useStore(browserOnlineStore);
   const site = online ? safeHttpUrl(feed.site_url) : undefined;
@@ -149,10 +173,12 @@ export function FeedMenuItems({ feed, actions, from = "", unread = feed.unread, 
         <Icon of={actionIcon("editFeed")} />
         {actionLabel("editFeed")}
       </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => actions.refresh(feed)}>
-        <Icon of={RefreshCw} />
-        Refresh now
-      </DropdownMenu.Item>
+      {refresh ? (
+        <DropdownMenu.Item onSelect={() => actions.refresh(feed)}>
+          <Icon of={RefreshCw} />
+          Refresh now
+        </DropdownMenu.Item>
+      ) : null}
       {markAll && unread > 0 ? (
         <DropdownMenu.Item onSelect={() => actions.markRead(feed)}>
           <Icon of={MarkAllIcon} />
@@ -171,6 +197,12 @@ export function FeedMenuItems({ feed, actions, from = "", unread = feed.unread, 
         <Icon of={FolderInput} />
         Move to folder
       </DropdownMenu.Item>
+      {extra ? (
+        <>
+          <DropdownMenu.Separator className="my-1 h-px bg-line" />
+          {extra}
+        </>
+      ) : null}
       <DropdownMenu.Separator className="my-1 h-px bg-line" />
       <DropdownMenu.Item className={MENU_DANGER} onSelect={() => actions.remove(feed, from)}>
         <Icon of={Trash2} />
@@ -197,7 +229,25 @@ export function FeedRowLink({ from, className, ...rest }: LinkProps & { from: st
 }
 
 /** A feed row's More button and its menu. `from` is the row's own name: one feed can have a row in several places. */
-export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: FeedMenuActions; from: string }) {
+export function FeedRowMenu({
+  feed,
+  actions,
+  from,
+  anchor = "button",
+  extra,
+  refresh,
+  triggerLabel,
+}: {
+  feed: Feed;
+  actions: FeedMenuActions;
+  from: string;
+  /** "hidden": the trigger is out of the tab order and the accessibility tree (the sidebar opens the menu itself). */
+  anchor?: "button" | "hidden";
+  extra?: ReactNode;
+  refresh?: boolean;
+  /** The trigger's accessible name; default "More actions for <feed>". */
+  triggerLabel?: string;
+}) {
   const key = rowKey(from);
   const open = useStoreSelector(rowMenuStore, (k) => k === key);
   // As on an article row: a menu opened by a long press, with focus nowhere, gives focus back to nothing.
@@ -225,7 +275,15 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
       }}
     >
       <DropdownMenu.Trigger asChild>
-        <Button variant="ghost" size="icon" className="shrink-0" id={feedRowMenuId(from)} data-row-actions="" aria-label={`More actions for ${feedLabel(feed)}`}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="shrink-0"
+          id={feedRowMenuId(from)}
+          data-row-actions=""
+          aria-label={triggerLabel ?? `More actions for ${feedLabel(feed)}`}
+          {...(anchor === "hidden" ? { tabIndex: -1, "aria-hidden": true } : {})}
+        >
           <MoreIcon aria-hidden="true" />
         </Button>
       </DropdownMenu.Trigger>
@@ -241,7 +299,7 @@ export function FeedRowMenu({ feed, actions, from }: { feed: Feed; actions: Feed
           }}
         >
           <FeedMenuLabel feed={feed} />
-          <FeedMenuItems feed={feed} actions={actions} from={from} />
+          <FeedMenuItems feed={feed} actions={actions} from={from} refresh={refresh} extra={extra} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
