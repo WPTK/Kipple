@@ -189,4 +189,15 @@ describe("a section kept for an article that arrived", () => {
     const plan = planDigest(input, () => undefined);
     expect(sectionViews(plan).map((s) => s.title)).toEqual(["Alpha"]);
   });
+
+  it("shows its heading with the error and a Retry when its first request fails", () => {
+    const failed = { error: new Error("down"), fetching: false, fetchingMore: false, moreFailed: false };
+    const plan = planDigest(input, (sc) => (sc.folder === "11" ? failed : undefined));
+    const views = sectionViews(plan);
+    expect(views.map((s) => [s.title, s.state])).toEqual([
+      ["Alpha", "loading"],
+      ["Beta", "loading"],
+    ]);
+    expect(views[1]!.error).toBe(failed.error);
+  });
 });

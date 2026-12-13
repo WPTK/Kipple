@@ -110,6 +110,8 @@ export interface DigestOptions {
   expanded: ReadonlyMap<string, number>;
   /** The sections whose cards are being (or have been) asked for. */
   activated: ReadonlySet<string>;
+  /** Asked-for sections whose request failed with nothing loaded: kept even with a count of 0, so their error and Retry show. */
+  failed?: ReadonlySet<string>;
 }
 
 /** What has been loaded for one section: its cards, newest first as the server sends them, and whether the server has more. */
@@ -157,7 +159,7 @@ export function layoutDigest(defs: readonly SectionDef[], opts: DigestOptions, l
   const sections: DigestSection[] = [];
   for (const d of defs) {
     const got = loaded.get(d.key);
-    if (opts.view === "unread" && d.count === 0 && !got?.cards.length) continue;
+    if (opts.view === "unread" && d.count === 0 && !got?.cards.length && !opts.failed?.has(d.key)) continue;
     const limit = drawnRows(opts.rows, opts.expanded, d.key);
     const cards = (got?.cards ?? []).slice(0, limit);
     const state: SectionState = got ? "ready" : opts.activated.has(d.key) ? "loading" : "waiting";

@@ -185,6 +185,7 @@ export function planDigest(input: DigestInput, read: (sc: Scope) => SectionResul
   const askedFor = new Set(defs.slice(0, FIRST_SECTIONS + STEP_SECTIONS * place.steps).map((d) => d.key));
   const results = new Map<string, SectionResult>();
   const loaded = new Map<string, LoadedSection>();
+  const failed = new Set<string>();
   for (const d of defs) {
     if (!askedFor.has(d.key)) continue;
     let r = read(sectionScope(scope, d));
@@ -197,12 +198,13 @@ export function planDigest(input: DigestInput, read: (sc: Scope) => SectionResul
       r = { ...r, data: { ...r.data, asOf: bound } };
     }
     results.set(d.key, r);
+    if (!r.data && r.error != null) failed.add(d.key);
     if (r.data) {
       loaded.set(d.key, { cards: r.data.cards, more: r.data.more });
       if (r.data.cards.length > 0) fixed.shown.add(d.key);
     }
   }
-  const layout = layoutDigest(defs, { view: scope.view, rows: input.rows, expanded: place.presses, activated: askedFor }, loaded);
+  const layout = layoutDigest(defs, { view: scope.view, rows: input.rows, expanded: place.presses, activated: askedFor, failed }, loaded);
   return { defs, askedFor, results, layout, shown: fixed.shown, waiting: defs.length > askedFor.size };
 }
 export type Plan = ReturnType<typeof planDigest>;
