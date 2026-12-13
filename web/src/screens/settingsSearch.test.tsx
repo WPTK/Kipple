@@ -133,10 +133,8 @@ describe("the Settings index covers every page", () => {
       const entries = allEntries(SETTINGS);
       const byId = new Map(entries.map((e) => [e.id, e]));
 
-      // (a) A control outside any anchor. The disclosure buttons that fold a list of anchors away are not settings.
-      const loose = [...main.querySelectorAll<HTMLElement>(CONTROLS)].filter(
-        (el) => !el.closest("header, [data-setting-anchor], [data-search-skip]") && !el.hasAttribute("aria-expanded"),
-      );
+      // (a) A control outside any anchor. The disclosure buttons that fold a list of anchors away and the "More about" buttons carry data-search-skip; nothing else is excused.
+      const loose = [...main.querySelectorAll<HTMLElement>(CONTROLS)].filter((el) => !el.closest("header, [data-setting-anchor], [data-search-skip]"));
       expect(loose.map((el) => `${el.tagName.toLowerCase()} ${el.getAttribute("aria-label") ?? el.textContent ?? el.getAttribute("name") ?? ""}`.trim())).toEqual([]);
 
       const anchors = [...main.querySelectorAll<HTMLElement>("[data-setting-anchor]")];

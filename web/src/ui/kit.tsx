@@ -605,7 +605,7 @@ export function Disclosure({
 }) {
   return (
     <Collapsible.Root defaultOpen={defaultOpen} open={open} onOpenChange={onOpenChange} className="rounded-xl border border-line">
-      <Collapsible.Trigger className="group flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-left text-sm font-semibold">
+      <Collapsible.Trigger data-search-skip="" className="group flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 text-left text-sm font-semibold">
         <span className="flex items-center gap-2">
           {tone === "warn" ? <TriangleAlert aria-hidden="true" className="size-4 text-danger" /> : null}
           {label}
