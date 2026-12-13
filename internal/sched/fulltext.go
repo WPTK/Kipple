@@ -271,11 +271,7 @@ func (s *Scheduler) pickFulltext(ctx context.Context, res *fetch.Result) []fetch
 		res.Notes = append(res.Notes, "fulltext: skipped (re-key pending)")
 		return nil
 	}
-	uids := make([]string, len(res.Feed.Items))
-	for i, it := range res.Feed.Items {
-		uids[i] = it.UID
-	}
-	known, err := s.db.KnownUIDs(ctx, res.Snap.ID, uids)
+	known, err := s.db.KnownItems(ctx, res.Snap.ID, res.Feed.Items)
 	if err != nil {
 		s.log.Warn("sched: fulltext known uids", "feed", res.Snap.ID, "err", err)
 		res.Notes = append(res.Notes, "fulltext: skipped (could not check existing items)")

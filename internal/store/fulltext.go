@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/WPTK/kipple/internal/fetch"
 )
 
 // TransientRetryAfter is how long a stored transient extraction failure is reported as is before opening
@@ -151,30 +153,78 @@ func (d *DB) saveFulltext(ctx context.Context, id, now int64, s FulltextSave, on
 	return written, err
 }
 
-// KnownUIDs returns which of uids the feed already has, live or as a trimmed
-// tombstone. The worker uses it to pick the new items worth extracting before
-// the commit (design §4.3); the commit itself stays the authority on what is new.
-func (d *DB) KnownUIDs(ctx context.Context, feedID int64, uids []string) (map[string]bool, error) {
+// KnownItems returns, by uid, which of the items the feed already has as the reader sees them: a live row or a
+// trimmed tombstone under the item's uid, a live row under one of its legacy keys (fetch.Item.LegacyKeys), or a
+// tombstone under a legacy key marked Tomb. Full text uses it to pick the new items worth extracting before the
+// commit (design §4.3), and the filters to pre-evaluate only new items; the commit itself stays the authority on what
+// is new. A stale answer only moves work. Legacy keys are looked up only for items the uids did not find.
+func (d *DB) KnownItems(ctx context.Context, feedID int64, items []fetch.Item) (map[string]bool, error) {
 	known := map[string]bool{}
-	if len(uids) == 0 {
+	if len(items) == 0 {
 		return known, nil
 	}
-	b, err := jsonText(uids)
+	uids := make([]string, len(items))
+	for i := range items {
+		uids[i] = items[i].UID
+	}
+	if err := d.knownKeys(ctx, feedID, uids, func(uid string, _ bool) { known[uid] = true }); err != nil {
+		return nil, err
+	}
+	type holder struct {
+		uid  string // the item that has the key
+		tomb bool   // a tombstone under it is that item's
+	}
+	var keys []string
+	holders := map[string][]holder{} // legacy key -> the items that have it
+	for i := range items {
+		it := &items[i]
+		if known[it.UID] {
+			continue
+		}
+		for _, k := range it.LegacyKeys() {
+			if _, ok := holders[k.UID]; !ok {
+				keys = append(keys, k.UID)
+			}
+			holders[k.UID] = append(holders[k.UID], holder{it.UID, k.Tomb})
+		}
+	}
+	if len(keys) == 0 {
+		return known, nil
+	}
+	err := d.knownKeys(ctx, feedID, keys, func(key string, tomb bool) {
+		for _, h := range holders[key] {
+			if !tomb || h.tomb {
+				known[h.uid] = true
+			}
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
-	rows, err := d.reader.QueryContext(ctx, `SELECT uid FROM items WHERE feed_id = ?1 AND uid IN (SELECT value FROM json_each(?2))
-		UNION SELECT uid FROM trimmed_items WHERE feed_id = ?1 AND uid IN (SELECT value FROM json_each(?2))`, feedID, b)
+	return known, nil
+}
+
+// knownKeys calls found for each of keys the feed has a live row (tomb false) or a tombstone (tomb true) under.
+func (d *DB) knownKeys(ctx context.Context, feedID int64, keys []string, found func(key string, tomb bool)) error {
+	b, err := jsonText(keys)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	rows, err := d.reader.QueryContext(ctx, `WITH u(uid) AS MATERIALIZED (SELECT value FROM json_each(?2))
+		SELECT 0, uid FROM items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)
+		UNION ALL
+		SELECT 1, uid FROM trimmed_items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)`, feedID, b)
+	if err != nil {
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var u string
-		if err := rows.Scan(&u); err != nil {
-			return nil, err
+		var kind int
+		var key string
+		if err := rows.Scan(&kind, &key); err != nil {
+			return err
 		}
-		known[u] = true
+		found(key, kind == 1)
 	}
-	return known, rows.Err()
+	return rows.Err()
 }

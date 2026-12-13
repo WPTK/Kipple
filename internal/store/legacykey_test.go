@@ -247,3 +247,41 @@ func TestLegacyKeyIDDots(t *testing.T) {
 	require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"https://ids.ex.com/a/../b", "Dots", "https://ex.com/two"})).New)
 	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ? AND url = 'https://ex.com/two'", row, "g:"+fetch.H("https://ids.ex.com/b")))
 }
+
+// KnownItems, which full text and the filters' pre-evaluation use before the commit, knows an item by its legacy keys
+// the way the commit does: a live row under any of them, a tombstone only under one marked Tomb.
+func TestKnownItems(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	const seven, eight = "https://ex.com/7", "https://ex.com/8"
+	require.Equal(t, 3, e.fetchBody(id, atomDoc(
+		atomEntry{"", "Six", sixStored}, atomEntry{"", "Seven", seven + "%20%20"}, atomEntry{"", "Eight", eight})).New)
+	e.trimToTombstone(id, "l:"+fetch.H(seven+"%20%20"))
+	e.trimToTombstone(id, "l:"+fetch.H(eight))
+	e.mkFilter(newFilter("mute", "nothing matches this"))
+
+	res := e.okResult(e.snap(id), atomDoc(
+		atomEntry{"", "Six", sixPadded},                         // a live row under an exact legacy key
+		atomEntry{"", "Seven", seven + "  "},                    // a tombstone under a Tomb key
+		atomEntry{"", "Eight", "&#10;" + eight + "&#160;&#10;"}, // a tombstone under a key that is not Tomb
+		atomEntry{"", "Nine", "https://ex.com/9"},               // unrelated
+	))
+	byTitle := map[string]string{}
+	for _, it := range res.Feed.Items {
+		byTitle[it.Title] = it.UID
+	}
+	known, err := e.db.KnownItems(e.ctx, id, res.Feed.Items)
+	require.NoError(t, err)
+	require.True(t, known[byTitle["Six"]])
+	require.True(t, known[byTitle["Seven"]])
+	require.False(t, known[byTitle["Eight"]])
+	require.False(t, known[byTitle["Nine"]])
+
+	p := e.db.preEvaluate(e.ctx, res, res.Feed.Items)
+	require.NotNil(t, p)
+	require.NotContains(t, p.results, byTitle["Six"])
+	require.NotContains(t, p.results, byTitle["Seven"])
+	require.Contains(t, p.results, byTitle["Eight"])
+	require.Contains(t, p.results, byTitle["Nine"])
+}
