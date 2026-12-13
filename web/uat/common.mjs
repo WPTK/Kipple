@@ -392,6 +392,20 @@ export async function start(metaUrl, helpLines, options = {}) {
     }
   };
 
+  /** Whether the server answers "/" within 5 s when asked without the browser. */
+  const serverAnswers = async () => {
+    let probe;
+    try {
+      probe = await request.newContext({ baseURL: origin });
+      await probe.get("/", { timeout: 5000 });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      await probe?.dispose().catch(() => {});
+    }
+  };
+
   /**
    * One signed-in run of `body` at a width, in a fresh browser context. Returns `fault`: where a browser fault began
    * among the findings it added (faults.mjs: WebKit's internal error, or the session cookie gone from the browser while
@@ -403,9 +417,10 @@ export async function start(metaUrl, helpLines, options = {}) {
     let session = null;
     try {
       const page = await context.newPage();
-      await page.goto("/", { waitUntil: "load" }).catch((e) => {
-        // A load that timed out before the page left about:blank is the browser stalling (faults.mjs).
-        if (e.name === "TimeoutError" && page.url() === "about:blank") e.message = `${NEVER_STARTED}: ${e.message}`;
+      await page.goto("/", { waitUntil: "load" }).catch(async (e) => {
+        // A load that timed out before the page left about:blank is the browser stalling, but only when the server
+        // answers "/" without the browser: a server that takes the connection and never replies is a finding (faults.mjs).
+        if (e.name === "TimeoutError" && page.url() === "about:blank" && (await serverAnswers())) e.message = `${NEVER_STARTED}: ${e.message}`;
         throw e;
       });
       await page.getByLabel("Username").fill(opt.user);
