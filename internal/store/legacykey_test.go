@@ -1,0 +1,249 @@
+package store
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/fetch"
+)
+
+// atomEntry is one Atom entry: an empty id leaves the element out; href is written into the attribute as given.
+type atomEntry struct{ id, title, href string }
+
+// atomDoc writes an Atom feed by hand, without dates: the commit takes the last entry as the oldest.
+func atomDoc(es ...atomEntry) []byte {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Feed</title><id>urn:feed</id>`)
+	for _, x := range es {
+		b.WriteString(`<entry>`)
+		if x.id != "" {
+			fmt.Fprintf(&b, `<id>%s</id>`, x.id)
+		}
+		fmt.Fprintf(&b, `<title>%s</title><link href="%s"/><summary>body %s</summary></entry>`, x.title, x.href, x.title)
+	}
+	b.WriteString(`</feed>`)
+	return []byte(b.String())
+}
+
+const (
+	six       = "https://ex.com/6"
+	sixPadded = six + "  "     // what a feed writes; 1.7 trims it
+	sixStored = six + "%20%20" // what 1.8.1 (gofeed 1.5) made of it, and stored
+)
+
+var sixKey = "l:" + fetch.H(sixStored) // the uid 1.8.1 stored it under
+
+// seed18 stores the entry as 1.8.1 did: a document whose href is literally the escaped form gives exactly 1.8.1's
+// key and url.
+func (e *env) seed18(feedID int64, title string) int64 {
+	e.t.Helper()
+	require.Equal(e.t, 1, e.fetchBody(feedID, atomDoc(atomEntry{"", title, sixStored})).New)
+	return scalar[int64](e.t, e.db.Reader(), "SELECT id FROM items WHERE feed_id = ? AND uid = ?", feedID, sixKey)
+}
+
+func (e *env) lastNote(feedID int64) string {
+	e.t.Helper()
+	return scalar[string](e.t, e.db.Reader(), "SELECT COALESCE(note,'') FROM fetch_log WHERE feed_id = ? ORDER BY id DESC LIMIT 1", feedID)
+}
+
+// An article stored on 1.x under a link 1.5 escaped is found under that key on 2.0 and kept: same id, same key, same
+// read and starred state, the link corrected, and not marked changed.
+func TestLegacyKeyKeepsArticle(t *testing.T) {
+	t.Parallel()
+	for _, v := range []struct {
+		name          string
+		read, starred int
+	}{{"read", 1, 0}, {"unread", 0, 0}, {"starred", 1, 1}} {
+		t.Run(v.name, func(t *testing.T) {
+			e := newEnv(t)
+			id := e.addFeed("http://a.example/feed")
+			row := e.seed18(id, "Six")
+			e.exec("UPDATE items SET read = ?, starred = ? WHERE id = ?", v.read, v.starred, row)
+			e.clk.Advance(time.Hour)
+
+			require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded})).New)
+			require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ?", id))
+			require.Equal(t, 1, e.count(`SELECT count(*) FROM items WHERE id = ? AND uid = ? AND url = ? AND read = ? AND starred = ?
+				AND content_changed_at IS NULL`, row, sixKey, six, v.read, v.starred))
+			require.Contains(t, e.lastNote(id), "legacy_keys: 1")
+		})
+	}
+}
+
+// A trimmed article's tombstone under its 1.x key keeps it from coming back: with live rows in the feed, with every
+// row trimmed, and after the feed's address was edited. The tombstone stays under the old key and is refreshed.
+func TestLegacyKeyTombstone(t *testing.T) {
+	t.Parallel()
+	keep := atomEntry{"urn:keep", "Keep", "https://ex.com/keep"}
+	for _, v := range []struct {
+		name     string
+		withKeep bool
+		urlEdit  bool
+	}{{"live rows", true, false}, {"every row trimmed", false, false}, {"after an address edit", false, true}} {
+		t.Run(v.name, func(t *testing.T) {
+			e := newEnv(t)
+			id := e.addFeed("http://a.example/feed")
+			var es []atomEntry
+			if v.withKeep {
+				es = append(es, keep)
+			}
+			require.Equal(t, len(es)+1, e.fetchBody(id, atomDoc(append(es, atomEntry{"", "Six", sixStored})...)).New)
+			e.trimToTombstone(id, sixKey)
+			if v.urlEdit {
+				e.exec("UPDATE feeds SET url_succeeded = 0 WHERE id = ?", id)
+			}
+			e.clk.Advance(time.Hour)
+
+			require.Equal(t, 0, e.fetchBody(id, atomDoc(append(es, atomEntry{"", "Six", sixPadded})...)).New)
+			require.Equal(t, 1, e.count("SELECT count(*) FROM trimmed_items WHERE feed_id = ? AND uid = ? AND last_seen_at = ?",
+				id, sixKey, e.clk.Now().Unix()))
+			require.Equal(t, 1, e.count("SELECT count(*) FROM trimmed_items WHERE feed_id = ?", id), "the tombstone is not moved")
+		})
+	}
+}
+
+// A legacy key is not taken when it may name another article.
+func TestLegacyKeyRefused(t *testing.T) {
+	t.Parallel()
+	t.Run("another entry of the document owns the key", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", six + "%20"})).New)
+		row := scalar[int64](t, e.db.Reader(), "SELECT id FROM items WHERE feed_id = ?", id)
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", six + " "}, atomEntry{"", "Other", six + "%20"})).New)
+		require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ?", row, "l:"+fetch.H(six+"%20")))
+	})
+	t.Run("stored url is neither the new nor the old", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		row := e.seed18(id, "Six")
+		e.exec("UPDATE items SET url = 'https://ex.com/elsewhere' WHERE id = ?", row)
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded})).New)
+		require.Contains(t, e.lastNote(id), "legacy_key_refused: 1")
+	})
+	t.Run("first adoption with another title", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		row := e.seed18(id, "Old")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "New", sixPadded})).New)
+		require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND title = 'Old' AND uid = ?", row, sixKey))
+		require.Contains(t, e.lastNote(id), "legacy_key_refused: 1")
+		require.Equal(t, 1, e.count("SELECT keep FROM fetch_log WHERE feed_id = ? ORDER BY id DESC LIMIT 1", id))
+	})
+	// An href with a no-break space inside line feeds: 1.8.1 stored .../6 for it, but also for an entry linking .../6
+	// itself, so the candidate is not exact.
+	nbsp := atomEntry{"", "Six", "&#10;" + six + "&#160;&#10;"}
+	t.Run("Unicode candidate with another title", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Other", six})).New)
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(nbsp)).New)
+		require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND title = 'Other' AND uid = ?", id, "l:"+fetch.H(six)))
+	})
+	t.Run("Unicode candidate tombstone", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Other", six})).New)
+		e.trimToTombstone(id, "l:"+fetch.H(six))
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(nbsp)).New)
+	})
+}
+
+// Once adopted, the row is found again on every fetch with nothing to change, and a later title edit updates it in
+// place.
+func TestLegacyKeyStable(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	row := e.seed18(id, "Six")
+	require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded})).New)
+	for range 2 {
+		e.clk.Advance(time.Hour)
+		info := e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded}))
+		require.Equal(t, 0, info.New)
+		require.Equal(t, 0, info.Updated)
+		require.Contains(t, e.lastNote(id), "legacy_keys: 1")
+	}
+	info := e.fetchBody(id, atomDoc(atomEntry{"", "Six, edited", sixPadded}))
+	require.Equal(t, 0, info.New)
+	require.Equal(t, 1, info.Updated)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ?", id))
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ? AND title = 'Six, edited'", row, sixKey))
+}
+
+// The stored key is never renamed, so going back to 1.8.1 finds the article. An article first stored on 2.0 has no
+// 1.x key, and 1.8.1 brings it in once more: the known limit of a rollback.
+func TestLegacyKeyRollback(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	row := e.seed18(id, "Six")
+	require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded})).New)
+	require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixStored})).New, "1.8.1's document")
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ? AND url = ?", row, sixKey, sixStored))
+
+	fresh := e.addFeed("http://b.example/feed")
+	require.Equal(t, 1, e.fetchBody(fresh, atomDoc(atomEntry{"", "Six", sixPadded})).New)
+	require.Equal(t, 1, e.fetchBody(fresh, atomDoc(atomEntry{"", "Six", sixStored})).New)
+}
+
+// A re-key the owner asked for does not take a row a legacy key adopted in the same commit.
+func TestLegacyKeyAdoptedRowNotRekeyed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	row := e.seed18(id, "Six")
+	e.exec("UPDATE feeds SET rekey_pending = 1 WHERE id = ?", id)
+	require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded}, atomEntry{"urn:guid", "Guid", six})).New)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ? AND title = 'Six'", row, sixKey))
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND uid = ? AND read = 1", id, "g:"+fetch.H("urn:guid")))
+}
+
+// A legacy key is found when its entry falls in the second chunk of a large document.
+func TestLegacyKeyAcrossChunks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	e.exec("UPDATE feeds SET retention = 0 WHERE id = ?", id)
+	filler := func(n int) []atomEntry {
+		out := make([]atomEntry, n)
+		for i := range out {
+			out[i] = atomEntry{fmt.Sprintf("urn:u%d", i), fmt.Sprintf("u%d", i), fmt.Sprintf("https://ex.com/u%d", i)}
+		}
+		return out
+	}
+	row := e.seed18(id, "Six")
+	e.exec("UPDATE items SET read = 1, starred = 1 WHERE id = ?", row)
+	// No dates: the first entry of the document is the newest, so it is in the last chunk.
+	doc := append([]atomEntry{{"", "Six", sixPadded}}, filler(510)...)
+	require.Greater(t, len(doc), chunkThreshold)
+	require.Equal(t, 510, e.fetchBody(id, atomDoc(doc...)).New)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ? AND read = 1 AND starred = 1", row, sixKey))
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE title = 'Six'"))
+}
+
+// 1.5 stored .../6%20 "Part 1" (since trimmed) and .../6 "Part 2"; 1.7 makes both links .../6. Part 1's tombstone
+// sits under a link key without its title, which may be any entry's on that page, so Part 1 comes in once more.
+func TestLegacyKeyLinksBecomeEqual(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	require.Equal(t, 2, e.fetchBody(id, atomDoc(atomEntry{"", "Part 1", six + "%20"}, atomEntry{"", "Part 2", six})).New)
+	e.trimToTombstone(id, "l:"+fetch.H(six+"%20"))
+	require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Part 1", six + " "}, atomEntry{"", "Part 2", six})).New)
+}
+
+// An Atom id with dot segments that 1.5 resolved is found under that form, even after the entry's link changed.
+func TestLegacyKeyIDDots(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"https://ids.ex.com/b", "Dots", "https://ex.com/one"})).New)
+	row := scalar[int64](t, e.db.Reader(), "SELECT id FROM items WHERE feed_id = ?", id)
+	require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"https://ids.ex.com/a/../b", "Dots", "https://ex.com/two"})).New)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ? AND url = 'https://ex.com/two'", row, "g:"+fetch.H("https://ids.ex.com/b")))
+}

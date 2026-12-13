@@ -87,7 +87,11 @@ type commitState struct {
 	begun        bool
 	stale        bool            // the feed's URL changed under the fetch; nothing was written
 	url          string          // the feed's URL as this commit leaves it
-	docUIDs      map[string]bool // the document's keys, built by the first chunk that carries a row (carryAltUIDs)
+	docUIDs      map[string]bool // the document's keys, built by the first chunk that carries a row (carryOtherKeys)
+	hasTomb      bool            // the feed has a tombstone; read only when it had no items before the fetch
+	adopted      map[int64]bool  // rows found under a legacy key in this commit (carryOtherKeys); never re-keyed
+	legacy       int             // rows found under a legacy key
+	refused      int             // entries a row under a legacy key was found for, but not taken
 }
 
 type heldItem struct {
@@ -311,6 +315,12 @@ func (d *DB) commitTx(ctx context.Context, tx *sql.Tx, res *fetch.Result, items 
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM items WHERE feed_id = ?", feedID).Scan(&st.before); err != nil {
 			return err
 		}
+		if st.before == 0 {
+			// A feed whose every row was trimmed still has their tombstones for carryOtherKeys to find.
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM trimmed_items WHERE feed_id = ?)", feedID).Scan(&st.hasTomb); err != nil {
+				return err
+			}
+		}
 	}
 
 	if len(items) > 0 {
@@ -366,6 +376,13 @@ func (d *DB) commitTx(ctx context.Context, tx *sql.Tx, res *fetch.Result, items 
 		// Only a re-key the owner asked for is kept for good; a row carried to another key of the same entry is
 		// logged like any fetch and ages out with the log cap.
 		st.note(fmt.Sprintf("rekeyed: %d", st.rekeyed), res.Snap.RekeyPending)
+	}
+	if st.legacy > 0 {
+		st.note(fmt.Sprintf("legacy_keys: %d", st.legacy), false)
+	}
+	if st.refused > 0 {
+		// Kept: an article that came in once more because its 1.x row looked like another article's.
+		st.note(fmt.Sprintf("legacy_key_refused: %d", st.refused), true)
 	}
 
 	if err := d.applyRedirect(ctx, tx, res, st); err != nil {
@@ -493,9 +510,11 @@ func (d *DB) applyItems(ctx context.Context, tx *sql.Tx, res *fetch.Result, item
 		}
 	}
 
-	if fresh, err = carryAltUIDs(ctx, tx, feedID, res, fresh, now, st); err != nil {
+	var carriedTomb []string
+	if fresh, carriedTomb, err = carryOtherKeys(ctx, tx, feedID, res, fresh, now, st); err != nil {
 		return err
 	}
+	seenTomb = append(seenTomb, carriedTomb...)
 
 	rekeyLeftover := map[string]bool{}
 	if single && res.Snap.RekeyPending && res.Outcome == fetch.OutcomeOK {
@@ -714,7 +733,7 @@ func (d *DB) rekey(ctx context.Context, tx *sql.Tx, feedID int64, doc, fresh []f
 			rows.Close()
 			return nil, err
 		}
-		if !inDoc[uid] {
+		if !inDoc[uid] && !st.adopted[id] {
 			cand[url] = append(cand[url], id)
 		}
 	}
@@ -742,39 +761,57 @@ func (d *DB) rekey(ctx context.Context, tx *sql.Tx, feedID int64, doc, fresh []f
 	return out, nil
 }
 
-// carryAltUIDs keeps one row for an entry whose key changed form because its guid became, or stopped being,
-// repeated in the document, or because the link of a guid-less entry became, or stopped being, shared
-// (fetch.Item.AltUID). A row stored under the entry's other key, with the same URL (and, for a link key, the
-// same title) and claimed by no entry of this document, is re-keyed to the entry's uid and updated in place, so
-// it keeps its id, dates and read and starred state. A trimmed item's tombstone under that key moves to the new
-// uid the same way (only for a key that names the entry: a guid key or a link-and-title key), so the entry is not
-// inserted again as new. Each carried row counts in the fetch note "rekeyed: k". It returns the items still to
-// insert.
-func carryAltUIDs(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Result, fresh []fetch.Item, now int64, st *commitState) ([]fetch.Item, error) {
-	if st.before == 0 || res.Feed == nil || res.Outcome != fetch.OutcomeOK {
-		return fresh, nil // nothing stored yet to carry
+// carryOtherKeys keeps one row for an entry stored under another key than its uid, in two passes. It returns the
+// items still to insert and the tombstone keys it found for entries (refreshed with the chunk's own).
+//
+// Pass 1, the other key of this document (fetch.Item.AltUID): the entry's key changed form because its guid became,
+// or stopped being, repeated in the document, or because the link of a guid-less entry became, or stopped being,
+// shared. A row stored under the entry's other key, with the same URL (and, for a link key, the same title) and
+// claimed by no entry of this document, is re-keyed to the entry's uid and updated in place, so it keeps its id,
+// dates and read and starred state. A trimmed item's tombstone under that key moves to the new uid the same way
+// (only for a key that names the entry: a guid key or a link-and-title key), so the entry is not inserted again as
+// new. Each carried row counts in the fetch note "rekeyed: k".
+//
+// Pass 2, the keys a 1.x release stored the entry under (fetch.Item.LegacyKeys), for entries pass 1 did not keep. A
+// row under one, claimed by no entry of this document and not already found for another entry, is adopted: it keeps
+// its key (so a rollback to 1.x still finds it), and is updated in place. It is refused, and the entry inserted, when
+// the entry has no URL; when the row's URL is neither the entry's nor the one 1.x stored for that key (a guid key of
+// this very entry excepted); or, for a link key, when the title differs, unless the key is the entry's own and the
+// row already has its URL (a title edited after the row was adopted). A tombstone under a key marked Tomb keeps the
+// entry out and is refreshed, not moved. The fetch notes count "legacy_keys: k" and "legacy_key_refused: k".
+func carryOtherKeys(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Result, fresh []fetch.Item, now int64, st *commitState) ([]fetch.Item, []string, error) {
+	if (st.before == 0 && !st.hasTomb) || res.Feed == nil || res.Outcome != fetch.OutcomeOK {
+		return fresh, nil, nil // nothing stored yet to carry
 	}
-	var alts []string
-	for _, it := range fresh {
+	var keys []string
+	legacy := map[string][]fetch.LegacyKey{} // per uid, which is unique in the document
+	for i := range fresh {
+		it := &fresh[i]
 		if it.AltUID != "" {
-			alts = append(alts, it.AltUID)
+			keys = append(keys, it.AltUID)
+		}
+		if lk := it.LegacyKeys(); len(lk) > 0 {
+			legacy[it.UID] = lk
+			for _, k := range lk {
+				keys = append(keys, k.UID)
+			}
 		}
 	}
-	if len(alts) == 0 {
-		return fresh, nil
+	if len(keys) == 0 {
+		return fresh, nil, nil
 	}
-	altJSON, err := jsonText(alts)
+	keyJSON, err := jsonText(keys)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `WITH a(uid) AS MATERIALIZED (SELECT value FROM json_each(?2))
 		SELECT 0, id, uid, content_hash, text_hash, title, author, url, COALESCE(image_url,''), word_count
 		  FROM items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM a)
 		UNION ALL
 		SELECT 1, 0, uid, '', '', '', '', '', '', 0
-		  FROM trimmed_items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM a)`, feedID, altJSON)
+		  FROM trimmed_items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM a)`, feedID, keyJSON)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	stored := map[string]existingRow{}
 	tomb := map[string]bool{}
@@ -784,7 +821,7 @@ func carryAltUIDs(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Resu
 		var e existingRow
 		if err := rows.Scan(&kind, &e.id, &uid, &e.contentHash, &e.textHash, &e.title, &e.author, &e.url, &e.imageURL, &e.wordCount); err != nil {
 			rows.Close()
-			return nil, err
+			return nil, nil, err
 		}
 		if kind == 1 {
 			tomb[uid] = true
@@ -793,10 +830,10 @@ func carryAltUIDs(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Resu
 		}
 	}
 	if err := rows.Close(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(stored) == 0 && len(tomb) == 0 {
-		return fresh, nil
+		return fresh, nil, nil
 	}
 	if st.docUIDs == nil { // the document's keys, built once for all chunks
 		st.docUIDs = make(map[string]bool, len(res.Feed.Items))
@@ -804,26 +841,31 @@ func carryAltUIDs(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Resu
 			st.docUIDs[it.UID] = true
 		}
 	}
-	out := make([]fetch.Item, 0, len(fresh))
+	if st.adopted == nil {
+		st.adopted = map[int64]bool{}
+	}
+
+	// Pass 1: the other key of this document.
+	left := make([]fetch.Item, 0, len(fresh))
 	for _, it := range fresh {
 		if it.AltUID == "" || st.docUIDs[it.AltUID] {
-			out = append(out, it) // no other key, or another entry of this document owns it
+			left = append(left, it) // no other key, or another entry of this document owns it
 			continue
 		}
-		if e, ok := stored[it.AltUID]; ok {
+		if e, ok := stored[it.AltUID]; ok && !st.adopted[e.id] {
 			// A link key names the page and the title, so a row under it is only the same entry when the title agrees.
 			if it.URL == "" || e.url != it.URL || (strings.HasPrefix(it.AltUID, "l:") && e.title != it.Title) {
-				out = append(out, it)
+				left = append(left, it)
 				continue
 			}
 			delete(stored, it.AltUID) // one row is carried to one entry
 			if _, err := tx.ExecContext(ctx, "UPDATE items SET uid = ? WHERE id = ?", it.UID, e.id); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			st.rekeyed++
 			if e.contentHash != it.ContentHash {
 				if err := updateItem(ctx, tx, e, &it, now); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				st.updated++
 			}
@@ -833,14 +875,75 @@ func carryAltUIDs(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Resu
 			delete(tomb, it.AltUID)
 			if _, err := tx.ExecContext(ctx, "UPDATE trimmed_items SET uid = ?, last_seen_at = ? WHERE feed_id = ? AND uid = ?",
 				it.UID, now, feedID, it.AltUID); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			st.rekeyed++
 			continue
 		}
+		left = append(left, it)
+	}
+
+	// Pass 2: the keys a 1.x release stored the entry under.
+	out := make([]fetch.Item, 0, len(left))
+	var seen []string
+	for _, it := range left {
+		done, hit, err := adoptLegacy(ctx, tx, &it, legacy[it.UID], stored, tomb, now, st)
+		if err != nil {
+			return nil, nil, err
+		}
+		if done.tomb != "" {
+			seen = append(seen, done.tomb)
+		}
+		if done.ok {
+			continue
+		}
+		if hit {
+			st.refused++
+		}
 		out = append(out, it)
 	}
-	return out, nil
+	return out, seen, nil
+}
+
+// legacyHit is what adoptLegacy did with an entry: ok when it is kept (a row adopted or a tombstone found), and the
+// tombstone's key when that is how.
+type legacyHit struct {
+	ok   bool
+	tomb string
+}
+
+// adoptLegacy tries the entry's legacy keys in order (carryOtherKeys, pass 2). hit reports a row found under one of
+// them but refused.
+func adoptLegacy(ctx context.Context, tx *sql.Tx, it *fetch.Item, keys []fetch.LegacyKey, stored map[string]existingRow, tomb map[string]bool, now int64, st *commitState) (done legacyHit, hit bool, err error) {
+	for _, k := range keys {
+		if st.docUIDs[k.UID] {
+			continue // another entry of this document owns the key
+		}
+		if e, ok := stored[k.UID]; ok && !st.adopted[e.id] {
+			guidOwn := k.Exact && strings.HasPrefix(k.UID, "g:")
+			if it.URL == "" ||
+				(!guidOwn && e.url != it.URL && e.url != k.URL) ||
+				(strings.HasPrefix(k.UID, "l:") && e.title != it.Title && !(k.Exact && e.url == it.URL)) {
+				hit = true
+				continue
+			}
+			delete(stored, k.UID) // one row is adopted by one entry
+			st.adopted[e.id] = true
+			st.legacy++
+			if e.contentHash != it.ContentHash {
+				if err := updateItem(ctx, tx, e, it, now); err != nil {
+					return legacyHit{}, false, err
+				}
+				st.updated++
+			}
+			return legacyHit{ok: true}, hit, nil
+		}
+		if tomb[k.UID] && k.Tomb {
+			delete(tomb, k.UID)
+			return legacyHit{ok: true, tomb: k.UID}, hit, nil
+		}
+	}
+	return legacyHit{}, hit, nil
 }
 
 // applyRedirect persists the §4.7 decision for a successful fetch.
