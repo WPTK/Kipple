@@ -51,7 +51,7 @@ import { SidebarItemsSection } from "./SidebarItemsSection";
 import { SettingField } from "./SettingField";
 import { SETTINGS_GROUPS, groupById, type SettingsGroup, type SettingsGroupId } from "./settingsGroups";
 import { SettingAnchor } from "./settingsIndex/anchor";
-import { SettingsResults, SettingsSearchField, useFindArrival, useSettingsQuery } from "./SettingsSearch";
+import { SettingsResults, SettingsSearchField, useSettingsQuery } from "./SettingsSearch";
 import { allEntries } from "./settingsIndex";
 import { searchSettings } from "./settingsIndex/search";
 import { SavedMark, useSavedMark } from "./settingUi";
@@ -620,7 +620,6 @@ function GroupList({ returnTo }: { returnTo: SettingsGroupId | undefined }) {
 /** One group's page. Wide: its heading is an h2 under "Settings", and it takes focus when you move between groups. */
 function GroupPage({ group, wide, focusHeading }: { group: SettingsGroup; wide: boolean; focusHeading: boolean }) {
   const Page = PAGES[group.id];
-  useFindArrival();
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 pb-10">
       {wide ? (

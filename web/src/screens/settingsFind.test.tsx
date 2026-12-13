@@ -174,3 +174,104 @@ describe("Settings search", () => {
     await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("feeds"));
   });
 });
+
+const ABOUT = {
+  version: "v2.0.0",
+  commit: "0123456789abcdef0123456789abcdef01234567",
+  build_date: "2026-10-01T12:00:00Z",
+  go_version: "go1.27.0",
+  os_arch: "linux/amd64",
+  schema_version: 25,
+  schema_latest: 25,
+  sqlite_version: "3.50.0",
+  started_at: "2026-10-01T13:00:00Z",
+  uptime_s: 7200,
+  data_dir_writable: true,
+  tz: "America/New_York",
+  auth_mode: "password",
+  access_enabled: false,
+  public_url_set: false,
+  web_build: "dev",
+  legacy_env: [],
+};
+
+const later = <T,>(v: T, ms = 60): Promise<T> => new Promise((r) => setTimeout(() => r(v), ms));
+
+describe("Arriving at a result whose control waits on another query", () => {
+  it("focuses and marks an About control that appears after the About facts load", async () => {
+    wide(false);
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf([card(1)])),
+      "GET /api/settings": () => json({ settings: SETTINGS, values: {} }),
+      "GET /api/about": async () => json(await later(ABOUT)),
+    });
+    go("/settings/about?find=about.keyboard");
+    const anchor = await waitFor(
+      () => {
+        const el = document.getElementById("setting-about.keyboard");
+        expect(el).not.toBeNull();
+        expect(el).toHaveFocus();
+        return el!;
+      },
+      { timeout: 3000 },
+    );
+    expect(anchor).toHaveAttribute("data-found");
+  });
+
+  it("focuses This device's name when the device list arrives late", async () => {
+    wide(false);
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf([card(1)])),
+      "GET /api/settings": () => json({ settings: SETTINGS, values: {} }),
+      "GET /api/auth/me": () => json({ username: "dev", password_set: true, access_enabled: false, access_email: null }),
+      "GET /api/devices": async () =>
+        json(await later({ devices: [{ id: "me", name: "Laptop", current: true, user_agent: "", client: "", created_at: 1_700_000_000, last_seen_at: 1_700_000_000, overrides: 0 }] })),
+    });
+    go("/settings/account?find=account.device-name");
+    await waitFor(
+      () => {
+        const el = document.getElementById("setting-account.device-name");
+        expect(el).not.toBeNull();
+        expect(el).toHaveFocus();
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it("opens the proxy disclosure when the result names a field inside it", async () => {
+    wide(false);
+    const conn = (key: string, label: string, value: unknown, def: unknown): SettingMeta => ({ key, kind: "json", group: "connection", label, description: label, value, default: def, surface: "settings" });
+    const list = [conn("security.trusted_proxies", "Proxy addresses", [], []), conn("security.cloudflare_access", "Cloudflare Access", {}, {})];
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf([card(1)])),
+      "GET /api/settings": () => json({ settings: list, values: { "security.trusted_proxies": [], "security.cloudflare_access": {} } }),
+    });
+    go("/settings/advanced?find=server.security.trusted_proxies");
+    await waitFor(
+      () => {
+        const el = document.getElementById("setting-server.security.trusted_proxies");
+        expect(el).not.toBeNull();
+        expect(el).toHaveFocus();
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it("wide: clearing the search field keeps focus there instead of jumping back to the earlier result", async () => {
+    wide(true);
+    go("/settings/appearance?find=appearance.text-size");
+    const user = userEvent.setup();
+    await waitFor(() => expect(document.getElementById("setting-appearance.text-size")).toHaveFocus());
+    const box = await screen.findByRole("searchbox", { name: "Search settings" });
+    await user.click(box);
+    await user.keyboard("t");
+    expect(window.location.search).toBe("?q=t");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Appearance" })).toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 100));
+    expect(box).toHaveFocus();
+  });
+});

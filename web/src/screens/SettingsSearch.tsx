@@ -1,9 +1,8 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useNavigate, useNavigationType, useSearchParams } from "react-router";
 import { ChevronRight } from "lucide-react";
 import { useSettings } from "@/api/admin";
 import { cn } from "@/lib/cn";
-import { announce } from "@/shell/toasts";
 import { inputCls } from "@/ui/kit";
 import { groupById } from "./settingsGroups";
 import { allEntries } from "./settingsIndex";
@@ -30,6 +29,8 @@ export function useSettingsQuery(): { query: string; text: string; setText: (v: 
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
+        // A new search starts a new arrival: the old ?find= must not pull focus back when the page returns.
+        next.delete("find");
         if (v) next.set("q", v);
         else next.delete("q");
         return next;
@@ -141,50 +142,4 @@ export function SettingsResults({ found, query }: { found: readonly SettingEntry
       )}
     </div>
   );
-}
-
-/**
- * Arrival for `?find=<id>`: once the setting's anchor is on the page (server settings load after the page), focus it,
- * scroll it to the middle and mark it with `data-found` (an outline and the word "Found", see index.css). The mark
- * clears on the next input. The shell's own arrival focus has run by then, so this runs a frame later.
- */
-export function useFindArrival(): void {
-  const [params] = useSearchParams();
-  const find = params.get("find");
-  const settings = useSettings();
-  const done = useRef<string | null>(null);
-  const pending = settings.isPending;
-  // Removes the listeners that clear the mark. It lives in a ref and is run on unmount only: the effect below re-runs when
-  // the server settings arrive, and that must not drop listeners for a mark that is already on the page.
-  const stop = useRef<() => void>(() => {});
-  useEffect(() => () => stop.current(), []);
-  useEffect(() => {
-    if (!find) {
-      done.current = null;
-      return;
-    }
-    if (done.current === find) return;
-    const frame = requestAnimationFrame(() => {
-      const el = document.getElementById(`setting-${find}`);
-      if (!el) return;
-      done.current = find;
-      stop.current();
-      document.querySelectorAll("[data-found]").forEach((n) => n.removeAttribute("data-found"));
-      el.setAttribute("data-found", "");
-      el.focus({ preventScroll: true });
-      el.scrollIntoView?.({ block: "center" });
-      const entry = allEntries(settings.data?.settings).find((e) => e.id === find);
-      if (entry) announce(`Found ${entry.label}`);
-      const events = ["input", "change", "pointerdown"] as const;
-      const off = () => {
-        el.removeAttribute("data-found");
-        stop.current();
-      };
-      stop.current = () => events.forEach((t) => document.removeEventListener(t, off, true));
-      events.forEach((t) => document.addEventListener(t, off, true));
-    });
-    return () => cancelAnimationFrame(frame);
-    // settings.data is read for the label only; the effect runs again when the server settings arrive.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [find, pending]);
 }
