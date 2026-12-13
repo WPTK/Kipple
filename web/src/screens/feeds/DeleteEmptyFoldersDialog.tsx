@@ -19,7 +19,12 @@ export function DeleteEmptyFoldersDialog({ onClose, onDeleted }: { onClose: () =
   const list = useQuery({ queryKey: emptyFoldersKey, queryFn: getEmptyFolders, gcTime: 0, staleTime: 0 });
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const empty = list.data ?? [];
+  // The list as it was when it first loaded, kept for as long as the dialog is open: a refetch while the person reads
+  // (anything that invalidates the folders) neither changes what is listed nor what is sent. What changed since is the
+  // server's check inside the delete: those folders are kept and the toast says so.
+  const [snapshot, setSnapshot] = useState<NonNullable<typeof list.data> | null>(null);
+  if (!snapshot && list.data) setSnapshot(list.data);
+  const empty = snapshot ?? [];
   const filters = empty.reduce((n, f) => n + f.filters, 0);
 
   const run = async () => {
@@ -61,9 +66,9 @@ export function DeleteEmptyFoldersDialog({ onClose, onDeleted }: { onClose: () =
       }
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {list.isError ? <Notice tone="error">{errorMessage(list.error)}</Notice> : null}
+      {list.isError && !snapshot ? <Notice tone="error">{errorMessage(list.error)}</Notice> : null}
       {list.isPending ? <p className="text-sm text-fg2">Looking for folders with no feeds…</p> : null}
-      {list.data && empty.length === 0 ? <p className="text-sm">No folders are empty.</p> : null}
+      {snapshot && empty.length === 0 ? <p className="text-sm">No folders are empty.</p> : null}
       {empty.length ? (
         <>
           <ul aria-label="Folders to delete" className="flex max-h-60 list-disc flex-col gap-1 overflow-y-auto pl-5 text-sm">

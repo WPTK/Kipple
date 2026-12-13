@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { emptyFoldersKey } from "@/api/admin";
 import { json, mockFetch } from "@/test/mockApi";
 import { DeleteEmptyFoldersDialog } from "./DeleteEmptyFoldersDialog";
 import { toast } from "@/shell/toasts";
@@ -64,6 +65,31 @@ describe("the delete empty folders dialog", () => {
         { id: "7", filters: 0 },
       ],
     });
+  });
+
+  it("shows and sends the list as it was when it first loaded, whatever refetches while it is open", async () => {
+    let served = list;
+    const { calls } = mockFetch({
+      "GET /api/folders/empty": () => json(served),
+      "POST /api/folders/delete-empty": () => json({ deleted: ["5", "6", "7"], skipped: [] }),
+      "GET /api/bootstrap": () => json({}),
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <DeleteEmptyFoldersDialog onClose={() => undefined} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Tech › Apple")).toBeInTheDocument();
+    served = { folders: [{ id: "9", path: ["New"], filters: 0 }] }; // the server's list changes while the person reads
+    await qc.invalidateQueries({ queryKey: emptyFoldersKey });
+    await waitFor(() => expect(calls.filter((c) => c.method === "GET" && c.url.pathname.endsWith("/folders/empty"))).toHaveLength(2));
+    expect(screen.getByText("Tech › Apple")).toBeInTheDocument();
+    expect(screen.queryByText("New")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Delete 3 folders" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+    const body = JSON.parse(String(calls.find((c) => c.method === "POST")!.init?.body)) as { folders: { id: string }[] };
+    expect(body.folders.map((f) => f.id)).toEqual(["5", "6", "7"]);
   });
 
   it("says so when no folder is empty and offers no delete", async () => {
