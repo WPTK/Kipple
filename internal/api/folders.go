@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -155,4 +156,53 @@ func (s *Server) deleteFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	s.publishFolderChanged(id)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// GET /api/folders/empty: the folders that have no feed anywhere under them, in tree order, each with its path (names
+// from the top level down) and the number of its own filters, which go with it. The delete's confirmation names them.
+func (s *Server) emptyFolders(w http.ResponseWriter, r *http.Request) {
+	list, err := s.db.EmptyFolders(r.Context())
+	if err != nil {
+		s.serverError(w, "list empty folders", err)
+		return
+	}
+	out := make([]map[string]any, len(list))
+	for i, f := range list {
+		out[i] = map[string]any{"id": strconv.FormatInt(f.ID, 10), "path": f.Path, "filters": f.Filters}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"folders": out})
+}
+
+// POST /api/folders/delete-empty {ids}: delete those folders that are still empty when the write runs. Answers
+// {"deleted": [id], "skipped": [id]}: skipped ids gained a feed since the list was made (or are not empty folders at
+// all) and are kept. A folder's subfolders go with it and are named in deleted.
+func (s *Server) deleteEmptyFolders(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []json.RawMessage `json:"ids"`
+	}
+	if !decodeBody(w, r, &body, false) {
+		return
+	}
+	if len(body.IDs) == 0 || len(body.IDs) > maxBulkDelete {
+		writeErrorMsg(w, http.StatusBadRequest, "bad_request", "give between 1 and "+strconv.Itoa(maxBulkDelete)+" folder ids")
+		return
+	}
+	ids := make([]int64, len(body.IDs))
+	for i, raw := range body.IDs {
+		id, ok := parseID(raw)
+		if !ok {
+			writeErrorMsg(w, http.StatusBadRequest, "bad_request", "ids must be folder ids")
+			return
+		}
+		ids[i] = id
+	}
+	deleted, skipped, err := s.db.DeleteEmptyFolders(r.Context(), ids)
+	if err != nil {
+		s.serverError(w, "delete empty folders", err)
+		return
+	}
+	for _, id := range deleted {
+		s.publishFolderChanged(id)
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"deleted": idStrings(deleted), "skipped": idStrings(skipped)})
 }

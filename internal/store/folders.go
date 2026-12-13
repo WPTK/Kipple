@@ -608,3 +608,129 @@ func (d *DB) DeleteFolder(ctx context.Context, id int64) (moved []int64, err err
 	}
 	return moved, err
 }
+
+// EmptyFolder is a folder with no feed anywhere under it: its names from the top level down, and how many folder
+// filters go with it when it is deleted.
+type EmptyFolder struct {
+	ID      int64
+	Path    []string
+	Filters int
+}
+
+// emptyFolders lists the folders whose subtree holds no feed, in tree order. A feed marked for deletion
+// (deletingURLPrefix) does not count, and the default folder is never listed.
+func emptyFolders(ctx context.Context, q Querier) ([]EmptyFolder, error) {
+	rows, err := q.QueryContext(ctx, `SELECT p.id, p.parent_id, p.name, f.is_default,
+		(SELECT count(*) FROM filters x WHERE x.folder_id = p.id)
+		FROM folder_paths p JOIN folders f ON f.id = p.id ORDER BY p.sort_key`)
+	if err != nil {
+		return nil, err
+	}
+	type node struct {
+		parent  int64
+		name    string
+		def     bool
+		filters int
+	}
+	var order []int64
+	nodes := map[int64]node{}
+	for rows.Next() {
+		var id int64
+		var parent sql.NullInt64
+		var n node
+		if err := rows.Scan(&id, &parent, &n.name, &n.def, &n.filters); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		n.parent = parent.Int64
+		nodes[id] = n
+		order = append(order, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	used, err := queryIDs(ctx, q, "SELECT DISTINCT folder_id FROM feeds WHERE url NOT LIKE '"+deletingURLPrefix+"%'")
+	if err != nil {
+		return nil, err
+	}
+	busy := map[int64]bool{}
+	for _, id := range used {
+		for ; id != 0 && !busy[id]; id = nodes[id].parent {
+			busy[id] = true
+		}
+	}
+	var out []EmptyFolder
+	for _, id := range order {
+		n := nodes[id]
+		if n.def || busy[id] {
+			continue
+		}
+		var path []string
+		for p := id; p != 0; p = nodes[p].parent {
+			path = append([]string{nodes[p].name}, path...)
+		}
+		out = append(out, EmptyFolder{ID: id, Path: path, Filters: n.filters})
+	}
+	return out, nil
+}
+
+// EmptyFolders lists the folders that have no feed anywhere under them (design §6.2): what the confirmation of
+// DeleteEmptyFolders names.
+func (d *DB) EmptyFolders(ctx context.Context) ([]EmptyFolder, error) {
+	return emptyFolders(ctx, d.reader)
+}
+
+// DeleteEmptyFolders deletes the listed folders that are still empty. The emptiness check runs again inside the
+// write, so a feed that arrived after the caller's list was made keeps its folder (and every folder above it): that
+// id is skipped. A folder that is not listed as empty, is missing or is the default folder is skipped too. The
+// subfolders of a deleted folder go with it (they are empty as well) and are reported as deleted. Filters, favorites
+// and saved-search scopes of the deleted folders are dropped as DeleteFolder drops them; feeds are never moved.
+func (d *DB) DeleteEmptyFolders(ctx context.Context, ids []int64) (deleted, skipped []int64, err error) {
+	err = d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		deleted, skipped = nil, nil
+		empty, err := emptyFolders(ctx, tx)
+		if err != nil {
+			return err
+		}
+		isEmpty := make(map[int64]bool, len(empty))
+		for _, e := range empty {
+			isEmpty[e.ID] = true
+		}
+		gone := map[int64]bool{}
+		for _, id := range ids {
+			if !isEmpty[id] {
+				skipped = append(skipped, id)
+				continue
+			}
+			if gone[id] {
+				continue // below a folder deleted earlier in this call
+			}
+			tree, err := queryIDs(ctx, tx, folderTreeSQL("?"), id)
+			if err != nil {
+				return err
+			}
+			for _, fid := range tree {
+				if err := dropFavorite(ctx, tx, FavFolder, fid); err != nil {
+					return err
+				}
+				gone[fid] = true
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM folders WHERE id = ?", id); err != nil {
+				return err
+			}
+		}
+		for _, e := range empty { // tree order, so a folder is listed after the one it sits in
+			if gone[e.ID] {
+				deleted = append(deleted, e.ID)
+			}
+		}
+		return nil
+	})
+	if err == nil && len(deleted) > 0 {
+		d.bumpFilters() // the folders' own filters cascade away with them
+	}
+	return deleted, skipped, err
+}

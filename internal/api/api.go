@@ -390,6 +390,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	handle("POST /api/folders", s.authed(s.createFolder))
 	handle("PATCH /api/folders/{id}", s.authed(s.patchFolder))
 	handle("DELETE /api/folders/{id}", s.authed(s.deleteFolder))
+	handle("GET /api/folders/empty", s.authed(s.emptyFolders))
+	handle("POST /api/folders/delete-empty", s.authed(s.deleteEmptyFolders))
 	handle("GET /api/health/feeds/{id}/log", s.authed(s.feedLog))
 	handle("GET /api/filters", s.authed(s.listFilters))
 	handle("POST /api/filters", s.authed(s.createFilter))
