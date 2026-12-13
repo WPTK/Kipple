@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom authors</title>
+  <id>urn:atom-authors</id>
+  <link href="https://atom-authors.example.net/"/>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <author><name>Feed Author</name></author>
+  <entry>
+    <title>No author of its own</title>
+    <id>urn:aa:1</id>
+    <link href="https://atom-authors.example.net/1"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+    <summary>Inherits nothing.</summary>
+  </entry>
+  <entry>
+    <title>Only a source author</title>
+    <id>urn:aa:2</id>
+    <link href="https://atom-authors.example.net/2"/>
+    <updated>2026-09-20T09:00:00Z</updated>
+    <source>
+      <id>urn:elsewhere</id>
+      <title>Elsewhere</title>
+      <author><name>Source Author</name></author>
+    </source>
+    <summary>From another feed.</summary>
+  </entry>
+  <entry>
+    <title>Blank first author, then Dee</title>
+    <id>urn:aa:3</id>
+    <link href="https://atom-authors.example.net/3"/>
+    <updated>2026-09-20T08:00:00Z</updated>
+    <author><name>  </name></author>
+    <author><name>Dee</name></author>
+    <summary>Two authors.</summary>
+  </entry>
+  <entry>
+    <title>Its own author</title>
+    <id>urn:aa:4</id>
+    <link href="https://atom-authors.example.net/4"/>
+    <updated>2026-09-20T07:00:00Z</updated>
+    <author><name>Eli Own</name><email>eli@atom-authors.example.net</email></author>
+    <summary>One author.</summary>
+  </entry>
+</feed>

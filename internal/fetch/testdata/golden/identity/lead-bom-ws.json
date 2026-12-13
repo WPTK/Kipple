@@ -1,0 +1,32 @@
+{
+  "format": "rss",
+  "title": "BOM then whitespace",
+  "site_url": "https://lead.example.com/",
+  "description": "",
+  "updated": null,
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "g:f2c317c69af9996941576a811113aee5",
+      "alt_uid": "g:f30347d09118a1100b87320441abb173",
+      "guid": "lead-1",
+      "raw_link": "https://lead.example.com/1",
+      "url": "https://lead.example.com/1",
+      "link_hash": "2a86e4862128d532684edeb7887637ed",
+      "title": "One",
+      "author": "",
+      "content_html": "",
+      "content_text": "",
+      "image_url": "",
+      "published": null,
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 0,
+      "content_hash": "724e10a2ed651c198f639f76a8b09d0a",
+      "text_hash": "fc3142850e80c578226d74e74381b414"
+    }
+  ]
+}
