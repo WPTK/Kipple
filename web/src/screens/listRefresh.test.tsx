@@ -1125,6 +1125,23 @@ describe("an empty list when feeds finish a fetch", () => {
     g.go();
   });
 
+  it("fills an emptied list that counted an arrival under a mouse selection: the row last opened is gone and holds nothing (#986)", async () => {
+    let items = five();
+    open(() => items, "/l/all");
+    await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));
+    await waitFor(() => expect(window.location.pathname).toBe("/i/1001"));
+    act(() => window.history.back());
+    await screen.findByText("Article number 2");
+    // An article arrives and is counted, not loaded: the selection holds the list.
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    // The five rows go (muted elsewhere), the reader's selection is still the row they opened, and the list is empty.
+    items = [arrival(9)];
+    act(() => void handleServerEvent(client, { type: "items.state", data: { ids: ["1001", "1002", "1003", "1004", "1005"], muted: true } } as never));
+    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+  });
+
   it("keeps asking for a tap on the title when its fill failed (#986)", async () => {
     const g = gated();
     g.server.items = [];
