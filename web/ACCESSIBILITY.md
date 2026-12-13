@@ -27,7 +27,7 @@ Status is what the code does today. Anything not verified on a real device is li
 - [x] "On a schedule" theme: "Night starts" and "Day starts" are native time inputs with visible labels; the switch changes only colors, so every state keeps its non-color cue below.
 - [x] Never color alone: unread = dot plus bold title; read = normal weight and dimmed; starred = filled star plus `aria-pressed`; feed status = icon plus text label; errors = icon plus text; the paragraph being read aloud has a start bar as well as a background.
 - [x] `prefers-contrast: more`: full-strength borders and secondary text, thicker focus ring, underlined links.
-- [x] `forced-colors: active`: system colors for focus, checked controls and the unread dot; the selected theme card uses `HighlightText` for all of its lines; nothing meaningful sits in a background image.
+- [x] `forced-colors: active`: system colors for focus, checked controls and the unread dot; a focus ring on a control that is also in a state (a ticked checkbox, an on switch, the current link, a checked menu item) is drawn in the text color, so it differs from the state's `Highlight` outline (`web/uat/forced-focus.mjs`); the selected theme card uses `HighlightText` for all of its lines; nothing meaningful sits in a background image.
 
 ## Text and spacing
 
@@ -82,5 +82,5 @@ Status is what the code does today. Anything not verified on a real device is li
 
 ## Not verified here
 
-- VoiceOver, Larger Text, Increase Contrast and the focus ring after a tap or with a hardware keyboard on a real iPhone (Full Keyboard Access moves focus without sending keys to the page, so after a tap the app likely draws no ring of its own there until a key arrives); Windows High Contrast; a real speech engine (jsdom has none, so the narrator is tested against a fake).
+- VoiceOver, Larger Text, Increase Contrast and the focus ring after a tap or with a hardware keyboard on a real iPhone (Full Keyboard Access moves focus without sending keys to the page, so after a tap the app likely draws no ring of its own there until a key arrives. The limit: on a touch screen with a keyboard, the first stop after focus returns from the browser's own controls may show no ring until a key reaches the page, because the page cannot see a key that goes to the browser, and keeping a finger press across a blur is what stops a tap from drawing one); Windows High Contrast; a real speech engine (jsdom has none, so the narrator is tested against a fake).
 - Mark-as-read-while-scrolling has no jsdom test (the virtualizer has no layout there); it was not exercised in the browser pane either.

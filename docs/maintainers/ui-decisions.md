@@ -736,5 +736,10 @@ Newest rule wins over the earlier sections it names.
   puts no ring where focus goes back until the next Tab, arrow key or Escape.
 - **The app tracks whether a key or a press came last** (`lib/lastInput.ts`) instead of trusting the browser. Script that
   puts focus back uses `focusFromScript`.
+- **Touch with a keyboard has one limit:** the first stop after focus returns from the browser's own controls (its address
+  bar) may show no ring until a key reaches the page. The page cannot see a key that goes to the browser, and keeping a
+  finger press across a blur is what stopped a tap from drawing a ring in 1.8.1. Not fixed; revisit with a real iPhone result.
+- **In forced colors a state keeps the `Highlight` outline and its focus ring is another color:** the text color, or
+  `HighlightText` inside a filled choice (`web/uat/forced-focus.mjs`).
 - **Not keyboard use:** typing on a phone's own keyboard, and a modifier held alone. A radio rings on `:focus`. Every ring
   rule carries the `data-pointer-focus` condition.

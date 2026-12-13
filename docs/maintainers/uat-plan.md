@@ -165,6 +165,11 @@ from the worker's copy with the offline notice (O3) and opens the article from i
 (O5); back online the queue is sent and Stats loads by itself (O6). It refuses non-loopback addresses and other
 credentials like the main run. Exit code 0 clean, 1 findings, 2 setup error.
 
+Forced-colors focus (`npm run uat:forced-focus`, `web/uat/forced-focus.mjs`, `--browser` as above, against the same seeded
+instance): with forced colors on, Tab (a menu: the arrows) to a ticked checkbox, an on switch, the current navigation link
+and a checked menu item, at both sizes. Each must draw a focus ring in another color than its state's outline and than
+what it is drawn on. It puts back any tick it sets.
+
 Feeds screen (`npm run uat:feeds`, `web/uat/feeds.mjs`, same instance, credentials, `--browser` and exit codes), at 1280x800 and
 375x812, on disposable feeds that point at an address that never resolves (a stopped run's leftovers are removed first):
 tapping a feed's title in select mode ticks it and never opens it (F1); deleting selected feeds shows one progress bar

@@ -541,8 +541,12 @@ a.sr-only-live:focus {
   label:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   /* The card's lines carry their own muted color (text-fg2); on Highlight they must follow HighlightText too. */
   label:has(input:checked) * { color: HighlightText; }
-  /* A selected segment already has the Highlight outline and fill: its focus ring is drawn inside, in the text color. */
-  :where(:root:not([data-pointer-focus])) label[data-pressed="true"]:has(:focus) { outline: var(--kp-ring-w) solid HighlightText; outline-offset: calc(var(--kp-ring-w) * -2); box-shadow: none; }
+  /* A selected segment or card already has the Highlight outline and fill: its focus ring is drawn inside, in the text color. */
+  :where(:root:not([data-pointer-focus])) label:is([data-pressed="true"], :has(input[type="radio"]:checked)):has(:focus) { outline: var(--kp-ring-w) solid HighlightText; outline-offset: calc(var(--kp-ring-w) * -2); box-shadow: none; }
+  /* A control that is in a state already draws the Highlight outline for it. Its focus ring is another color (the text
+     color; a ring drawn on a filled label, like a switch's, is HighlightText), so the ring and the state both show. */
+  label:has(input:checked) { --kp-ring-color: HighlightText; }
+  :where(:root:not([data-pointer-focus])) :is([aria-current="page"], [aria-checked="true"], input:checked):focus-visible { outline: var(--kp-ring-w) solid CanvasText; outline-offset: 2px; }
   button, select, input, textarea { border: 1px solid ButtonText; }
   .swipe-panel { border: 1px solid CanvasText; }
   mark.kp-hl { forced-color-adjust: none; background: Mark; color: MarkText; border-bottom-color: MarkText; }
