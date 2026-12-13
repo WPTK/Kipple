@@ -543,6 +543,17 @@ var settingDefs = withScopes([]settingDef{
 		Group: groupAdvanced, Kind: "json", Surface: surfaceHidden, check: checkDeviceDefaults},
 })
 
+// CheckSetting applies the rule of the setting key to value, a JSON-decoded value (a number is a float64), and returns
+// it normalized, or the reason it is refused. It is the rule PATCH /api/settings applies; the one-time copy of the old
+// environment variables uses it so a copied value passes the same test. An unknown key is refused.
+func CheckSetting(key string, value any) (any, string) {
+	spec, ok := settingDefByKey[key]
+	if !ok {
+		return nil, "unknown setting"
+	}
+	return spec.check(value)
+}
+
 // deviceScoped are the keys a device may override. The setting row is the default for
 // devices that have no override; make-default writes them.
 var deviceScoped = map[string]bool{

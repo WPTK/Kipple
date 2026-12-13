@@ -101,6 +101,8 @@ func run(args []string) error {
 		}
 		setMemoryLimit()
 		return runServe(opts)
+	case "address":
+		return runAddress(args[1:], os.Stdout, os.Stderr)
 	case "api-password":
 		return runAPIPassword(args[1:])
 	case "password":
@@ -114,7 +116,7 @@ func run(args []string) error {
 	case "version":
 		return runVersion(args[1:], os.Stdout)
 	default:
-		return fmt.Errorf("unknown command %q (want serve, healthcheck, import, api-password, password, restore or version)", cmd)
+		return fmt.Errorf("unknown command %q (want serve, healthcheck, import, api-password, password, address, restore or version)", cmd)
 	}
 }
 
@@ -139,6 +141,12 @@ var (
 )
 
 func runServe(opts serveOptions) error {
+	// The old variables are read once, here, and only to refuse a start that would open an empty library
+	// (legacyenv.go); everything else about them waits until the database is open.
+	legacy := readLegacyEnv()
+	if err := legacy.refusal(); err != nil {
+		return err
+	}
 	// The logger starts at info and takes its level from the server.log_level setting as soon as the database
 	// is open; a change in Settings moves it at once (api.Options.LogLevel).
 	logLevel := new(slog.LevelVar)
@@ -178,6 +186,11 @@ func runServe(opts serveOptions) error {
 		logger.Warn("recording the running version", "err", err)
 	}
 
+	// The first start of 2.0 on a library set up with the old variables copies their tuning values into Settings. It
+	// never stops a start: a failure is logged and the defaults apply.
+	if err := legacy.copyInto(context.Background(), db, logger); err != nil {
+		logger.Error("the old environment variables were not copied into Settings", "err", err)
+	}
 	// The log settings and the fetch limits are read now: the level and the form logging follow Settings from
 	// here on; the two fetch limits apply from this start until the next.
 	logLevel.Set(db.LogLevel(context.Background()))
