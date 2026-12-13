@@ -31,7 +31,8 @@ var acceptedSinceV15 = []struct {
 }{
 	{"atom-hrefs", 1, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},
 		"Atom href with spaces after the URL and no id: 1.5 kept the spaces (.../2%20%20, a broken link); 1.6 and later " +
-			"trim them before Kipple reads the attribute. The link now works; the entry has a new uid and comes in once more."},
+			"trim them before Kipple reads the attribute. The link now works and the entry has a new uid; the stored " +
+			"article is found under its 1.5 key and keeps its state; it does not come in again."},
 	{"atom-ids", 5, []string{"alt_uid", "raw_link", "url", "link_hash", "content_hash"},
 		"Atom href with spaces after the URL, entry with an id: the same trim. The uid is kept; one silent update gives " +
 			"the stored article a working link."},
@@ -49,13 +50,16 @@ var acceptedSinceV15 = []struct {
 	// tag); 1.7 only trims it of XML whitespace.
 	{"rss-link-href", 0, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},
 		"RSS link href with spaces after the URL, no guid: 1.5 kept the spaces (.../1%20%20, a broken link); 1.7 trims " +
-			"them. The link now works; the entry has a new uid and comes in once more."},
+			"them. The link now works and the entry has a new uid; the stored article is found under its 1.5 key and " +
+			"keeps its state; it does not come in again."},
 	{"rss-link-href", 1, []string{"uid", "alt_uid", "raw_link"},
 		"RSS link href with a space in the path, no guid: 1.5 keyed it by the escaped form (a%20b), 1.7 by the form as " +
-			"written. The stored URL is the same; the entry has a new uid and comes in once more."},
+			"written. The stored URL is the same and the entry has a new uid; the stored article is found under its 1.5 " +
+			"key and keeps its state; it does not come in again."},
 	{"rss-link-href", 2, []string{"uid", "alt_uid", "raw_link"},
 		"RSS link href with an uppercase scheme, no guid: 1.5 keyed it with the scheme in lower case, 1.7 as written. " +
-			"The stored URL is the same; the entry has a new uid and comes in once more."},
+			"The stored URL is the same and the entry has a new uid; the stored article is found under its 1.5 key and " +
+			"keeps its state; it does not come in again."},
 
 	// xml:base now applies to RSS media URLs: shared/xmlbase.go lists url among the attributes it resolves.
 	{"rss-enclosure-base", 0, []string{"uid", "guid", "enclosures"},
@@ -70,8 +74,8 @@ var acceptedSinceV15 = []struct {
 	{"atom-id-dots", 0, []string{"uid", "alt_uid", "guid"},
 		"Atom id that is an absolute URL with dot segments (a/../b), under xml:base: 1.5 resolved it against the base, " +
 			"which drops the dot segments, and kept it as written without a base; 1.7 keeps it as written in both. " +
-			"The parser does not say whether a base was in scope, so Kipple cannot tell the two apart. The entry has " +
-			"a new uid and comes in once more; ids with dot segments are rare."},
+			"The entry has a new uid; the stored article is found under its 1.5 key (the resolved form does not depend " +
+			"on the base) and keeps its state; it does not come in again."},
 
 	// Atom URI attributes are now trimmed of all XML whitespace before they are resolved (shared/xmlbase.go).
 	{"atom-href-control", 0, []string{"uid", "alt_uid", "raw_link", "url", "link_hash", "content_hash"},

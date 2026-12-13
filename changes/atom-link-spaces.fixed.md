@@ -1,1 +1,1 @@
-Feeds: an Atom article whose link has stray spaces after the address opens at the right page; if it also has no id, it may appear once more as a new article. (#1000)
+Feeds: an article whose link had stray spaces after the address opens at the right page and stays read or starred as it was. (#1000)
