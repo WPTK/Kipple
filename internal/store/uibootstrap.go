@@ -111,8 +111,10 @@ type Font struct{ ID, Name string }
 // Fonts are the bundled and system reading faces of CLAUDE.md, in menu order. "default" is the platform default.
 var Fonts = []Font{
 	{"default", "Default"}, {"easy", "Atkinson Hyperlegible Next"}, {"literata", "Literata"}, {"vollkorn", "Vollkorn"},
-	{"gentium", "Gentium Book Plus"}, {"source-serif", "Source Serif 4"}, {"arvo", "Arvo"}, {"inter", "Inter"},
-	{"manrope", "Manrope"}, {"source-sans", "Source Sans 3"}, {"jetbrains-mono", "JetBrains Mono"},
+	{"gentium", "Gentium Book Plus"}, {"source-serif", "Source Serif 4"}, {"arvo", "Arvo"},
+	{"neuton", "Neuton"}, {"spectral", "Spectral"}, {"castoro", "Castoro"}, {"gelasio", "Gelasio"}, {"inter", "Inter"},
+	{"manrope", "Manrope"}, {"source-sans", "Source Sans 3"}, {"host-grotesk", "Host Grotesk"}, {"inter-tight", "Inter Tight"},
+	{"open-sans", "Open Sans"}, {"unbounded", "Unbounded"}, {"news-cycle", "News Cycle"}, {"jetbrains-mono", "JetBrains Mono"},
 	{"source-code", "Source Code Pro"}, {"new-york", "New York"}, {"charter", "Charter"}, {"sf-pro", "SF Pro"},
 	{"sf-mono", "SF Mono"}, {"georgia", "Georgia"}, {"menlo", "Menlo"},
 }

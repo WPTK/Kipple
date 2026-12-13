@@ -13,7 +13,8 @@ React 19, TypeScript (strict), Vite 8, Tailwind v4, TanStack Query and Virtual, 
   TanStack Virtual for the list.
 - **TypeScript is 6.0.x**, not 7: `typescript-eslint` supports up to 6.0.
 - **Fonts** are self-hosted through `@fontsource` (all OFL): Literata, Vollkorn, Source Serif 4, Inter, Manrope,
-  Source Sans 3 and JetBrains Mono (variable), Gentium Book Plus, Arvo and Source Code Pro (static), plus Atkinson
+  Source Sans 3, Host Grotesk, Inter Tight, Open Sans, Unbounded, Gelasio, Castoro and JetBrains Mono (variable), Gentium Book Plus,
+  Arvo, Neuton, Spectral, News Cycle and Source Code Pro (static), plus Atkinson
   Hyperlegible Next labelled "Easy to read". `src/lib/fonts.ts` is the list. **Charter is not vendored**: Butterick's
   release has to be downloaded from his site and its licence text could not be confirmed from here, so Charter is
   offered only where the device has it (macOS and iOS ship it), like New York, SF Pro, SF Mono, Georgia and Menlo.
