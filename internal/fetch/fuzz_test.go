@@ -18,6 +18,7 @@ func FuzzDecodeBody(f *testing.F) {
 	for _, s := range []string{
 		"", `<?xml version="1.0" encoding="windows-1252"?><rss/>`, "\xef\xbb\xbf<rss/>", "\xff\xfe<\x00r\x00",
 		"\xff\xfe\x00\x00<\x00\x00\x00", `<?xml encoding="x-bogus"?>`, "caf\xe9", `<?xml encoding='ISO-8859-1'?>caf` + "\xc3\xa9",
+		`<?xml version="1.0" standalone="a>b" encoding = "iso-2022-jp"?><rss/>`, "\x00<?xml version=\"1.0\" encoding=\"iso-2022-jp\"?><rss/>",
 	} {
 		f.Add([]byte(s), "")
 		f.Add([]byte(s), "shift_jis")
@@ -37,6 +38,9 @@ func FuzzDecodeBody(f *testing.F) {
 		sum := sha256.Sum256(d.Body)
 		if d.BodyHash != hex.EncodeToString(sum[:]) {
 			t.Fatal("BodyHash does not match Body")
+		}
+		if l := parserLabel(d.Body); l != "" && l != "utf-8" {
+			t.Fatalf("the parser would decode the body again from %q", l)
 		}
 	})
 }
