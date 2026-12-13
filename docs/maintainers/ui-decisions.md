@@ -451,8 +451,18 @@ At most one destination is current at a time. The sidebar and the tab bar read o
 (`currentDestination(pathname, search)`): a list scoped to a feed or a folder belongs to Feeds, not to Unread; Feed
 health belongs to Feeds; Your year belongs to Stats. Other screens (an article, setup) have none. The sidebar shows no
 destination row as current on a feed's or a folder's list, because the tree below it marks the feed or folder itself,
-and none on an article. The tab bar marks Feeds there. The Show pills in a list header are not destinations: they read
+and none on an article. Likewise the results of a saved search (`/search?ss=`) mark only the saved search's row, not Search
+(`sidebarCurrent(pathname, search)`, #985); a saved search that has since been deleted leaves no row current. The tab bar
+marks Feeds on a feed's list and Search on a saved search. The Show pills in a list header are not destinations: they read
 the list's own view (`scope.view`).
+
+### The sidebar collapses at every width (#1009)
+
+The sidebar has a Hide sidebar button from 900 px, where the sidebar starts. Under 1100 px it is the rail until opened
+(`client.sidebar_expanded`, as before); from 1100 px it is open until collapsed (`client.sidebar_collapsed`, default false).
+One key for both ranges was rejected: false is already stored under 1100 px on every device that toggled there, so it
+would have collapsed every laptop at a wide width. The rail scrolls on a short screen (#994); the open sidebar has the
+same cut-off under about 480 px tall and is not fixed yet.
 
 ### Resize handles
 

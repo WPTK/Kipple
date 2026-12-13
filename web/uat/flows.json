@@ -30,6 +30,7 @@
     "rotate.mjs",
     "tablet-widths.mjs",
     "pane-widths.mjs",
+    "sidebar-rail.mjs",
     "feed-failure.mjs",
     "feed-repair.mjs",
     "feeds-scale.mjs",

@@ -39,6 +39,17 @@ export function isScopedList(search: string): boolean {
   return q.has("feed") || q.has("folder");
 }
 
+/**
+ * The row the sidebar marks: currentDestination, except that a feed's or a folder's list is marked in the tree below
+ * and a saved search (`/search?ss=`) in its own row, so each of those leaves the destination rows plain: one selection.
+ * The tab bar keeps currentDestination, so Search stays the current tab on a phone.
+ */
+export function sidebarCurrent(pathname: string, search = ""): DestinationId | null {
+  if (isScopedList(search)) return null;
+  if (pathname.split("/")[1] === "search" && new URLSearchParams(search).has("ss")) return null;
+  return currentDestination(pathname, search);
+}
+
 /** Latest by feed is inside Feeds: on a phone the Feeds tab stays the current one there. */
 export const isFeeds = (id: DestinationId | null): boolean => id === "feeds" || id === "feedIndex";
 
