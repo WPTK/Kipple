@@ -237,7 +237,7 @@ function headlineClass(slot: Slot, phone: boolean): string {
 const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen, actions, phone, selected, tabStop }: StoryProps) {
   const press = useLongPressMenu(item.id);
   const oneFeed = useOneFeed();
-  const failure = useImageFailure(item.image);
+  const failure = useImageFailure(item.image, planned.kind);
   const fingerOnly = useFingerOnly();
   // A picture that cannot be shown takes the slot back to what it is without one: a lead without a picture is the
   // headline lead, a photo cell is an ordinary story with its standfirst.

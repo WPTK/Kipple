@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { useState } from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { MAX_LIST_IMAGES, takeImageSlot } from "@/lib/imageSlots";
 import { ListImage, useImageFailure } from "./parts";
@@ -145,6 +146,116 @@ describe("ListImage", () => {
       for (const [k, v] of Object.entries({ naturalWidth: 220, naturalHeight: 165 })) Object.defineProperty(img, k, { value: v, configurable: true });
       fireEvent.load(img);
       expect(container.querySelector("img")).not.toBeNull();
+    });
+  });
+
+  describe("a too-small verdict belongs to the frame it was taken in", () => {
+    const proto = HTMLElement.prototype;
+    const kept = { w: Object.getOwnPropertyDescriptor(proto, "clientWidth")!, h: Object.getOwnPropertyDescriptor(proto, "clientHeight")! };
+    const dpr = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
+    // A frame whose picture has the class "narrow" is 300 px wide, any other 467 px (a 220 x 165 picture at 2x is too small only in the wide one).
+    const widthOf = (el: HTMLElement) => (el.classList.contains("narrow") ? 300 : 467);
+    afterEach(() => {
+      Object.defineProperty(proto, "clientWidth", kept.w);
+      Object.defineProperty(proto, "clientHeight", kept.h);
+      if (dpr) Object.defineProperty(window, "devicePixelRatio", dpr);
+      else delete (window as { devicePixelRatio?: number }).devicePixelRatio;
+    });
+    function Slot({ src, frame, narrow, name }: { src: string; frame: string; narrow?: boolean; name: string }) {
+      const failure = useImageFailure(src, frame);
+      return (
+        <div data-slot={name}>
+          <ListImage src={src} failure={failure} shaped className={narrow ? "pic narrow" : "pic"} />
+          <button type="button" onClick={failure.onFrameChange}>
+            measure {name}
+          </button>
+        </div>
+      );
+    }
+    function setup() {
+      Object.defineProperty(proto, "clientWidth", { configurable: true, get: function (this: HTMLElement) { return widthOf(this); } });
+      Object.defineProperty(proto, "clientHeight", { configurable: true, get: function (this: HTMLElement) { return Math.round((widthOf(this) * 9) / 16); } });
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
+    }
+    const load = (img: HTMLImageElement) => {
+      for (const [k, v] of Object.entries({ naturalWidth: 220, naturalHeight: 165 })) Object.defineProperty(img, k, { value: v, configurable: true });
+      fireEvent.load(img);
+    };
+    const imgIn = (c: HTMLElement, name: string) => c.querySelector(`[data-slot="${name}"] img`) as HTMLImageElement | null;
+
+    it("two slots sharing an address: the lead too small does not hide the photo that fits", () => {
+      setup();
+      const view = (
+        <>
+          <Slot src="/shared-a.jpg" frame="lead" name="lead" />
+          <Slot src="/shared-a.jpg" frame="photo" narrow name="photo" />
+        </>
+      );
+      const { container, rerender } = render(view);
+      load(imgIn(container, "lead")!);
+      load(imgIn(container, "photo")!);
+      expect(imgIn(container, "lead")).toBeNull();
+      expect(imgIn(container, "photo")).not.toBeNull();
+      rerender(view); // another render, as a selection makes
+      expect(imgIn(container, "photo")).not.toBeNull();
+      expect(imgIn(container, "lead")).toBeNull();
+    });
+
+    it("the photo slot keeps its picture when it remounts after the lead found the address too small", () => {
+      setup();
+      const lead = render(<Slot src="/shared-b.jpg" frame="lead" name="lead" />);
+      load(imgIn(lead.container, "lead")!);
+      expect(imgIn(lead.container, "lead")).toBeNull();
+      const photo = render(<Slot src="/shared-b.jpg" frame="photo" narrow name="photo" />);
+      expect(imgIn(photo.container, "photo")).not.toBeNull();
+      photo.unmount();
+      const again = render(<Slot src="/shared-b.jpg" frame="photo" narrow name="photo" />);
+      expect(imgIn(again.container, "photo")).not.toBeNull();
+    });
+
+    it("a remounted row with a kept verdict draws no frame when another row with the address measures again", () => {
+      setup();
+      // Both rows sit in one parent, so the one that measures again and the one that remounted are drawn in the same pass.
+      function Pair({ showB }: { showB: boolean }) {
+        const [, bump] = useState(0);
+        const a = useImageFailure("/shared-c.jpg", "lead");
+        return (
+          <>
+            <div data-slot="a">
+              <ListImage src="/shared-c.jpg" failure={a} shaped className="pic" />
+              <button
+                type="button"
+                onClick={() => {
+                  a.onFrameChange();
+                  bump((n) => n + 1);
+                }}
+              >
+                measure a
+              </button>
+            </div>
+            {showB ? <Slot src="/shared-c.jpg" frame="co-lead" name="b" /> : null}
+          </>
+        );
+      }
+      const view = render(<Pair showB />);
+      const first = [imgIn(view.container, "a"), imgIn(view.container, "b")];
+      first.forEach((img) => img && load(img)); // both frames are wide: the picture is too small in each
+      view.rerender(<Pair showB={false} />);
+      view.rerender(<Pair showB />);
+      expect(imgIn(view.container, "b")).toBeNull(); // its verdict is kept
+      const seen = new MutationObserver(() => undefined); // a picture drawn even for a moment is a frame flashed
+      seen.observe(view.container, { childList: true, subtree: true });
+      act(() => {
+        fireEvent.click(view.getByText("measure a")); // the other row measures again: only its own frame's verdict goes
+      });
+      const added = seen
+        .takeRecords()
+        .filter((r) => (r.target as Element).closest('[data-slot="b"]'))
+        .flatMap((r) => [...r.addedNodes])
+        .filter((n) => n instanceof Element && n.matches("img"));
+      seen.disconnect();
+      expect(added).toHaveLength(0);
+      expect(imgIn(view.container, "b")).toBeNull();
     });
   });
 });

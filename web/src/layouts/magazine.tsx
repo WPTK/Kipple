@@ -17,7 +17,7 @@ import { useRowTabIndex, ROW_KEYSHORTCUTS } from "./rowTabStop";
 function EditorialRow({ item, feed, selected, to, onOpen, onToggleStar, actions, swipe }: RowProps) {
   const tabIndex = useRowTabIndex();
   const unread = !item.read;
-  const failure = useImageFailure(item.image);
+  const failure = useImageFailure(item.image, "magazine");
   return (
     <article
       data-item-id={item.id}
