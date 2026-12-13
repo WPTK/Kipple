@@ -245,9 +245,10 @@ export function AutoReadCatchUp({
       {shown && !running ? (
         <div
           data-testid="auto-read-preview"
-          aria-busy={stale || undefined}
+          aria-busy={(stale && busy) || undefined}
           className={`flex flex-col gap-2 rounded-xl border border-line bg-surface p-3${stale ? " opacity-60" : ""}`}
         >
+          {stale && !busy && error ? <p className="text-xs text-fg2">These numbers are for the earlier number of days.</p> : null}
           {total === 0 ? (
             <p className="text-sm">Nothing is older than that.</p>
           ) : (

@@ -603,7 +603,9 @@ describe("Auto-read (Settings > Library)", () => {
     await user.tab();
     await waitFor(() => expect(n).toBe(3));
     await waitFor(() => expect(screen.getByRole("button", { name: "Preview again" })).toBeEnabled()); // the recount is over
-    expect(screen.getByTestId("auto-read-preview")).toHaveAttribute("aria-busy", "true"); // the old block is still dimmed
+    expect(screen.getByTestId("auto-read-preview")).not.toHaveAttribute("aria-busy"); // nothing is loading any more
+    expect(screen.getByTestId("auto-read-preview")).toHaveClass("opacity-60"); // the old block is still dimmed
+    expect(screen.getByText("These numbers are for the earlier number of days.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Mark 9 older articles as read now$/ })).toBeDisabled();
   });
 

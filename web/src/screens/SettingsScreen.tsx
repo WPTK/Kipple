@@ -1,4 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
+import { toast } from "@/shell/toasts";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { buttonVariants } from "@/ui/button";
 import { NotFoundBlock } from "@/ui/NotFoundBlock";
@@ -637,7 +638,10 @@ export function SettingsScreen() {
   const wide = useWide();
   const location = useLocation();
   const match = useMatch("/settings/:group");
-  const finding = useSearchParams()[0].has("find");
+  const [params, setParams] = useSearchParams();
+  const finding = params.has("find");
+  const findId = params.get("find");
+  const settingsLoaded = !!useSettings().data;
   const { query, text, setText } = useSettingsQuery();
   const current = groupById(match?.params.group);
   // The group on screen: the URL's, or on a wide screen with a bare /settings the first one (shown in place, not by
@@ -667,6 +671,20 @@ export function SettingsScreen() {
   // The results take the place of the list (narrow) or the page (wide) while there are words in the field.
   const searching = query.trim() !== "" && (wide || !current);
   const entries = useSearchEntries();
+  // An address that names a setting no entry has (an old bookmark, a server key that was removed) opens the page and says so.
+  const unknownFind = !!findId && settingsLoaded && !entries.some((e) => e.id === findId);
+  useEffect(() => {
+    if (!unknownFind) return;
+    toast("That setting was not found");
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("find");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [unknownFind, setParams]);
   const found = searching ? searchSettings(query, entries) : null;
   const field = <SettingsSearchField text={text} setText={setText} count={found ? found.length : null} className={wide ? "px-2 pt-3" : "mx-auto w-full max-w-[720px] px-4 pb-2"} />;
   // The tab names the page on screen: the group when one is shown (wide always shows one), else the list.

@@ -57,7 +57,7 @@ const resultPath = (e: SettingEntry): string => `/settings/${e.group}?find=${enc
 
 /**
  * The "Search settings" field: a search landmark with one text box. Typing keeps the words in `?q=`; Escape clears them;
- * Enter opens the best result and the Down arrow moves into the list. The count (or "No settings match ...") is said
+ * Enter opens the best result and the Down arrow moves into the list. The count (or "No results match ...") is said
  * once, politely, in a status that is always on the page, so it is announced when the results change.
  */
 export function SettingsSearchField({ text, setText, count, className }: { text: string; setText: (v: string) => void; count: number | null; className?: string }) {
@@ -66,7 +66,7 @@ export function SettingsSearchField({ text, setText, count, className }: { text:
   const navigate = useNavigate();
   const entries = useSearchEntries();
   const trimmed = text.trim();
-  const status = trimmed && count !== null ? (count === 0 ? `No settings match ${trimmed}` : `${count} ${count === 1 ? "setting" : "settings"}`) : "";
+  const status = trimmed && count !== null ? (count === 0 ? `No results match ${trimmed}` : `${count} ${count === 1 ? "result" : "results"}`) : "";
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape" && text) {
@@ -123,13 +123,13 @@ export function SettingsResults({ found, query }: { found: readonly SettingEntry
     <div className="mx-auto w-full max-w-[720px] px-4 pb-10">
       {found.length === 0 ? (
         <div className="py-5">
-          <p className="text-base font-medium">No settings match {shown}</p>
+          <p className="text-base font-medium">No results match {shown}</p>
           <p className="mt-1 text-sm text-fg2">Try fewer or different words, or choose a group from the list.</p>
         </div>
       ) : (
         <>
           <h2 className="pt-5 pb-1 text-base font-bold">
-            {found.length} {found.length === 1 ? "setting" : "settings"}
+            {found.length} {found.length === 1 ? "result" : "results"}
           </h2>
           <ul>
             {found.map((e) => (

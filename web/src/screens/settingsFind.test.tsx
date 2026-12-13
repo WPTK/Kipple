@@ -9,6 +9,7 @@ import { initialLive, liveStore } from "@/api/events";
 import type { SettingMeta } from "@/api/admin";
 import { DEFAULT_PREFS, prefsStore } from "@/lib/prefs";
 import { DEFAULT_THEME_SETTINGS } from "@/theme/settings";
+import { clearToasts } from "@/shell/toasts";
 import { themeStore } from "@/theme/theme";
 import { bootstrap, card, json, mockFetch, pageOf } from "@/test/mockApi";
 
@@ -85,6 +86,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  clearToasts();
   vi.unstubAllGlobals();
 });
 
@@ -100,8 +102,8 @@ describe("Settings search", () => {
     const result = await screen.findByRole("link", { name: /Text size/ });
     expect(result).toHaveAttribute("href", "/settings/appearance?find=appearance.text-size");
     expect(result).toHaveTextContent("Setting in Appearance, Reading appearance");
-    expect(screen.getByRole("heading", { level: 2, name: /\d+ settings?/ })).toBeInTheDocument();
-    expect(within(screen.getByRole("search")).getByRole("status")).toHaveTextContent(/^\d+ settings?$/);
+    expect(screen.getByRole("heading", { level: 2, name: /\d+ results?/ })).toBeInTheDocument();
+    expect(within(screen.getByRole("search")).getByRole("status")).toHaveTextContent(/^\d+ results?$/);
     expect(await axe(container)).toHaveNoViolations();
   });
 
@@ -111,13 +113,27 @@ describe("Settings search", () => {
     const user = userEvent.setup();
     const box = await screen.findByRole("searchbox", { name: "Search settings" });
     expect(box).toHaveValue("zzzz");
-    expect(screen.getAllByText("No settings match zzzz")).toHaveLength(2); // the visible message and the status
-    expect(within(screen.getByRole("search")).getByRole("status")).toHaveTextContent("No settings match zzzz");
+    expect(screen.getAllByText("No results match zzzz")).toHaveLength(2); // the visible message and the status
+    expect(within(screen.getByRole("search")).getByRole("status")).toHaveTextContent("No results match zzzz");
     await user.click(box);
     await user.keyboard("{Escape}");
     expect(box).toHaveValue("");
     expect(window.location.search).toBe("");
     expect(screen.getByRole("navigation", { name: "Settings sections" })).toBeInTheDocument();
+  });
+
+  it("says so when ?find= names a setting that does not exist, and drops it from the address", async () => {
+    wide(true);
+    go("/settings/appearance?find=server.removed_key");
+    expect(await screen.findByText("That setting was not found")).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe(""));
+  });
+
+  it("says nothing for a ?find= that names a setting that exists", async () => {
+    wide(true);
+    go("/settings/appearance?find=server.links.strip_tracking");
+    await waitFor(() => expect(document.getElementById("setting-server.links.strip_tracking")).toHaveAttribute("data-found"));
+    expect(screen.queryByText("That setting was not found")).toBeNull();
   });
 
   it("finds a server setting once its list has loaded, and OPML through Feeds and folders", async () => {
