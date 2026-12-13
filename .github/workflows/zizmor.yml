@@ -42,8 +42,11 @@ jobs:
           advanced-security: false
 
       # The lockfile pins every action, and the actions those call, to a commit. Verify only: it writes nothing, so the
-      # full-SHA pins with version comments in the workflows stay as they are. Bump the extension on purpose. Dependabot
-      # updates actions.lock in the same pull request as the action. Local ./ actions are skipped; they live in this repo.
+      # full-SHA pins with version comments in the workflows stay as they are. Bump the extension on purpose. A pull
+      # request that changes an action regenerates actions.lock with `gh actions-lock` in the same change; this step
+      # fails it otherwise (docs/maintainers/RELEASING.md, "Actions lockfile"). Local ./ actions are skipped; they live
+      # in this repo. The extension is installed by release tag, not commit: it ships as a precompiled binary that
+      # `gh extension install --pin` resolves from a release tag only, so this one fetch is not SHA-pinned.
       - name: Verify the actions lockfile
         env:
           GH_TOKEN: ${{ github.token }}
