@@ -4,6 +4,7 @@ import { liveStore, pollStatus, seedRun, type FinishedRun } from "@/api/events";
 import { ApiError, errorMessage } from "@/api/client";
 import { previewAutoRead, runAutoRead, type AutoReadPreview } from "@/api/autoRead";
 import { useStoreSelector } from "@/lib/store";
+import { useLatestRef } from "@/lib/useLatestRef";
 import { markOlderConfirmLabel, markOlderLabel } from "@/lib/itemActionTable";
 import { announce } from "@/shell/toasts";
 import { Button } from "@/ui/button";
@@ -72,8 +73,7 @@ export function AutoReadCatchUp({
   // The block of numbers stays on screen, dimmed and not actionable, while a change of threshold is being counted
   // again. Removing it would unmount the control focus is moving to (Tab right after typing a new number).
   const stale = !!held && held.key !== key;
-  const keyNow = useRef(key);
-  keyNow.current = key;
+  const keyNow = useLatestRef(key);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
