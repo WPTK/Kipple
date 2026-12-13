@@ -241,7 +241,7 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
   const fingerOnly = useFingerOnly();
   // A picture that cannot be shown takes the slot back to what it is without one: a lead without a picture is the
   // headline lead, a photo cell is an ordinary story with its standfirst.
-  const slot: Slot = !failure.failed ? planned : planned.kind === "photo" ? { ...planned, kind: "story" } : { ...planned, picture: false };
+  const slot: Slot = !(failure.failed || failure.tooSmall) ? planned : planned.kind === "photo" ? { ...planned, kind: "story" } : { ...planned, picture: false };
   const lead = slot.kind === "lead" || slot.kind === "co-lead";
   const picture = !!item.image && (slot.kind === "photo" || (lead && slot.picture));
   const brief = slot.kind === "brief";

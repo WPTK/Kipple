@@ -55,4 +55,12 @@ describe("ListImage", () => {
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/b-reuse.jpg");
     held.forEach((r) => r());
   });
+  it("keeps a small picture in a square thumbnail (Inbox, Digest): only shaped leads are held back", () => {
+    const { container } = render(<Pic src="/thumb-55.jpg" />);
+    const img = container.querySelector("img")!;
+    for (const [k, v] of Object.entries({ naturalWidth: 55, naturalHeight: 55, clientWidth: 56, clientHeight: 56 })) Object.defineProperty(img, k, { value: v, configurable: true });
+    fireEvent.load(img);
+    expect(container.querySelector("img")).toHaveClass("object-cover");
+    expect(container.querySelector("img")).not.toBeNull();
+  });
 });

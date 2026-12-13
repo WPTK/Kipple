@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Star } from "lucide-react";
 import type { Card, Feed, Scope } from "@/api/types";
 import { closeRowMenu, openRowMenu, rowMenuFromFocus, rowMenuStore } from "@/gestures/rowMenu";
@@ -41,48 +41,81 @@ const OneFeedContext = createContext(false);
 export const OneFeed = OneFeedContext.Provider;
 export const useOneFeed = (): boolean => useContext(OneFeedContext);
 
-/** Whether a list row's lead picture could not be shown, and the handler that says so. */
+/**
+ * Whether a list row's lead picture could not be shown, and the handlers that say so. `failed` is a picture that did not
+ * load: it is gone from every layout. `tooSmall` is a picture too small for a wide frame (ListImage `shaped`): it is
+ * read only by the callers that draw it in one, so the same picture still shows in a square thumbnail.
+ */
 export interface ImageFailure {
   failed: boolean;
+  tooSmall: boolean;
   onError: () => void;
+  onTooSmall: () => void;
 }
 
 // Addresses that failed to load, kept across remounts: a list that comes back (from an article) lays a failed picture
 // out without its box from the first render, so the scroll position it restores is not moved when the picture fails
-// again. Capped; the oldest is forgotten first.
+// again. Capped; the oldest is forgotten first. Addresses too small for a wide frame are kept the same way, apart.
 const FAILED_MAX = 500;
 const failedImages = new Set<string>();
+const tooSmallImages = new Set<string>();
+
+function remember(set: Set<string>, src: string): void {
+  set.delete(src);
+  set.add(src);
+  if (set.size > FAILED_MAX) set.delete(set.values().next().value!);
+}
 
 export function useImageFailure(src: string | null | undefined): ImageFailure {
   const [, bump] = useState(0);
   return {
     failed: !!src && failedImages.has(src),
+    tooSmall: !!src && tooSmallImages.has(src),
     onError: () => {
       if (!src) return;
-      failedImages.delete(src);
-      failedImages.add(src);
-      if (failedImages.size > FAILED_MAX) failedImages.delete(failedImages.values().next().value!);
+      remember(failedImages, src);
+      bump((n) => n + 1);
+    },
+    onTooSmall: () => {
+      if (!src || tooSmallImages.has(src)) return;
+      remember(tooSmallImages, src);
       bump((n) => n + 1);
     },
   };
 }
-// How each lead picture was laid in its frame, kept across remounts like the failed ones: a list that comes back lays
-// the picture out as it was, with no jump from one fit to the other. Capped; the oldest is forgotten first.
-const fits = new Map<string, "cover" | "contain">();
+// The natural size of each lead picture that has loaded, kept across remounts like the failed ones. The fit is worked
+// out from it and the frame's size at each draw, so it is never one frame's answer reused in another. Capped; the oldest
+// is forgotten first.
+const naturals = new Map<string, { w: number; h: number }>();
 // The pictures that have loaded in this page, kept like the failed ones: shown again at once when a list comes back.
 const loaded = new Set<string>();
+
+type Fit = "cover" | "contain" | "small";
+
+// A picture shown more than twice its natural size (in device pixels) is a blur, so it stays at its natural size instead.
+const ENLARGE_MAX = 2;
+// A picture under this many pixels in either direction, or one that would need more than this many times its size to
+// fill its frame, is not a picture worth showing: it goes the way of a failed one.
+const PICTURE_MIN = 160;
+const ENLARGE_FAIL = 4;
 
 /**
  * Whether a picture fills its frame (cropped) or sits whole in it (letterboxed). It fills when the crop keeps at least
  * three quarters of it in both directions: a picture close to the frame's shape. A portrait, a square or a panorama in a
  * landscape frame would lose most of itself, so it is shown whole on the frame's background instead. The frame never
- * changes size, so the row does not move when the picture's shape is learned.
+ * changes size, so the row does not move when the picture's shape is learned. A picture the chosen fit would enlarge
+ * more than twice (device pixels over natural pixels) is shown at its natural size, centred ("small"); one that is
+ * very small, or would need more than four times, is "failed": the caller treats it like a picture that did not load.
+ * Every size must be measured (above 0): a frame that is not laid out yet has no fit.
  */
-function fitOf(img: HTMLImageElement): "cover" | "contain" {
-  const { naturalWidth: w, naturalHeight: h, clientWidth: bw, clientHeight: bh } = img;
-  if (!w || !h || !bw || !bh) return "cover";
+function fitOf(w: number, h: number, bw: number, bh: number, dpr: number): Fit | "failed" {
   const r = w / h / (bw / bh);
-  return Math.min(r, 1 / r) >= 0.75 ? "cover" : "contain";
+  const fit = Math.min(r, 1 / r) >= 0.75 ? "cover" : "contain";
+  const sx = (bw * dpr) / w;
+  const sy = (bh * dpr) / h;
+  const need = fit === "cover" ? Math.max(sx, sy) : Math.min(sx, sy);
+  if (Math.min(w, h) < PICTURE_MIN || need > ENLARGE_FAIL) return "failed";
+  return need > ENLARGE_MAX ? "small" : fit;
 }
 
 /**
@@ -104,6 +137,8 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 
 export function ListImage({ src, failure, className, frame, shaped }: { src: string; failure: ImageFailure; className?: string; frame?: { className?: string }; shaped?: boolean }) {
   const [, bump] = useState(0);
+  // The frame's size as laid out now (0 while it is not laid out: a collapsed pane, a hidden tab), measured again when it changes.
+  const [box, setBox] = useState({ w: 0, h: 0 });
   const el = useRef<HTMLImageElement>(null);
   const release = useRef<() => void>(() => undefined);
   // The address is given to the picture only when it is near the screen and a place to load is free (takeImageSlot),
@@ -144,26 +179,54 @@ export function ListImage({ src, failure, className, frame, shaped }: { src: str
   }, [src, ready, failure.failed]);
   // The place a loading picture holds is given back when its row leaves the page.
   useEffect(() => () => release.current(), [src]);
-  if (failure.failed) return null;
-  const fit = (shaped && fits.get(src)) || "cover";
+  const natural = shaped ? naturals.get(src) : undefined;
+  // No fit while the frame or the picture has no size: it is filled until both are known, then worked out each time either changes.
+  const verdict = natural && box.w && box.h ? fitOf(natural.w, natural.h, box.w, box.h, window.devicePixelRatio || 1) : "cover";
+  const gone = failure.failed || (!!shaped && (failure.tooSmall || verdict === "failed"));
+  useEffect(() => {
+    if (shaped && !failure.failed && verdict === "failed") failure.onTooSmall();
+  });
+  // The frame's size, now and whenever it changes.
+  useLayoutEffect(() => {
+    const img = el.current;
+    if (!shaped || !img) return;
+    const measure = () => setBox((b) => (b.w === img.clientWidth && b.h === img.clientHeight ? b : { w: img.clientWidth, h: img.clientHeight }));
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const watch = new ResizeObserver(measure);
+    watch.observe(img);
+    return () => watch.disconnect();
+  }, [shaped, gone]);
+  if (gone) return null;
+  const fit: Fit = verdict === "failed" ? "cover" : verdict;
+  // A small picture is drawn at its natural size in device pixels (natural over the pixel ratio in CSS pixels), centred:
+  // the padding leaves it a content box of that size, which object-scale-down never enlarges past.
+  const dpr = window.devicePixelRatio || 1;
+  const small = fit === "small" && natural ? { paddingInline: Math.max(0, (box.w - natural.w / dpr) / 2), paddingBlock: Math.max(0, (box.h - natural.h / dpr) / 2) } : undefined;
   const img = (
     <img
       ref={el}
       src={ready ? src : undefined}
       alt=""
       decoding="async"
-      className={cn(fit === "cover" ? "object-cover" : "object-contain", className)}
+      style={small}
+      className={cn(fit === "cover" ? "object-cover" : fit === "small" ? "object-scale-down" : "object-contain", className)}
       onLoad={(e) => {
         release.current();
         loaded.delete(src);
         loaded.add(src);
         if (loaded.size > FAILED_MAX) loaded.delete(loaded.values().next().value!);
         if (!shaped) return;
-        const next = fitOf(e.currentTarget);
-        if (fits.get(src) === next) return;
-        fits.delete(src);
-        fits.set(src, next);
-        if (fits.size > FAILED_MAX) fits.delete(fits.keys().next().value!);
+        const img = e.currentTarget;
+        setBox((b) => (b.w === img.clientWidth && b.h === img.clientHeight ? b : { w: img.clientWidth, h: img.clientHeight }));
+        const had = naturals.get(src);
+        if (!img.naturalWidth || !img.naturalHeight || (had && had.w === img.naturalWidth && had.h === img.naturalHeight)) return;
+        naturals.delete(src);
+        naturals.set(src, { w: img.naturalWidth, h: img.naturalHeight });
+        if (naturals.size > FAILED_MAX) naturals.delete(naturals.keys().next().value!);
         bump((n) => n + 1);
       }}
       onError={() => {
