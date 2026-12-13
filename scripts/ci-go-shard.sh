@@ -10,7 +10,7 @@
 # never left out. It fails on a bad index or count, when the package lists no test at all, and (naming it) when a name
 # that starts like a test does not fit the pattern's characters, which would otherwise leave it in no share.
 # The flags after the count (the leg's -race, tags) go to `go test -list`, so the names come from the build the run
-# uses: a test in a file with a build constraint is listed iff it is run, and the race build is shared with the run.
+# uses: a test in a file with a build constraint is listed iff it is run. (The listing compiles the package's test build; the run compiles it again, helped only by Go's build cache.)
 # A package of `-` reads the names, one a line, from standard input (the tests use that).
 set -euo pipefail
 
