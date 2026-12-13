@@ -1,6 +1,6 @@
 // Run by vitest with the web app's tests (`npm test`): the rules of faults.mjs, which need no browser.
 import { describe, expect, it } from "vitest";
-import { INTERNAL_ERROR, faultReason, faultStart } from "./faults.mjs";
+import { INTERNAL_ERROR, NEVER_STARTED, faultReason, faultStart } from "./faults.mjs";
 
 const f = (text, jar = true) => ({ text, jar });
 
@@ -14,6 +14,16 @@ describe("faultStart", () => {
     const found = [f("desktop K3 x: 2 selected"), f(`desktop U: stopped: page.goto: ${INTERNAL_ERROR}`), f("desktop U3: no message", false)];
     expect(faultStart(found, false)).toBe(1);
     expect(faultReason(found[1])).toBe("WebKit reported an internal error");
+  });
+
+  it("a first page load that never started is a fault", () => {
+    const found = [f(`desktop: the run stopped: ${NEVER_STARTED}: page.goto: Timeout 30000ms exceeded.`, null)];
+    expect(faultStart(found, false)).toBe(0);
+    expect(faultReason(found[0])).toBe("the first page load never started on the runner (a stalled browser, not Kipple)");
+  });
+
+  it("a page load that timed out on a page that did start is a finding", () => {
+    expect(faultStart([f("desktop: the run stopped: page.goto: Timeout 30000ms exceeded.", null)], true)).toBe(-1);
   });
 
   it("a cookie gone from the browser while the server still accepts it is a fault from the first finding after the loss", () => {
