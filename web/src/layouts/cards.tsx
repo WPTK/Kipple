@@ -32,7 +32,7 @@ function CardRow({ item, feed, selected, to, onOpen, onToggleStar, actions, swip
       {item.image ? (
         <ListImage src={item.image} failure={failure} shaped frame={{ className: "p-2 pb-0" }} className={cn("w-full rounded-lg bg-bg", swipe ? "aspect-[2/1]" : "aspect-video", item.read && "opacity-60")} />
       ) : null}
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*1.5)] px-3 py-[var(--row-py)]">
         <SourceTimeMeta item={item} feed={feed} dot={<UnreadDot unread={unread} />} end={<RowActions item={item} onToggleStar={onToggleStar} actions={actions} swipe={swipe} />} />
         <h3 className={cn("clamp-title text-base leading-snug", titleTone(unread))}>
           <Link
@@ -62,10 +62,10 @@ function CardSkeleton() {
       <div className="p-2 pb-0">
         <div className="aspect-video w-full animate-pulse rounded-lg bg-bg max-sm:aspect-[2/1]" />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*1.5)] px-3 py-[var(--row-py)]">
         <BoneLines lines={1} className="text-xs" boneClassName="bg-bg" />
-        <BoneLines lines={2} max="--title-lines" className="text-base leading-snug" boneClassName="bg-bg" />
-        {/* The card's excerpt is three lines at every density (CardRow's line-clamp-3), not the density's snippet lines. */}
+        <BoneLines lines={2} className="text-base leading-snug" boneClassName="bg-bg" />
+        {/* The card's excerpt is three lines at every density (CardRow's line-clamp-3). */}
         <BoneLines lines={3} className="text-sm leading-snug" boneClassName="bg-bg" />
       </div>
     </div>

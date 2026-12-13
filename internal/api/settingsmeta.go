@@ -415,9 +415,9 @@ var settingDefs = withScopes([]settingDef{
 		Group: groupReading, Kind: "text", Surface: surfaceHidden, check: checkClockTime},
 	{Key: "ui.font_body", Label: "Reading font", Description: "The typeface used for article text.",
 		Group: groupReading, Kind: "enum", Options: fontOptions(), Surface: surfaceReader, check: checkFont},
-	{Key: "ui.reading_density", Label: "Spacing", Description: "How tightly lines are spaced and how wide the text column is.",
+	{Key: "ui.reading_density", Label: "Spacing", Description: "How tightly lines are spaced in articles.",
 		Group: groupReading, Kind: "enum", Options: stepOptions(), Surface: surfaceReader, check: checkDensity},
-	{Key: "ui.list_density", Label: "Spacing", Description: "How tightly the article lists are spaced. Cards and Gazette keep their own spacing.",
+	{Key: "ui.list_density", Label: "Spacing", Description: "How much room the article lists take.",
 		Group: groupReading, Kind: "enum", Options: stepOptions(), Surface: surfaceSettings, check: checkDensity},
 
 	// Settings screen: reading extras.

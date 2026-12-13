@@ -9,7 +9,7 @@ import { FullTextLineRoom } from "./FullTextLine";
 import { cn } from "@/lib/cn";
 import { TitleMark, useTitleLinked } from "./OriginalLink";
 
-/** The article column's max width for the "Article width" setting; Medium is undefined: the stylesheet gives it the density's own measure (.kp-article). */
+/** The article column's max width for the "Article width" setting; Medium is undefined: the stylesheet gives it 66 characters at every step (.kp-article). */
 export function columnWidth(w: keyof typeof ARTICLE_WIDTH_REM): string | undefined {
   const rem = ARTICLE_WIDTH_REM[w];
   return w === "medium" ? undefined : rem === null ? "100%" : `${rem}rem`;

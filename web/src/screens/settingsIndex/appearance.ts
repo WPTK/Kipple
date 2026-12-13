@@ -43,7 +43,7 @@ export const APPEARANCE_ENTRIES: readonly SettingEntry[] = [
     section: READING,
     label: "Spacing",
     kind: "setting",
-    help: "How much room lists and articles take. Cards and Gazette keep their own list spacing.",
+    help: "How much room lists and articles take. Every layout follows it.",
     options: [...Object.values(STEP_LABELS), "Adjust separately"],
     keywords: ["density", "dense", "compact"],
   },
