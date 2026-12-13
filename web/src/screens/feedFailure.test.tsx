@@ -284,6 +284,13 @@ describe("a feed that was never fetched", () => {
     await waitFor(() => expect(m.calls.some((c) => c.method === "POST" && c.url.pathname === "/api/feeds/1/refresh")).toBe(true));
   });
 
+  it("does not offer Refresh now when a length limit emptied All", async () => {
+    const m = goEmpty("/l/all?feed=1&len=short", []);
+    await waitFor(() => expect(m.calls.some((c) => c.url.pathname === "/api/items")).toBe(true));
+    await screen.findByText("No articles yet");
+    expect(screen.queryByRole("button", { name: "Refresh now" })).not.toBeInTheDocument();
+  });
+
   it("keeps All caught up for a feed whose articles are all read", async () => {
     goEmpty("/l?feed=1", [card(1)]);
     expect(await screen.findByText("All caught up")).toBeInTheDocument();
