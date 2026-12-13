@@ -51,6 +51,12 @@ const places = createStore<ReadonlyMap<string, Place>>(new Map());
  * `as_of` each section first came back with (what a mark over it is bounded by), and when the reader left it.
  */
 const opened = new Map<string, { sig: string; keys: string[]; counts: Map<string, number | null>; bounds: Map<string, string>; shown: Set<string>; left: number | null }>();
+/**
+ * The server's own counts, read with a new page and held per list until that page is planned (or the reader starts
+ * over): the page is planned from the larger of these and the counts shown, so a folder the queue's overlay zeroed
+ * still gets its section. Planning only, never written to the cache.
+ */
+const serverCounts = new Map<string, NonNullable<Awaited<ReturnType<typeof readBootstrapBoth>>["server"]>>();
 /** How many mounted hooks (the list, and the reader's previous and next) use each list's page. The reader has left it only when none does. */
 const consumers = new Map<string, number>();
 /** A hook starts using the list's page: it is no longer away. Returns the call that stops. */
@@ -84,6 +90,7 @@ function setPlace(key: string, next: (p: Place) => Place): void {
 export function clearDigestPlaces(): void {
   places.set(new Map());
   opened.clear();
+  serverCounts.clear();
 }
 
 type FeedLike = Pick<Feed, "id" | "title" | "folder_id" | "unread" | "starred_count" | "is_archive"> & { pace?: number | null };
@@ -420,9 +427,10 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
   const visitAsOf = after && visit?.mark === after ? visit.asOf : undefined;
   const rows = after ? NEW_ROWS : dp.digestRows;
 
+  // `place` is a dependency because a new page's held server counts arrive with a change of it.
   const input = useMemo<DigestInput | null>(
-    () => (on && feeds && folders ? { scope: { view, feed, folder, length, after }, feeds, folders, sections: after ? "folder" : sectionsFor(dp.digestSections, { view, length }), order: after ? "sidebar" : dp.digestOrder, rows, place, arrivals } : null),
-    [on, feeds, folders, view, feed, folder, length, after, dp.digestSections, dp.digestOrder, rows, place, arrivals],
+    () => (on && feeds && folders ? { scope: { view, feed, folder, length, after }, ...liftToServer(feeds, folders, serverCounts.get(listKey)), sections: after ? "folder" : sectionsFor(dp.digestSections, { view, length }), order: after ? "sidebar" : dp.digestOrder, rows, place, arrivals } : null),
+    [on, feeds, folders, listKey, view, feed, folder, length, after, dp.digestSections, dp.digestOrder, rows, place, arrivals],
   );
   // `version` is not read here: it says that the observers' results moved.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -436,6 +444,10 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [observers, wantedKey]);
   useEffect(() => () => observers.release(), [observers]);
+  // The held server counts are used once: the page they were read for is planned.
+  useEffect(() => {
+    if (plan) serverCounts.delete(listKey);
+  }, [plan, listKey]);
   useEffect(() => (on ? holdPage(listKey) : undefined), [on, listKey]);
 
   // A press of "N more" shows more cards than the section has loaded: load the page that has them.
@@ -493,6 +505,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
   const startOver = useCallback(async () => {
     setPlace(listKey, () => FRESH);
     opened.delete(listKey);
+    serverCounts.delete(listKey);
     await qc.resetQueries({ queryKey: keys.itemsAll, predicate: isSection });
     // Whether every section that was asked for came back.
     return !qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: isSection }).some((x) => x.state.status === "error");
@@ -535,6 +548,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           if (boot && touched >= began) void qc.invalidateQueries({ queryKey: keys.bootstrap });
           // Every section of the new page is covered: read here, or read fresh when the page gets to it.
           const now = latest.current.input;
+          if (both?.server) serverCounts.set(listKey, both.server);
           const lists = now ? planDigest({ ...now, ...(boot ? liftToServer(boot.feeds, boot.folders, both?.server) : {}), place: placeOf(listKey) }, (sc) => fromCache(qc, sc)).defs.map((d) => sectionScope(now.scope, d)) : [];
           // The page drawn is planned again from the new one, even when no section's list moved (a page that was empty).
           setPlace(listKey, (p) => ({ ...p }));
