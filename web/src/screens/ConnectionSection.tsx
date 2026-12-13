@@ -9,6 +9,7 @@ import { SavedMark, useSavedMark } from "./settingUi";
 import { Button } from "@/ui/button";
 import { HelpText } from "./settingUi";
 import { Disclosure, Field, Notice, PasswordField, Skeleton, inputCls } from "@/ui/kit";
+import { SettingAnchor } from "./settingsIndex/anchor";
 
 /** The reachability settings: how other devices reach Kipple and who may. */
 const CONNECTION_KEYS = {
@@ -345,11 +346,27 @@ export function ConnectionSection() {
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-fg2">Changes apply at once.</p>
-      {url ? <PublicUrlField meta={url} /> : null}
-      {hosts ? <ListField meta={hosts} placeholder="For example nas.local" /> : null}
+      {url ? (
+        <SettingAnchor id={`server.${url.key}`}>
+          <PublicUrlField meta={url} />
+        </SettingAnchor>
+      ) : null}
+      {hosts ? (
+        <SettingAnchor id={`server.${hosts.key}`}>
+          <ListField meta={hosts} placeholder="For example nas.local" />
+        </SettingAnchor>
+      ) : null}
       <Disclosure label="For servers behind a proxy" defaultOpen={[proxies, access].some((m) => m && m.value !== null && m.value !== undefined && JSON.stringify(m.value) !== "[]" && JSON.stringify(m.value) !== "{}")}>
-        {proxies ? <ListField meta={proxies} placeholder="For example 192.0.2.10" guarded /> : null}
-        {access ? <AccessField meta={access} /> : null}
+        {proxies ? (
+          <SettingAnchor id={`server.${proxies.key}`}>
+            <ListField meta={proxies} placeholder="For example 192.0.2.10" guarded />
+          </SettingAnchor>
+        ) : null}
+        {access ? (
+          <SettingAnchor id={`server.${access.key}`}>
+            <AccessField meta={access} />
+          </SettingAnchor>
+        ) : null}
       </Disclosure>
     </div>
   );

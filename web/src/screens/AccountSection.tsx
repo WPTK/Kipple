@@ -15,6 +15,7 @@ import { useSetupActions } from "@/setup/actions";
 import { MIN_PASSWORD_LEN } from "@/setup/api";
 import { ResetSection, RestoreRow } from "./ResetSection";
 import { focusFromScript } from "@/lib/lastInput";
+import { SettingAnchor } from "./settingsIndex/anchor";
 
 /** Message for a failed account or backup call. */
 export function accountError(e: unknown): string {
@@ -308,9 +309,17 @@ export function SignInSection() {
       </p>
       <div className="flex flex-wrap gap-2">
         {/* Without a password there is nothing to sign out of: Kipple would sign this browser straight back in. */}
-        {user?.auth_mode === "open" ? null : <Button variant="danger" onClick={() => void signOut()}>Sign out</Button>}
-        <Button onClick={() => setDialog("password")}>{hasPassword ? "Change web password" : "Set web password"}</Button>
-        {hasPassword && accessEmail ? <Button onClick={() => setDialog("remove")}>Remove web password</Button> : null}
+        {user?.auth_mode === "open" ? null : (
+          <SettingAnchor id="account.sign-out">
+            <Button variant="danger" onClick={() => void signOut()}>Sign out</Button>
+          </SettingAnchor>
+        )}
+        <SettingAnchor id="account.password">
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setDialog("password")}>{hasPassword ? "Change web password" : "Set web password"}</Button>
+            {hasPassword && accessEmail ? <Button onClick={() => setDialog("remove")}>Remove web password</Button> : null}
+          </div>
+        </SettingAnchor>
       </div>
       {dialog === "password" ? <ChangePasswordDialog hasPassword={hasPassword} onDone={refreshUser} onClose={() => setDialog(null)} /> : null}
       {dialog === "remove" && accessEmail ? <RemovePasswordDialog email={accessEmail} onDone={refreshUser} onClose={() => setDialog(null)} /> : null}
@@ -368,6 +377,7 @@ export function BackupSection() {
   return (
     <>
       <StorageFigures />
+      <SettingAnchor id="account.export-backup">
       <div>
         {/* aria-disabled, not disabled: a disabled button drops the keyboard's place, so the dialog it opens would have nothing to return focus to. */}
         <Button aria-disabled={busy || undefined} onClick={doBackup}>
@@ -380,11 +390,12 @@ export function BackupSection() {
           </div>
         ) : null}
       </div>
+      </SettingAnchor>
       <RestoreRow hasPassword={hasPassword} />
-      <div>
+      <SettingAnchor id="account.run-setup">
         <Button onClick={() => setupActions.restart()}>Run setup again</Button>
         <p className="mt-1 text-xs text-fg2">Your account and feeds stay as they are.</p>
-      </div>
+      </SettingAnchor>
       <ResetSection hasPassword={hasPassword} />
       {dialog === "backup" ? <BackupDialog ready={null} onClose={() => setDialog(null)} /> : null}
       {backup ? <BackupDialog ready={backup} onClose={() => setBackup(null)} /> : null}

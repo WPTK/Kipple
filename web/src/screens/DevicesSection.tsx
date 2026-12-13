@@ -11,6 +11,7 @@ import { announce, toast } from "@/shell/toasts";
 import { SavedMark, useSavedMark } from "./settingUi";
 import { Button } from "@/ui/button";
 import { FieldError, Modal, Notice, inputCls } from "@/ui/kit";
+import { SettingAnchor } from "./settingsIndex/anchor";
 
 const KIND_ICON = { phone: Smartphone, tablet: Tablet, computer: Monitor };
 
@@ -52,6 +53,7 @@ function ThisDeviceName({ device }: { device: DeviceRow }) {
     }
   };
   return (
+    <SettingAnchor id="account.device-name">
     <form
       className="flex flex-col gap-1"
       onSubmit={(e) => {
@@ -98,6 +100,7 @@ function ThisDeviceName({ device }: { device: DeviceRow }) {
       </p>
       {error ? <FieldError id={`${id}-e`}>{error}</FieldError> : null}
     </form>
+    </SettingAnchor>
   );
 }
 
@@ -264,7 +267,7 @@ export function DevicesSection() {
       ) : null}
       {me ? <ThisDeviceName key={me.id} device={me} /> : null}
       {list.length ? (
-        <ul aria-label="Your devices" className="flex flex-col gap-2">
+        <ul aria-label="Your devices" data-search-skip="" className="flex flex-col gap-2">
           {list.map((d) => {
             return <DeviceItem key={d.id} d={d} twin={twins.has(label(d))} unsaved={unsaved} onCopy={() => setConfirm({ kind: "copy", from: d })} onForget={() => setConfirm({ kind: "delete", device: d })} />;
           })}
@@ -273,10 +276,13 @@ export function DevicesSection() {
       {others.length === 0 && me ? <p className="text-xs text-fg2">This is the only device so far.</p> : null}
       {unsaved ? null : (
         <>
-          <div className="flex flex-col items-start gap-1">
-            <Button onClick={() => setConfirm({ kind: "default" })}>Use this device's settings as the default for new devices</Button>
-            <p className="text-xs text-fg2">A device that has never changed a setting follows the default, so it stays in step when you update it.</p>
-          </div>
+          <SettingAnchor id="account.device-default">
+            <div className="flex flex-col items-start gap-1">
+              <Button onClick={() => setConfirm({ kind: "default" })}>Use this device's settings as the default for new devices</Button>
+              <p className="text-xs text-fg2">A device that has never changed a setting follows the default, so it stays in step when you update it.</p>
+            </div>
+          </SettingAnchor>
+          <SettingAnchor id="account.device-reset">
           <div className="flex flex-col items-start gap-1">
             <Button variant="danger" onClick={() => setConfirm({ kind: "reset" })}>
               Reset this device's settings
@@ -287,6 +293,7 @@ export function DevicesSection() {
               </Button>
             ) : null}
           </div>
+          </SettingAnchor>
         </>
       )}
       {confirm && c ? (
