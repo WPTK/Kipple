@@ -244,7 +244,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
           title={title}
           as={beside ? "h2" : "h1"}
           label={above ? `${above}${PATH_SEP}${title}` : undefined}
-          className={compact ? "pt-1" : undefined}
+          className={compact ? "pt-2" : undefined}
           tight={asSelect}
           press={{ onPress: () => controls?.toTop(), describedBy: `${ARRIVALS_ID} ${TOP_HINT_ID}`, tip: topHint }}
           status={{ id: ARRIVALS_ID, text: controls?.arrivals ?? "", short: compact }}
