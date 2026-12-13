@@ -44,10 +44,8 @@ await t.eachViewport(async (page, vp) => {
         await waitForFrames(page);
         pitches.push((await measure(page)).pitch);
       }
-      // Headlines with a mouse is held up by the 32 px row menu under its 28 and 32 px steps, so there it need only never shrink.
-      const strict = !(layout === "headlines" && !vp.mobile);
-      const grows = pitches.every((p, i) => p !== null && (i === 0 || (strict ? p > pitches[i - 1] : p >= pitches[i - 1]))) && pitches[4] > pitches[0];
-      check(grows, `${tag} D1 ${layout}`, strict ? "each step is taller than the step before" : "no step is shorter than the step before, and Airy is taller than Dense", `distances: ${pitches.map((p) => (p === null ? "none" : p.toFixed(1))).join(", ")}`);
+      const grows = pitches.every((p, i) => p !== null && (i === 0 || p > pitches[i - 1]));
+      check(grows, `${tag} D1 ${layout}`, "each step is taller than the step before", `distances: ${pitches.map((p) => (p === null ? "none" : p.toFixed(1))).join(", ")}`);
       await t.shot(page, `${tag}-density-${layout}`);
     });
   }

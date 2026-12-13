@@ -643,6 +643,11 @@ a.sr-only-live:focus {
   .row-compact, .row-headline { min-height: max(44px, var(--compact-row)); }
   .row-headline { min-height: max(44px, calc(var(--head-row) + 1rem)); }
 }
+/* With a mouse the Headlines row buttons follow the step instead of holding the row at 32 px: the star and More are
+   28 px at Dense (the WCAG 2.5.8 floor is 24) and 32 px from Snug up, so each step is taller than the one before. */
+@media (any-pointer: fine) and (not (any-pointer: coarse)) {
+  .row-headline .hit-row { min-height: min(32px, var(--head-row)); }
+}
 
 /* The swipe layer: rows pan vertically by the browser and horizontally by us. */
 .swipe-content { touch-action: pan-y pinch-zoom; -webkit-touch-callout: none; }
