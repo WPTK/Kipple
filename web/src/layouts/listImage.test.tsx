@@ -100,6 +100,40 @@ describe("ListImage", () => {
       });
       expect(container.querySelector("img")).not.toBeNull();
     });
+    it("a remounted row at the same frame size draws no frame for a picture it found too small", () => {
+      const first = setup("/lead-remount.jpg");
+      expect(first.container.querySelector("img")).toBeNull();
+      first.unmount();
+      const { container } = render(<Lead src="/lead-remount.jpg" />);
+      expect(container.querySelector("img")).toBeNull(); // no frame at the first render, so a restored scroll position holds
+    });
+    it("a remounted row measures again when the pixel ratio is not the one the verdict was measured at", () => {
+      const first = setup("/lead-ratio.jpg");
+      expect(first.container.querySelector("img")).toBeNull();
+      first.unmount();
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
+      const { container } = render(<Lead src="/lead-ratio.jpg" />);
+      expect(container.querySelector("img")).not.toBeNull();
+    });
+    it("forgets the verdict when the pixel ratio changes without a resize", () => {
+      let onRatio: (() => void) | undefined;
+      const kept = window.matchMedia;
+      window.matchMedia = ((q: string) => ({
+        matches: false,
+        media: q,
+        addEventListener: (_: string, f: () => void) => (onRatio = f),
+        removeEventListener: () => undefined,
+      })) as unknown as typeof window.matchMedia;
+      try {
+        const { container } = setup("/lead-dppx.jpg");
+        expect(container.querySelector("img")).toBeNull();
+        Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 }); // moved to a 1x screen, no resize
+        act(() => onRatio?.());
+        expect(container.querySelector("img")).not.toBeNull();
+      } finally {
+        window.matchMedia = kept;
+      }
+    });
     it("is shown in another layout's narrower frame, not hidden for the rest of the page", () => {
       const first = setup("/lead-layout.jpg");
       expect(first.container.querySelector("img")).toBeNull();

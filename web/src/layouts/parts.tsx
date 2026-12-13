@@ -51,7 +51,8 @@ export interface ImageFailure {
   /** The picture is too small for the frame it was drawn in (a verdict about this frame, not about the address: see useImageFailure). */
   tooSmall: boolean;
   onError: () => void;
-  onTooSmall: () => void;
+  /** `hostW`: the width of the space the dropped picture was drawn in, noted so a remount can tell whether it is still the same. */
+  onTooSmall: (hostW?: number) => void;
   /** Forget the verdict: the frame changed (the window turned, the pane was dragged), so the picture is measured again. */
   onFrameChange: () => void;
 }
@@ -70,17 +71,49 @@ function remember(set: Set<string>, src: string): void {
   if (set.size > FAILED_MAX) set.delete(set.values().next().value!);
 }
 
+// What was measured when a picture was dropped for being too small for its frame: the pixel ratio and window width it
+// was seen at, and the width of the space it was drawn in (`hostW`, noted once the row has left that space to watch). A
+// remounted row (scrolled away and back in the virtual list, or back from an article) draws the picture dropped from
+// its first render only while these still hold, so the scroll position that was restored is not moved by a frame that
+// collapses afterwards; otherwise the verdict is forgotten and the picture is measured again. Capped like the others.
+interface SmallVerdict {
+  dpr: number;
+  vw: number;
+  hostW?: number;
+}
+const smallVerdicts = new Map<string, SmallVerdict>();
+
+/** The remembered too-small verdict of an address when the window still has the size and pixel ratio it was seen at; a stale one is forgotten. */
+function keptVerdict(src: string | null | undefined): SmallVerdict | undefined {
+  const v = src ? smallVerdicts.get(src) : undefined;
+  if (!src || !v) return undefined;
+  if (v.dpr === (window.devicePixelRatio || 1) && v.vw === window.innerWidth) return v;
+  smallVerdicts.delete(src);
+  return undefined;
+}
+
 export function useImageFailure(src: string | null | undefined): ImageFailure {
   const [, bump] = useState(0);
-  // "Too small" depends on the frame and the pixel ratio at the moment it was drawn (fitOf), so it is held by this row
-  // alone and forgotten when the frame changes: never kept for the address, where another frame would inherit it.
+  // "Too small" depends on the frame and the pixel ratio at the moment it was drawn (fitOf), so it is kept only with
+  // the sizes it was measured at (smallVerdicts) and forgotten when they change: never kept for the address alone,
+  // where another frame would inherit it.
   const [small, setSmall] = useState<string | null>(null);
-  const isSmall = !!src && small === src;
-  const onFrameChange = useCallback(() => setSmall(null), []);
+  const isSmall = !!src && (small === src || !!keptVerdict(src));
+  const onFrameChange = useCallback(() => {
+    if (src) smallVerdicts.delete(src);
+    setSmall(null);
+    bump((n) => n + 1);
+  }, [src]);
   useEffect(() => {
     if (!isSmall) return;
     window.addEventListener("resize", onFrameChange);
-    return () => window.removeEventListener("resize", onFrameChange);
+    // Moving the window to a screen with another pixel ratio does not always fire a resize.
+    const ratio = typeof window.matchMedia === "function" ? window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`) : undefined;
+    ratio?.addEventListener?.("change", onFrameChange);
+    return () => {
+      window.removeEventListener("resize", onFrameChange);
+      ratio?.removeEventListener?.("change", onFrameChange);
+    };
   }, [isSmall, onFrameChange]);
   return {
     failed: !!src && failedImages.has(src),
@@ -90,8 +123,14 @@ export function useImageFailure(src: string | null | undefined): ImageFailure {
       remember(failedImages, src);
       bump((n) => n + 1);
     },
-    onTooSmall: () => {
-      if (src) setSmall(src);
+    onTooSmall: (hostW) => {
+      if (!src) return;
+      if (!keptVerdict(src)) {
+        smallVerdicts.delete(src);
+        smallVerdicts.set(src, { dpr: window.devicePixelRatio || 1, vw: window.innerWidth, hostW });
+        if (smallVerdicts.size > FAILED_MAX) smallVerdicts.delete(smallVerdicts.keys().next().value!);
+      } // called again by every render while the verdict holds: the one already kept (with its noted width) stays
+      setSmall(src);
     },
     onFrameChange,
   };
@@ -196,9 +235,10 @@ export function ListImage({ src, failure, className, frame, shaped }: { src: str
   const natural = shaped ? naturals.get(src) : undefined;
   // No fit while the frame or the picture has no size: it is filled until both are known, then worked out each time either changes.
   const verdict = natural && box.w && box.h ? fitOf(natural.w, natural.h, box.w, box.h, window.devicePixelRatio || 1) : "cover";
+  const mark = useRef<HTMLSpanElement>(null); // the marker drawn in place of a picture dropped for its size
   const gone = failure.failed || (!!shaped && (failure.tooSmall || verdict === "failed"));
   useEffect(() => {
-    if (shaped && !failure.failed && verdict === "failed") failure.onTooSmall();
+    if (shaped && !failure.failed && verdict === "failed") failure.onTooSmall(mark.current?.parentElement?.clientWidth);
   });
   // The frame measured for a verdict is not kept once the verdict is forgotten: set in the render that sees it, so the
   // old size is never judged again, and the picture is measured afresh.
@@ -208,21 +248,31 @@ export function ListImage({ src, failure, className, frame, shaped }: { src: str
     if (wasSmall) setBox({ w: 0, h: 0 });
   }
   // A picture dropped for its size leaves nothing to measure, so the space it was drawn in is watched instead: when that
-  // gets another width (the pane dragged), the verdict is forgotten and the picture tried again. The window turning
-  // (resize, pixel ratio) is watched by useImageFailure.
-  const mark = useRef<HTMLSpanElement>(null);
+  // gets another width (the pane dragged), the verdict is forgotten and the picture tried again. A row that remounts
+  // with a verdict kept from before (useImageFailure) compares that width with the one noted when it was dropped, before
+  // anything is painted. The window turning (resize, pixel ratio) is watched by useImageFailure.
+  // shortcut: Gazette drops a downgraded story's picture and this marker with it, so dragging the pane does not bring the
+  // picture back there (a window resize or a pixel-ratio change does); observe the story host instead if that matters.
   const droppedForSize = !failure.failed && !!shaped && gone;
   const { onFrameChange } = failure;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = mark.current?.parentElement;
-    if (!droppedForSize || !host || typeof ResizeObserver === "undefined") return;
+    if (!droppedForSize || !host) return;
     const width = host.clientWidth;
+    const verdict = src ? smallVerdicts.get(src) : undefined;
+    if (verdict?.hostW === undefined) {
+      if (verdict) verdict.hostW = width;
+    } else if (Math.abs(verdict.hostW - width) >= 1) {
+      onFrameChange();
+      return;
+    }
+    if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
       if (Math.abs(host.clientWidth - width) >= 1) onFrameChange();
     });
     watch.observe(host);
     return () => watch.disconnect();
-  }, [droppedForSize, onFrameChange]);
+  }, [droppedForSize, onFrameChange, src]);
   // The frame's size, now and whenever it changes.
   useLayoutEffect(() => {
     const img = el.current;
