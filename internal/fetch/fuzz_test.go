@@ -7,6 +7,7 @@ import (
 	"github.com/WPTK/kipple/internal/testseed"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -60,6 +61,11 @@ func FuzzParseFeed(f *testing.F) {
 	}
 	f.Add([]byte(`<rss><channel><item><title>a</title></item><item><title>a</title></item></channel></rss>`))
 	f.Add([]byte(`{"version":"https://jsonfeed.org/version/1.1","items":[{"id":"1","content_html":"<script>x</script>"}]}`))
+	// Entries with 1.5 forms (Item.LegacyKeys): padded hrefs, ids with dot segments under xml:base, RSS link hrefs.
+	f.Add(legacyAtom("https://ex.com/d/", `<title>T</title><id>https://ids.ex.com/a/../b</id><link href="p/6  "/>`,
+		`<title>T</title><id>https://ids.ex.com/a/../b</id><link href="&#10;HTTPS://ex.com/6#f &#10;"/>`))
+	f.Add(legacyAtom("", `<title>T</title><link href="https://ex.com/6  "/>`, `<title>U</title><link href="https://ex.com/6  "/>`))
+	f.Add(legacyRSS(`<title>T</title><link href="https://ex.com/a b  "/>`, `<title>T</title><link>https://ex.com/1 </link>`))
 	for _, doc := range hostileFeedSeeds() {
 		f.Add(doc)
 	}
@@ -86,17 +92,7 @@ func FuzzParseFeed(f *testing.F) {
 					t.Fatalf("empty or duplicate UID %q (mode %q)", it.UID, mode)
 				}
 				seen[it.UID] = true
-				lk := it.LegacyKeys()
-				if len(lk) > 4*(2+maxLegacyPad) {
-					t.Fatalf("%d legacy keys (mode %q)", len(lk), mode)
-				}
-				legacy := map[string]bool{}
-				for _, k := range lk {
-					if k.UID == "" || k.UID == it.UID || legacy[k.UID] {
-						t.Fatalf("legacy key %q empty, the uid or repeated (mode %q)", k.UID, mode)
-					}
-					legacy[k.UID] = true
-				}
+				checkLegacyKeys(t, &it, mode)
 				// it.GUID is not text: it is only hashed into the uid, so it stays as the parser returned it.
 				strs := []string{it.RawLink, it.URL, it.Title, it.Author, it.ContentHTML, it.ContentText, it.ImageURL}
 				strs = append(strs, it.Categories...)
@@ -112,6 +108,44 @@ func FuzzParseFeed(f *testing.F) {
 			}
 		}
 	})
+}
+
+// checkLegacyKeys fails when an item's legacy keys break a rule the commit relies on: each is non-empty, neither the
+// uid nor the other key, and not repeated; an exact key is a tombstone key; a counter key has none; they are the same
+// on every making and on every call; and the work they ask is bounded (keys times the text each one hashes), which a
+// hostile feed would otherwise turn into a cost on every fetch.
+func checkLegacyKeys(t *testing.T, it *Item, mode string) {
+	t.Helper()
+	lk := it.LegacyKeys()
+	if len(lk) > 4*(2+maxLegacyPad) {
+		t.Fatalf("%d legacy keys (mode %q)", len(lk), mode)
+	}
+	if it.legacy.counter && len(lk) > 0 {
+		t.Fatalf("a counter key has %d legacy keys (mode %q)", len(lk), mode)
+	}
+	if again := it.makeLegacyKeys(); !slices.Equal(again, lk) || !slices.Equal(it.LegacyKeys(), lk) {
+		t.Fatalf("legacy keys differ between two makings (mode %q)", mode)
+	}
+	legacy := map[string]bool{}
+	work := 0
+	for _, k := range lk {
+		if k.UID == "" || k.UID == it.UID || k.UID == it.AltUID || legacy[k.UID] {
+			t.Fatalf("legacy key %q empty, the uid, the other key or repeated (mode %q)", k.UID, mode)
+		}
+		if k.Exact && !k.Tomb {
+			t.Fatalf("legacy key %q is exact but not a tombstone key (mode %q)", k.UID, mode)
+		}
+		legacy[k.UID] = true
+		work += len(it.legacy.guid) + len(k.link.link) + 3*k.link.pad + len(it.Title)
+	}
+	// Per key: a guid and a title of at most maxLegacyLen, a link form at most three times that (URL escaping) and
+	// its padding.
+	if bound := 4 * (2 + maxLegacyPad) * (5*maxLegacyLen + 3*maxLegacyPad); work > bound {
+		t.Fatalf("legacy keys hash %d bytes, more than %d (mode %q)", work, bound, mode)
+	}
+	if h := it.legacy.src.href; it.legacy.src.atom && len(h) <= maxLegacyLen {
+		checkPaddedLinks(t, h)
+	}
 }
 
 // firstInvalidUTF8 returns the first of ss that is not valid UTF-8 and true, or "" and false when all are valid.
