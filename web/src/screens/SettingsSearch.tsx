@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useNavigationType, useSearchParams } from "react-router";
 import { ChevronRight } from "lucide-react";
 import { useSettings } from "@/api/admin";
 import { cn } from "@/lib/cn";
@@ -14,17 +14,19 @@ import type { SettingEntry } from "./settingsIndex/types";
 export function useSettingsQuery(): { query: string; text: string; setText: (v: string) => void } {
   const [params, setParams] = useSearchParams();
   const query = params.get("q") ?? "";
-  // The field keeps its own text so the caret does not jump while the address catches up; a step through history
-  // (a different ?q=) replaces it, adjusted during render so it is right in the render that shows the results.
+  // The field keeps its own text so the caret does not jump and no typed character is lost while the address catches up
+  // (the router may apply a change late). Our own writes are REPLACE navigations and never touch the text; a step through
+  // history or a link to a different ?q= (POP or PUSH) replaces it, adjusted during render so it is right in the render
+  // that shows the results.
+  const navType = useNavigationType();
   const [text, setTextState] = useState(query);
   const [seen, setSeen] = useState(query);
   if (seen !== query) {
     setSeen(query);
-    setTextState(query);
+    if (navType !== "REPLACE") setTextState(query);
   }
   const setText = (v: string) => {
     setTextState(v);
-    setSeen(v);
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -152,6 +154,10 @@ export function useFindArrival(): void {
   const settings = useSettings();
   const done = useRef<string | null>(null);
   const pending = settings.isPending;
+  // Removes the listeners that clear the mark. It lives in a ref and is run on unmount only: the effect below re-runs when
+  // the server settings arrive, and that must not drop listeners for a mark that is already on the page.
+  const stop = useRef<() => void>(() => {});
+  useEffect(() => () => stop.current(), []);
   useEffect(() => {
     if (!find) {
       done.current = null;
@@ -162,6 +168,7 @@ export function useFindArrival(): void {
       const el = document.getElementById(`setting-${find}`);
       if (!el) return;
       done.current = find;
+      stop.current();
       document.querySelectorAll("[data-found]").forEach((n) => n.removeAttribute("data-found"));
       el.setAttribute("data-found", "");
       el.focus({ preventScroll: true });
@@ -171,8 +178,9 @@ export function useFindArrival(): void {
       const events = ["input", "change", "pointerdown"] as const;
       const off = () => {
         el.removeAttribute("data-found");
-        events.forEach((t) => document.removeEventListener(t, off, true));
+        stop.current();
       };
+      stop.current = () => events.forEach((t) => document.removeEventListener(t, off, true));
       events.forEach((t) => document.addEventListener(t, off, true));
     });
     return () => cancelAnimationFrame(frame);

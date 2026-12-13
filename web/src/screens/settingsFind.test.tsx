@@ -147,6 +147,18 @@ describe("Settings search", () => {
     expect(anchor).not.toHaveAttribute("data-found");
   });
 
+  it("drops the listeners that clear the mark when the page goes away before any input", async () => {
+    wide(false);
+    go("/settings?q=tracking");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: /Remove tracking from links/ }));
+    await waitFor(() => expect(document.getElementById("setting-server.links.strip_tracking")).toHaveAttribute("data-found"));
+    const removed = vi.spyOn(document, "removeEventListener");
+    cleanup();
+    const captured = removed.mock.calls.filter((c) => c[2] === true).map((c) => c[0]);
+    expect(["change", "input", "pointerdown"].every((t) => captured.includes(t))).toBe(true);
+  });
+
   it("on a wide screen the field sits above the rail and results replace the page; Back keeps the words", async () => {
     wide(true);
     go("/settings/sync?q=feeds");
