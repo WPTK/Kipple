@@ -31,9 +31,10 @@ type linkFact struct {
 	bad bool
 }
 
-// maxFactBytes bounds the text the link facts of one document hold. shortcut: past it the document has no link facts
-// (its padded links come in once more); it keeps a hostile document that resolves many short hrefs against a long
-// xml:base from costing memory on every fetch, and is far above what a real feed holds.
+// maxFactBytes bounds the link forms one document's second read makes, counted for every link element, a value given
+// again included. shortcut: past it the document has no link facts (its padded links come in once more) and the read
+// stops; it keeps a hostile document that gives many hrefs to resolve from costing work and memory on every fetch, and
+// is far above what a real feed holds.
 const maxFactBytes = 4 << 20
 
 // xmlSpace is what gofeed 1.7 trims from a URI attribute (shared/xmlbase.go).
@@ -151,15 +152,21 @@ func skipXMLSpace(b []byte, i int) int {
 // factReader is one second read of a document (readLegacyFacts).
 type factReader struct {
 	atom, ids, links bool
-	budget           int  // bytes the link facts may still hold
+	budget           int  // bytes of link forms the read may still make
 	idsBad, linksBad bool // a value was met that Kipple does not work out: no fact of that kind holds
 	facts            legacyFacts
+}
+
+// spent reports whether no fact the read was asked for can hold any more.
+func (r *factReader) spent() bool {
+	return (!r.ids || r.idsBad) && (!r.links || r.linksBad)
 }
 
 // frame is one open element of the second read.
 type frame struct {
 	name           string   // local name, in lower case as gofeed compares it
 	base15, base17 *url.URL // the xml:base in scope inside it, as gofeed 1.5 and 1.7 read it
+	long           bool     // that base is longer than maxLegacyLen, or stands in for one not resolved (xmlBase)
 	start          int64    // where its content starts in the input
 	hrefs15        []string // a link element's href attributes, as gofeed 1.5 read them
 	hrefs17        []string // the same, as 1.7 read them
@@ -197,6 +204,9 @@ func (r *factReader) read(body []byte) legacyFacts {
 	}
 	var open []frame
 	for {
+		if r.spent() {
+			return legacyFacts{}
+		}
 		at := d.InputOffset()
 		tok, err := d.Token()
 		if err != nil {
@@ -218,12 +228,15 @@ func (r *factReader) read(body []byte) legacyFacts {
 		case xml.StartElement:
 			f := frame{name: strings.ToLower(t.Name.Local), start: d.InputOffset()}
 			var parent15, parent17 *url.URL
+			var long bool
 			if n := len(open); n > 0 {
-				parent15, parent17 = open[n-1].base15, open[n-1].base17
+				parent15, parent17, long = open[n-1].base15, open[n-1].base17, open[n-1].long
 			}
-			f.base15 = xmlBase(parent15, t.Attr)
-			f.base17 = xmlBase(parent17, attrs17)
-			if r.links && f.name == "link" {
+			var long15, long17 bool
+			f.base15, long15 = xmlBase(parent15, long, t.Attr)
+			f.base17, long17 = xmlBase(parent17, long, attrs17)
+			f.long = long15 || long17
+			if r.links && !r.linksBad && f.name == "link" {
 				for i, a := range t.Attr {
 					if a.Name.Local == "href" {
 						f.hrefs15 = append(f.hrefs15, a.Value)
@@ -304,7 +317,15 @@ func (r *factReader) id(f frame, content []byte) {
 // link records what a link element gives. In Atom the parser reads only its href. In RSS it reads the content, and
 // the href only when the content is empty; content with an entity, a comment or markup is not worked out here, and
 // as it could be any link, the document then has no link facts.
+// A link under a base longer than maxLegacyLen is not resolved: the document then has no link facts.
 func (r *factReader) link(f frame, content []byte) {
+	if r.linksBad {
+		return
+	}
+	if f.long {
+		r.linksBad = true
+		return
+	}
 	if r.atom {
 		for i := range f.hrefs15 {
 			r.add(newURI(f.base17, f.hrefs17[i]), strings.TrimSpace(oldURI(f.base15, f.hrefs15[i])))
@@ -328,8 +349,13 @@ func (r *factReader) link(f frame, content []byte) {
 	}
 }
 
-// add records that a link element gives the value v (as 1.7 gives it) and 1.8.1 stored old for it.
+// add records that a link element gives the value v (as 1.7 gives it) and 1.8.1 stored old for it. Every call counts
+// against the budget, a value given again included: the work was done to make them.
 func (r *factReader) add(v, old string) {
+	if r.budget -= len(v) + len(old); r.budget < 0 {
+		r.linksBad = true
+		return
+	}
 	if v == "" || len(v) > maxLegacyLen {
 		return // no entry looks up a fact for such a link (oldLinks)
 	}
@@ -339,10 +365,6 @@ func (r *factReader) add(v, old string) {
 		}
 		return
 	}
-	if r.budget -= len(v) + len(old); r.budget < 0 {
-		r.linksBad = true
-		return
-	}
 	r.facts.links[v] = linkFact{old: old}
 }
 
@@ -350,24 +372,29 @@ func (r *factReader) add(v, old string) {
 // of gofeed 1.5 and 1.7, pushBase) makes it: the first xml:base attribute counts, its value as written (as one gofeed
 // version decoded it), and only when it is not empty and Go's URL parser reads it, resolved against the parent's;
 // otherwise the element keeps its parent's. A value with a tab or line feed at either end, or a space before its
-// scheme, does not parse.
-func xmlBase(parent *url.URL, attrs []xml.Attr) *url.URL {
+// scheme, does not parse. long: the base is longer than maxLegacyLen. A relative value under a long parent is not
+// resolved (its cost grows with the parent's length): the parent stands in for it, which is still a base for an id,
+// and long, so no link under it is read.
+func xmlBase(parent *url.URL, long bool, attrs []xml.Attr) (*url.URL, bool) {
 	for _, a := range attrs {
 		if a.Name.Local == "base" && a.Name.Space == xmlNS {
 			if a.Value == "" {
-				return parent
+				return parent, long
 			}
 			u, err := url.Parse(a.Value)
 			if err != nil {
-				return parent
+				return parent, long
 			}
 			if parent != nil {
+				if long && u.Scheme == "" {
+					return parent, true
+				}
 				u = parent.ResolveReference(u)
 			}
-			return u
+			return u, len(u.String()) > maxLegacyLen
 		}
 	}
-	return parent
+	return parent, long
 }
 
 // newURI is a URI attribute as gofeed 1.7 gives it (shared/xmlbase.go resolveAttrs): trimmed of XML whitespace and,

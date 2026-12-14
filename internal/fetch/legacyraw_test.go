@@ -2,10 +2,12 @@ package fetch
 
 import (
 	"encoding/base64"
+	"fmt"
 	"strings"
 	"testing"
 
 	gatom "github.com/mmcdole/gofeed/atom"
+	grss "github.com/mmcdole/gofeed/rss"
 	"github.com/stretchr/testify/require"
 )
 
@@ -92,4 +94,65 @@ func TestLegacyLinkCharacterReferenceIsNoEntity(t *testing.T) {
 			require.True(t, ok, "%+v", f.Items[1].LegacyKeys())
 		})
 	}
+}
+
+// The second read's work is bounded, not only what it keeps: past maxFactBytes of link forms made the document has no
+// link facts and the read stops, and a link under an xml:base longer than maxLegacyLen is not resolved at all.
+func TestLegacyFactsBoundedWork(t *testing.T) {
+	links := func(n int, href string) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, `<entry><title>T%d</title><link href="%s"/></entry>`, i, href)
+		}
+		return b.String()
+	}
+	for _, tc := range []struct {
+		name string
+		body []byte
+		ids  bool // the id facts still hold
+	}{
+		// One relative href, given many times, against a base at the bound: each makes its forms anew.
+		{name: "one href many times", body: atomRaw(`xml:base="https://lk.example.net/`+strings.Repeat("a", maxLegacyLen-40)+`/"`,
+			links(20000, "p/6  "))},
+		// Relative hrefs against a base far past the bound: none is resolved.
+		{name: "long base", body: atomRaw(`xml:base="https://lk.example.net/`+strings.Repeat("a", 256<<10)+`/"`,
+			links(2000, "p/6  "))},
+		// The id facts are still read when the link facts are spent.
+		{name: "long base, ids", ids: true, body: atomRaw(`xml:base="https://lk.example.net/`+strings.Repeat("a", 256<<10)+`/"`,
+			links(2000, "p/6  ")+`<entry><title>I</title><id>https://ids.lk.example.org/a/../b</id></entry>`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			orig := parsedAtom(t, tc.body)
+			var facts legacyFacts
+			got := bytesAllocated(func() { facts = readLegacyFacts(tc.body, orig) })
+			t.Logf("%d bytes for a %d-byte document", got, len(tc.body))
+			require.Nil(t, facts.links)
+			if tc.ids {
+				require.Equal(t, map[string]bool{"https://ids.lk.example.org/a/../b": true}, facts.idBase)
+			}
+			require.LessOrEqual(t, got, workBound(len(tc.body)), "the read made more than the document and its budget")
+		})
+	}
+	// An RSS document is bounded alike.
+	var items strings.Builder
+	for i := range 20000 {
+		fmt.Fprintf(&items, `<item><title>T%d</title><link href="p/6  "/></item>`, i)
+	}
+	body := []byte(`<?xml version="1.0"?><rss version="2.0"><channel xml:base="https://lk.example.net/` + strings.Repeat("a", maxLegacyLen-40) +
+		`/"><title>R</title>` + items.String() + `</channel></rss>`)
+	var facts legacyFacts
+	got := bytesAllocated(func() { facts = readLegacyFacts(body, &grss.Feed{}) })
+	require.Nil(t, facts.links)
+	require.LessOrEqual(t, got, workBound(len(body)))
+}
+
+// workBound is the most a second read of an n-byte document may allocate: the decoders' share of the document, and the
+// link forms up to maxFactBytes, each made through Go's URL parser a few times. Without the bound the cases above make
+// several hundred megabytes and more.
+func workBound(n int) uint64 { return uint64(3*n) + 32*maxFactBytes }
+
+// atomRaw is an Atom document with attrs on the feed element and entries written as given.
+func atomRaw(attrs, entries string) []byte {
+	return []byte(`<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" ` + attrs +
+		`><title>Bounded</title><id>urn:b</id><updated>2026-09-20T10:00:00Z</updated>` + entries + `</feed>`)
 }
