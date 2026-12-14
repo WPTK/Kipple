@@ -982,6 +982,195 @@ describe("a refresh that ends while the list is being read", () => {
   });
 });
 
+describe("a refresh that ends during a read that replaces the list", () => {
+  it("says List updated when the read was filling an empty list", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, stop, go, loads } = gated();
+    server.items = [];
+    await screen.findByText("All caught up");
+    stop();
+    server.items = [arrival(9)];
+    const before = loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1), { timeout: 3000 });
+    refreshEnds();
+    go();
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle();
+    expect(say).toHaveBeenCalledWith("List updated");
+  });
+
+  it("says List updated when the read was made on coming back to the tab", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, stop, go, loads } = gated();
+    await screen.findByText("Article number 1");
+    stop();
+    server.items = [arrival(9), ...server.items];
+    const before = loads();
+    vi.spyOn(Date, "now").mockImplementation(() => clockNow() + AWAY_MS);
+    setVisibility("hidden");
+    vi.spyOn(Date, "now").mockImplementation(() => clockNow() + 2 * AWAY_MS);
+    setVisibility("visible");
+    await waitFor(() => expect(loads()).toBe(before + 1), { timeout: 3000 });
+    refreshEnds();
+    go();
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle();
+    expect(say).toHaveBeenCalledWith("List updated");
+  });
+
+  it("says List updated when the tab comes back after a refresh that ended while it was hidden", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items = five();
+    open(() => items);
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    setVisibility("hidden");
+    items = [arrival(9), ...items];
+    refreshEnds();
+    vi.setSystemTime(Date.now() + AWAY_MS);
+    setVisibility("visible");
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle();
+    expect(say).toHaveBeenCalledWith("List updated");
+  });
+
+  it("says List updated when an empty list fills after a refresh ended", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items: Items = [];
+    open(() => items);
+    await screen.findByText("All caught up");
+    items = [arrival(9)];
+    refreshEnds();
+    fetchDone(["1009"]);
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle();
+    expect(say).toHaveBeenCalledWith("List updated");
+  });
+
+  it("stays quiet when an empty list fills with no refresh asked for", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    let items: Items = [];
+    open(() => items);
+    await screen.findByText("All caught up");
+    items = [arrival(9)];
+    fetchDone(["1009"]);
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle();
+    expect(say).not.toHaveBeenCalledWith("List updated");
+  });
+
+  /** A refresh nobody asked for ends: a scheduled poll. */
+  const pollEnds = () =>
+    act(() => {
+      handleServerEvent(client, { type: "run.start", data: { run_id: "6", kind: "scheduled", total: 1 } });
+      handleServerEvent(client, { type: "run.done", data: { run_id: "6", new_items: 1, errors: 0 } });
+    });
+  const updatedCount = (say: { mock: { calls: unknown[][] } }) => say.mock.calls.filter((c) => c[0] === "List updated").length;
+  const LATER = LOOK_DELAY_MS + LOOK_GAP_MS + 500;
+
+  it("stays quiet when a scheduled poll ends during a read that fills an empty list", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, stop, go, loads } = gated();
+    server.items = [];
+    await screen.findByText("All caught up");
+    stop();
+    server.items = [arrival(9)];
+    const before = loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1), { timeout: 3000 });
+    pollEnds();
+    go();
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle(LATER);
+    expect(updatedCount(say)).toBe(0);
+  });
+
+  it("stays quiet when a scheduled poll ends during a read made on coming back to the tab", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, stop, go, loads } = gated();
+    await screen.findByText("Article number 1");
+    stop();
+    server.items = [arrival(9), ...server.items];
+    const before = loads();
+    vi.spyOn(Date, "now").mockImplementation(() => clockNow() + AWAY_MS);
+    setVisibility("hidden");
+    vi.spyOn(Date, "now").mockImplementation(() => clockNow() + 2 * AWAY_MS);
+    setVisibility("visible");
+    await waitFor(() => expect(loads()).toBe(before + 1), { timeout: 3000 });
+    pollEnds();
+    go();
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle(LATER);
+    expect(updatedCount(say)).toBe(0);
+  });
+
+  it("stays quiet when a held-back fill of an empty list had no refresh", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, stop, go, loads } = gated();
+    server.items = [];
+    await screen.findByText("All caught up");
+    stop();
+    server.items = [arrival(9)];
+    const before = loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1), { timeout: 3000 });
+    go();
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle(LATER);
+    expect(updatedCount(say)).toBe(0);
+  });
+
+  it("says List updated once when a refresh ends during a read that a press on the title joined", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, stop, go, loads } = gated();
+    await screen.findByText("Article number 1");
+    place(DOWN);
+    server.items = [arrival(9), ...server.items];
+    fetchDone(["1009"]);
+    await countIs("1 new");
+    stop();
+    const before = loads();
+    await userEvent.setup().click(title());
+    await waitFor(() => expect(loads()).toBe(before + 1), { timeout: 3000 });
+    refreshEnds();
+    go();
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle(LATER);
+    expect(updatedCount(say)).toBe(1);
+  });
+
+  it("says List updated when a fill that failed after a refresh loads on its retry", { timeout: 20_000 }, async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, loads } = gated();
+    server.items = [];
+    await screen.findByText("All caught up");
+    server.broken = true;
+    server.items = [arrival(9)];
+    const before = loads();
+    refreshEnds();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1), { timeout: 3000 });
+    await settle(300);
+    expect(updatedCount(say)).toBe(0);
+    server.broken = false;
+    await screen.findByText("Article number 9", undefined, { timeout: 8000 });
+    await settle(LATER);
+    expect(say).toHaveBeenCalledWith("List updated");
+  });
+
+  it("stays quiet when the tab comes back and there was no refresh", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server } = gated();
+    await screen.findByText("Article number 1");
+    server.items = [arrival(9), ...server.items];
+    hiddenFor(AWAY_MS);
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle(LATER);
+    expect(updatedCount(say)).toBe(0);
+  });
+});
+
 describe("a layout changed while the list is being read", () => {
   it("drops what was read for the old layout", async () => {
     const { server, stop, go, loads } = gated();

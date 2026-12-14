@@ -207,7 +207,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         const live = liveStore.get();
         arrived = l.arrived;
         sectioned = !!l.src.digest;
-        if (run.why === "look" && live.refreshes !== seen.current.refreshes) run.say = true;
+        if (live.refreshes !== seen.current.refreshes) run.say = true;
         taken = { counts: live.pendingByFeed, ids: live.pendingIds };
         seen.current = { arrived, refreshes: live.refreshes };
         lastRead.current = performance.now();
@@ -219,7 +219,7 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
         if (start.cached) throw new ApiError(0, STORED_COPY);
         // What arrived (or a refresh that ended) while this was on its way belongs in this result, not after it.
         const refreshed = liveStore.get().refreshes !== live.refreshes;
-        if (refreshed && run.why === "look") run.say = true;
+        if (refreshed) run.say = true;
         // A look is not read again: what overtook it has a look of its own coming, after the gap between looks.
         if ((ref.current.arrived === arrived && !refreshed) || attempt >= LOAD_TRIES || run.why === "look") break;
       }
