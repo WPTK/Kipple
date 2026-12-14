@@ -32,6 +32,9 @@
 import { start, waitForStillFor } from "./common.mjs";
 
 const t = await start(import.meta.url, 30, { serviceWorkers: "block" });
+// What every seed has (web/scripts/seed.mjs, web/scripts/fixture-feeds.mjs): a feed and the folder it sits in.
+const SEED_FEED = "Go Blog";
+const SEED_FOLDER = "Dev seed";
 const { check, step } = t;
 
 await t.eachViewport(async (page, vp) => {
@@ -54,8 +57,10 @@ await t.eachViewport(async (page, vp) => {
     await page.locator("main h1, main h2").first().waitFor({ timeout: 15000 });
     await laidOut();
   };
-  const feed = (await t.boot(page)).feeds[0];
-  if (!feed) return t.fail(`${tag} setup`, "the seeded instance has no feed");
+  // By name, not by position: another flow can leave a feed with a long right-to-left title, or a folder, ahead of the seed's.
+  const library = await t.boot(page);
+  const feed = library.feeds.find((f) => f.title === SEED_FEED);
+  if (!feed) return t.fail(`${tag} setup`, `the seeded instance has no feed called "${SEED_FEED}"`);
   const list = `/l/unread?feed=${feed.id}`;
 
   // The header's controls, less the title: it is a button too, but not one of the controls the header is limited to.
@@ -80,8 +85,9 @@ await t.eachViewport(async (page, vp) => {
 
   const patchDevice = (body) =>
     page.evaluate((b) => fetch("/api/device", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Kipple-Client": "web" }, body: JSON.stringify(b) }).then((r) => r.status), body);
-  const folder = (await t.boot(page)).folders[0];
-  const scopes = [["unread", "/l/unread"], ["feed", list], ...(folder ? [["folder", `/l/unread?folder=${folder.id}`]] : []), ["muted feed", `/l/muted?feed=${feed.id}`]];
+  const folder = library.folders.find((f) => f.name === SEED_FOLDER);
+  if (!folder) return t.fail(`${tag} setup`, `the seeded instance has no folder called "${SEED_FOLDER}"`);
+  const scopes = [["unread", "/l/unread"], ["feed", list], ["folder", `/l/unread?folder=${folder.id}`], ["muted feed", `/l/muted?feed=${feed.id}`]];
 
   /** What the header and the tab bar take, where the Show control and the feed switch are, and whether anything is cut off. */
   const rows = () =>

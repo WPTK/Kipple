@@ -38,7 +38,8 @@ const FEED = "UAT feed reading";
 const ESSAY = "UAT reading essay with every block";
 const ARABIC = "عنوان باللغة العربية يمتد عبر السطر";
 const PICTURES = "UAT reading a tall picture";
-// The cleanup every flow runs removes it by its address (uat-feed-), as the name cannot start with "UAT feed".
+// The cleanup every flow runs finds feeds by a "UAT feed " title, which this name cannot start with, and the library list has no
+// addresses to match: so the flow removes this feed itself when each viewport is done (and addFeed removes a leftover of an earlier run).
 const ARABIC_FEED = "مدونة عربية للتجربة";
 
 /** A solid-colour PNG, so the flow needs no image files. */
@@ -164,7 +165,11 @@ try {
       feedId = await addFeed(page, "/feed.xml", FEED, 2);
       arabicFeedId = await addFeed(page, "/uat-feed-arabic.xml", ARABIC_FEED, 1);
     });
-    if (feedId === undefined || arabicFeedId === undefined) return;
+    // The Arabic feed is not named "UAT feed ...", so the shared cleanup would leave it ahead of the seed's feeds in the library.
+    const dropArabic = async () => {
+      for (const f of (await t.boot(page)).feeds.filter((x) => x.title === ARABIC_FEED)) await page.request.delete(`/api/feeds/${f.id}`, { headers: t.WRITE }).catch(() => {});
+    };
+    if (feedId === undefined || arabicFeedId === undefined) return dropArabic();
 
     await step(`${tag} essay`, async () => {
       await open(page, feedId, ESSAY);
@@ -334,6 +339,7 @@ try {
         await page.setViewportSize({ width: vp.width, height: vp.height });
       });
     }
+    await dropArabic();
   });
 } finally {
   server.close();
