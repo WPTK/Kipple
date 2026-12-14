@@ -9,7 +9,7 @@
 //   R2  Feed health: a failing feed's row has Edit address and Try now, the reason in words, and the server's own text
 //       only behind Details;
 //   R3  Edit feed: grouped into Basics, This feed's schedule and On this device; every inherited choice names what it follows
-//       with its value; Save is "Save" and off until something changes; the off switch is "Pause this feed";
+//       with its value; Save is "Save" and off until something changes; the off switch is "Pause this feed"; (uat-labels: ignore, the Edit feed dialog's Save)
 //   R4  Delete feed: the confirmation says how many articles go and that it can't be undone, and the button names it;
 //   R5  Add feed: Title and Folder sit under Options; an address on the reader's own network shows its checkbox as it is
 //       typed; while Kipple looks, the line says so and the address is read-only.
@@ -130,14 +130,14 @@ async function viewport(page, vp, failingId) {
       check((await dlg.getByRole("region", { name }).count()) === 1, `${tag} R3 ${name}`, `the ${name} group is there`, `no ${name} group`);
     }
     const save = dlg.getByRole("button", { name: "Save", exact: true });
-    check(await save.isDisabled(), `${tag} R3 save off`, "Save is off until something changes", "Save is on with nothing changed");
+    check(await save.isDisabled(), `${tag} R3 save off`, "Save is off until something changes", "Save is on with nothing changed"); // uat-labels: ignore, the Edit feed dialog's own Save, not a settings Save button
     for (const label of ["Check for new articles", "Articles to keep", "Mark as read after"]) {
       const first = await dlg.getByLabel(label).locator("option").first().textContent();
       check(/^Same as Settings \(.+\)$/.test(first ?? ""), `${tag} R3 ${label}`, `${label} reads "${first}"`, `${label} reads "${first}", not "Same as Settings (value)"`); // uat-labels: ignore
     }
     check((await dlg.getByRole("checkbox", { name: /^Pause this feed/ }).count()) === 1, `${tag} R3 pause`, "Pause this feed", "no Pause this feed");
     await dlg.getByLabel("Title").fill("A changed title");
-    check(await save.isEnabled(), `${tag} R3 save on`, "Save turns on after a change", "Save stayed off after a change");
+    check(await save.isEnabled(), `${tag} R3 save on`, "Save turns on after a change", "Save stayed off after a change"); // uat-labels: ignore, the Edit feed dialog's own Save, not a settings Save button
     await t.shot(page, `${tag}-edit-feed`);
     await dlg.getByLabel("Title").fill("");
     await dlg.getByLabel("Title").press("Escape");

@@ -64,9 +64,9 @@ await t.eachViewport(async (page, vp) => {
     return dialog;
   };
   const save = async (dialog, where, message) => {
-    await dialog.getByRole("button", { name: "Save filter" }).click();
+    await dialog.getByRole("button", { name: "Save filter" }).click(); // uat-labels: ignore, the filter editor's Save filter button
     const closed = await dialog.waitFor({ state: "detached", timeout: 10000 }).then(() => true, () => false);
-    check(closed, `${tag} ${where} saved`, "Save closes the editor", `the editor stayed open: ${await textOf(dialog)}`);
+    check(closed, `${tag} ${where} saved`, "Save closes the editor", `the editor stayed open: ${await textOf(dialog)}`); // uat-labels: ignore, the filter editor's own Save
     const toast = page.getByText(message).first();
     check(await toast.waitFor({ timeout: 10000 }).then(() => true, () => false), `${tag} ${where} toast`, `says "${message}"`, `no "${message}" (page: ${await textOf(page.locator("body"), 400)})`);
     await t.shot(page, `${tag}-${where}`);

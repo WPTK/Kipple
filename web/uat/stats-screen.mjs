@@ -261,9 +261,9 @@ await t.eachViewport(async (page, vp) => {
     await dlg.getByRole("checkbox", { name: /longest read/ }).check();
     const fills = await dlg.getByRole("button").evaluateAll((bs) => bs.map((b) => [b.textContent, globalThis.getComputedStyle(b).backgroundColor]));
     const main = fills.find(([n]) => n === "Download image")?.[1];
-    const others = fills.filter(([n]) => /^(Copy as text|Share|Close)$/.test(n)).map(([, bg]) => bg);
+    const others = fills.filter(([n]) => /^(Copy as text|Share|Close)$/.test(n)).map(([, bg]) => bg); // uat-labels: ignore, the stats card's Copy as text button
     check(main != null && others.length > 0 && others.every((bg) => bg !== main), `${tag} T8 primary`, "Download image is the one solid button", `button fills: ${JSON.stringify(fills)}`);
-    const order = await dlg.getByRole("button").evaluateAll((bs) => bs.map((b) => b.textContent).filter((n) => /^(Download image|Share|Copy as text|Close)$/.test(n)));
+    const order = await dlg.getByRole("button").evaluateAll((bs) => bs.map((b) => b.textContent).filter((n) => /^(Download image|Share|Copy as text|Close)$/.test(n))); // uat-labels: ignore, the stats card's Copy as text button
     check(order[0] === "Download image", `${tag} T8 tab order`, "Download image is first in the tab order, matching its place on screen", `tab order: ${order.join(", ")}`);
     check(!(await overflowsX(dlg)), `${tag} T8 sideways`, "the sheet does not scroll sideways", "the sheet scrolls sideways");
     const download = dlg.getByRole("button", { name: "Download image" });
@@ -314,7 +314,7 @@ await t.eachViewport(async (page, vp) => {
           const r = el.getBoundingClientRect();
           return { l: r.left, r: r.right, t: r.top, b: r.bottom };
         };
-        const buttons = [...d.querySelectorAll("button")].map((b) => ({ n: (b.textContent ?? "").trim(), ...rect(b) })).filter((b) => /^(Download image|Share|Copy as text|Close)$/.test(b.n));
+        const buttons = [...d.querySelectorAll("button")].map((b) => ({ n: (b.textContent ?? "").trim(), ...rect(b) })).filter((b) => /^(Download image|Share|Copy as text|Close)$/.test(b.n)); // uat-labels: ignore, the stats card's Copy as text button
         const boxes = [...d.querySelectorAll('input[type="checkbox"]')].map((c) => c.closest("label") ?? c).map(rect);
         return { d: rect(d), buttons, boxes, preview: rect(d.querySelector('[data-testid="wrapped-preview"]')), w: globalThis.innerWidth, h: globalThis.innerHeight, sideways: d.scrollWidth > d.clientWidth + 1 };
       });

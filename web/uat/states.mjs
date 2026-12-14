@@ -32,7 +32,7 @@ await t.eachViewport(async (page, vp) => {
   try {
     // Q1
     await page.goto("/search?q=the", { waitUntil: "load" });
-    const save = page.getByRole("button", { name: "Save this search" });
+    const save = page.getByRole("button", { name: "Save this search" }); // uat-labels: ignore, the Save this search button, a different control
     await save.waitFor({ timeout: 15000 });
     if (!(await save.isEnabled({ timeout: 10000 }).catch(() => false))) return t.setupError(`${tag}: the seed's feeds have no article matching "the" yet (have they fetched?)`);
     const saveAs = async (name) => {

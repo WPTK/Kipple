@@ -77,7 +77,7 @@ await t.eachViewport(async (page, vp) => {
       check(cancelled === `row ${it.id}`, `${tag} F1 cancel`, "Escape gives focus back to the row", `focus is on ${cancelled}, not on row ${it.id}`);
       await open();
       await dialog.getByRole("region", { name: "Suggestions from this article" }).getByRole("button").first().click();
-      await dialog.getByRole("button", { name: "Save filter" }).click();
+      await dialog.getByRole("button", { name: "Save filter" }).click(); // uat-labels: ignore, the filter editor's Save filter button
       await dialog.waitFor({ state: "detached", timeout: 10000 });
       const left = await row.waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);
       check(left, `${tag} F1 list`, "the muted row leaves Unread", "the muted row is still in the Unread list");
@@ -101,7 +101,7 @@ await t.eachViewport(async (page, vp) => {
       await page.keyboard.press("Enter");
       await dialog.waitFor({ timeout: 10000 });
       await dialog.getByRole("region", { name: "Suggestions from this article" }).getByRole("button").first().click();
-      await dialog.getByRole("button", { name: "Save filter" }).click();
+      await dialog.getByRole("button", { name: "Save filter" }).click(); // uat-labels: ignore, the filter editor's Save filter button
       await dialog.waitFor({ state: "detached", timeout: 10000 });
       const left = await row.waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false);
       const at = await settledFocus(page);

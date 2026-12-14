@@ -10,7 +10,7 @@
 // 1280x800 with a mouse, phone 375x812 with touch) it checks:
 //   M1  desktop: the More button is hidden until the story is hovered, and then shown;
 //   M2  desktop: the More button opens the menu with Star, Mark as read, Mute similar, Edit feed, Open original and // uat-labels: ignore (a menu item's text, not an aria-label)
-//       Copy link, and no Mark above or Mark below; Star stars the story (the server says so);
+//       Copy link, and no Mark above or Mark below; Star stars the story (the server says so); (uat-labels: ignore, the item menu's Copy link)
 //   M3  desktop: the context menu (right click) opens the same menu; Mark as read marks the story read; // uat-labels: ignore (a menu item's text, not an aria-label)
 //   M4  phone: the More button is not seen, but is in the accessibility tree; a long press on a story opens the menu
 //       (and not the article), and Star stars it;
