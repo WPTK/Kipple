@@ -49,6 +49,8 @@ import { FeedFailureNote } from "./FeedFailureNote";
 import { FeedRepair } from "./FeedRepair";
 import { listPlace, rememberListTop, showingPlaceList } from "@/lib/listPlace";
 import { emptyCopy, endCopy, tooBroadMessage } from "./listCopy";
+import { useFeedEmpty } from "./useFeedEmpty";
+import { refreshNow } from "./feeds/feedMenu";
 import { memory, memoryFor, openingMemory, placeState, topItemId } from "./listMemory";
 import { MutedStrip } from "./MutedStrip";
 import { useListSelection, type VRow } from "./useListSelection";
@@ -241,6 +243,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // Only the pending-new slices: run progress and fetch ticks must not re-render every row.
   const pendingByFeed = useStoreSelector(liveStore, (s) => s.pendingByFeed);
   const pendingIds = useStoreSelector(liveStore, (s) => s.pendingIds);
+  const readArrivals = useStoreSelector(liveStore, (s) => s.readArrivals);
   const act = useItemActions();
   const refreshAll = useRefreshAll();
   const refreshing = useRefreshing();
@@ -1288,7 +1291,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // ---- render ------------------------------------------------------------
 
   // Items the list already holds are not "new" to it, whatever fetched them (a later load, another route).
-  const pendingNew = pendingFor(pendingByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? [], { ids: loadedIdSet, pendingIds });
+  const pendingNew = pendingFor(pendingByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? [], {
+    ids: loadedIdSet,
+    pendingIds,
+    // An Unread list does not count an arrival read since (Mark all, another device).
+    read: scope.view === "unread" ? readArrivals : undefined,
+  });
   /**
    * The arrivals a reload of this list covers are no longer pending: what `taken` (the pending counts and ids when the
    * reload began) held for the lists `lists` (the list itself, or a Digest's sections). Arrivals that came in during
@@ -1341,7 +1349,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const el = parentRef.current;
       const f = document.activeElement;
       const onRow = !!el && f !== el && el.contains(f);
-      return fingerOnly ? onRow && f !== givenFocus.current : !!selected || onRow;
+      return fingerOnly ? onRow && f !== givenFocus.current : (!!selected && loadedIdSet.has(selected)) || onRow;
     },
     held: heldNow,
     atTop,
@@ -1396,6 +1404,15 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // in articles. A burst of feeds finishing is one read. What was seen is kept in the live state, so a pane that was away
   // and comes back still reads.
   const settledEmpty = items.length === 0 && !src.pending && !src.error;
+  // An empty feed list on Unread may be a feed that was never fetched: a look at All and at Muted tells (#999). On All the
+  // list leaves out muted articles, so it is looked at the same way, unless a search, length or date limit narrowed it:
+  // then an empty list says nothing about the feed.
+  const feedProbe = scope.feed ? feedById.get(scope.feed) : undefined;
+  const probeOn =
+    scope.view === "unread" ? !scope.q && !scope.after && pendingNew === 0 : scope.view === "all" && !scope.q && !scope.length && !scope.after;
+  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && probeOn, scope.view === "all" ? "all" : "unread");
+  const feedEmpty = !!scope.feed && probed;
+  const [fetching, setFetching] = useState(false);
   const emptyNow = useRef(false);
   emptyNow.current = settledEmpty;
   const { fill } = arrivals;
@@ -1510,6 +1527,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
         pendingNew,
         failing,
         scope.folder ? feedsInFolder(scope.folder, boot.data?.feeds ?? [], boot.data?.folders ?? []).length : undefined,
+        { feedEmpty, filling: arrivals.filling },
       );
       return (
         <EmptyState
@@ -1524,6 +1542,17 @@ export function ListPane({ scope, activeId, onControls }: Props) {
               ) : null}
               {c.next === "add" ? (
                 <Button onClick={() => navigate("/feeds", { state: { open: "add" } })}>Add a feed</Button>
+              ) : null}
+              {c.next === "refresh" && failing ? (
+                <Button
+                  disabled={fetching}
+                  onClick={() => {
+                    setFetching(true);
+                    void refreshNow(qc, failing).finally(() => setFetching(false));
+                  }}
+                >
+                  Refresh now
+                </Button>
               ) : null}
               {c.health && failing ? <FeedRepair feed={failing} /> : null}
               {scope.view === "muted" && !scope.q ? (
@@ -1571,11 +1600,11 @@ export function ListPane({ scope, activeId, onControls }: Props) {
                   {r.label}
                 </h2>
               ) : r.kind === "group" ? (
-                <div className="grid gap-4 px-4 py-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+                <div className="grid gap-[var(--block-gap)] px-4 py-[calc(var(--block-gap)/2)]" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
                   {r.items.map((item) => renderRow(item, false, false))}
                 </div>
               ) : layout.grid ? (
-                <div className="px-4 py-2">{renderRow(r.item, true, peekOn && r.item.id === firstItemId)}</div>
+                <div className="px-4 py-[calc(var(--block-gap)/2)]">{renderRow(r.item, true, peekOn && r.item.id === firstItemId)}</div>
               ) : (
                 renderRow(r.item, true, peekOn && r.item.id === firstItemId)
               )}
@@ -1722,7 +1751,10 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
           // A page layout's scroll position moves only when something scrolls it (pageSeen.ts): the browser's scroll
           // anchoring would also move it when a story above the screen changes height.
           data-list-scroller
-          className={`@container h-full overflow-y-auto overscroll-y-contain${Page ? " [overflow-anchor:none]" : ""}`}
+          // The gutter is always reserved (classic scrollbars): the scroller is the layouts' @container, so its content
+          // width must not depend on its height. A picture dropped or restored changes the height, which would show or
+          // hide a scrollbar, move the width across a breakpoint and flip the picture again.
+          className={`@container h-full overflow-y-auto overscroll-y-contain [scrollbar-gutter:stable]${Page ? " [overflow-anchor:none]" : ""}`}
           tabIndex={-1}
           onKeyDownCapture={onRowKey}
           onFocus={onListFocus}

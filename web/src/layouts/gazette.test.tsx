@@ -245,7 +245,7 @@ describe("Gazette on a phone", () => {
   it("draws one column, a compact masthead and no folio row", () => {
     const { container } = draw(cards, p, "phone");
     for (const grid of container.querySelectorAll<HTMLElement>(".grid")) {
-      if (grid.style.gridTemplateColumns) expect(grid.style.gridTemplateColumns).toBe("repeat(1, minmax(0, 1fr))");
+      if (grid.style.gridTemplateColumns) expect(grid.style.gridTemplateColumns).toBe("repeat(1, minmax(0px, 1fr))");
     }
     expect(screen.getByRole("heading", { level: 2, name: "The Gazette" }).className).toContain("text-3xl");
     // Inner pages keep a heading for screen readers but draw no folio line.

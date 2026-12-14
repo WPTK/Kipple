@@ -58,6 +58,11 @@ export type BootstrapAnswer = Bootstrap & { fromCache?: true };
 
 /** One read of the bootstrap, as the bootstrap query makes it. `fresh`: from the server itself, never the worker's stored copy. */
 export async function readBootstrap(qc: QueryClient, signal?: AbortSignal, opts: { fresh?: boolean; quiet?: boolean } = {}): Promise<BootstrapAnswer> {
+  return (await readBootstrapBoth(qc, signal, opts)).answer;
+}
+
+/** As readBootstrap, with the server's own answer beside it (`server`: absent when the worker's stored copy answered), before the queue's changes are laid over its counts. */
+export async function readBootstrapBoth(qc: QueryClient, signal?: AbortSignal, opts: { fresh?: boolean; quiet?: boolean } = {}): Promise<{ answer: BootstrapAnswer; server?: Bootstrap }> {
   const meta: { cached?: boolean } = {};
   const headers = opts.fresh ? { "X-Kipple-Fresh": "1" } : undefined;
   const b = await api<Bootstrap>("/api/bootstrap", { signal, meta, headers, quiet: opts.quiet });
@@ -65,7 +70,7 @@ export async function readBootstrap(qc: QueryClient, signal?: AbortSignal, opts:
   if (!meta.cached) noteServerBuild(b.web_build);
   // While changes wait to be sent, the answer may not have them yet: the badges keep counting them (lib/offline.ts).
   const shown = await countsForAnswer(b, !meta.cached, { shown: qc.getQueryData<Bootstrap>(keys.bootstrap), busy: qc.isMutating() > 0 });
-  return meta.cached ? { ...shown, fromCache: true } : shown;
+  return meta.cached ? { answer: { ...shown, fromCache: true } } : { answer: shown, server: b };
 }
 
 /**
@@ -140,11 +145,11 @@ export function useItems(scope: Scope, enabled = true) {
   return useInfiniteQuery({ ...itemsQuery(scope, keys.items(scope)), enabled });
 }
 
-/** How many of each feed's newest articles the Feed index shows. */
+/** How many of each feed's newest articles Latest by feed shows. */
 export const LATEST_PER_FEED = 3;
 
 /**
- * Each feed's newest articles, read or not, in one request. Stale at once: the Feed index asks again whenever it opens
+ * Each feed's newest articles, read or not, in one request. Stale at once: Latest by feed asks again whenever it opens
  * (and the stream asks again after a mute, an un-mute, a restored article, a changed feed or a gap), and keeps what it
  * has on screen while it does.
  */

@@ -990,7 +990,7 @@ func (d *DB) preEvaluate(ctx context.Context, res *fetch.Result, items []fetch.I
 		d.log.Debug("store: pre-evaluate filters; evaluating in the transaction", "feed", res.Snap.ID, "err", err)
 		return nil
 	}
-	known, err := d.knownUIDs(ctx, res.Snap.ID, items)
+	known, err := d.KnownItems(ctx, res.Snap.ID, items)
 	if err != nil {
 		d.log.Debug("store: pre-evaluate filters; evaluating in the transaction", "feed", res.Snap.ID, "err", err)
 		return nil
@@ -1036,37 +1036,6 @@ func (d *DB) readerFilters(ctx context.Context) (*filterSet, error) {
 		rules[i] = f.Rule()
 	}
 	return d.compileSkippingBad(rules), nil
-}
-
-// knownUIDs returns the uids of items this feed already has, live or trimmed, as the reader
-// sees them. A stale answer only moves work: an item missed here is evaluated in the
-// transaction, a result for an item that turns out to exist is never used.
-func (d *DB) knownUIDs(ctx context.Context, feedID int64, items []fetch.Item) (map[string]bool, error) {
-	uids := make([]string, len(items))
-	for i := range items {
-		uids[i] = items[i].UID
-	}
-	b, err := jsonText(uids)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := d.reader.QueryContext(ctx, `WITH u(uid) AS MATERIALIZED (SELECT value FROM json_each(?2))
-		SELECT uid FROM items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)
-		UNION ALL
-		SELECT uid FROM trimmed_items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)`, feedID, b)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var uid string
-		if err := rows.Scan(&uid); err != nil {
-			return nil, err
-		}
-		out[uid] = true
-	}
-	return out, rows.Err()
 }
 
 // usable returns the pre-computed results when the transaction's evaluator e would decide

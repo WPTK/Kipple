@@ -1,0 +1,32 @@
+{
+  "format": "json",
+  "title": "JSON with a bare version",
+  "site_url": "https://json-bare.example.com/",
+  "description": "",
+  "updated": "2026-09-20T10:00:00Z",
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "g:33ac516d14877b300ef26d09c3964573",
+      "alt_uid": "g:08c14b44c45ca587219923b4d21eab32",
+      "guid": "https://json-bare.example.com/1",
+      "raw_link": "https://json-bare.example.com/1",
+      "url": "https://json-bare.example.com/1",
+      "link_hash": "33ac516d14877b300ef26d09c3964573",
+      "title": "First",
+      "author": "",
+      "content_html": "\u003cp\u003eOne.\u003c/p\u003e",
+      "content_text": "One.",
+      "image_url": "",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": "2026-09-20T10:00:00Z",
+      "enclosures": null,
+      "categories": null,
+      "word_count": 1,
+      "content_hash": "abcbf88c427528c8565f6058e068ee0d",
+      "text_hash": "da1a432ea8f9a5d0810e86e1af9abe21"
+    }
+  ]
+}

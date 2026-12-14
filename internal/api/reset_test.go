@@ -11,18 +11,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/WPTK/kipple/internal/backup"
-	"github.com/WPTK/kipple/internal/setup"
 	"github.com/WPTK/kipple/internal/store"
 )
 
-func newResetHarness(t *testing.T, env bool) (*harness, string, *atomic.Int32) {
+func newResetHarness(t *testing.T) (*harness, string, *atomic.Int32) {
 	t.Helper()
 	dir := t.TempDir()
 	restarts := &atomic.Int32{}
 	h := newHarness(t, realVerifier, func(o *Options) {
 		o.DataDir = dir
 		o.Version = "1.0.0"
-		o.EnvAccount = env
 		o.Restart = func() { restarts.Add(1) }
 	})
 	return h, dir, restarts
@@ -32,30 +30,25 @@ func resetBody(pw, phrase string) string {
 	return jsonStr(map[string]any{"password": pw, "phrase": phrase})
 }
 
-func TestResetInfoReportsTheEnvironmentAccount(t *testing.T) {
+func TestResetIsSignedInOnlyAndHasNoInfoRoute(t *testing.T) {
 	t.Parallel()
-	for _, env := range []bool{false, true} {
-		h, _, _ := newResetHarness(t, env)
-		code, out, _ := h.api(h.login(), "GET", "/api/reset", "")
-		require.Equal(t, http.StatusOK, code)
-		require.Equal(t, map[string]any{"env_account": env}, out)
-	}
-	h, _, _ := newResetHarness(t, false)
-	require.Equal(t, http.StatusUnauthorized, h.do("GET", "/api/reset", "").Code, "signed in only")
+	h, _, _ := newResetHarness(t)
 	require.Equal(t, http.StatusUnauthorized, h.do("POST", "/api/reset", resetBody(testPass, resetPhrase)).Code)
+	rec := h.do("GET", "/api/reset", "")
+	require.NotEqual(t, http.StatusOK, rec.Code, "GET /api/reset is gone")
+	require.NotContains(t, rec.Body.String(), "env_account")
 }
 
 func TestResetConfirms(t *testing.T) {
 	t.Parallel()
 	t.Run("writes the marker and restarts", func(t *testing.T) {
-		h, dir, restarts := newResetHarness(t, false)
+		h, dir, restarts := newResetHarness(t)
 		code, out, _ := h.api(h.login(), "POST", "/api/reset", resetBody(testPass, "  Reset KIPPLE "))
 		require.Equal(t, http.StatusAccepted, code, out)
 		require.Equal(t, true, out["restarting"])
 		require.EqualValues(t, 30, out["estimate_seconds"])
 		require.True(t, backup.MarkerPending(dir))
 		require.EqualValues(t, 1, restarts.Load())
-		require.False(t, setup.IgnoreEnvAccount(dir))
 		// The next start applies it.
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "kipple.db"), []byte("x"), 0o600))
 		done, err := backup.ApplyStaged(dir, h.clk.Now(), nil)
@@ -75,17 +68,16 @@ func TestResetConfirms(t *testing.T) {
 		{"bad json", `{`, http.StatusBadRequest, "bad_request"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, dir, restarts := newResetHarness(t, true)
+			h, dir, restarts := newResetHarness(t)
 			code, out, _ := h.api(h.login(), "POST", "/api/reset", tc.body)
 			require.Equal(t, tc.want, code)
 			require.Equal(t, tc.kind, out["error"])
 			require.False(t, backup.MarkerPending(dir))
-			require.False(t, setup.IgnoreEnvAccount(dir))
 			require.Zero(t, restarts.Load())
 		})
 	}
 	t.Run("an account without a password needs the same proof as changing it", func(t *testing.T) {
-		h, dir, restarts := newResetHarness(t, false)
+		h, dir, restarts := newResetHarness(t)
 		me := h.login()
 		require.NoError(t, h.db.SetPasswordHash(t.Context(), "", store.AuthStandard, ""))
 		code, _, _ := h.api(me, "POST", "/api/reset", resetBody("", resetPhrase))
@@ -94,7 +86,7 @@ func TestResetConfirms(t *testing.T) {
 		require.Zero(t, restarts.Load())
 	})
 	t.Run("409 while a restore is waiting", func(t *testing.T) {
-		h, dir, restarts := newResetHarness(t, false)
+		h, dir, restarts := newResetHarness(t)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, backup.MarkerFile), []byte(`{"kind":"restore"}`), 0o600))
 		code, out, _ := h.api(h.login(), "POST", "/api/reset", resetBody(testPass, resetPhrase))
 		require.Equal(t, http.StatusConflict, code)
@@ -102,7 +94,7 @@ func TestResetConfirms(t *testing.T) {
 		require.Zero(t, restarts.Load())
 	})
 	t.Run("a second reset is refused", func(t *testing.T) {
-		h, _, restarts := newResetHarness(t, false)
+		h, _, restarts := newResetHarness(t)
 		me := h.login()
 		code, _, _ := h.api(me, "POST", "/api/reset", resetBody(testPass, resetPhrase))
 		require.Equal(t, http.StatusAccepted, code)
@@ -113,26 +105,9 @@ func TestResetConfirms(t *testing.T) {
 	})
 }
 
-func TestResetEnvironmentAccountIsAlwaysIgnored(t *testing.T) {
-	t.Parallel()
-	t.Run("with the variables the file is written", func(t *testing.T) {
-		h, dir, _ := newResetHarness(t, true)
-		code, _, _ := h.api(h.login(), "POST", "/api/reset", resetBody(testPass, resetPhrase))
-		require.Equal(t, http.StatusAccepted, code)
-		require.True(t, setup.IgnoreEnvAccount(dir))
-	})
-	t.Run("without them there is nothing to ignore", func(t *testing.T) {
-		h, dir, _ := newResetHarness(t, false)
-		require.NoError(t, setup.SetIgnoreEnvAccount(dir, true))
-		code, _, _ := h.api(h.login(), "POST", "/api/reset", resetBody(testPass, resetPhrase))
-		require.Equal(t, http.StatusAccepted, code)
-		require.False(t, setup.IgnoreEnvAccount(dir))
-	})
-}
-
 func TestResetTwoAtOnceGiveOne202AndOne409(t *testing.T) {
 	t.Parallel()
-	h, _, restarts := newResetHarness(t, false)
+	h, _, restarts := newResetHarness(t)
 	me := h.login()
 	codes := make(chan int, 2)
 	for range 2 {

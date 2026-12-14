@@ -8,13 +8,14 @@ import { useStore } from "@/lib/store";
 import { Button } from "@/ui/button";
 import { Notice, Skeleton } from "@/ui/kit";
 import { openWhatsNew } from "@/shell/WhatsNew";
+import { SettingAnchor } from "./settingsIndex/anchor";
 
 type CopyState = "idle" | "copied" | "failed";
 
 /** The keys that do something in Kipple. There are no single-key shortcuts, so every line is a key that moves, opens or closes. */
 const KEYBOARD_KEYS: readonly { keys: readonly string[]; does: string }[] = [
   { keys: ["Tab", "Shift+Tab"], does: "Move between controls. A list of articles and the sidebar are each one Tab stop; the arrow keys move within them." },
-  { keys: ["Up arrow", "Down arrow"], does: "Move to the previous or next article in a list, the Digest or the Feed index, or the previous or next item in the sidebar." },
+  { keys: ["Up arrow", "Down arrow"], does: "Move to the previous or next article in a list, the Digest or Latest by feed, or the previous or next item in the sidebar." },
   { keys: ["Home", "End"], does: "Move to the first or last article in a list, or the first or last item in the sidebar." },
   { keys: ["Page up", "Page down"], does: "Move up or down a screenful of articles." },
   { keys: ["Enter", "Space"], does: "In a list, open the article that has focus. In the sidebar, open the list of the feed or folder that has focus. On a button, press it." },
@@ -24,6 +25,7 @@ const KEYBOARD_KEYS: readonly { keys: readonly string[]; does: string }[] = [
 
 function KeyboardList() {
   return (
+    <SettingAnchor id="about.keyboard">
     <section aria-labelledby="about-keyboard" className="flex flex-col gap-2">
       <h2 id="about-keyboard" className="text-sm font-semibold">
         Keyboard
@@ -43,6 +45,26 @@ function KeyboardList() {
         ))}
       </dl>
     </section>
+    </SettingAnchor>
+  );
+}
+
+/** The old variables still set on the server: Kipple reads none of them. */
+function LegacyEnvNotice({ names }: { names: readonly string[] }) {
+  if (names.length === 0) return null;
+  return (
+    <Notice>
+      <div>
+        <p>These old variables are still set on your server. Kipple reads none of them, so you can remove them:</p>
+        <ul className="mt-1 list-disc pl-5">
+          {names.map((n) => (
+            <li key={n}>
+              <code>{n}</code>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Notice>
   );
 }
 
@@ -103,7 +125,9 @@ export function AboutSection() {
     return (
       <>
         <Notice tone="error">{`Couldn't load the version details: ${errorMessage(about.error)}`}</Notice>
-        <Rows rows={clientRows(client)} />
+        <SettingAnchor id="about.version">
+          <Rows rows={clientRows(client)} />
+        </SettingAnchor>
         <KeyboardList />
       </>
     );
@@ -126,18 +150,26 @@ export function AboutSection() {
 
   return (
     <>
-      <Rows rows={rows} />
-      {serverRebuilt(a.web_build, client.bundleBuild) ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <p>This page and the server have different web builds.</p>
-          <Button variant="solid" onClick={() => void reloadForUpdate()}>Reload</Button>
+      <SettingAnchor id="about.version">
+        <div className="flex flex-col gap-5">
+          <Rows rows={rows} />
+          {serverRebuilt(a.web_build, client.bundleBuild) ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <p>This page and the server have different web builds.</p>
+              <Button variant="solid" onClick={() => void reloadForUpdate()}>Reload</Button>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </SettingAnchor>
       <div className="flex flex-wrap gap-2">
-        <Button variant="solid" onClick={() => void copyDebug()}>Copy debug info</Button>
-        <Button onClick={openWhatsNew}>
-          What's new
-        </Button>
+        <SettingAnchor id="about.copy-debug">
+          <Button variant="solid" onClick={() => void copyDebug()}>Copy debug info</Button>
+        </SettingAnchor>
+        <SettingAnchor id="about.whats-new">
+          <Button onClick={openWhatsNew}>
+            What's new
+          </Button>
+        </SettingAnchor>
       </div>
       <p role="status" aria-live="polite" className="text-sm text-fg2">
         {copy === "copied" ? "Copied. Paste it into your bug report." : copy === "failed" ? "Your browser would not copy it. Select the text below and copy it." : ""}
@@ -146,6 +178,7 @@ export function AboutSection() {
         <textarea
           ref={area}
           readOnly
+          data-search-skip=""
           aria-label="Debug info"
           value={text}
           rows={Math.min(text.split("\n").length + 1, 22)}
@@ -153,6 +186,7 @@ export function AboutSection() {
           className="w-full rounded-lg border border-field bg-surface p-3 font-mono text-xs text-fg"
         />
       ) : null}
+      <LegacyEnvNotice names={a.legacy_env} />
       <KeyboardList />
       <p className="text-sm text-fg2">
         Kipple never checks for updates and never contacts anyone about this screen. To see what a newer version is, look at its release notes.

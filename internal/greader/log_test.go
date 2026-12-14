@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -30,14 +31,14 @@ func TestRequestLogKeysOnlyByDefault(t *testing.T) {
 	require.Contains(t, out, `"duration_ms"`)
 	require.NotContains(t, out, testPass, "password never logged")
 	require.NotContains(t, out, h.tok, "token never logged")
-	require.NotContains(t, out, "SECRETID", "values are not logged without KIPPLE_LOG_GREADER_FORMS")
+	require.NotContains(t, out, "SECRETID", "values are not logged without server.log_reader_forms")
 	require.NotContains(t, out, "form_values")
 }
 
 func TestRequestLogFormValuesGatedAndRedacted(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
-	h := newHarness(t, harnessOpts{logger: debugLogger(&buf), logForms: true})
+	h := newHarness(t, harnessOpts{logger: debugLogger(&buf), logForms: func() bool { return true }})
 	h.api.routes["echo-write"] = route{post: true, h: func(c *call) { c.ok() }}
 	login(h, "owner", testPass)
 	h.do(http.MethodPost, base+rd+"echo-write", "T="+h.tok+"&i=VISIBLEID&a=user/-/state/com.google/read", nil)
@@ -65,4 +66,24 @@ func TestZeroIDsFromNonEmptyBodyWarns(t *testing.T) {
 	h.do(http.MethodPost, base+rd+"echo-write", "T="+h.tok+"&a=x", map[string]string{"User-Agent": "Weird/1"})
 	require.Contains(t, buf.String(), `"level":"WARN"`)
 	require.Contains(t, buf.String(), "zero ids")
+}
+
+// The setting is read for every request, so a change in Settings applies to the next one.
+func TestRequestLogFormValuesFollowTheSettingAtOnce(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	var on atomic.Bool
+	h := newHarness(t, harnessOpts{logger: debugLogger(&buf), logForms: on.Load})
+	h.api.routes["echo-write"] = route{post: true, h: func(c *call) { c.ok() }}
+	login(h, "owner", testPass)
+	send := func() string {
+		buf.Reset()
+		h.do(http.MethodPost, base+rd+"echo-write", "T="+h.tok+"&i=VISIBLEID", nil)
+		return buf.String()
+	}
+	require.NotContains(t, send(), "VISIBLEID")
+	on.Store(true)
+	require.Contains(t, send(), "VISIBLEID")
+	on.Store(false)
+	require.NotContains(t, send(), "VISIBLEID")
 }

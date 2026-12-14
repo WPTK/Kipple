@@ -549,6 +549,95 @@ describe("Auto-read (Settings > Library)", () => {
     expect(await screen.findByText(/using 60 days/)).toBeInTheDocument();
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
+
+  it("keeps the preview block on screen, dimmed and not actionable, while a changed number is counted", async () => {
+    let release: (() => void) | undefined;
+    let n = 0;
+    base({
+      "POST /api/library/auto-read/preview": () => {
+        n++;
+        if (n === 1) return json({ ...PREVIEW, total: 5, feeds: [] });
+        return new Promise<Response>((res) => {
+          release = () => res(json({ ...PREVIEW, total: 9, feeds: [] }));
+        });
+      },
+    });
+    go("/settings/sync");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    const tryBox = await screen.findByRole("spinbutton", { name: "Try a different number of days" });
+    const box = await screen.findByTestId("auto-read-preview");
+    await user.clear(tryBox);
+    await user.type(tryBox, "60");
+    await user.tab(); // the number is handed on as focus leaves
+    await waitFor(() => expect(n).toBe(2));
+    expect(screen.getByTestId("auto-read-preview")).toBe(box); // still mounted, not replaced
+    expect(box).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Preview again" })).toBeDisabled(); // nothing can be started on the old count
+    act(() => release?.());
+    await waitFor(() => expect(screen.getByTestId("auto-read-preview")).not.toHaveAttribute("aria-busy"));
+    expect(await screen.findByText(/using 60 days/)).toBeInTheDocument();
+  });
+
+  it("keeps the run button disabled when the recount of the saved number fails and the old block stays dimmed", async () => {
+    let n = 0;
+    base({
+      "POST /api/library/auto-read/preview": () => {
+        n++;
+        if (n === 1) return json({ ...PREVIEW, total: 5, feeds: [] });
+        if (n === 2) return json({ ...PREVIEW, total: 9, feeds: [] });
+        return json({ error: "internal" }, 500);
+      },
+    });
+    go("/settings/sync");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    const tryBox = await screen.findByRole("spinbutton", { name: "Try a different number of days" });
+    await user.clear(tryBox);
+    await user.type(tryBox, "60");
+    await user.tab();
+    await screen.findByText(/using 60 days/);
+    // Back to the saved number (Off, 0): marking is no longer blocked as unsaved, so only the dimming holds the button.
+    await user.clear(tryBox);
+    await user.type(tryBox, "0");
+    await user.tab();
+    await waitFor(() => expect(n).toBe(3));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Preview again" })).toBeEnabled()); // the recount is over
+    expect(screen.getByTestId("auto-read-preview")).not.toHaveAttribute("aria-busy"); // nothing is loading any more
+    expect(screen.getByTestId("auto-read-preview")).toHaveClass("opacity-60"); // the old block is still dimmed
+    expect(screen.getByText("These numbers are for the earlier number of days.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Mark 9 older articles as read now$/ })).toBeDisabled();
+  });
+
+  it("counts again for a number typed while the first count is still in flight", async () => {
+    let release: (() => void) | undefined;
+    let n = 0;
+    const { calls } = base({
+      "POST /api/library/auto-read/preview": () => {
+        n++;
+        if (n === 1) {
+          return new Promise<Response>((res) => {
+            release = () => res(json({ ...PREVIEW, total: 5, feeds: [] }));
+          });
+        }
+        return json({ ...PREVIEW, total: 9, feeds: [] });
+      },
+    });
+    go("/settings/sync");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    const tryBox = await screen.findByRole("spinbutton", { name: "Try a different number of days" });
+    await waitFor(() => expect(n).toBe(1)); // the first count is waiting
+    await user.clear(tryBox);
+    await user.type(tryBox, "60");
+    await user.tab();
+    await waitFor(() => expect(n).toBe(2)); // a new count starts at once
+    act(() => release?.()); // the first result arrives late and is dropped
+    expect(await screen.findByText(/using 60 days/)).toBeInTheDocument();
+    expect(screen.getByTestId("auto-read-preview")).not.toHaveAttribute("aria-busy");
+    expect(body(calls.filter((c) => c.url.pathname.endsWith("/preview")).at(-1))).toEqual({ days: 60 });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Preview again" })).toBeEnabled());
+  });
 });
 
 describe("Auto-read per feed", () => {
@@ -589,6 +678,24 @@ describe("Auto-read per feed", () => {
     await user.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(body(calls.find((c) => c.method === "PATCH"))).toEqual({ auto_read_days: 60 });
+  });
+
+  it("drops the old numbers when the threshold changes, since nothing counts again by itself", async () => {
+    base({
+      "GET /api/feeds/1": () => json(detail),
+      "POST /api/library/auto-read/preview": () => json({ ...PREVIEW, total: 5, feeds: [] }),
+    });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: /Edit Example Feed|More actions for Example Feed|Example Feed options/i }).catch(async () => (await screen.findAllByRole("button", { name: /Example Feed/ }))[0] as HTMLElement));
+    const sel = await screen.findByRole("combobox", { name: "Mark as read after" });
+    await user.selectOptions(sel, "60");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText(/using 60 days/)).toBeInTheDocument();
+    await user.selectOptions(sel, "90");
+    // No dimmed block that waits for a recount that never comes.
+    await waitFor(() => expect(screen.queryByTestId("auto-read-preview")).toBeNull());
   });
 });
 

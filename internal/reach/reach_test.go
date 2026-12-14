@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"net/netip"
@@ -25,140 +24,6 @@ func openDB(t *testing.T) *store.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	return db
-}
-
-func TestSeedOnceThenTheSettingDecides(t *testing.T) {
-	ctx := context.Background()
-	db := openDB(t)
-	seed := Seed{
-		PublicURL: "https://rss.example.com", AllowedHosts: []string{"nas.local"},
-		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32"), netip.MustParsePrefix("2001:db8::/32")},
-		AccessTeam:     "myteam.cloudflareaccess.com", AccessAUD: "aud",
-	}
-	ignored, err := SeedSettings(ctx, db, seed)
-	require.NoError(t, err)
-	require.Empty(t, ignored)
-	sec, err := db.SecuritySettings(ctx)
-	require.NoError(t, err)
-	require.Equal(t, store.Security{
-		PublicURL: "https://rss.example.com", AllowedHosts: []string{"nas.local"},
-		TrustedProxies: []string{"192.0.2.10", "2001:db8::/32"},
-		Access:         store.AccessConfig{TeamDomain: "myteam.cloudflareaccess.com", AUD: "aud"},
-	}, sec)
-
-	// The same seed again changes nothing and is not reported.
-	ignored, err = SeedSettings(ctx, db, seed)
-	require.NoError(t, err)
-	require.Empty(t, ignored)
-
-	// Settings changed two of them (one to "off"): a later seed is not used and is named.
-	require.NoError(t, db.SetSettings(ctx, map[string]any{store.SettingPublicURL: "", store.SettingAllowedHosts: []any{"box.lan"}}))
-	ignored, err = SeedSettings(ctx, db, seed)
-	require.NoError(t, err)
-	require.Equal(t, []string{store.SettingAllowedHosts, store.SettingPublicURL}, ignored)
-	sec, err = db.SecuritySettings(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "", sec.PublicURL)
-	require.Equal(t, []string{"box.lan"}, sec.AllowedHosts)
-
-	// An empty seed seeds and reports nothing.
-	ignored, err = SeedSettings(ctx, openDB(t), Seed{})
-	require.NoError(t, err)
-	require.Empty(t, ignored)
-}
-
-// KIPPLE_PUBLIC_URL is judged only when it would be stored: an internationalized
-// host is converted and stored, a bad value stops the start, and either one is
-// only compared (and named as not used, when it differs) once the setting is
-// stored.
-func TestPublicURLSeedIsJudgedOnlyWhenStored(t *testing.T) {
-	ctx := context.Background()
-	db := openDB(t)
-	_, err := SeedSettings(ctx, db, Seed{PublicURL: "https://rss.bücher.example"})
-	require.NoError(t, err)
-	sec, err := db.SecuritySettings(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "https://rss.xn--bcher-kva.example", sec.PublicURL)
-	ignored, err := SeedSettings(ctx, db, Seed{PublicURL: "https://rss.bücher.example"})
-	require.NoError(t, err)
-	require.Empty(t, ignored, "the same address in either form is not reported")
-
-	ignored, err = SeedSettings(ctx, db, Seed{PublicURL: "ftp://rss.example.com"})
-	require.NoError(t, err, "a value that would be ignored never stops a start")
-	require.Equal(t, []string{store.SettingPublicURL}, ignored)
-
-	_, err = SeedSettings(ctx, openDB(t), Seed{PublicURL: "ftp://rss.example.com"})
-	require.ErrorContains(t, err, "KIPPLE_PUBLIC_URL")
-}
-
-// An install from before the seed rule answered the variable's names and the
-// stored ones together. Its first start under the seed rule adds the variable's
-// names to the stored list once, so no name is lost; a name later removed in
-// Settings is not added back.
-func TestUpgradeMergesAllowedHostsOnce(t *testing.T) {
-	ctx := context.Background()
-	db := openDB(t)
-	// The row as an older Kipple stored it, with no merge recorded.
-	require.NoError(t, db.SetSettings(ctx, map[string]any{store.SettingAllowedHosts: []any{"rss.example.com"}}))
-	seed := Seed{AllowedHosts: []string{"nas.local", "rss.example.com"}}
-
-	ignored, err := SeedSettings(ctx, db, seed)
-	require.NoError(t, err)
-	require.Empty(t, ignored, "after the merge the variable is what the setting holds")
-	sec, err := db.SecuritySettings(ctx)
-	require.NoError(t, err)
-	require.Equal(t, []string{"rss.example.com", "nas.local"}, sec.AllowedHosts, "the union, once")
-	// Later starts: the same names in another order are the same list, so nothing is reported.
-	ignored, err = SeedSettings(ctx, db, seed)
-	require.NoError(t, err)
-	require.Empty(t, ignored)
-
-	require.NoError(t, db.SetSettings(ctx, map[string]any{store.SettingAllowedHosts: []any{"rss.example.com"}}))
-	ignored, err = SeedSettings(ctx, db, seed)
-	require.NoError(t, err)
-	require.Equal(t, []string{store.SettingAllowedHosts}, ignored, "the variable is named as not used")
-	sec, err = db.SecuritySettings(ctx)
-	require.NoError(t, err)
-	require.Equal(t, []string{"rss.example.com"}, sec.AllowedHosts, "a removal in Settings sticks")
-
-	// A new install: the seed stores the variable, and a later removal sticks too.
-	fresh := openDB(t)
-	_, err = SeedSettings(ctx, fresh, seed)
-	require.NoError(t, err)
-	require.NoError(t, fresh.SetSettings(ctx, map[string]any{store.SettingAllowedHosts: []any{}}))
-	_, err = SeedSettings(ctx, fresh, seed)
-	require.NoError(t, err)
-	sec, err = fresh.SecuritySettings(ctx)
-	require.NoError(t, err)
-	require.Empty(t, sec.AllowedHosts)
-}
-
-// A stored row that is not a list (a hand edit) reads as empty, so the merge
-// replaces it with the variable's names. Names past the 64-name limit are not
-// added (and are logged), and the merge still runs only once.
-func TestUpgradeMergeOfABadOrFullRow(t *testing.T) {
-	ctx := context.Background()
-	db := openDB(t)
-	require.NoError(t, db.SetSettings(ctx, map[string]any{store.SettingAllowedHosts: "not a list"}))
-	_, err := SeedSettings(ctx, db, Seed{AllowedHosts: []string{"nas.local"}})
-	require.NoError(t, err)
-	sec, err := db.SecuritySettings(ctx)
-	require.NoError(t, err)
-	require.Equal(t, []string{"nas.local"}, sec.AllowedHosts)
-
-	full := openDB(t)
-	have := make([]any, store.MaxAllowedHosts-1)
-	for i := range have {
-		have[i] = fmt.Sprintf("h%d.example.com", i)
-	}
-	require.NoError(t, full.SetSettings(ctx, map[string]any{store.SettingAllowedHosts: have}))
-	_, err = SeedSettings(ctx, full, Seed{AllowedHosts: []string{"a.example.net", "b.example.net"}})
-	require.NoError(t, err)
-	sec, err = full.SecuritySettings(ctx)
-	require.NoError(t, err)
-	require.Len(t, sec.AllowedHosts, store.MaxAllowedHosts)
-	require.Equal(t, "a.example.net", sec.AllowedHosts[store.MaxAllowedHosts-1], "the first name that fits is added")
-	require.NotContains(t, sec.AllowedHosts, "b.example.net")
 }
 
 func TestOpenBuildsTheState(t *testing.T) {
@@ -275,36 +140,6 @@ func TestHelpers(t *testing.T) {
 	for _, bad := range []string{"rss.example.com", " https://rss.example.com", "https://", "https://u:p@x.example", "https://x.example/#a", "https://x.example/?", "mailto:x@example.com"} {
 		require.Error(t, CheckPublicURL(bad), bad)
 	}
-}
-
-// A seed about to be stored passes the rules of a settings write, and a failure
-// says what to do; a seed that would be ignored (its setting is stored) is never
-// judged, so a stale variable cannot stop a start.
-func TestSeedPolicyOnlyWhenStored(t *testing.T) {
-	ctx := context.Background()
-	wide := Seed{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}}
-	_, err := SeedSettings(ctx, openDB(t), wide)
-	require.ErrorContains(t, err, "KIPPLE_TRUSTED_PROXY_IPS")
-	require.ErrorContains(t, err, "list only the address your proxy connects from (docs/reverse-proxy.md), or remove the variable")
-	_, err = SeedSettings(ctx, openDB(t), Seed{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("2000::/3")}})
-	require.ErrorContains(t, err, "too wide")
-	// A LAN name is a fine public URL, seeded like any other.
-	_, err = SeedSettings(ctx, openDB(t), Seed{PublicURL: "http://nas.local:1919"})
-	require.NoError(t, err)
-
-	db := openDB(t)
-	require.NoError(t, db.SetSettings(ctx, map[string]any{store.SettingTrustedProxies: []any{"192.0.2.10"}, store.SettingPublicURL: ""}))
-	ignored, err := SeedSettings(ctx, db, Seed{PublicURL: "https://seed.example.com", TrustedProxies: wide.TrustedProxies})
-	require.NoError(t, err, "ignored variables are not judged")
-	require.Equal(t, []string{store.SettingTrustedProxies, store.SettingPublicURL}, ignored)
-
-	// An internationalized seed is stored in its xn-- form.
-	db = openDB(t)
-	_, err = SeedSettings(ctx, db, Seed{PublicURL: "https://bücher.example"})
-	require.NoError(t, err)
-	sec, err := db.SecuritySettings(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "https://xn--bcher-kva.example", sec.PublicURL)
 }
 
 func TestNormalizePublicURL(t *testing.T) {
@@ -459,18 +294,6 @@ func TestPublicURLCharacterEdges(t *testing.T) {
 	}
 	require.ErrorContains(t, CheckPublicURL("https:rss.example.com"), "has no host", "an opaque URL has no host")
 	require.NoError(t, CheckPublicURL("http://rss.example.com"))
-}
-
-// An empty seed list stores nothing, so a later variable still gives the setting its first value.
-func TestEmptySeedListsStoreNothing(t *testing.T) {
-	ctx := context.Background()
-	db := openDB(t)
-	_, err := SeedSettings(ctx, db, Seed{AllowedHosts: []string{}, TrustedProxies: []netip.Prefix{}})
-	require.NoError(t, err)
-	stored, err := db.StoredSettings(ctx, store.ReachKeys)
-	require.NoError(t, err)
-	require.False(t, stored[store.SettingAllowedHosts])
-	require.False(t, stored[store.SettingTrustedProxies])
 }
 
 // Access validation follows the stored setting: the verifier logs through Open's logger, is kept while its team and

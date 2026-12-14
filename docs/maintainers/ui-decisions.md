@@ -26,7 +26,7 @@ what people see.
 - **Cocoa** is too dark as a background: rework (lighter warm brown).
 - Keep **both Paper and Linen**. Add a **gray** theme with a paper-themed name (candidate: Newsprint).
 - Add more schemes: some accessibility-friendly (color-blind-safe accents, cream/low-glare, high-contrast
-  dark), some purely pretty and legible. Paper-themed names preferred. (Resolved: 20 schemes shipped, see Round 2 and `web/src/theme/schemes.json`.)
+  dark), some purely pretty and legible. Paper-themed names preferred. (Resolved: 20 schemes shipped, 27 since 2.0.0, see Round 2 and `web/src/theme/schemes.json`.)
 - **Follow device** (once called Follow system) stays. Default pair when no custom pair is chosen: Paper (day) / Midnight (night)
   (the owner wrote "paper/onyx"; Onyx was Midnight's alternate name, so Midnight is assumed. Confirm). An
   option lets the owner pick any custom day theme and night theme for follow-system.
@@ -124,11 +124,17 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
 - Ship **all five**: Magazine (default), Cards, Compact, Inbox, Headlines (shipped; Magazine is labelled
   Editorial and Headlines, ids unchanged). Columns, Reader list and Expanded
   stream were dropped (see "Additional layouts (#39)" below).
+- **Cards stays one column below 600 px (#1015).** The column count comes from the list's own width (`columnsFor`): 1 under
+  600 px, 2 under 900, else 3. A phone held upright always gets one; a phone held sideways or a tablet already gets two.
+  Two columns at 360 to 430 px would make cards 160 to 190 px wide: a 16:9 picture under 110 px, titles wrapping at about
+  15 characters (clamped at 3 lines), and the star and More on the source line squeezed against the 44 px target rule. The
+  phone card is also built around the swipe layout (2:1 picture). The 600 px threshold stays. Revisit only with a real
+  two-up design (a smaller card, no swipe). Large text needs no fallback rule: one column is already the answer.
 - Layout is choosable **per feed and per folder** (override), plus a global/device default. UI in phase 2.
 - A folder's layout override applies to its subfolders and their feeds too; the nearest override up the tree wins
   (feed, then its folder, then each folder above, then the device default).
 - Spacing: the owner doubts sliders. Use **named steps in a segmented picker with a live preview**
-  (Dense / Snug / Standard / Relaxed / Airy). One "Spacing" choice drives both list rows and reading text (Cards and Gazette keep their own list spacing, and the help text says so);
+  (Dense / Snug / Standard / Relaxed / Airy). One "Spacing" choice drives both list rows and reading text, in every layout (#1013). Spacing means space only: padding, gaps and row minimum heights, growing the same way in every layout, and each step is visibly larger than the one before. It never changes a picture's size, the number of title or summary lines (3 and 2 at every step) or the article's width (66 characters at Medium at every step; Article width owns width). The Text spacing choice (Less, Default, More) adds to the step instead of replacing it, so More is never tighter than Default;
   an "Adjust separately" disclosure splits them. No sliders, no "link" toggle. Must not look messy.
 
 ### Folders (nested, #209)
@@ -152,6 +158,7 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
   keyboard, favorites are added and taken out on the Feeds screen.
 - A subfolder's or feed's layout menu names where its layout comes from: "Same as Tech (Cards)", or "Same as Settings (Cards)" when no folder sets it: the one phrase every inherited value uses, in the editor's schedule fields too.
 - Deleting a folder says how many subfolders are deleted with it and that its feeds move to the default folder.
+- **Delete empty folders** (Feeds menu, Organize group, shown only while the server lists one; also a button under the OPML result's "Folders with no feeds are kept" line, hidden in the setup wizard). A folder is empty when no feed is anywhere under it; filters do not count. The confirmation lists every folder by its full path (` › `), says how many filters go with them and that it can't be undone. The server re-checks inside the delete: a folder that gained a feed is kept and the toast says how many.
 - OPML import has an opt-in switch, off by default: "Move feeds that already exist into the file's folders".
 
 ### Gestures and keys
@@ -234,12 +241,16 @@ Decisions are recorded in full in the private history repository. Summary of wha
   share sheet, aggregates only by default. No goals, targets, badges, comparisons with other people or directives.
 - **Reading:** every open is recorded; views count an item as read at 10 s active time, or 25% scroll with at least 3 s active time (a scroll alone stopped counting with issue #120). List-preview
   opens count. Reading stats (open, read time, scroll, open original, share) are web-only; Reader API clients are not tracked for reading, though their stars are recorded.
-- **Screen:** one Stats nav entry, phone first. Range Week/Month/Year/Monthly/All (default Month); tapping a summary tile shows its previous-period value (none for Monthly and All, and none when the earlier period starts before recording did). Items/Minutes toggle with
-  folder rollup; average read length, quick-bounce rate, open-original rate, read rate per feed, most-starred feeds;
-  never opened. A feed's row opens its drill-down sheet.
+- **Screen:** one Stats nav entry, phone first. Range Week/Month/Year/Monthly/All (default Month); tapping a summary tile shows its previous-period value (none for Monthly and All, and none when the earlier period starts before recording did). Articles, Time and Stars measures
+  with folder rollup (a Stars measure replaced the "Most starred" sentence); average read length, quick-bounce rate,
+  open-original rate, read rate per feed; never opened. A feed's row opens its drill-down sheet.
+  Blocks explain themselves by title, figure or graphic: no intro sentence repeats a title, and no hint line sits under a
+  chart (its status line stays, so nothing shifts). Notes stay only where they apply (the legacy-opens count, the
+  untimed-reads shade, the capped list, the comparison period). Your year shows Busiest day, hour and month as one
+  "Busiest" card with three labelled values, and its top sources carry a proportional bar as Sources does.
 - **Settings:** first day of week (Sunday or Monday, default Sunday); stats on/off (off stops recording and hides the
   screen, keeps data); Your year on/off; delete a range; delete all (typed confirmation).
-- **Export:** raw events as CSV, JSON or JSON Lines; the summary is JSON only (a summary is several tables, so a CSV or JSON Lines summary was not built). Range, a toggle to leave out article titles and links (feed and folder names, times and the time zone stay), and a data dictionary. Export and delete stay available with statistics off. They live in Settings > Stats only; the Stats screen links there.
+- **Export:** raw events as CSV, JSON or JSON Lines; the summary is JSON only (a summary is several tables, so a CSV or JSON Lines summary was not built). Range, a toggle to leave out article titles and links (feed and folder names, times and the time zone stay), and a data dictionary. Export and delete stay available with statistics off. They live in Stats settings only; the Stats screen links there.
 - **Sender:** 15 s flush, visibilitychange primary and pagehide backup, 2 minute idle cutoff, a random id on every event
   (unique index) for dedup, offline events queued, losses accepted.
 - **Delivery:** alpha.4 sender and settings, alpha.5 screen, alpha.6 export and data controls, alpha.7 Your year.
@@ -367,7 +378,7 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
   tiles the only outlined ones; with no hover on touch, the pressed state alone would only show after the tap.
 - Tiles that are not buttons (Opens, Avg read, Quick bounce, Opened original, Stars) stay plain: the chevron is the one
   signal for "opens more", so it is not used on anything else in that grid.
-- Checked by `web/uat/stats-tiles.mjs`: the chevron holds 3:1 against the tile and against its selection tint in all 20 schemes; the tint shows on hover (a mouse) and while pressed (touch has no hover); tiles are 44 px (56 px with Large targets, also at the largest text size with a long value such as "12h 40m"), and 44 px on a 667x375 landscape phone. The Read rate card is the same height as its neighbours (56 px).
+- Checked by `web/uat/stats-tiles.mjs`: the chevron holds 3:1 against the tile and against its selection tint in all 27 schemes; the tint shows on hover (a mouse) and while pressed (touch has no hover); tiles are 44 px (56 px with Large targets, also at the largest text size with a long value such as "12h 40m"), and 44 px on a 667x375 landscape phone. The Read rate card is the same height as its neighbours (56 px).
 
 ## Feeds screen rows and header (2026-10-22)
 
@@ -378,7 +389,7 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
   Rejected: patching the Favorites rows in place, which left two drawings of one row to drift apart again.
 - **A plain visit is the list.** No help sentence under the title; the sentences for Edit and for Select stay, where a
   mode needs them. The header is Edit, Add feed and the Feed actions menu; Select feeds, Show only unread feeds, New
-  folder, OPML and move buttons are in that menu. The top of the screen lists only the Feed index and Feed health (the
+  folder, OPML and move buttons are in that menu. The top of the screen lists only Latest by feed and Feed health (the
   whole-library lists are the Articles tab's pills, so the Feeds screen does not repeat them; Settings > Sync & Feeds also
   links to Feed health), and the star stays on every row (the Feeds screen is where favorites are made). Since 1.8.1
   every feed row on the Feeds screen also has a visible menu button (the sidebar tree does not); see Phone fixes
@@ -394,7 +405,7 @@ The Stats summary tiles (previous-period figure) and a feed's Read rate (the cou
 - **Find a feed** is offered when there are more than 12 feeds (`FIND_MIN_FEEDS`). Below that the whole list fits a screen and a field is one more thing to skip. On the Feeds screen it is a field at the top; in the sidebar it is a button beside the Feeds label that opens the field, and Escape on an empty field closes it and returns to the button. It keeps feeds whose title or short address holds the text, and every feed under a folder whose name holds it; folders with no match go, the ones with a match stay. It works over what is loaded (no request per keystroke). While there is text, collapsed folders draw open so a match is never hidden, and what is saved is not changed. The count is announced politely in Feed health's words ("Showing 3 of 137 feeds"). Escape clears the text.
 - **Collapse all folders** and **Expand all folders** sit in the Feeds screen's Feed actions menu and as one button beside the sidebar's Feeds label. They write the same per-device list as a single folder's chevron. Neither is offered with one folder or fewer, and the Feeds screen's item is left out while a find is active.
 - **Badge numbers.** A folder or feed badge shows the number, and `1.2k`, `13k`, `1.2m` above 999 (the sidebar's Muted count keeps its 99+), instead of stopping at 99+. The accessible name is always the exact figure ("1,234 unread"). The tab bar keeps its 99+ cap, where the room is a few characters. The header's count is unchanged. Dot only and Off are unchanged and no stored choice is migrated. Rejected: a higher cap (999+), which loses the size of a backlog exactly where it is large.
-- **Feed index.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Amended in 1.8.1: every block has the feed menu, and the item reads "Mark all N as read" (Phone fixes (1.8.1, #965 to #971)). Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
+- **Latest by feed.** The per-feed menu is on the block's heading, not on each headline: the headlines have no actions of their own on this page. "Mark feed as read" asks first and has an Undo, as a folder's mark-all does. Amended in 1.8.1: every block has the feed menu, and the item reads "Mark all N as read" (Phone fixes (1.8.1, #965 to #971)). Rejected: marking a block read with no confirmation, which a 45-screen page makes easy to hit.
 
 ## Item actions (design review 1.5, issue #613)
 
@@ -416,7 +427,8 @@ The area packages (the sidebar and tab bar, Settings, Stats, setup, feed managem
 word for something listed.
 
 - **Destinations** (the sidebar and the tab bar; `web/src/lib/destinations.ts` is the one list):
-  Unread, All articles, Starred, Muted (the four lists of the whole library), Search, Feeds, Stats, Settings.
+  Unread, All articles, Starred, Muted (the four lists of the whole library), Search, Feeds, Latest by feed, Feed health,
+  Stats, Settings.
   The tab bar's first tab is "Articles" because it holds the four lists as pills; it is not a fifth list.
 - **Feeds** is the one word for the place that manages feeds. "Manage feeds", "Feed list" and "Subscriptions" are not
   used. Feed health is a screen of Feeds and Feeds is the current destination while it is open.
@@ -432,7 +444,8 @@ word for something listed.
   is the Digest's sections by that estimate. The two words are never swapped.
 - **This device** and **All devices** are the only scope words in Settings and in help text. "Everywhere", "locally"
   and "on the server" do not say where a setting applies.
-- **Stats**, not "Statistics", is the name of the screen and of its Settings group.
+- **Stats**, not "Statistics", is the name of the screen. Its Settings group is **Stats settings**, so no two controls are both named "Stats".
+- **Settings search** is one field, "Search settings", above the list of groups on a phone and above the rail on a wide screen. Its words live in `?q=`, so Back from a result brings the results back; results are links that replace the list or page and say what each is (setting, action or link), its group and its section. A result opens `/settings/<group>?find=<id>`: the control is focused, scrolled to the middle and marked with an outline and the word "Found" (not colour alone; Highlight in forced colors), and the mark clears on the next input. Nothing matching says "No settings match ..." in plain words. OPML has no row of its own: it is found through the "Feeds and folders" link. Words people use for a setting come from an entry's `keywords` and the short global list in `settingsIndex/search.ts` (opml, backup, dark mode, font size, password, sync app, time zone); extend them there.
 - **Articles**, not "items" or "entries", in every sentence a reader sees. **Read** and **unread** are the states;
   "opened" is a statistic, not a state.
 - **Pause** is what a feed's off switch does ("Pause this feed"); a feed is never "disabled" or "muted".
@@ -445,14 +458,50 @@ At most one destination is current at a time. The sidebar and the tab bar read o
 (`currentDestination(pathname, search)`): a list scoped to a feed or a folder belongs to Feeds, not to Unread; Feed
 health belongs to Feeds; Your year belongs to Stats. Other screens (an article, setup) have none. The sidebar shows no
 destination row as current on a feed's or a folder's list, because the tree below it marks the feed or folder itself,
-and none on an article. The tab bar marks Feeds there. The Show pills in a list header are not destinations: they read
+and none on an article. Likewise the results of a saved search (`/search?ss=`) mark only the saved search's row, not Search
+(`sidebarCurrent(pathname, search)`, #985); a saved search that has since been deleted leaves no row current. The tab bar
+marks Feeds on a feed's list and Search on a saved search. The Show pills in a list header are not destinations: they read
 the list's own view (`scope.view`).
+
+### The sidebar collapses at every width (#1009)
+
+The sidebar has a Hide sidebar button from 900 px, where the sidebar starts. Under 1100 px it is the rail until opened
+(`client.sidebar_expanded`, as before); from 1100 px it is open until collapsed (`client.sidebar_collapsed`, default false).
+One key for both ranges was rejected: false is already stored under 1100 px on every device that toggled there, so it
+would have collapsed every laptop at a wide width. The rail scrolls on a short screen (#994); the open sidebar has the
+same cut-off under about 480 px tall and is not fixed yet.
+
+### Choosing the sidebar entries (#1011)
+
+Settings > Appearance > Sidebar lets a person show, hide and reorder the eight entries at the top of the sidebar and the
+rail (Unread, All articles, Starred, Muted, Search, Feeds, Latest by feed, Feed health), kept per device
+(`client.sidebar_items`, absent = the built-in list, which leaves Feed health out) and carried by "make this device the
+default". Shown entries move with Move up and Move down buttons; hidden ones sit below in the built-in order. Reset to
+default clears the choice. Stats (own switch in Settings > Stats) and Settings stay pinned in the footer, so Settings
+cannot be hidden. Feed health is current on its page only while its row is shown, otherwise Feeds stays current. The
+rail leaves out Latest by feed, as before. Parked: hiding or reordering the Favorites and Feeds sections, adding a
+particular feed or folder (the Favorites star does it), dragging to reorder, phone tabs. shortcut: a stored list never
+shows entries added later; Reset to default picks them up.
 
 ### Resize handles
 
 A resize handle draws a thin line on the column's edge and has a 24 px hit area wholly outside the column, so it never
 covers the column's scrollbar, and what sits in the column stays at least 8 px clear of it. The sidebar's handle stays
 a Tab stop: the arrow keys, Home and End are the only keyboard way to resize, and a splitter is focusable by its pattern.
+
+The line alone was hard to find, so each handle also draws a grip: a 4 x 40 px rounded pill in the secondary text colour
+(`fg2`, already contrast-checked), always visible, centred on the column edge, turning to the accent on hover, focus and
+drag. One component serves the list edge and the sidebar edge. The list stays limited to 720 px: the server holds the same
+limit, and a list that is not a grid is held to 672 px, so more width would only be empty margin; Cards beside an article
+already get two columns from 600 px.
+
+### Closing an article beside the list (#1004)
+
+With an article open beside the list, a 44 px "Close article" button floats over the pane's top-right corner (title "Close
+article (Esc)"). It does what Escape does: back to the list, with focus on the article's row; Cards and Gazette then
+take the full width again. It is not a toolbar control: the toolbar's seven controls set the 316 px article floor and so
+the 900 px three-pane breakpoint, and an eighth would move it. The article header and the loading skeleton keep 48 px clear
+on the right so no text sits under it. On a phone there is no pane, and the top bar's Back stays.
 ## The Digest (#39, Phase C)
 
 - **What it is.** One page of sections, a section for each folder (or feed, a device setting), each with its name in the
@@ -495,11 +544,11 @@ a Tab stop: the arrow keys, Home and End are the only keyboard way to resize, an
 - **Rejected:** moving the mark on opening (a phone call would lose the page); on every scroll (a half-read page would
   not come back); a per-device mark (the point is that the second device knows what the first showed).
 
-## The Feed index (#39, Phase C)
+## Latest by feed (#39, Phase C)
 
 - **What it is.** One block for every feed: its name (a link to the feed), "N unread" or "All read", and its newest
   three headlines. It answers "what is each of my feeds up to", which no list of articles does.
-- **Name and place.** "Feed index", under Feeds: a row after Feeds in the sidebar and a link on the Feeds screen, where
+- **Name and place.** "Latest by feed", under Feeds: a row after Feeds in the sidebar and a link on the Feeds screen, where
   the Feeds tab stays current. It is not a list view, so it has no pills.
 - **Newest means newest of all.** Read articles count, so a feed that is all read still shows its last three. The
   unread count beside the name says what is left to read.
@@ -548,6 +597,13 @@ a Tab stop: the arrow keys, Home and End are the only keyboard way to resize, an
 - **A picture makes a row taller.** In Editorial the picture fills the row's width above the text, 2:1, while the row is narrower than 34rem, which makes such a row clearly taller than one without; from 34rem the picture, 16:9, sits beside the text. The star and More are on the source line, and on a touch screen with swipe they are out of view (reachable by keyboard and screen reader). In Cards the first row-height estimate is 330 px with a picture against 150 px without, and the cards of one grid row share one height in two or three columns. Which articles have a picture follows the feed, so a feed with pictures takes more of the screen than one without.
   An old cache or stored profile that hid pictures in either place keeps them hidden (read once; migration 0021 rewrites the
   stored profiles).
+- **A small picture is never enlarged into a blur (#1008).** A lead picture in a wide frame (Editorial, Cards, the Gazette) is laid
+  out three ways: fills the frame (cover), sits whole in it (contain), or, when that fit would enlarge it more than 2x in
+  device pixels, stays at its natural size, centred on the frame's background (`object-scale-down`). A picture under 160 px
+  in either direction, or one the fit would enlarge more than 4x, is treated as a picture that did not load: the picture and
+  its frame go (a Gazette lead becomes a headline lead, a photo cell a story, a card has no picture). The Inbox and Digest
+  squares (56 and 64 px) keep their pictures. The frame is the same until the picture loads, so a dropped picture moves the
+  page exactly as a failed one does today.
 - **"Pictures" means display only.** The server's image proxy group in Settings is "Image cache".
 - **Order and Group by never disappear.** Where a layout or a search sets its own (the Gazette and the Digest are always
   newest first; the Gazette prints its own pages, the Digest groups by section, a search keeps its own headers), the radios
@@ -646,6 +702,8 @@ Newest rule wins over the earlier sections it names.
 - **A line under the byline** names the text on screen ("Web page text" or "Feed text") and offers the other. The
   toolbar's "Full text" button is pressed only while the web page is shown.
 - **Switching changes the article and its feed.** The message offers Undo and "Just this article".
+- **On a short screen** (landscape phone) a message with a second action is one row and as wide as the window, and it
+  stays clear of the line that switches back (#995).
 - The design is in design.md, section 7.5.
 
 ### Feed menu and article links (#968, #969)
@@ -653,11 +711,16 @@ Newest rule wins over the earlier sections it names.
   with the same menu (#969 states this for every object). 1.8.1 applies it to feeds: the Feeds screen rows, the Feed
   index blocks and a single feed's list. The feed menu: Edit feed, Refresh now, Mark all N as read (while something is
   unread), Open website (when the feed has a site address and the device is online), Move to folder, a separator, then
-  Delete feed. Feed health keeps its own menu; whether it takes the shared one is not ruled on yet.
+  Delete feed. **Feed health takes the shared menu** (#989, #1006) with its own items in one group before the last
+  separator: Edit feed, Refresh now (only while the feed is on, as the server answers 409 for a paused one), Mark all N
+  as read, Open website, Move to folder, a separator, Fetch log, Pause or Resume this feed, Reset trimmed-unread count
+  (while above zero), a separator, Delete feed, with the same confirmation as elsewhere. Its button keeps the name
+  "Actions for <feed>". "Delete this feed" under a moved feed asks the same question.
 - **The destructive item is last,** in the danger style, and its confirmation names the outcome. A long press or a right
   click is a shortcut to the menu, never the only way to it.
-- **The sidebar tree gets no button.** Its items stay the only Tab stops (the tree's tab-stop rule above).
-  A right click there is not built yet.
+- **The sidebar tree gets no button.** Its items stay the only Tab stops (the tree's tab-stop rule above). A feed row
+  opens the same feed menu from a right click, a long press, the Menu key and Shift+F10; its trigger is hidden and out
+  of the Tab order, and closing the menu returns focus to the row. Deleting the feed whose list is open goes to Unread.
 - **"Mark feed as read" is now "Mark all N as read"** in the feed menu, still asked first (the question names no count),
   with an Undo.
 - **An article's title links to the original page,** marked with a small arrow, and its name says it opens the original.
@@ -673,5 +736,10 @@ Newest rule wins over the earlier sections it names.
   puts no ring where focus goes back until the next Tab, arrow key or Escape.
 - **The app tracks whether a key or a press came last** (`lib/lastInput.ts`) instead of trusting the browser. Script that
   puts focus back uses `focusFromScript`.
+- **Touch with a keyboard has one limit:** the first stop after focus returns from the browser's own controls (its address
+  bar) may show no ring until a key reaches the page. The page cannot see a key that goes to the browser, and keeping a
+  finger press across a blur is what stopped a tap from drawing a ring in 1.8.1. Not fixed; revisit with a real iPhone result.
+- **In forced colors a state keeps the `Highlight` outline and its focus ring is another color:** the text color, or
+  `HighlightText` inside a filled choice (`web/uat/forced-focus.mjs`).
 - **Not keyboard use:** typing on a phone's own keyboard, and a modifier held alone. A radio rings on `:focus`. Every ring
   rule carries the `data-pointer-focus` condition.

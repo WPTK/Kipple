@@ -13,7 +13,8 @@ React 19, TypeScript (strict), Vite 8, Tailwind v4, TanStack Query and Virtual, 
   TanStack Virtual for the list.
 - **TypeScript is 6.0.x**, not 7: `typescript-eslint` supports up to 6.0.
 - **Fonts** are self-hosted through `@fontsource` (all OFL): Literata, Vollkorn, Source Serif 4, Inter, Manrope,
-  Source Sans 3 and JetBrains Mono (variable), Gentium Book Plus, Arvo and Source Code Pro (static), plus Atkinson
+  Source Sans 3, Host Grotesk, Inter Tight, Open Sans, Unbounded, Gelasio, Castoro and JetBrains Mono (variable), Gentium Book Plus,
+  Arvo, Neuton, Spectral, News Cycle and Source Code Pro (static), plus Atkinson
   Hyperlegible Next labelled "Easy to read". `src/lib/fonts.ts` is the list. **Charter is not vendored**: Butterick's
   release has to be downloaded from his site and its licence text could not be confirmed from here, so Charter is
   offered only where the device has it (macOS and iOS ship it), like New York, SF Pro, SF Mono, Georgia and Menlo.
@@ -101,7 +102,7 @@ undoable, ledger_ids?}` (docs/design.md 7.1). Undoing sends `{ids, ledger_ids?, 
 optimistic update that rolls back on error; a 400's `keys` and `issues` show under the control; "Reset to default"
 sends `null`; changes that `lib/settingGuards.ts` flags (a lower image cache, a lower retention) ask for confirmation first, and an enum can offer a preset row with "Custom". The screen is master-detail, six groups each at `/settings/<group>`: Appearance & Reading
 (`appearance`: Appearance, Accessibility, Lists and reading, Keyboard, and the server's Reading group), Sync & Feeds
-(`sync`: the Sync, Library and Images groups), Stats (`statistics`: the Stats group and Your stats data),
+(`sync`: the Sync, Library and Images groups), Stats (`statistics`: the Stats settings group and Your stats data),
 Filters & Saved Searches (`filters`), Account & Devices (`account`: Devices, and Account with the Account group) and
 Advanced (`advanced`: the Advanced group). At 900 px and up a rail of the groups sits beside the chosen group and a bare
 `/settings` opens the first; below that `/settings` is the list of groups (with the current theme and font, check
@@ -308,12 +309,8 @@ and the temp directory, home directory or a drive root are always refused. Needs
 **By hand**, without the script:
 
 ```
-set KIPPLE_ADDR=127.0.0.1:1919
-set KIPPLE_DATA=%TEMP%\kipple-dev
-set KIPPLE_USERNAME=dev
-set KIPPLE_PASSWORD=<any local test password>
-go run ./cmd/kipple serve
-go run ./cmd/kipple import feeds.opml    # any OPML; works while serve runs
+go run ./cmd/kipple serve --listen 127.0.0.1:1919 --data %TEMP%\kipple-dev    # then create an account in the browser
+go run ./cmd/kipple import --data %TEMP%\kipple-dev feeds.opml    # any OPML; works while serve runs
 ```
 
 Vite's proxy keeps the browser origin at 127.0.0.1:5173, so the same-origin checks (`Sec-Fetch-Site`,

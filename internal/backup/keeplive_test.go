@@ -274,23 +274,26 @@ func TestRestoreKeepsALaterStatsMarker(t *testing.T) {
 	require.Equal(t, `"2026-10-06"`, gap)
 }
 
-// The server settings are one list: a reset carries the "merged once" marker of
-// KIPPLE_ALLOWED_HOSTS too (a host removed in Settings must not return from the
-// variable), and a restore replaces the backup's Cloudflare Access config with
+// The server settings are one list: a reset carries the old "merged once" marker of
+// the allowed host names and the record of the old environment variables too, the log
+// and fetch settings with them, and a restore replaces the backup's Cloudflare Access config with
 // this server's own, which here is none.
 func TestServerSettingsAreOneList(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 	ctx := context.Background()
 
-	t.Run("a reset keeps the merge marker", func(t *testing.T) {
+	t.Run("a reset keeps the merge marker, the old-variable record and the server settings", func(t *testing.T) {
 		dir := t.TempDir()
-		library(t, dir, true, map[string]any{store.SettingAllowedHosts: []string{"a.example.test"}})
-		execSQL(t, filepath.Join(dir, "kipple.db"), `INSERT INTO settings (key, value) VALUES ('sys.allowed_hosts_env_merged', '1760000000')`)
+		library(t, dir, true, map[string]any{store.SettingAllowedHosts: []string{"a.example.test"}, store.SettingFetchWorkers: 12})
+		execSQL(t, filepath.Join(dir, "kipple.db"), `INSERT INTO settings (key, value) VALUES ('sys.allowed_hosts_env_merged', '1760000000'), ('sys.legacy_env_done', '"1"'), ('sys.legacy_env_names', '["KIPPLE_USERNAME"]')`)
 		live := openLive(t, dir)
 		require.NoError(t, StageReset(ctx, dir, live.Reader(), "1.0.0", "owner", now))
 		keys := settingKeys(t, filepath.Join(dir, StagedFile))
 		require.True(t, keys["sys.allowed_hosts_env_merged"])
+		require.True(t, keys[store.SettingLegacyEnvDone])
+		require.True(t, keys[store.SettingLegacyEnvNames])
+		require.True(t, keys[store.SettingFetchWorkers])
 		require.True(t, keys[store.SettingAllowedHosts])
 	})
 	t.Run("a restore drops the backup's Access config", func(t *testing.T) {

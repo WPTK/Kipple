@@ -26,7 +26,7 @@ triage scheme since it's a reasonable, well-known scale), each with steps to rep
   three are, as of 2026-09-27), and deployed to the test environment below.
 - CI green on the commit under test; the pending `changes/` fragments (`node scripts/changelog.mjs preview`) reflect everything in scope.
 - A representative test environment: either the Kipple server deployment on a pre-release build, or the local dev stack
-  (`npm run seed` / `KIPPLE_ADDR`+`KIPPLE_DATA`) seeded with a realistic OPML set (the existing
+  (`npm run seed`, or `kipple serve --listen`+`--data`) seeded with a realistic OPML set (the existing
   138-feed OPML export works, or a smaller fixture for faster runs).
 - A Reader API client available on the owner's devices, already configured against the test instance.
 
@@ -70,7 +70,7 @@ screen (feed list in each layout, article view, search, settings (the group list
 | S3 | Accessibility | axe-core WCAG 2.2 AA scan clean (or only known/waived issues) on every screen, in at least 2 themes (a light and a dark scheme) |
 | S4 | Responsive | No horizontal scroll or clipped content at iPhone width (390px), at the narrowest supported width (320px) and at a small-tablet width (768px) |
 | S5 | Data integrity | No literal `undefined`, `NaN`, or `[object Object]` rendered anywhere |
-| S6 | Theme contrast | Reuses the existing CI contrast check across all 20 schemes, not just the 2 spot-checked above |
+| S6 | Theme contrast | Reuses the existing CI contrast check across all 27 schemes, not just the 2 spot-checked above |
 | S7 | Font choice reachable | The Aa menu above every list screen (each layout, Unread, Starred, Search) and the article, and Settings > Appearance, each have one visible "Reading font" select with every font (at least 12: Default and the 11 bundled). Not waivable |
 
 S8 (touch targets) is checked at the three touch widths: every control of Kipple's (not the feed's article HTML) has a
@@ -165,6 +165,11 @@ from the worker's copy with the offline notice (O3) and opens the article from i
 (O5); back online the queue is sent and Stats loads by itself (O6). It refuses non-loopback addresses and other
 credentials like the main run. Exit code 0 clean, 1 findings, 2 setup error.
 
+Forced-colors focus (`npm run uat:forced-focus`, `web/uat/forced-focus.mjs`, `--browser` as above, against the same seeded
+instance): with forced colors on, Tab (a menu: the arrows) to a ticked checkbox, an on switch, the current navigation link
+and a checked menu item, at both sizes. Each must draw a focus ring in another color than its state's outline and than
+what it is drawn on. It puts back any tick it sets.
+
 Feeds screen (`npm run uat:feeds`, `web/uat/feeds.mjs`, same instance, credentials, `--browser` and exit codes), at 1280x800 and
 375x812, on disposable feeds that point at an address that never resolves (a stopped run's leftovers are removed first):
 tapping a feed's title in select mode ticks it and never opens it (F1); deleting selected feeds shows one progress bar
@@ -197,9 +202,14 @@ afterwards the subtree is gone and the feed is in the default folder (N5). The f
 folders a stopped run left behind are removed first. Same address and credential rules and exit codes as above.
 
 Downloads (`npm run uat:downloads`, `web/uat/downloads.mjs`, same instance, credentials and exit codes), at 1280x800 and
-375x812: Feeds, Feed actions, Export feeds to a file (OPML) saves an OPML document, not a JSON error (D1); Settings, Stats, Export…,
+375x812: Feeds, Feed actions, Export feeds to a file (OPML) saves an OPML document, not a JSON error (D1); Settings, Stats settings, Export…,
 Download saves a CSV with a header row (D2); Settings, Account & Devices, Export backup, the web password, then the
 download link saves a zip (D3).
+
+Settings search (`node uat/settings-search.mjs`, `web/uat/settings-search.mjs`, same instance, credentials and exit codes), at 1280x800 and
+375x812: typing "font size" lists Text size, keeps ?q= and says how many were found (Q1); choosing it opens Appearance with Text size
+focused, in view and marked, the next input clears the mark and Back returns to the results (Q2); "opml" finds Feeds and folders and
+words that match nothing say so (Q3); Escape clears the field and the address (Q4).
 
 Images (`npm run uat:images`, `web/uat/images.mjs`, same instance, credentials and exit codes), at 1280x800 and 375x812,
 against a feed the flow serves itself on a loopback port: an SVG named as one and an SVG that is not each show "Image
@@ -243,7 +253,7 @@ Test case format (per the standard guide): ID, title, precondition, steps, expec
 - TC-R3: Letter and symbol keys do nothing (there are no single-key shortcuts). Tab, the arrow keys,
   Enter and Escape behave as `docs/maintainers/ui-decisions.md` specifies. Escape closes the open
   article and returns to the list at every width.
-- TC-R4: Theme picker — default short list plus "More themes"; each of the 20 schemes is legible (spot-check
+- TC-R4: Theme picker — default short list plus "More themes"; each of the 27 schemes is legible (spot-check
   Signal's danger color and the Carbon/Fountain distinction called out in the UI decisions).
 - TC-R5: Follow device switches to the configured day and night picks when the OS switches between light and
   dark, live, without a reload.
@@ -328,7 +338,7 @@ Results of the past drills are kept in the history repo.
 The "first-time Docker setup walkthrough" release step doubles as UAT when it is followed literally rather than
 paraphrased: on a machine with nothing Kipple-related installed, do exactly what `README.md` says, from nothing to a
 claimed, working instance, and note every place a real newcomer would get stuck. That walkthrough is the
-**setup wizard**, not a `.env` edit: there is no `.env` and no password in any file. Findings go in the same
+**setup wizard**, not a file edit: no password is in any file. Findings go in the same
 `uat-findings` doc as the other suites.
 
 **Where and with what.**
@@ -385,7 +395,7 @@ same tag pulls a `linux/arm64` variant and `kipple version -v` reports `linux/ar
 **Run E: build from source (the shorter "For developers" check).** On a Linux host with Git and Docker only, follow the
 deploy guide's "Build from source" (`docs/deploy.md`): clone, `cp docker-compose.example.yml docker-compose.yml`, `docker compose build kipple`, `docker compose up -d kipple`, then A2, A3, A7 and
 A11, and create no `.env` at any point. Expected: the build succeeds with no Go or Node installed; the port is 1919;
-the version reads `dev` unless `KIPPLE_VERSION` was passed, which the deploy guide says.
+the version reads `dev` unless `--build-arg VERSION` was passed, which the deploy guide says.
 
 **Also check, on any run:** the container runs as uid 65532 (`docker inspect`), and read-only with capabilities dropped and a memory cap on the compose-file and hardened `docker run` paths (the README's one-line command does not set those); a named volume (as in the
 README and deploy guide) works without a `chown`, while a bind mount without one fails with a permissions error that the deploy guide's

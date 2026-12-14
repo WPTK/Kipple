@@ -721,3 +721,131 @@ func TestFolderLookupPlans(t *testing.T) {
 		require.NotContains(t, p, "SCAN", "analyze=%v\n%s", analyze, p)
 	}
 }
+
+// EmptyFolders lists the folders with no feed anywhere under them, by path, with their own filter counts. A folder
+// above a feed is not empty, a feed being deleted does not count, and the default folder is never listed.
+func TestEmptyFolders(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	used := e.chain("Used", "Mid", "Leaf")
+	idle := e.mkFolder(used[0], "Idle")
+	gone := e.chain("Gone", "Sub")
+	marked := e.mkFolder(0, "Marked")
+	e.exec("UPDATE feeds SET folder_id = ? WHERE id = ?", used[2], e.addFeed("http://a.example/feed"))
+	m := e.addFeed("http://b.example/feed")
+	e.exec("UPDATE feeds SET folder_id = ? WHERE id = ?", marked, m)
+	_, _, err := e.db.MarkFeedsDeleting(e.ctx, []int64{m}, false)
+	require.NoError(t, err)
+	for range 2 {
+		f := newFilter("mute", "spam")
+		f.Scope, f.FolderID = "folder", &gone[0]
+		e.mkFilter(f)
+	}
+
+	got, err := e.db.EmptyFolders(e.ctx)
+	require.NoError(t, err)
+	require.Equal(t, []EmptyFolder{
+		{ID: idle, Path: []string{"Used", "Idle"}},
+		{ID: gone[0], Path: []string{"Gone"}, Filters: 2},
+		{ID: gone[1], Path: []string{"Gone", "Sub"}},
+		{ID: marked, Path: []string{"Marked"}},
+	}, got)
+}
+
+// DeleteEmptyFolders checks again inside the write: a folder that gained a feed since the list was made, and every
+// folder above that feed, is kept and reported as skipped; feeds are never moved; subfolders go with their parent;
+// filters and favorites go with the folders.
+func TestDeleteEmptyFolders(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	gone := e.chain("Gone", "Sub")
+	busy := e.chain("Busy", "Inner")
+	keep := e.mkFolder(0, "Keep")
+	e.exec("UPDATE feeds SET folder_id = ? WHERE id = ?", keep, e.addFeed("http://k.example/feed"))
+	f := newFilter("mute", "spam")
+	f.Scope, f.FolderID = "folder", &gone[1]
+	e.mkFilter(f)
+	s := func(n int64) string { return strconv.FormatInt(n, 10) }
+	require.NoError(t, e.db.SetSettings(e.ctx, map[string]any{
+		SettingFavorites: []any{map[string]any{"t": "folder", "id": s(gone[1])}, map[string]any{"t": "folder", "id": s(keep)}},
+	}))
+
+	// The list the caller saw: Gone, Sub, Busy, Inner. A feed lands in Inner before the delete.
+	feed := e.addFeed("http://late.example/feed")
+	e.exec("UPDATE feeds SET folder_id = ? WHERE id = ?", busy[1], feed)
+
+	deleted, skipped, err := e.db.DeleteEmptyFolders(e.ctx, append([]EmptyFolderAsk{{gone[0], 0}, {gone[1], 1}}, asksFor(0, busy[0], busy[1], keep, 1, 99999)...))
+	require.NoError(t, err)
+	require.Equal(t, []int64{gone[0], gone[1]}, deleted, "the subfolder goes with its parent and is named")
+	require.Equal(t, []int64{busy[0], busy[1], keep, 1, 99999}, skipped)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM feeds WHERE id = ? AND folder_id = ?", feed, busy[1]), "no feed moved")
+	require.Equal(t, 4, e.count("SELECT count(*) FROM folders"), "Uncategorized, Busy, Inner and Keep")
+	require.Zero(t, e.count("SELECT count(*) FROM filters"))
+	favs := scalar[string](t, e.db.Reader(), "SELECT value FROM settings WHERE key = ?", SettingFavorites)
+	require.JSONEq(t, fmt.Sprintf(`[{"t":"folder","id":"%d"}]`, keep), favs)
+
+	deleted, skipped, err = e.db.DeleteEmptyFolders(e.ctx, asksFor(0, gone[0]))
+	require.NoError(t, err)
+	require.Empty(t, deleted)
+	require.Equal(t, []int64{gone[0]}, skipped, "already gone")
+	checkFolderInvariants(t, e.db.Reader())
+}
+
+// asksFor is the request a caller makes when every folder showed the same number of filters.
+func asksFor(filters int, ids ...int64) []EmptyFolderAsk {
+	out := make([]EmptyFolderAsk, len(ids))
+	for i, id := range ids {
+		out[i] = EmptyFolderAsk{ID: id, Filters: filters}
+	}
+	return out
+}
+
+// A subfolder made after the caller's list was shown was never confirmed: its parent is skipped, not deleted with it.
+func TestDeleteEmptyFoldersSkipsLateSubfolder(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	news := e.mkFolder(0, "News")
+	late := e.mkFolder(news, "Tech")
+	deleted, skipped, err := e.db.DeleteEmptyFolders(e.ctx, asksFor(0, news))
+	require.NoError(t, err)
+	require.Empty(t, deleted)
+	require.Equal(t, []int64{news}, skipped)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM folders WHERE id = ?", late), "the late subfolder stays")
+	checkFolderInvariants(t, e.db.Reader())
+}
+
+// A filter added to a listed folder after the caller's list was made was never confirmed: that folder is skipped, and
+// so is a parent whose listed subfolder gained one. A folder whose count still matches is deleted.
+func TestDeleteEmptyFoldersSkipsALateFilter(t *testing.T) {
+	t.Parallel()
+	setup := func(t *testing.T) (e *env, news, tech, plain int64) {
+		e = newEnv(t)
+		news = e.mkFolder(0, "News")
+		tech = e.mkFolder(news, "Tech")
+		plain = e.mkFolder(0, "Plain")
+		f := newFilter("mute", "ads")
+		f.Scope, f.FolderID = "folder", &tech
+		e.mkFilter(f)
+		return
+	}
+
+	t.Run("a late filter on the folder", func(t *testing.T) {
+		e, news, tech, plain := setup(t)
+		// The dialog showed 0 filters for Tech, which has 1 now.
+		deleted, skipped, err := e.db.DeleteEmptyFolders(e.ctx, []EmptyFolderAsk{{news, 0}, {tech, 0}, {plain, 0}})
+		require.NoError(t, err)
+		require.Equal(t, []int64{plain}, deleted)
+		require.Equal(t, []int64{news, tech}, skipped, "Tech holds its parent back as well")
+		require.Equal(t, 2, e.count("SELECT count(*) FROM folders WHERE id IN (?, ?)", news, tech))
+		require.Equal(t, 1, e.count("SELECT count(*) FROM filters"), "the filter stays")
+	})
+	t.Run("the counts match", func(t *testing.T) {
+		e, news, tech, plain := setup(t)
+		deleted, skipped, err := e.db.DeleteEmptyFolders(e.ctx, []EmptyFolderAsk{{news, 0}, {tech, 1}, {plain, 0}})
+		require.NoError(t, err)
+		require.Equal(t, []int64{news, tech, plain}, deleted)
+		require.Empty(t, skipped)
+		require.Zero(t, e.count("SELECT count(*) FROM filters"), "the confirmed filter went with its folder")
+		checkFolderInvariants(t, e.db.Reader())
+	})
+}

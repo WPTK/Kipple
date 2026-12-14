@@ -11,7 +11,7 @@ import { articleTo } from "@/lib/routes";
 import { planGazette, type Block, type GazettePlan, type PagePlan, type Slot } from "./gazettePlan";
 import { ROW_KEYSHORTCUTS } from "./rowTabStop";
 import { Bone } from "@/ui/kit";
-import { ListImage, useImageFailure, PublishedTime, RowMenu, StarButton, UnreadDot, rowLinkProps, useOneFeed } from "./parts";
+import { FrameProbe, ListImage, useImageFailure, PublishedTime, RowMenu, StarButton, UnreadDot, rowLinkProps, useOneFeed } from "./parts";
 import { RowTabStop } from "./rowTabStop";
 import type { ListLayout, PageProps, RowMenuActions } from "./types";
 
@@ -116,7 +116,7 @@ function GazettePage({ page, items, name, date, phone, to, onOpen, actions, sele
     // heading navigation finds.
     <section data-page={page.number} data-front-type={page.type ?? undefined} className={cn(ruled && "mt-8 border-t-[3px] border-double border-fg pt-2")}>
       {front ? <Masthead name={name} date={date} phone={phone} /> : <Folio name={name} date={date} number={page.number} phone={phone} />}
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-[calc(var(--block-gap)*1.5)]">
         {page.blocks.map((b, i) => (
           <GazetteBlock key={i} block={b} items={items} to={to} onOpen={onOpen} actions={actions} phone={phone} selectedId={selectedId} tabStopId={tabStopId} />
         ))}
@@ -179,11 +179,11 @@ function GazetteBlock({ block, items, to, onOpen, actions, phone, selectedId, ta
         <h3 className="mb-3 border-t-2 border-accent pt-1 text-xs font-bold tracking-widest text-fg uppercase">{block.title}</h3>
       ) : null}
       <div
-        className="grid gap-x-5 gap-y-4"
+        className="grid gap-x-5 gap-y-[var(--block-gap)]"
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
       >
         {byColumn.map((slots, c) => (
-          <div key={c} className={cn("flex min-w-0 flex-col gap-4", c > 0 && "border-l border-line pl-5")}>
+          <div key={c} className={cn("flex min-w-0 flex-col gap-[var(--block-gap)]", c > 0 && "border-l border-line pl-5")}>
             {slots.map((s) => (
               <Story
                 key={s.id}
@@ -241,12 +241,18 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
   const fingerOnly = useFingerOnly();
   // A picture that cannot be shown takes the slot back to what it is without one: a lead without a picture is the
   // headline lead, a photo cell is an ordinary story with its standfirst.
-  const slot: Slot = !failure.failed ? planned : planned.kind === "photo" ? { ...planned, kind: "story" } : { ...planned, picture: false };
+  const slot: Slot = !(failure.failed || failure.tooSmall) ? planned : planned.kind === "photo" ? { ...planned, kind: "story" } : { ...planned, picture: false };
   const lead = slot.kind === "lead" || slot.kind === "co-lead";
   const picture = !!item.image && (slot.kind === "photo" || (lead && slot.picture));
   const brief = slot.kind === "brief";
   // A lead without a picture runs a longer standfirst; a story a short one; photos and briefs none.
   const standfirst = lead ? (slot.picture ? "clamp-snippet" : "line-clamp-5") : slot.kind === "story" ? "line-clamp-3" : null;
+  // The planned picture's frame: the story's full width, 4:3 for a photo cell and 16:9 for a lead. The story stays drawn
+  // when the picture is dropped, so its FrameProbe measures the frame in every slot, column count and page width.
+  const plannedPicture = !!item.image && (planned.kind === "photo" || ((planned.kind === "lead" || planned.kind === "co-lead") && !!planned.picture));
+  // min-h-0: a box with an aspect ratio is not shorter than its content by default, so a picture taller than the frame
+  // (a 3:2 picture in the 16:9 lead) would stretch it; the frame keeps its shape and the picture is cut to it.
+  const frameShape = cn("w-full min-h-0", planned.kind === "photo" ? "aspect-[4/3]" : "aspect-video");
   return (
     <article
       data-item-id={item.id}
@@ -263,7 +269,7 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
           src={item.image!}
           failure={failure}
           shaped
-          frame={{ className: cn("w-full bg-surface", slot.kind === "photo" ? "aspect-[4/3]" : "aspect-video") }}
+          frame={{ className: cn(frameShape, "bg-surface") }}
           className={cn("size-full", item.read && "opacity-60")}
         />
       ) : null}
@@ -300,6 +306,7 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
       <RowTabStop.Provider value={tabStop}>
         <RowMenu item={item} actions={actions} ranges={false} revealOnHover className="row-touch-unseen absolute right-0 bottom-0 bg-bg/80" />
       </RowTabStop.Provider>
+      {plannedPicture && !failure.failed ? <FrameProbe failure={failure} layers={[frameShape]} /> : null}
     </article>
   );
 }, sameStory);

@@ -5,10 +5,10 @@ import { TitleRow } from "./TitleRow";
 const press = { onPress: () => {}, describedBy: "hint", tip: "Go to the top of the list" };
 const has = (el: Element, cls: string) => el.className.split(/\s+/).includes(cls);
 
-// jsdom lays nothing out: the classes are the layout. The header's row starts with 0.5rem of padding (`pt-2`; a short
-// screen's `pt-1`), and the title's target sits under it.
+// jsdom lays nothing out: the classes are the layout. The header's row starts with 0.75rem of padding with a status (`pt-3`; a short
+// screen's `pt-2`, from the caller), 0.5rem without, and the title's target sits under it.
 describe("the title row's status (\"3 new\")", () => {
-  it("stands on the title's start edge, 4 px under the header's top, with the title kept clear under it", () => {
+  it("stands on the title's start edge, 8 px under the header's top, with the title kept clear under it", () => {
     render(<TitleRow title="Unread" press={press} status={{ id: "s", text: "3 new" }} />);
     const status = screen.getByRole("status");
     const target = status.parentElement!;
@@ -16,10 +16,11 @@ describe("the title row's status (\"3 new\")", () => {
     // Start edge, not the end of the title's share.
     expect(has(status, "left-0")).toBe(true);
     expect(has(status, "right-0")).toBe(false);
-    // Its 0.75rem line from 4 px (0.5rem of row padding less 0.25rem) to 16 px. The title is centred in its target but
-    // starts at least 0.5rem down it (16 px under the row's top), so a title of two lines grows the row instead of meeting
+    // Its 0.75rem line from 8 px (0.75rem of row padding less 0.25rem) to 20 px. The title is centred in its target but
+    // starts at least 0.5rem down it (20 px under the row's top), so a title of two lines grows the row instead of meeting
     // the status, and a title of one stays where it was.
     expect(has(status, "-top-1")).toBe(true);
+    expect(has(target.parentElement!, "pt-3")).toBe(true);
     expect(has(status, "leading-3")).toBe(true);
     expect(has(target, "flex-col")).toBe(true);
     expect(has(target, "before:flex-1")).toBe(true);
@@ -31,7 +32,7 @@ describe("the title row's status (\"3 new\")", () => {
     expect(has(status, "pl-1")).toBe(false);
   });
 
-  it("does the same on a short screen, whose row has 0.25rem of padding", () => {
+  it("does the same on a short screen, whose row has 0.5rem of padding from the caller", () => {
     render(<TitleRow title="Unread" press={press} status={{ id: "s", text: "3 new", short: true }} />);
     const status = screen.getByRole("status");
     const target = status.parentElement!;

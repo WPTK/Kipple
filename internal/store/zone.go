@@ -55,22 +55,3 @@ func StoredZoneName(ctx context.Context, q Querier) (string, bool, error) {
 	s, err := settingStringErr(ctx, q, SettingTZ, "")
 	return s, err == nil && s != "", err
 }
-
-// SeedZone gives a new install the zone of its TZ environment variable: when no
-// `tz` row exists yet it stores name (an IANA name) as the setting. From then on
-// the setting is the only owner of the zone; an install that already has a row,
-// from the wizard, Settings or migration 0010, keeps it and TZ is not read again.
-// An empty name seeds nothing; a name that does not resolve is an error, and only
-// when it would have been stored.
-func (d *DB) SeedZone(ctx context.Context, name string) error {
-	if name == "" {
-		return nil
-	}
-	if _, stored, err := StoredZoneName(ctx, d.reader); err != nil || stored {
-		return err
-	}
-	if _, err := LoadZone(name); err != nil {
-		return err
-	}
-	return d.SetSettings(ctx, map[string]any{SettingTZ: name})
-}

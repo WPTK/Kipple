@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel xml:base="https://lf.example.com/a&nbsp;b/"><title>Legacy forms</title><link>https://lf.example.com/</link><description>d</description>
+<item><title>Relative href</title><pubDate>Sun, 20 Sep 2026 10:00:00 GMT</pubDate><link href="p/1"/><description>D0</description></item>
+<item><title>Relative and spaces</title><pubDate>Sun, 19 Sep 2026 10:00:00 GMT</pubDate><link href="p/2  "/><description>D1</description></item>
+</channel></rss>

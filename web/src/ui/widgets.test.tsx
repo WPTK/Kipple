@@ -29,6 +29,16 @@ describe("Segmented", () => {
     expect(onChange).toHaveBeenCalledWith(0.875);
   });
 
+  it("hovering a choice that is not chosen never draws the chosen fill", () => {
+    render(<Segmented legend="Text size" value={1} options={[{ value: 0.875, label: "Smaller" }, { value: 1, label: "Default" }]} onChange={() => {}} />);
+    // jsdom has no hover: the classes are the look. The unchosen choice darkens its edge; only the chosen one has the fill.
+    const off = screen.getByRole("radio", { name: "Smaller" }).closest("label")!;
+    const on = screen.getByRole("radio", { name: "Default" }).closest("label")!;
+    expect(off.className).not.toContain("hover:bg-selection");
+    expect(off.className).toContain("hover:shadow-[inset_0_0_0_1px_var(--kp-text2)]");
+    expect(on.className).toContain("bg-selection");
+  });
+
   it("holds the control where it was on screen when choosing it reflows the page above (text size)", async () => {
     let top = 300;
     function Host() {
@@ -86,6 +96,21 @@ describe("ResizeHandle", () => {
     expect(onChange).toHaveBeenCalledWith(200);
     fireEvent.doubleClick(s);
     expect(onReset).toHaveBeenCalled();
+  });
+});
+
+describe("ResizeHandle grip", () => {
+  it("draws a grip that is always visible and hidden from assistive technology", () => {
+    render(<ResizeHandle label="Resize list" value={300} min={200} max={400} onChange={() => {}} />);
+    const grip = screen.getByTestId("resize-grip");
+    expect(grip).toHaveAttribute("aria-hidden", "true");
+    expect(grip.className).toMatch(/\bbg-fg2\b/);
+    expect(grip.className).not.toMatch(/\bopacity-0\b|\bhidden\b/);
+    // It sits wholly in the 24 px strip outside the column (docs: 8 px clear of content): inset from the line, never centred on it.
+    expect(grip.className).toMatch(/\bleft-0\.5\b/);
+    expect(grip.className).not.toMatch(/-translate-x-/);
+    expect(grip).toBeVisible();
+    expect(grip.parentElement).toHaveAttribute("role", "separator");
   });
 });
 

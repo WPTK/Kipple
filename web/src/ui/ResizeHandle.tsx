@@ -105,6 +105,13 @@ export function ResizeHandle({
         aria-hidden="true"
         className="absolute inset-y-0 left-0 w-0.5 bg-transparent group-hover:bg-accent group-focus-visible:bg-accent group-data-[active]:bg-accent"
       />
+      {/* The grip: always drawn, so the edge can be seen without hovering. A 4 x 40 px pill in the secondary text colour
+          (contrast-checked), set 2 px into the strip outside the line so none of it covers the column; it turns to the accent with the line. */}
+      <span
+        aria-hidden="true"
+        data-testid="resize-grip"
+        className="absolute top-1/2 left-0.5 h-10 w-1 -translate-y-1/2 rounded-full bg-fg2 group-hover:bg-accent group-focus-visible:bg-accent group-data-[active]:bg-accent"
+      />
     </div>
   );
 }

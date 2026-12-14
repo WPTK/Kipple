@@ -70,9 +70,11 @@ describe("Wrapped screen", () => {
     expect(value("Active reading")).toBe("1.5 hours");
     expect(value("Days with reading")).toBe("4");
     expect(value("Longest streak")).toBe("3 days");
-    expect(value("Busiest day")).toBe("Sunday");
-    expect(value("Busiest hour")).toBe("7 pm");
-    expect(value("Busiest month")).toBe("March");
+    const busiest = within(screen.getByRole("region", { name: "Busiest" }));
+    expect(busiest.getByText("Day").nextSibling?.textContent).toBe("Sunday");
+    expect(busiest.getByText("Hour").nextSibling?.textContent).toBe("7 pm");
+    expect(busiest.getByText("Month").nextSibling?.textContent).toBe("March");
+    expect(screen.queryByText(/An average read took/)).toBeNull();
     expect(within(screen.getByRole("region", { name: "Top sources" })).getByText("Secret Feed")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Longest read" })).getByText("Private Title")).toBeInTheDocument();
     expect(screen.queryByText(/Only \d+ days? of reading/)).toBeNull();
@@ -89,7 +91,7 @@ describe("Wrapped screen", () => {
     expect(grid).toHaveClass("grid", "grid-cols-1", "@2xl:grid-cols-2", "@2xl:[&>:last-child:nth-child(even)]:col-span-2");
     expect(hero).toHaveClass("@2xl:col-span-2");
     expect(screen.getByRole("region", { name: "Active reading" })).not.toHaveClass("@2xl:col-span-2");
-    expect([...grid.children]).toHaveLength(9); // every card is a direct child of the grid
+    expect([...grid.children]).toHaveLength(7); // every card is a direct child of the grid
   });
 
   it("with the note about little data after the cards, the rule for a lone last card is on the card before the note", async () => {
@@ -121,7 +123,7 @@ describe("Wrapped screen", () => {
     expect(await screen.findByText(/Only 3 days of reading in 2026 so far/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Articles read in 2026" })).toBeInTheDocument();
     // Under a week of reading: totals and a keep-reading line, no superlatives and no Share.
-    for (const name of ["Longest streak", "Busiest day", "Busiest hour", "Busiest month"]) expect(screen.queryByRole("region", { name })).toBeNull();
+    for (const name of ["Longest streak", "Busiest"]) expect(screen.queryByRole("region", { name })).toBeNull();
     expect(screen.getAllByText(/of reading in 2026 so far/)).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
   });
@@ -223,7 +225,7 @@ describe("Wrapped screen", () => {
     const m = setup({ "stats.wrapped_enabled": false });
     go();
     expect(await screen.findByRole("heading", { name: "Your year is off" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Settings > Stats/ })).toHaveAttribute("href", "/settings/statistics");
+    expect(screen.getByRole("link", { name: /Stats settings/ })).toHaveAttribute("href", "/settings/statistics");
     expect(calls(m)).toHaveLength(0);
     // The link is the tab stop here; the region adds none of its own.
     expect(screen.getByRole("region", { name: "Your year" })).not.toHaveAttribute("tabindex");

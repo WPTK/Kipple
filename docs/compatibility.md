@@ -1,25 +1,25 @@
 # Compatibility and deprecation promise
 
-This page says what stays the same across Kipple 1.x, what may change, and how a removal is announced. It also lists the
+This page says what stays the same across Kipple 2.x, what may change, and how a removal is announced. It also lists the
 Reader API that sync clients use, endpoint by endpoint, and how to run the test suite that checks it.
 
-Kipple uses [Semantic Versioning](https://semver.org/). Within 1.x, a release changes the covered surface below only
+Kipple uses [Semantic Versioning](https://semver.org/). Within 2.x, a release changes the covered surface below only
 by adding to it, unless the deprecation rule below has run its course. A change that breaks the covered surface
 without that notice is a bug, and the fix is a new release that restores it.
 
 ## What is covered
 
-If you only use Kipple through these, you can upgrade within 1.x without changing anything:
+If you only use Kipple through these, you can upgrade within 2.x without changing anything:
 
 | Surface | What is promised |
 |---|---|
 | **Reader API** at `/api/greader.php` | The endpoints, parameters and response shapes in [Reader API](#reader-api) below, for any client that speaks the Google Reader API. Releases may add endpoints, parameters and response fields; they do not remove or reinterpret existing ones. |
-| **Backup zip** | The layout of an export (`kipple.db`, `feeds.opml`, `settings.json`, `manifest.json`, `RESTORE.txt`) and the manifest `format` number. A newer 1.x restores any export written by an earlier release of the line. An older Kipple refuses a database from a newer one. |
+| **Backup zip** | The layout of an export (`kipple.db`, `feeds.opml`, `settings.json`, `manifest.json`, `RESTORE.txt`) and the manifest `format` number. A newer Kipple restores any export written by an earlier release of the line. An older Kipple refuses a database from a newer one. |
 | **Settings keys** | The keys that appear in a backup's `settings.json`, with their meaning and value format. A key may gain new accepted values; it is not renamed or repurposed without notice. The `sys.*` entries are internal and not covered. |
-| **Environment variables** | The variables in [.env.example](../.env.example) (`KIPPLE_ADDR`, `KIPPLE_DATA`, `KIPPLE_PUBLIC_URL`, `KIPPLE_TRUSTED_PROXY_IPS`, and the rest) and `TZ`, with the behavior documented there, including which of them only seed a setting. |
-| **CLI subcommands** | `serve`, `healthcheck`, `import`, `restore`, `password`, `api-password` and `version`, with the flags and exit statuses documented in [deploy.md](deploy.md). The text printed by `version -v` is for people to read and may gain lines. |
+| **Configuration** | Kipple reads no environment variable. The listen address and the data folder are the `--listen` and `--data` flags of `serve` (the image uses `:1919` and `/data`); everything else is a setting in the app, including the four server settings under Settings, Advanced (log level, logging of Reader API forms, fetch workers, fetches per host). |
+| **CLI subcommands** | `serve`, `healthcheck`, `import`, `restore`, `password`, `api-password`, `address` and `version`, with the flags and exit statuses documented in [cli.md](cli.md) and [deploy.md](deploy.md). The text printed by `version -v` is for people to read and may gain lines. |
 | **Image tags** | `ghcr.io/wptk/kipple:X.Y.Z` is immutable once published. `X.Y` and `X` move to the newest release of that line, and `latest` moves only to the newest stable release. A prerelease is tagged only with its exact version and never moves another tag. |
-| **Volume layout** | Your data is the volume mounted at `/data`: `kipple.db`, the `backup/` folder, `imgcache/` and the other paths in [deploy.md](deploy.md#where-things-live). The container runs as uid 65532 and listens on 1919 unless `KIPPLE_ADDR` says otherwise. |
+| **Volume layout** | Your data is the volume mounted at `/data`: `kipple.db`, the `backup/` folder, `imgcache/` and the other paths in [deploy.md](deploy.md#where-things-live). The container runs as uid 65532 and listens on 1919. |
 
 ## Reader API
 
@@ -286,15 +286,20 @@ Something covered is removed or changed incompatibly only after this notice:
 
 1. A release announces the deprecation under **Deprecated** in [CHANGELOG.md](../CHANGELOG.md), with what to use
    instead.
-2. The removal happens only in a major release (2.0.0 or later), after the release that announced the deprecation.
+2. The removal happens only in a major release (3.0.0 or later), after the release that announced the deprecation.
 3. The removal is listed under **Removed** in the changelog of the release that makes it.
 
 The changelog is the only place a deprecation is announced, so read the notes of each release you skip. Kipple never
 contacts any server to check for updates.
 
+One exception is recorded here. Kipple 2.0.0 removed the environment variables of 1.x (the configuration row above)
+without an earlier Deprecated entry. It lists them under **Removed** in the changelog, copies the tuning and logging
+values into Settings once, and refuses a start that would move the data folder or the port. The steps are in
+[Upgrading from 1.x](deploy.md#upgrading-from-1x).
+
 ## Upgrading and downgrading
 
-- An upgrade within 1.x migrates the database on the first start. Before any schema migration Kipple writes a
+- An upgrade within 2.x migrates the database on the first start. Before any schema migration Kipple writes a
   pre-migration snapshot, checks the free disk space first, and refuses to start rather than migrate with too little
   room. See [deploy.md](deploy.md#disk-space-during-an-upgrade).
 - Migrations apply in order from whichever schema your database has. Read the release notes of every release you skip.

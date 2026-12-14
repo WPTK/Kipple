@@ -196,7 +196,7 @@ export function SettingField({ meta, presets }: { meta: SettingMeta; presets?: r
             )}
           </Field>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" aria-label={`Save ${meta.label}`} disabled={!changed || patch.isPending}>
+            <Button type="submit" aria-label={`${patch.isPending ? "Saving" : "Save"} ${meta.label}`} disabled={!changed || patch.isPending}>
               {patch.isPending ? "Saving" : "Save"}
             </Button>
             {changed ? (
@@ -266,7 +266,7 @@ export function SettingField({ meta, presets }: { meta: SettingMeta; presets?: r
       ) : null}
       <div className="flex flex-wrap items-center gap-x-4">
         {!isDefault ? (
-          <Button variant="link" className="min-h-11 px-0" aria-label={`Reset ${meta.label} to default`} onClick={() => ask(null)}>
+          <Button variant="link" className="min-h-11 px-0" aria-label={`Reset to default: ${meta.label}`} onClick={() => ask(null)}>
             Reset to default
           </Button>
         ) : null}

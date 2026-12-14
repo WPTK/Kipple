@@ -17,13 +17,13 @@ Publish it on `127.0.0.1`, put HTTPS in front, set a password and keep backups p
 
 ## Supported versions
 
-Only the latest 1.x release receives security fixes. Upgrade to it to get a fix: within 1.x an upgrade is a normal one
+Only the latest 2.x release receives security fixes. Upgrade to it to get a fix: within 2.x an upgrade is a normal one
 (see [docs/compatibility.md](docs/compatibility.md) and [docs/deploy.md](docs/deploy.md)). Older minor releases, and
 the `main` branch between releases, are not patched separately.
 
 ## How a fix ships
 
-A fix is released as a new version of the latest 1.x line, built and signed by the release workflow like any other
+A fix is released as a new version of the latest 2.x line, built and signed by the release workflow like any other
 release, and published as the image `ghcr.io/wptk/kipple`. The release notes in [CHANGELOG.md](CHANGELOG.md) list it under
 Security. For a vulnerability that was reported, a GitHub Security Advisory on this repository describes the
 affected versions, the fixed version and the impact. Kipple never checks for updates by itself, so watch the
@@ -37,7 +37,7 @@ In scope: the Kipple server and web app as shipped in the published Docker image
 Out of scope:
 
 - Anything that needs access you already have: the Docker host, the data volume, a backup zip you did not keep private
-  (it holds password hashes, the account secret and feed logins, and works as a Reader API credential), or your own `.env`.
+  (it holds password hashes, the account secret and feed logins, and works as a Reader API credential).
 - A Kipple you chose to expose in a way its documentation warns against, such as open mode (no password) on a public
   interface.
 - Your reverse proxy, tunnel, Cloudflare Access setup or operating system.

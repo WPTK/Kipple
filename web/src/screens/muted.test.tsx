@@ -121,7 +121,7 @@ describe("Muted entry and count", () => {
   it("the Feeds screen on a phone does not repeat it (the Articles pills have it)", async () => {
     routes();
     go("/feeds");
-    expect(await screen.findByRole("link", { name: "Feed index" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Latest by feed" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Muted/ })).toBeNull();
   });
 

@@ -30,10 +30,13 @@ var xmlDeclRe = regexp.MustCompile(`(?is)\A\s*<\?xml\b[^>]*?\bencoding\s*=\s*(["
 // declaration, so we decode to UTF-8 ourselves and hand it clean bytes.
 //
 //  1. A BOM wins.
-//  2. Else the XML declaration's encoding, else the HTTP charset, else UTF-8.
+//  2. Else the XML declaration's encoding (as xmlDeclRe reads it, else as the
+//     parser's grammar does, parserDeclEncoding), else the HTTP charset, else
+//     UTF-8.
 //  3. If UTF-8 was chosen but the bytes are not valid UTF-8, retry with the
 //     HTTP charset, then windows-1252.
-//  4. Decode, rewrite encoding= to utf-8, sha256 the decoded bytes.
+//  4. Decode, rewrite encoding= to utf-8 (also where the parser's own reading of
+//     the declaration finds it, rewriteParserDecl), sha256 the decoded bytes.
 //
 // One addition to the design (reported in the step notes): a declared
 // single-byte-labelled body (windows-125x, ISO-8859-x, ...) that is in fact
@@ -80,6 +83,12 @@ func DecodeBody(body []byte, httpCharset string) Decoded {
 		declared := ""
 		if m := xmlDeclRe.FindSubmatch(head); m != nil {
 			declared = string(m[2])
+		} else if b := trimLeadingBlank(head); len(b) > 0 {
+			// A declaration only the parser's grammar reads (a NUL before it, a ">" in an earlier quoted value):
+			// the label rewriteParserDecl rewrites is the one the body is decoded from.
+			if from, to, ok := parserDeclEncoding(b); ok {
+				declared = string(b[from:to])
+			}
 		}
 		enc, name = lookup(declared)
 		if enc == nil {
@@ -113,7 +122,7 @@ func DecodeBody(body []byte, httpCharset string) Decoded {
 			out = dec
 		}
 	}
-	out = rewriteProlog(rewriteDecl(out))
+	out = rewriteParserDecl(rewriteProlog(rewriteDecl(out)))
 
 	sum := sha256.Sum256(out)
 	return Decoded{Body: out, Source: name, Repaired: repaired, BodyHash: hex.EncodeToString(sum[:])}
@@ -182,6 +191,22 @@ func rewriteDecl(b []byte) []byte {
 	return slices.Concat(b[:loc[4]], []byte(want), b[loc[5]:])
 }
 
+// leadingBlank are the bytes that may come before the first markup of a feed document: XML whitespace, NUL and the
+// bytes of a byte order mark. They are exactly the bytes gofeed 1.5's type detection skipped, so a document that
+// parsed then still parses.
+const leadingBlank = " \r\n\t\xfe\xff\x00\xef\xbb\xbf"
+
+// trimLeadingBlank drops the leading run of leadingBlank bytes. The parse starts at the first markup whatever comes
+// before it, so whitespace before a byte order mark or a byte order mark before whitespace never decides whether a
+// document parses.
+func trimLeadingBlank(b []byte) []byte {
+	i := 0
+	for i < len(b) && strings.IndexByte(leadingBlank, b[i]) >= 0 {
+		i++
+	}
+	return b[i:]
+}
+
 // rewriteProlog rewrites the encoding of every <?xml ...?> instruction between the start of the document and its
 // first element, as rewriteDecl does for the first. encoding/xml honours the encoding of every such instruction it
 // meets, wrapping one more converter round the rest of the document each time, so an instruction left in a body that
@@ -192,8 +217,8 @@ func rewriteProlog(b []byte) []byte {
 	var out []byte // the rewritten body, built only when an instruction needs it
 	last, i := 0, 0
 	for {
-		for i < len(b) && strings.IndexByte(" \r\n\t\xfe\xff\x00\xef\xbb\xbf", b[i]) >= 0 {
-			i++ // the bytes gofeed.DetectFeedType skips
+		for i < len(b) && strings.IndexByte(leadingBlank, b[i]) >= 0 {
+			i++ // the bytes trimLeadingBlank drops before the parse
 		}
 		rest := b[i:]
 		switch {
@@ -249,4 +274,85 @@ func declaredEncoding(pi []byte) (from, to int, ok bool) {
 		return 0, 0, false
 	}
 	return from + 1, from + 1 + n, true
+}
+
+// rewriteParserDecl rewrites to utf-8 the encoding the feed parser's charset sniff reads from b once trimLeadingBlank
+// has dropped its leading bytes, as ParseDecoded does before the parse. That sniff reads a declaration by its own
+// grammar (parserDeclEncoding), which finds a value in declarations xmlDeclRe does not match, and a body the parser
+// decoded again from a charset Kipple did not decode it from would not be the bytes the checks before the parse read
+// (checkNesting). The body is returned as it is when the parser would read utf-8 or nothing.
+func rewriteParserDecl(b []byte) []byte {
+	lead := len(b) - len(trimLeadingBlank(b))
+	from, to, ok := parserDeclEncoding(b[lead:])
+	if !ok || string(b[lead+from:lead+to]) == "utf-8" {
+		return b
+	}
+	return slices.Concat(b[:lead+from], []byte("utf-8"), b[lead+to:])
+}
+
+// parserDeclEncoding finds the bounds of the encoding value of a leading XML declaration as the feed parser's charset
+// sniff reads it: gofeed 1.7.0's parseXMLDeclEncoding (internal/shared/charsetconv.go, MIT licence, listed in
+// THIRD_PARTY_NOTICES.md). The declaration is "<?xml" and XML whitespace after leading XML whitespace, up to the first
+// "?>"; it is read as name = "value" pairs, each after whitespace, with whitespace allowed round "=" and either quote,
+// and the reading stops at the first pair that does not fit. ok is false when no pair is named encoding. The parser
+// reads only its first 1024 bytes; this reads the whole declaration, so it finds a value whenever the parser does.
+func parserDeclEncoding(b []byte) (from, to int, ok bool) {
+	isSpace := func(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+	i := 0
+	for i < len(b) && isSpace(b[i]) {
+		i++
+	}
+	if !bytes.HasPrefix(b[i:], []byte("<?xml")) {
+		return 0, 0, false
+	}
+	i += len("<?xml")
+	if i >= len(b) || !isSpace(b[i]) {
+		return 0, 0, false // <?xml-stylesheet ...?> and the like
+	}
+	end := bytes.Index(b[i:], []byte("?>"))
+	if end < 0 {
+		return 0, 0, false
+	}
+	end += i
+	for i < end {
+		ws := i
+		for i < end && isSpace(b[i]) {
+			i++
+		}
+		if i == ws || i >= end {
+			return 0, 0, false
+		}
+		name := i
+		for i < end && !isSpace(b[i]) && b[i] != '=' {
+			i++
+		}
+		nameEnd := i
+		for i < end && isSpace(b[i]) {
+			i++
+		}
+		if i >= end || b[i] != '=' {
+			return 0, 0, false
+		}
+		i++
+		for i < end && isSpace(b[i]) {
+			i++
+		}
+		if i >= end || b[i] != '"' && b[i] != '\'' {
+			return 0, 0, false
+		}
+		quote := b[i]
+		i++
+		val := i
+		for i < end && b[i] != quote {
+			i++
+		}
+		if i >= end {
+			return 0, 0, false
+		}
+		if string(b[name:nameEnd]) == "encoding" {
+			return val, i, true
+		}
+		i++
+	}
+	return 0, 0, false
 }

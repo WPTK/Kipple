@@ -13,7 +13,7 @@
 //   W4  at 900 px nothing scrolls sideways and the list pane keeps its floor width;
 //   W6  in Cards and the Gazette (which fill the pane) the header is held to the same 42 rem column at 1000 and 1400 px;
 //   W7  at 899 and at 900 px in a window 480 px tall the header has the same controls (the order does not depend on height);
-//   W5  at 1400 px the Digest page and the Feed index are at most 42 rem wide.
+//   W5  at 1400 px the Digest page and Latest by feed are at most 42 rem wide.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start } from "./common.mjs";
@@ -43,7 +43,11 @@ await t.eachViewport(async (page, vp) => {
       const row = scroll?.querySelector("[data-item-id]")?.closest(".kp-row");
       const head = document.querySelector("main header [data-title-row]");
       const buttons = [...document.querySelectorAll("main header [data-title-row] button")].filter((b) => b.getClientRects().length).map((b) => b.getAttribute("aria-label") || b.textContent);
+      // The list reserves its scrollbar gutter, so its outer box is wider than the space rows can use. "Centred" to a
+      // person is within what rows can use: the scroller's content box (clientWidth, which leaves the gutter out).
+      const usable = scroll ? { left: Math.round(scroll.getBoundingClientRect().left), right: Math.round(scroll.getBoundingClientRect().left + scroll.clientWidth) } : null;
       return {
+        usable,
         rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
         row: row ? box(row) : null,
         head: head ? box(head) : null,
@@ -66,7 +70,7 @@ await t.eachViewport(async (page, vp) => {
         // Where the list is narrower than the column the rows fill it and the header keeps its own 1 rem of padding.
         const capped = !!m.list && m.list.width > cap + 32;
         check(!capped || (!!m.row && !!m.head && Math.abs(m.row.left - m.head.left) <= 1), `${col} ${id} aligned`, "the header and the rows share one left edge", `row at ${m.row?.left}, header at ${m.head?.left}`);
-        check(!!m.row && !!m.list && Math.abs(m.row.left - m.list.left - (m.list.right - m.row.right)) <= 2, `${col} ${id} centered`, "the column is centered in the list", `row ${m.row?.left}..${m.row?.right} in list ${m.list?.left}..${m.list?.right}`);
+        check(!!m.row && !!m.list && !!m.usable && Math.abs(m.row.left - m.usable.left - (m.usable.right - m.row.right)) <= 2, `${col} ${id} centered`, "the column is centered in the list", `row ${m.row?.left}..${m.row?.right} in list ${m.usable?.left}..${m.usable?.right}`);
         check(m.buttons.includes("Oldest first"), `${col} ${id} order`, "the header has Oldest first", `the header buttons are ${m.buttons.join(", ")}`);
       });
     }
@@ -105,7 +109,7 @@ await t.eachViewport(async (page, vp) => {
     }
     check(seen[0] === seen[1] && seen[1].includes("Oldest first"), "W7 short flip", "a 480 px tall window has the same header controls at 899 and 900 px", `at 899 px: ${seen[0]}; at 900 px: ${seen[1]}`);
   });
-  // W5: the pages that fill the whole pane (the Digest, the Feed index) hold their sections to the column too.
+  // W5: the pages that fill the whole pane (the Digest, Latest by feed) hold their sections to the column too.
   await step("pages at 1400", async () => {
     await patch(page, { "client.layout": "digest" });
     await page.setViewportSize({ width: 1400, height: 900 });
@@ -116,7 +120,7 @@ await t.eachViewport(async (page, vp) => {
     await page.goto("/feeds/index", { waitUntil: "load" });
     await page.locator("[data-feed-index]").waitFor({ timeout: 15000 });
     const index = await page.locator("[data-feed-index]").evaluate((el) => [el.getBoundingClientRect().width, parseFloat(getComputedStyle(document.documentElement).fontSize)]);
-    check(index[0] <= 42 * index[1] + 1, "feed index W5", "the Feed index is at most 42 rem wide", `the Feed index is ${index[0]} px wide`);
+    check(index[0] <= 42 * index[1] + 1, "feed index W5", "Latest by feed is at most 42 rem wide", `Latest by feed is ${index[0]} px wide`);
   });
   await patch(page, { "client.layout": null });
 });

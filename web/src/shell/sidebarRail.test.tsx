@@ -35,7 +35,7 @@ async function open() {
   return screen.findByRole("navigation", { name: "Primary" });
 }
 
-describe("the sidebar under 1100 px is an icon rail", () => {
+describe("the sidebar is an icon rail under 1100 px, or from 1100 px when collapsed", () => {
   it("shows the primary destinations by name, a tooltip each, and not the feed tree", async () => {
     rail();
     const nav = await open();
@@ -43,11 +43,22 @@ describe("the sidebar under 1100 px is an icon rail", () => {
       const link = within(nav).getByRole("link", { name: name === "Unread" ? "Unread, 3 unread" : name });
       expect(link).toHaveAttribute("title", name);
     }
-    expect(within(nav).queryByRole("link", { name: "Feed index" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Latest by feed" })).toBeNull();
     expect(within(nav).queryByRole("tree")).toBeNull();
     const show = within(nav).getByRole("button", { name: "Show sidebar" });
     expect(show).toHaveAttribute("aria-expanded", "false");
     expect(show.className).toContain("size-11"); // a 44 px target
+  });
+
+  it("scrolls on a short screen: only the rail scrolls, the toggle and the footer keep their size", async () => {
+    rail();
+    const nav = await open();
+    expect(nav.className).toContain("overflow-y-auto");
+    expect(nav.className).toContain("min-h-0");
+    expect(within(nav).getByRole("button", { name: "Show sidebar" }).className).toContain("shrink-0");
+    const footer = within(nav).getByRole("link", { name: "Settings" }).parentElement;
+    expect(footer?.className).toContain("shrink-0");
+    expect(footer?.className).toContain("pb-safe");
   });
 
   it("marks Unread with a dot while anything is unread, and says how many in its name", async () => {
@@ -76,7 +87,7 @@ describe("the sidebar under 1100 px is an icon rail", () => {
     const hide = await within(await screen.findByRole("navigation", { name: "Primary" })).findByRole("button", { name: "Hide sidebar" });
     expect(hide).toHaveAttribute("aria-expanded", "true");
     expect(hide).toHaveFocus();
-    expect(screen.getByRole("link", { name: "Feed index" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Latest by feed" })).toBeInTheDocument();
     expect(devicePrefsStore.get().sidebarExpanded).toBe(true);
     expect(JSON.parse(localStorage.getItem(DEVICE_PREFS_KEY) ?? "{}").sidebarExpanded).toBe(true);
   });
@@ -90,7 +101,7 @@ describe("the sidebar under 1100 px is an icon rail", () => {
     const show = await screen.findByRole("button", { name: "Show sidebar" });
     await waitFor(() => expect(show).toHaveFocus());
     expect(devicePrefsStore.get().sidebarExpanded).toBe(false);
-    expect(screen.queryByRole("link", { name: "Feed index" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Latest by feed" })).toBeNull();
   });
 
   it("starts open where this device left it open", async () => {
@@ -101,12 +112,86 @@ describe("the sidebar under 1100 px is an icon rail", () => {
     expect(screen.queryByRole("button", { name: "Show sidebar" })).toBeNull();
   });
 
-  it("is the full sidebar from 1100 px, with no toggle, whatever was saved", async () => {
+  it("is the full sidebar from 1100 px, whatever the narrow-window choice was", async () => {
+    updateDevicePrefs({ sidebarExpanded: false });
     wide();
     const nav = await open();
-    await waitFor(() => expect(within(nav).getByRole("link", { name: "Feed index" })).toBeInTheDocument());
-    expect(within(nav).queryByRole("button", { name: /sidebar$/ })).toBeNull();
-    updateDevicePrefs({ sidebarExpanded: false });
-    expect(within(nav).getByRole("link", { name: "Feed index" })).toBeInTheDocument();
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Latest by feed" })).toBeInTheDocument());
+    expect(within(nav).getByRole("button", { name: "Hide sidebar" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("collapses from 1100 px with the toggle, keeps focus on the toggle that replaces it, and remembers it on this device", async () => {
+    wide();
+    const user = userEvent.setup();
+    const nav = await open();
+    const hide = await within(nav).findByRole("button", { name: "Hide sidebar" });
+    hide.focus();
+    await user.keyboard("{Enter}");
+    const show = await within(await screen.findByRole("navigation", { name: "Primary" })).findByRole("button", { name: "Show sidebar" });
+    await waitFor(() => expect(show).toHaveFocus());
+    expect(screen.queryByRole("link", { name: "Latest by feed" })).toBeNull();
+    expect(devicePrefsStore.get().sidebarCollapsed).toBe(true);
+    expect(devicePrefsStore.get().sidebarExpanded).toBe(false);
+    expect(JSON.parse(localStorage.getItem(DEVICE_PREFS_KEY) ?? "{}").sidebarCollapsed).toBe(true);
+    await user.click(show);
+    const again = await screen.findByRole("button", { name: "Hide sidebar" });
+    await waitFor(() => expect(again).toHaveFocus());
+    expect(devicePrefsStore.get().sidebarCollapsed).toBe(false);
+  });
+
+  it("starts collapsed from 1100 px where this device collapsed it, and the two ranges do not share a choice", async () => {
+    updateDevicePrefs({ sidebarCollapsed: true });
+    wide();
+    await open();
+    expect(await screen.findByRole("button", { name: "Show sidebar" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Latest by feed" })).toBeNull();
+  });
+});
+
+describe("the entries this device chose", () => {
+  const names = (nav: HTMLElement) => within(nav).getAllByRole("link").map((l) => l.textContent?.replace(/\d+$/, "").trim() || l.getAttribute("aria-label"));
+
+  it("draws the built-in list, then a chosen order with Feed health, in the open sidebar", async () => {
+    wide();
+    const nav = await open();
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Latest by feed" })).toBeInTheDocument());
+    expect(within(nav).queryByRole("link", { name: "Feed health" })).toBeNull();
+    updateDevicePrefs({ sidebarItems: ["health", "starred", "unread"] });
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Feed health" })).toBeInTheDocument());
+    expect(within(nav).queryByRole("link", { name: "Latest by feed" })).toBeNull();
+    const order = within(nav).getAllByRole("link").map((l) => l.textContent ?? "");
+    expect(order.findIndex((t) => t.startsWith("Feed health"))).toBeLessThan(order.findIndex((t) => t.startsWith("Starred")));
+    expect(order.findIndex((t) => t.startsWith("Starred"))).toBeLessThan(order.findIndex((t) => t.startsWith("Unread")));
+    expect(within(nav).getByRole("link", { name: "Settings" })).toBeInTheDocument();
+    expect(names(nav).length).toBeGreaterThan(3);
+  });
+
+  it("an empty list leaves Settings in the footer", async () => {
+    updateDevicePrefs({ sidebarItems: [] });
+    wide();
+    const nav = await open();
+    expect(within(nav).getByRole("link", { name: "Settings" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Unread" })).toBeNull();
+  });
+
+  it("marks Feed health current on /health only while its row is shown", async () => {
+    window.history.replaceState({ idx: 0 }, "", "/health");
+    wide();
+    const nav = await open();
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Feeds" })).toHaveAttribute("aria-current", "page"));
+    updateDevicePrefs({ sidebarItems: ["feeds", "health"] });
+    await waitFor(() => expect(within(nav).getByRole("link", { name: "Feed health" })).toHaveAttribute("aria-current", "page"));
+    expect(within(nav).getByRole("link", { name: "Feeds" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("the rail follows the list too, and leaves Latest by feed to the open sidebar", async () => {
+    rail();
+    updateDevicePrefs({ sidebarItems: ["health", "feedIndex", "all"] });
+    const nav = await open();
+    expect(within(nav).getByRole("link", { name: "Feed health" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "All articles" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Unread, 3 unread" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Latest by feed" })).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Settings" })).toBeInTheDocument();
   });
 });

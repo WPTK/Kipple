@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:h="http://www.w3.org/1999/xhtml">
+  <title>Atom XHTML</title>
+  <id>urn:atom-xhtml</id>
+  <link href="https://atom-xhtml.example.net/"/>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <entry>
+    <title>Void elements, a comment and entities</title>
+    <id>urn:atom-xhtml:1</id>
+    <link href="https://atom-xhtml.example.net/1"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>One<br/>two<br></br>three</p><hr/><p>Fish &amp; chips &lt;not a tag&gt; &#169; 2026<!-- a note for editors --></p><img src="https://atom-xhtml.example.net/one.jpg" alt="A &amp; B"/></div></content>
+  </entry>
+  <entry>
+    <title>Prefixed XHTML</title>
+    <id>urn:atom-xhtml:2</id>
+    <link href="https://atom-xhtml.example.net/2"/>
+    <updated>2026-09-20T09:00:00Z</updated>
+    <content type="xhtml"><h:div><h:p>Para <h:b>bold</h:b> &amp; <h:a href="https://atom-xhtml.example.net/more">more</h:a></h:p><h:img src="https://atom-xhtml.example.net/two.jpg"/></h:div></content>
+  </entry>
+</feed>

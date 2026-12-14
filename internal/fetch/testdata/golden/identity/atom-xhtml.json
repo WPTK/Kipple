@@ -1,0 +1,52 @@
+{
+  "format": "atom",
+  "title": "Atom XHTML",
+  "site_url": "https://atom-xhtml.example.net/",
+  "description": "",
+  "updated": "2026-09-20T10:00:00Z",
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "g:dde19860b749cedba749f1a09c7b6286",
+      "alt_uid": "g:708421a33f526075e81913a2e9a0d6fb",
+      "guid": "urn:atom-xhtml:1",
+      "raw_link": "https://atom-xhtml.example.net/1",
+      "url": "https://atom-xhtml.example.net/1",
+      "link_hash": "8294e177258135a3407d231586067d3d",
+      "title": "Void elements, a comment and entities",
+      "author": "",
+      "content_html": "\u003cp\u003eOne\u003cbr/\u003etwo\u003cbr/\u003ethree\u003c/p\u003e\u003chr/\u003e\u003cp\u003eFish \u0026amp; chips \u0026lt;not a tag\u0026gt; © 2026\u003c/p\u003e\u003cimg src=\"https://atom-xhtml.example.net/one.jpg\"/\u003e",
+      "content_text": "One two three Fish \u0026 chips \u003cnot a tag\u003e © 2026",
+      "image_url": "https://atom-xhtml.example.net/one.jpg",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": "2026-09-20T10:00:00Z",
+      "enclosures": null,
+      "categories": null,
+      "word_count": 11,
+      "content_hash": "fbdef454eb39a185804722c5be247735",
+      "text_hash": "9cd8264e4d127348886ebff5f19c3737"
+    },
+    {
+      "uid": "g:6a4f1c5084d946fbe678147e0da2cee4",
+      "alt_uid": "g:42aa4c21a242b37ce0c96f9ed9613863",
+      "guid": "urn:atom-xhtml:2",
+      "raw_link": "https://atom-xhtml.example.net/2",
+      "url": "https://atom-xhtml.example.net/2",
+      "link_hash": "3922a4f26b1ad2aba065a6eb0e34c173",
+      "title": "Prefixed XHTML",
+      "author": "",
+      "content_html": "\u003cp\u003ePara \u003cb\u003ebold\u003c/b\u003e \u0026amp; \u003ca href=\"https://atom-xhtml.example.net/more\" rel=\"nofollow\"\u003emore\u003c/a\u003e\u003c/p\u003e\u003cimg src=\"https://atom-xhtml.example.net/two.jpg\"/\u003e",
+      "content_text": "Para bold \u0026 more",
+      "image_url": "https://atom-xhtml.example.net/two.jpg",
+      "published": "2026-09-20T09:00:00Z",
+      "updated": "2026-09-20T09:00:00Z",
+      "enclosures": null,
+      "categories": null,
+      "word_count": 4,
+      "content_hash": "ce14dadccfaa11ab19aa980f032d5be2",
+      "text_hash": "75ce60ce3781e723d970a69f04ef6d7a"
+    }
+  ]
+}

@@ -811,7 +811,7 @@ describe("held counts are dropped when they would be wrong", () => {
   });
 });
 
-describe("Feed index refresh on events", () => {
+describe("Latest by feed refresh on events", () => {
   const refreshes = (ev: unknown) => {
     const qc = new QueryClient();
     const inval = vi.spyOn(qc, "invalidateQueries");

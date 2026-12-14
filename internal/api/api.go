@@ -144,9 +144,10 @@ type Options struct {
 	// Restart shuts the process down cleanly after a restore or reset is
 	// confirmed, so the next start applies it; nil does nothing (tests).
 	Restart func()
-	// EnvAccount: KIPPLE_USERNAME and KIPPLE_PASSWORD are set, so a start with no
-	// account would create one from them (the reset dialog warns about it).
-	EnvAccount bool
+	// LogLevel and LogForms are the process-wide switches the log settings (server.log_level,
+	// server.log_reader_forms) move at once; nil leaves a write to them without a live effect (tests).
+	LogLevel *slog.LevelVar
+	LogForms *atomic.Bool
 }
 
 // Server holds the handlers.
@@ -368,7 +369,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	handle("POST /api/onboarding/complete", s.authed(s.onboardingComplete))
 	handle("GET /api/starter-feeds", s.authed(s.starterFeeds))
 	handle("POST /api/starter-feeds", s.authed(s.starterSubscribe))
-	handle("GET /api/reset", s.authed(s.resetInfo))
 	handle("POST /api/reset", s.authed(s.resetKipple))
 	handle("POST /api/backup", s.authed(s.backupCreate))
 	handle("GET /api/backup/jobs/{id}", s.authed(s.backupJob))
@@ -390,6 +390,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	handle("POST /api/folders", s.authed(s.createFolder))
 	handle("PATCH /api/folders/{id}", s.authed(s.patchFolder))
 	handle("DELETE /api/folders/{id}", s.authed(s.deleteFolder))
+	handle("GET /api/folders/empty", s.authed(s.emptyFolders))
+	handle("POST /api/folders/delete-empty", s.authed(s.deleteEmptyFolders))
 	handle("GET /api/health/feeds/{id}/log", s.authed(s.feedLog))
 	handle("GET /api/filters", s.authed(s.listFilters))
 	handle("POST /api/filters", s.authed(s.createFilter))

@@ -34,8 +34,8 @@ func ValidUsername(s string) bool {
 }
 
 // CheckPassword applies the account length rules (min to auth.MaxPasswordLen
-// bytes) and refuses the example placeholder. name labels the error (an
-// environment variable, or "the password").
+// bytes) and refuses the example placeholder. name labels the error ("the
+// password").
 func CheckPassword(name, pw string, min int) error {
 	if pw == ExamplePassword {
 		return fmt.Errorf("%s is the example value %q: choose a real password", name, ExamplePassword)
@@ -75,7 +75,7 @@ var ErrBadUsername = errors.New("the user name must be 1-64 characters of A-Z a-
 
 // CreateAccount inserts the one account row unless it exists (then created is
 // false and nothing changes: of two racing callers exactly one wins). It is the
-// single creation path for the environment and the wizard.
+// single creation path for the wizard and the tools.
 func CreateAccount(ctx context.Context, db *store.DB, a NewAccount) (created bool, acct store.Account, err error) {
 	if !ValidUsername(a.Username) {
 		return false, store.Account{}, ErrBadUsername

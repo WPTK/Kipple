@@ -103,6 +103,40 @@ try {
       await page.locator("section[data-section] article[data-item-id]").first().waitFor({ timeout: 20000 });
       await settled(() => !document.querySelector('[data-testid="digest-skeleton"]'), 15000);
     };
+    // A first visit to the Digest: no remembered place, and Rows per section (`rows`) already in force on this device. Nothing here
+    // waits on the clock, and no list page is left mounted to write anything later. Returns a setup message, or null when the
+    // list was opened as a first visit.
+    const recordFirstVisit = () =>
+      page.addInitScript(() => {
+        // Before the app starts: what the page found when it loaded.
+        try {
+          const places = JSON.parse(localStorage.getItem("kipple.listPlace.v1") ?? "null");
+          const device = JSON.parse(localStorage.getItem("kipple.device.v2") ?? "null");
+          window.__uatFirstVisit = { places: places && typeof places === "object" ? Object.keys(places).length : 0, digestRows: device?.digestRows ?? null };
+        } catch {
+          window.__uatFirstVisit = { places: -1, digestRows: null };
+        }
+      });
+    let firstVisitRecorded = false;
+    const openFirstVisit = async (rows) => {
+      if (!firstVisitRecorded) {
+        await recordFirstVisit();
+        firstVisitRecorded = true;
+      }
+      // Leave the list by a full navigation to a screen that is no list: the old page's pending save (it saves 400 ms after a
+      // scroll, and as the page is hidden) runs now, and no list is left to save later.
+      await page.goto("/settings", { waitUntil: "load" });
+      // The page learns Rows per section from the server as it loads; until it has, it draws with the value it cached.
+      const cached = await page
+        .waitForFunction((n) => JSON.parse(localStorage.getItem("kipple.device.v2") ?? "{}").digestRows === n, rows, { timeout: 10000 })
+        .then(() => true, () => false);
+      if (!cached) return `this device's cached Rows per section never became ${rows} (it holds ${await page.evaluate(() => JSON.parse(localStorage.getItem("kipple.device.v2") ?? "{}").digestRows ?? null)})`;
+      await page.evaluate(() => localStorage.removeItem("kipple.listPlace.v1"));
+      await open();
+      const seen = await page.evaluate(() => window.__uatFirstVisit ?? null);
+      if (!seen || seen.places !== 0 || seen.digestRows !== rows) return `the list did not open as a first visit: it found ${seen?.places} remembered place(s) and Rows per section ${seen?.digestRows}, wanted none and ${rows}`;
+      return null;
+    };
 
     await step(`${tag} G`, async () => {
       // Set up: two feeds, each in a folder of its own.
@@ -277,11 +311,19 @@ try {
         try {
           if ((await patch({ "client.digest_rows": 10 })) !== 200) return t.fail(`${tag} G9 setup`, "Rows per section was not set");
           // The page remembers where the reader was, and opening it again goes back there, loading what it needs to; this checks a first visit.
-          await page.evaluate(() => localStorage.removeItem("kipple.listPlace.v1"));
-          await open();
+          const notFirst = await openFirstVisit(10);
+          if (notFirst) return t.fail(`${tag} G9 setup`, notFirst);
           const last = `UAT Digest ${EXTRA[EXTRA.length - 1].toUpperCase()}`;
           const beforeScroll = await loaded();
-          check(!beforeScroll.includes(last), `${tag} G9 not yet`, "the last section has no articles before the end of the page is reached", `the sections with articles at open are: ${beforeScroll.join(", ")}`);
+          // Which of the two causes of an early load this was: a list taller than the page, with the end marker far below its
+          // window, is a first visit; one with the marker inside the look-ahead (1500 px) was shorter than it should be, or went to a place.
+          const geometry = await page.evaluate(() => {
+            const box = document.querySelector('[data-testid="list-scroll"]');
+            const mark = document.querySelector("[data-page-box] + div");
+            if (!box || !mark) return "the list or its end marker was not found";
+            return `the list is ${box.scrollHeight} px tall and its end marker is ${Math.round(mark.getBoundingClientRect().top - box.getBoundingClientRect().bottom)} px below the bottom of its window (it asks for more within 1500)`;
+          });
+          check(!beforeScroll.includes(last), `${tag} G9 not yet`, "the last section has no articles before the end of the page is reached", `the sections with articles at open are: ${beforeScroll.join(", ")}; ${geometry}`);
           for (let i = 0; i < 6 && !(await loaded()).includes(last); i++) {
             const n = (await loaded()).length;
             await scroller.evaluate((e) => e.scrollTo(0, e.scrollHeight));
@@ -299,8 +341,9 @@ try {
         try {
           const on = await patch({ "ui.mark_read_on_scroll": true });
           if (on !== 200) return t.fail(`${tag} G10 setup`, `the setting was not set (${on})`);
-          await page.evaluate(() => localStorage.removeItem("kipple.listPlace.v1")); // the G9 scroll is remembered; start at the top
-          await open();
+          // the G9 scroll is remembered; start at the top, with Rows per section back at three
+          const notFirst = await openFirstVisit(3);
+          if (notFirst) return t.fail(`${tag} G10 setup`, notFirst);
           const shown = await page.locator("section[data-section] article[data-item-id]").evaluateAll((els) => els.map((e) => e.dataset.itemId));
           // The page notes where it stands before the reader scrolls: wait until its height has stopped changing (a scroll
           // made while sections are still arriving would be the page's first look and count nothing as passed).

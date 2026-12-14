@@ -10,7 +10,7 @@
 // 1280x800 with a mouse, phone 375x812 with touch) it checks:
 //   M1  desktop: the More button is hidden until the story is hovered, and then shown;
 //   M2  desktop: the More button opens the menu with Star, Mark as read, Mute similar, Edit feed, Open original and // uat-labels: ignore (a menu item's text, not an aria-label)
-//       Copy link, and no Mark above or Mark below; Star stars the story (the server says so);
+//       Copy link, and no Mark above or Mark below; Star stars the story (the server says so); (uat-labels: ignore, the item menu's Copy link)
 //   M3  desktop: the context menu (right click) opens the same menu; Mark as read marks the story read; // uat-labels: ignore (a menu item's text, not an aria-label)
 //   M4  phone: the More button is not seen, but is in the accessibility tree; a long press on a story opens the menu
 //       (and not the article), and Star stars it;
@@ -142,7 +142,16 @@ try {
           await checkMenu(`${tag} M4 menu`);
           check(page.url().includes("/l/all"), `${tag} M4 not opened`, "the long press did not open the article", `now at ${page.url()}`);
           await t.shot(page, `${tag}-gazette-menu`);
+          // A person lifts the finger, then taps: the menu ignores a click on the item under the press within 400 ms of
+          // the lift (it is the press's own leftover, by design). The sheet sits at the bottom of the screen, and a story
+          // low on the page is pressed right where an item is, so a click 50 ms after the lift is not a tap, and the
+          // menu rightly stayed open (the 2.0.0 Gazette, which drops 1x1 pictures, put this story lower than 1.8.1 did).
+          await page.waitForTimeout(600); // real time: the menu ignores a click at the press's place for 400 ms after the lift, which has no DOM signal
           await page.getByRole("menuitem", { name: "Star", exact: true }).click();
+          await page.getByRole("menu").waitFor({ state: "detached", timeout: 5000 }).then(
+            () => t.pass(`${tag} M4 closes`, "the menu closes after Star"),
+            () => t.fail(`${tag} M4 closes`, "the menu stayed open after Star"),
+          );
           check(await itemIs(first, "starred"), `${tag} M4 star`, "Star stars the story", "the story was not starred");
           await stayed(home, `${tag} M4 place`);
           await storyOf(third).getByRole("link").tap();

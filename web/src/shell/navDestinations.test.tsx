@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
@@ -24,6 +24,7 @@ beforeEach(() => {
     "GET /api/bootstrap": () => json(bootstrap),
     "GET /api/items": () => json(pageOf([card(1)])),
     "GET /api/health": () => json({}),
+    "GET /api/saved-searches": () => json({ saved_searches: [{ id: "s1", name: "Rust news", q: "rust" }] }),
   });
 });
 afterEach(() => {
@@ -49,7 +50,7 @@ describe("the sidebar marks one destination (#638)", () => {
     ["/l/all", "All articles"],
     ["/l/starred", "Starred"],
     ["/feeds", "Feeds"],
-    ["/feeds/index", "Feed index"],
+    ["/feeds/index", "Latest by feed"],
     ["/health", "Feeds"],
     ["/search", "Search"],
     ["/settings", "Settings"],
@@ -59,6 +60,12 @@ describe("the sidebar marks one destination (#638)", () => {
 
   it("marks no destination row on a feed's list, where the tree marks the feed", async () => {
     expect(await sidebarCurrent("/l/unread?feed=1")).toEqual([]);
+  });
+
+  it("marks only the saved search on its own results, and Search on a plain search", async () => {
+    expect(await sidebarCurrent("/search?q=rust&ss=s1")).toEqual(["Rust news"]);
+    cleanup();
+    expect(await sidebarCurrent("/search?q=rust")).toEqual(["Search"]);
   });
 });
 

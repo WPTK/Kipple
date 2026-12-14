@@ -17,7 +17,7 @@
 //   A7  Feeds: a folder's Mark all asks first with the same words, marks nothing until confirmed, and its More button
 //       draws the same glyph as the list's;
 //   A8  a row's More menu lists its actions in the table's order, fills Star once starred, and offers Share only where
-//       the browser can share (Copy link stays).
+//       the browser can share (Copy link stays). (uat-labels: ignore, the item menu's Copy link)
 // It opens one article and toggles its read state (A6), leaving it read. It only runs against a loopback address with the seed's credentials unless
 // --allow-remote is given. Exit code: 0 clean, 1 findings, 2 setup error.
 import { expect } from "@playwright/test";
@@ -169,7 +169,7 @@ await t.eachViewport(async (page, vp) => {
     const order = ["Star|Unstar", "Mark as read|Mark as unread", "Mark above as read", "Mark below as read", "Mute similar…", "Edit feed", "Open original", "Copy link", "Share"]; // uat-labels: ignore (menu item text)
     const rank = names.map((n) => order.findIndex((o) => o.split("|").includes(n)));
     check(!rank.includes(-1) && rank.every((r, k) => k === 0 || r > rank[k - 1]), `${tag} A8 order`, "the row menu lists the table's actions in order", `the menu offers: ${names.join(", ")}`);
-    check(names.includes("Share") === canShare && names.includes("Copy link"), `${tag} A8 share`, "Share is offered only where the browser can share, and Copy link always", `canShare ${canShare}, menu: ${names.join(", ")}`);
+    check(names.includes("Share") === canShare && names.includes("Copy link"), `${tag} A8 share`, "Share is offered only where the browser can share, and Copy link always", `canShare ${canShare}, menu: ${names.join(", ")}`); // uat-labels: ignore, the item menu's Copy link
     const wasStarred = await starred();
     await page.getByRole("menuitem", { name: wasStarred ? "Unstar" : "Star", exact: true }).click();
     await expect.poll(starred, { timeout: 8000, intervals: [200] }).toBe(!wasStarred);

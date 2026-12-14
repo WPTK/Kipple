@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
+import { emptyFoldersKey } from "./admin";
 import { api, authStore } from "./client";
 import { filtersKey } from "./filters";
 import { wasFilterTouched } from "./filterEdits";
@@ -266,14 +267,15 @@ export function pendingFor(
   scope: { view: string; feed?: string; folder?: string; q?: string; order?: string; length?: string },
   feeds: readonly { id: string; folder_id: string }[],
   folders: readonly FolderRef[],
-  /** Ids the list already holds (with `ids`, the pending ids per feed): those are not new to it. */
-  loaded?: { ids: ReadonlySet<string>; pendingIds: Record<string, string[]> },
+  /** Ids the list already holds (with `ids`, the pending ids per feed): those are not new to it. `read`: arrivals read since. */
+  loaded?: { ids: ReadonlySet<string>; pendingIds: Record<string, string[]>; read?: Readonly<Record<string, true>> },
 ): number {
   if (!takesArrivals(scope)) return 0;
   const count = (id: string): number => {
     const n = pending[id] ?? 0;
     if (!loaded || n === 0) return n;
-    const seen = (loaded.pendingIds[id] ?? []).filter((x) => loaded.ids.has(x)).length;
+    // An arrival read since (Mark all, another device) is not new either: only an Unread list passes `read`.
+    const seen = (loaded.pendingIds[id] ?? []).filter((x) => loaded.ids.has(x) || loaded.read?.[x]).length;
     return Math.max(0, n - seen);
   };
   if (scope.feed) return count(scope.feed);
@@ -444,7 +446,7 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
   // numbering and cannot be told apart from a newer one, so it is forgotten.
   if (ev.type === "resync" && id !== undefined && id > 0 && id < liveStore.get().lastId) dropHeldCounts();
   liveStore.set((s) => reduceEvent(s, ev, id));
-  // The Feed index shows each feed's newest articles with their read state. Read and starred changes are patched in
+  // Latest by feed shows each feed's newest articles with their read state. Read and starred changes are patched in
   // place below (patchItems). What changes which articles a feed shows asks for the index again: a mute or an
   // un-mute, a restored article, a changed feed, a gap in the stream. A `counts` event changes no headline.
   // A request for the index that was already on its way may have been answered before the change it would show, and
@@ -516,10 +518,12 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
       // A folder was created, renamed, reordered or deleted (here or elsewhere). Deleting one drops it as the scope of
       // saved searches on the server, so those are refetched too; item lists are not (no full list invalidation).
       void qc.invalidateQueries({ queryKey: keys.bootstrap });
+      void qc.invalidateQueries({ queryKey: emptyFoldersKey }); // the Feeds menu offers "Delete empty folders" from it
       invalidateSavedSearches(qc);
       break;
     case "feed.changed":
       void qc.invalidateQueries({ queryKey: keys.bootstrap });
+      void qc.invalidateQueries({ queryKey: emptyFoldersKey });
       // Deleting a feed drops it as the scope of a saved search on the server, silently.
       invalidateSavedSearches(qc);
       break;

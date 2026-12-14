@@ -9,6 +9,7 @@ import { toast } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Checkbox, Field, Modal, Notice, inputCls } from "@/ui/kit";
 import { Segmented } from "@/ui/segmented";
+import { SettingAnchor } from "./settingsIndex/anchor";
 
 
 /*
@@ -362,11 +363,17 @@ export function StatsDataSection({ defaultRange }: { defaultRange: StatsRange })
     <div className="flex flex-col gap-3">
       <p className="text-xs text-fg2">Export or delete what Kipple has recorded. Works with stats on or off.</p>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => setDlg("export")}>Export…</Button>
-        <Button onClick={() => setDlg("range")}>Delete a date range…</Button>
-        <Button variant="danger" onClick={() => setDlg("all")}>
-          Delete all stats…
-        </Button>
+        <SettingAnchor id="statistics.export">
+          <Button onClick={() => setDlg("export")}>Export…</Button>
+        </SettingAnchor>
+        <SettingAnchor id="statistics.delete-range">
+          <Button onClick={() => setDlg("range")}>Delete a date range…</Button>
+        </SettingAnchor>
+        <SettingAnchor id="statistics.delete-all">
+          <Button variant="danger" onClick={() => setDlg("all")}>
+            Delete all stats…
+          </Button>
+        </SettingAnchor>
       </div>
       <StatsExportDialog open={dlg === "export"} onOpenChange={close} defaultRange={defaultRange} />
       <DeleteRangeDialog open={dlg === "range"} onOpenChange={close} onSettled={settled} />

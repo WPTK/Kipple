@@ -67,7 +67,7 @@ describe("Find a feed on the Feeds screen", () => {
     expect(rows(main)).toEqual(["Byte 2"]);
     expect(within(main).getByRole("button", { name: "Collapse Tech" })).toBeInTheDocument(); // its folder stays as context
     expect(within(main).queryByRole("button", { name: "Collapse News" })).toBeNull(); // a folder with no match goes
-    expect(within(main).queryByRole("link", { name: /Feed index/ })).toBeNull();
+    expect(within(main).queryByRole("link", { name: /Latest by feed/ })).toBeNull();
   });
 
   it("finds a folder by its name and shows all its feeds", async () => {

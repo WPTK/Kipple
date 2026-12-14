@@ -6,29 +6,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf16"
 
 	"github.com/mmcdole/gofeed"
 	"github.com/stretchr/testify/require"
 )
-
-// The pre-scan reads as much of a document as gofeed does to find its type, and no more: a root element that starts
-// within the window is found and scanned, and one past it is not found by gofeed either. If gofeed's window grows,
-// the second half of this fails, and detectionWindow must grow with it.
-func TestDetectionWindowMatchesGofeed(t *testing.T) {
-	doc := func(padding int, depth int) []byte {
-		return []byte(`<?xml version="1.0"?><!--` + strings.Repeat("x", padding) + `--><rss version="2.0">` +
-			strings.Repeat("<a>", depth-1) + strings.Repeat("</a>", depth-1) + `</rss>`)
-	}
-	within := doc(detectionWindow-200, MaxNesting+1)
-	require.ErrorContains(t, checkNesting(within), "nests elements deeper", "a root inside the window is scanned")
-	_, err := gofeed.NewParser().Parse(strings.NewReader(string(doc(detectionWindow-200, 2))))
-	require.NoError(t, err)
-
-	past := doc(detectionWindow+100, MaxNesting+1)
-	require.NoError(t, checkNesting(past), "a document gofeed does not detect is not scanned")
-	_, err = gofeed.NewParser().Parse(strings.NewReader(string(past)))
-	require.ErrorIs(t, err, gofeed.ErrFeedTypeNotDetected)
-}
 
 // The pre-scan does not copy the body to find its type: reading a body of many small tokens allocates a small
 // fraction of the body size.
@@ -227,4 +210,95 @@ func TestFetchRefusesBodyOverTheCapOnceDecoded(t *testing.T) {
 	require.Equal(t, ClassTooLarge, res.ErrClass, res.ErrMsg)
 	res = doFetch(t, NewClient(ClientOptions{MaxResponseBody: 2048}), snapFor(srv.URL))
 	require.NotEqual(t, ClassTooLarge, res.ErrClass, res.ErrMsg)
+}
+
+// A JSON document nests no deeper than an XML one may, counting objects as well as arrays: a body of unclosed objects
+// far past the limit is refused at the limit, before the rest of it is read, and a feed nested exactly to the limit
+// parses.
+func TestRefusesJSONNestedTooDeep(t *testing.T) {
+	deep := strings.Repeat(`{"":`, 200*MaxNesting)
+	start := time.Now()
+	err := checkNesting([]byte(deep))
+	require.ErrorContains(t, err, fmt.Sprintf("deeper than %d levels", MaxNesting))
+	require.Less(t, time.Since(start), time.Second)
+
+	// The feed object, its items array and the item are three levels.
+	doc := func(depth int) string {
+		return `{"version":"https://jsonfeed.org/version/1.1","title":"t","items":[{"id":"1","content_text":"x","_x":` +
+			strings.Repeat(`{"a":`, depth-3) + `1` + strings.Repeat(`}`, depth-3) + `}]}`
+	}
+	require.NoError(t, parseErr(doc(MaxNesting)))
+	require.ErrorContains(t, parseErr(doc(MaxNesting+1)), "deeper than")
+	arrays := `{"version":"https://jsonfeed.org/version/1.1","items":[{"id":"1","_x":` + strings.Repeat("[", MaxNesting) + strings.Repeat("]", MaxNesting) + `}]}`
+	require.ErrorContains(t, parseErr(arrays), "deeper than")
+}
+
+// A UTF-16 body without a byte order mark is refused with a plain message, in either byte order: DecodeBody converts
+// UTF-16 only from its mark, so the limits above would read such a body's raw bytes, not the text a parser that
+// recognises it by its zero bytes would read. With the mark it is converted and parses as before.
+func TestRefusesUTF16WithoutByteOrderMark(t *testing.T) {
+	doc := `<?xml version="1.0"?><rss version="2.0"><channel><title>Caf` + "\u00e9" + `</title><item><title>a</title><link>https://example.com/a</link></item></channel></rss>`
+	le := utf16Bytes(doc, false)
+	be := utf16Bytes(doc, true)
+	for name, body := range map[string][]byte{
+		"le": le, "be": be, "le after blanks": append([]byte(" \n"), le...), "be after blanks": append([]byte("\t"), be...),
+	} {
+		err := parseErr(string(body))
+		require.ErrorIs(t, err, errUTF16WithoutMark, name)
+		require.Contains(t, err.Error(), "byte order mark", name)
+	}
+	f, err := ParseFeed(append([]byte{0xFF, 0xFE}, le...), ParseOptions{FeedURL: "https://example.com/feed"})
+	require.NoError(t, err)
+	require.Equal(t, "Caf\u00e9", f.Title)
+	require.Len(t, f.Items, 1)
+	f, err = ParseFeed(append([]byte{0xFE, 0xFF}, be...), ParseOptions{FeedURL: "https://example.com/feed"})
+	require.NoError(t, err)
+	require.Equal(t, "Caf\u00e9", f.Title)
+}
+
+// utf16Bytes is s in UTF-16, without a byte order mark.
+func utf16Bytes(s string, bigEndian bool) []byte {
+	var out []byte
+	for _, u := range utf16.Encode([]rune(s)) {
+		if bigEndian {
+			out = append(out, byte(u>>8), byte(u))
+		} else {
+			out = append(out, byte(u), byte(u>>8))
+		}
+	}
+	return out
+}
+
+// The limits apply whatever the parser's own type detection makes of a document's first bytes: a control byte before
+// the root (which XML does not allow and a parser may drop before it looks for the root) does not take a document past
+// them. A document that opens with "{" is scanned as JSON, anything else as XML.
+func TestLimitsDoNotDependOnTypeDetection(t *testing.T) {
+	items := `<rss version="2.0"><channel><title>t</title>` + strings.Repeat("<item/>", MaxDocumentEntries+1) + `</channel></rss>`
+	for _, lead := range []string{"\x01", "\x01\x02 ", "\x1f\x0b"} {
+		require.ErrorContains(t, parseErr(lead+items), "entries", "%q", lead)
+		require.ErrorContains(t, parseErr(lead+string(deepDoc("rss", MaxNesting+1))), "deeper than", "%q", lead)
+		require.ErrorContains(t, parseErr(lead+string(deepDoc("atom", MaxNesting+1))), "deeper than", "%q", lead)
+	}
+}
+
+// A page that is not a feed still reports as not a feed, also when the scan meets more than it would allow in a feed
+// or markup it cannot read: those limits are about what a feed parser builds, and a page that is not a feed is never
+// parsed.
+func TestPageThatIsNotAFeedReportsAsNotAFeed(t *testing.T) {
+	for name, body := range map[string]string{
+		"html":          "<!doctype html><html><body><p>hi</p></body></html>",
+		"html deep":     "<!doctype html><html><body>" + strings.Repeat("<div>", MaxNesting+5) + "x" + strings.Repeat("</div>", MaxNesting+5) + "</body></html>",
+		"html script":   "<html><head><script>if (a < b && c) {}</script></head><body></body></html>",
+		"html many":     "<html><body>" + strings.Repeat("<br/>", MaxElements+1) + "</body></html>",
+		"control html":  "\x01<html><body>" + strings.Repeat("<div>", MaxNesting+5) + "</body></html>",
+		"plain text":    "hello, this is not a feed",
+		"text with tag": "a < b and <c",
+		"xml not feed":  `<?xml version="1.0"?><urlset>` + strings.Repeat("<url/>", MaxElements+1) + `</urlset>`,
+	} {
+		err := parseErr(body)
+		require.ErrorIs(t, err, gofeed.ErrFeedTypeNotDetected, name)
+	}
+	// Deep nesting past the end of the type-detection window of the parser is scanned too.
+	pad := `<?xml version="1.0"?><!--` + strings.Repeat("x", 8192) + `-->`
+	require.ErrorContains(t, checkNesting([]byte(pad+string(deepDoc("rss", MaxNesting+1))[len(`<?xml version="1.0"?>`):])), "deeper than")
 }

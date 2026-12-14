@@ -71,7 +71,6 @@ describe("Feed drill-down", () => {
     await user.click(within(sources).getByRole("button", { name: /Alpha Blog/ }));
     const sheet = await screen.findByRole("dialog", { name: "Alpha Blog" });
     expect(within(sheet).getByText("The last 30 days.")).toBeInTheDocument();
-    expect(await within(sheet).findByText(/^An article counts as read after 10 seconds/)).toBeInTheDocument();
     expect(await within(sheet).findByRole("heading", { name: "Daily activity" })).toBeInTheDocument();
     const call = feedCalls(m)[0]!.url.searchParams;
     expect([call.get("feed"), call.get("range")]).toEqual(["1", "month"]);

@@ -104,6 +104,14 @@ describe("a focus ring is the keyboard's (#971)", () => {
     for (const r of draws) for (const sel of selectors(r.sel).filter((s) => /:focus\b/.test(s))) expect(sel).toContain(KEYBOARD);
   });
 
+  it("the selector splitter keeps a comma inside :is(...) in one selector, and still sees an unguarded branch", () => {
+    const guarded = `${KEYBOARD} label:is([a], :has(b)):has(:focus)`;
+    expect(selectors(guarded)).toEqual([guarded]);
+    const mixed = selectors(`${KEYBOARD} .a:focus, .b:focus`).filter((s) => /:focus\b/.test(s));
+    expect(mixed).toHaveLength(2);
+    expect(mixed.filter((s) => !s.includes(KEYBOARD))).toEqual([".b:focus"]);
+  });
+
   it("a radio's follows :focus, since WebKit calls no focus the arrow keys move to visible", () => {
     const wrappers = [
       ["src/ui/segmented.tsx", "has-[:focus]:kp-ring-inset"],
@@ -191,8 +199,24 @@ describe("forced colors", () => {
 
 /** A rule's selector without the comment above it (the rules() text keeps everything since the last brace). */
 const last = (sel: string): string => sel.split("*/").at(-1)!.trim();
-/** The selectors of a list, leaving the commas inside :not(...) alone. */
-const selectors = (sel: string): string[] => last(sel).split(/,(?![^(]*\))/).map((s) => s.trim());
+/** The selectors of a list, splitting only at top-level commas: those inside (...) or [...] belong to one selector. */
+const selectors = (sel: string): string[] => {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  const text = last(sel);
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "(" || c === "[") depth++;
+    else if (c === ")" || c === "]") depth--;
+    else if (c === "," && depth === 0) {
+      out.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(text.slice(start).trim());
+  return out;
+};
 
 describe("long words", () => {
   it("the article body breaks a long word only where it would overflow, so table cells keep their words whole (#477)", () => {

@@ -55,4 +55,29 @@ describe("ListImage", () => {
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/b-reuse.jpg");
     held.forEach((r) => r());
   });
+  it("gives its loading place back at once when it stops drawing its picture", () => {
+    const a = render(<Pic src="/gone-slot.jpg" />);
+    const b = render(<Pic src="/gone-slot.jpg" />);
+    expect(a.container.querySelector("img")?.getAttribute("src")).toBe("/gone-slot.jpg"); // both hold a place, loading
+    fireEvent.error(b.container.querySelector("img")!); // the address fails in the other row; this one is not told yet
+    const held = Array.from({ length: MAX_LIST_IMAGES - 1 }, () => takeImageSlot(() => undefined));
+    let granted = false;
+    const ask = takeImageSlot(() => (granted = true));
+    expect(granted).toBe(false); // this row's place is still held
+    a.rerender(<Pic src="/gone-slot.jpg" />); // it re-renders, and finds the picture gone
+    expect(a.container.querySelector("img")).toBeNull();
+    expect(granted).toBe(true); // given back now, not after SLOT_HOLD_MS
+    ask();
+    held.forEach((r) => r());
+  });
+  it("keeps a small picture in a square thumbnail (Inbox, Digest): only shaped leads are held back", () => {
+    const { container } = render(<Pic src="/thumb-55.jpg" />);
+    const img = container.querySelector("img")!;
+    for (const [k, v] of Object.entries({ naturalWidth: 55, naturalHeight: 55, clientWidth: 56, clientHeight: 56 })) Object.defineProperty(img, k, { value: v, configurable: true });
+    fireEvent.load(img);
+    expect(container.querySelector("img")).toHaveClass("object-cover");
+    expect(container.querySelector("img")).not.toBeNull();
+  });
+  // A lead picture in a shaped frame (fit, too small, frame and pixel-ratio changes) is tested through the layouts that
+  // draw one: pictureFit.test.tsx.
 });

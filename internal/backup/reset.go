@@ -13,13 +13,14 @@ import (
 
 // ServerSettingPrefixes is the one list of settings that describe this server
 // and not the library: the server.* and security.* keys (public address,
-// allowed host names, trusted proxies, Cloudflare Access) and the marker that
-// the allowed host names of KIPPLE_ALLOWED_HOSTS were merged once (without it a
-// host removed in Settings would come back from the variable). A reset and a
+// allowed host names, trusted proxies, Cloudflare Access, log detail and the
+// fetch limits), the marker an older release stored once for the allowed host
+// names (sys.allowed_hosts_env_merged) and the record of the old environment
+// variables set at the latest start (sys.legacy_env_*). A reset and a
 // wizard restore both replace the staged copy's value for every key in it with
 // the live database's, so Kipple answers at the same address and a backup's
 // server settings never carry over. An entry matches a key it is a prefix of.
-var ServerSettingPrefixes = []string{"server.", "security.", store.SettingAllowedHostsMerged}
+var ServerSettingPrefixes = []string{"server.", "security.", store.SettingAllowedHostsMerged, "sys.legacy_env_"}
 
 // stageMu orders resets: one intent at a time, in this process.
 var stageMu sync.Mutex

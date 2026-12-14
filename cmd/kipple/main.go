@@ -13,10 +13,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
-	// Load the IANA time zone database into the binary so TZ (e.g.
+	// Load the IANA time zone database into the binary so a time zone name (e.g.
 	// America/New_York) resolves without /usr/share/zoneinfo, which
 	// distroless images don't have.
 	_ "time/tzdata"
@@ -25,7 +26,6 @@ import (
 	"github.com/WPTK/kipple/internal/auth"
 	"github.com/WPTK/kipple/internal/backup"
 	"github.com/WPTK/kipple/internal/buildinfo"
-	"github.com/WPTK/kipple/internal/config"
 	"github.com/WPTK/kipple/internal/events"
 	"github.com/WPTK/kipple/internal/extract"
 	"github.com/WPTK/kipple/internal/favicon"
@@ -42,6 +42,10 @@ import (
 	"github.com/WPTK/kipple/internal/store"
 	kweb "github.com/WPTK/kipple/internal/web"
 )
+
+// schedTick is how often the scheduler looks for feeds that are due. Nothing in Settings changes it; the tests shorten
+// it through sched.Options.Tick.
+const schedTick = 30 * time.Second
 
 // version, commit and buildDate are set at build time via -ldflags "-X main.version=..." (the Dockerfile
 // passes them from its build args, since .git is not in the build context).
@@ -87,7 +91,18 @@ func run(args []string) error {
 
 	switch cmd {
 	case "serve":
-		return runServe()
+		var rest []string
+		if len(args) > 1 {
+			rest = args[1:]
+		}
+		opts, err := parseServeFlags(rest, os.Stderr)
+		if err != nil {
+			return err
+		}
+		setMemoryLimit()
+		return runServe(opts)
+	case "address":
+		return runAddress(args[1:], os.Stdout, os.Stderr)
 	case "api-password":
 		return runAPIPassword(args[1:])
 	case "password":
@@ -97,11 +112,11 @@ func run(args []string) error {
 	case "import":
 		return runImport(args[1:])
 	case "healthcheck":
-		return runHealthcheck(args[1:])
+		return runHealthcheck(args[1:], os.Stderr)
 	case "version":
 		return runVersion(args[1:], os.Stdout)
 	default:
-		return fmt.Errorf("unknown command %q (want serve, healthcheck, import, api-password, password, restore or version)", cmd)
+		return fmt.Errorf("unknown command %q (want serve, healthcheck, import, api-password, password, address, restore or version)", cmd)
 	}
 }
 
@@ -125,23 +140,27 @@ var (
 	writeLocalZone = func(loc *time.Location) { time.Local = loc }
 )
 
-func runServe() error {
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
+func runServe(opts serveOptions) error {
+	// The old variables are read once, here, and only to refuse a start that would open an empty library
+	// (legacyenv.go); everything else about them waits until the database is open.
+	legacy := readLegacyEnv()
+	if err := legacy.refusal(opts.ListenGiven, opts.DataGiven); err != nil {
+		return err
 	}
-
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	// The logger starts at info and takes its level from the server.log_level setting as soon as the database
+	// is open; a change in Settings moves it at once (api.Options.LogLevel).
+	logLevel := new(slog.LevelVar)
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel}))
 	slog.SetDefault(logger)
 
-	if err := ensureDataDir(cfg.DataDir); err != nil {
+	if err := ensureDataDir(opts.Data); err != nil {
 		return fmt.Errorf("data dir: %w", err)
 	}
 	// One server per data directory, and no restore under a live server: the OS
 	// lock goes with the process, so a crash never leaves a stale one.
-	dataLock, err := lock.Acquire(filepath.Join(cfg.DataDir, "kipple.lock"))
+	dataLock, err := lock.Acquire(filepath.Join(opts.Data, "kipple.lock"))
 	if errors.Is(err, lock.ErrLocked) {
-		return fmt.Errorf("another kipple is already running on %s (kipple.lock is held)", cfg.DataDir)
+		return fmt.Errorf("another kipple is already running on %s (kipple.lock is held)", opts.Data)
 	}
 	if err != nil {
 		return fmt.Errorf("data dir lock: %w", err)
@@ -149,13 +168,13 @@ func runServe() error {
 	defer func() { _ = dataLock.Release() }()
 	// A restore confirmed in the setup wizard is applied now, under the lock and
 	// before the database opens (it is idempotent: an interrupted one finishes).
-	if err := applyStagedRestore(cfg.DataDir, logger); err != nil {
+	if err := applyStagedRestore(opts.Data, logger); err != nil {
 		return err
 	}
 	// One shutdown budget (shutdown.go): started by the stop signal, drawn on by
 	// every stage and by the deferred closes below.
 	var budget shutdownBudget
-	db, err := store.Open(context.Background(), store.Options{Path: filepath.Join(cfg.DataDir, "kipple.db"), Logger: logger, Version: version})
+	db, err := store.Open(context.Background(), store.Options{Path: filepath.Join(opts.Data, "kipple.db"), Logger: logger, Version: version})
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
@@ -167,18 +186,25 @@ func runServe() error {
 		logger.Warn("recording the running version", "err", err)
 	}
 
-	// The reachability settings, seeded from their variables the first time.
-	reachLive, err := openReach(context.Background(), db, cfg, logger)
+	// The first start of 2.0 on a library set up with the old variables copies their tuning values into Settings. It
+	// never stops a start: a failure is logged and the defaults apply.
+	if err := legacy.copyInto(context.Background(), db, logger); err != nil {
+		logger.Error("the old environment variables were not copied into Settings", "err", err)
+	}
+	// The log settings and the fetch limits are read now: the level and the form logging follow Settings from
+	// here on; the two fetch limits apply from this start until the next.
+	logLevel.Set(db.LogLevel(context.Background()))
+	var logForms atomic.Bool
+	logForms.Store(db.BoolSetting(context.Background(), store.SettingLogReaderForms, false))
+	fetchWorkers, fetchPerHost := db.FetchLimits(context.Background())
+
+	reachLive, err := openReach(context.Background(), db, logger)
 	if err != nil {
 		return fmt.Errorf("reachability settings: %w", err)
 	}
 
-	if err := ensureAccount(context.Background(), db, cfg, logger); err != nil {
+	if err := checkAccount(context.Background(), db, logger); err != nil {
 		return fmt.Errorf("account: %w", err)
-	}
-	// TZ only gives a new install its time zone setting; the setting owns the zone from then on.
-	if err := db.SeedZone(context.Background(), cfg.TZ); err != nil {
-		return fmt.Errorf("TZ: %w", err)
 	}
 	// Nothing but this goroutine runs yet (the pools keep no timers), so this is the
 	// one safe moment: log timestamps follow the time zone setting as of this start;
@@ -208,21 +234,18 @@ func runServe() error {
 	// The background work (fetching, maintenance, icons) starts only once an
 	// account exists: at once when there is one, else when the claim creates it.
 	var startWork func()
-	setupMgr, err := startSetupMode(context.Background(), db, cfg, logger, func() {
-		// The account exists now: a reset's request to ignore the environment is spent.
-		if err := setup.SetIgnoreEnvAccount(cfg.DataDir, false); err != nil {
-			logger.Warn("cannot remove "+setup.NoEnvAccountFile, "err", err)
-		}
-		startWork()
-	})
+	setupMgr, err := startSetupMode(context.Background(), db, opts.Data, logger, func() { startWork() })
 	if err != nil {
 		return fmt.Errorf("setup: %w", err)
+	}
+	if setupMgr != nil {
+		legacy.warnAccountVariables(logger)
 	}
 
 	// The image cache is optional: if it cannot open (a read-only volume, say), the
 	// proxy still works and streams every image straight from its source.
 	imgc, err := imgcache.Open(imgcache.Options{
-		Dir:      filepath.Join(cfg.DataDir, "imgcache"),
+		Dir:      filepath.Join(opts.Data, "imgcache"),
 		MaxBytes: int64(db.IntSetting(context.Background(), "imgproxy.cache_mb", store.DefaultImgCacheMB)) << 20,
 		Logger:   logger,
 	})
@@ -246,7 +269,7 @@ func runServe() error {
 		Extractor: extract.New(extract.Options{Transport: client.Transport, UserAgent: client.DefaultUserAgent, Timeout: 15 * time.Second, Logger: logger}),
 	})
 	scheduler := sched.New(db, client, hub, nil, logger, sched.Options{
-		Workers: cfg.FetchWorkers, PerHost: cfg.FetchPerHost, Tick: cfg.SchedTick, Runner: ftRunner,
+		Workers: fetchWorkers, PerHost: fetchPerHost, Tick: schedTick, Runner: ftRunner,
 	})
 	maintenance := maint.New(maint.Options{DB: db, Logger: logger, ImgCache: imgc})
 	// The favicon finder (design §4.11): one lookup at a time, off the fetch path,
@@ -265,7 +288,7 @@ func runServe() error {
 	recorder := stats.New(time.Now)
 	readerAPI := greader.New(greader.Options{
 		DB: db, Logger: logger, Wake: scheduler.Wake, Events: hub, Stats: recorder,
-		Reach: reachLive, LogForms: cfg.LogGreaderForms,
+		Reach: reachLive, LogForms: logForms.Load,
 		Verifier: verifier,
 		FetchNow: func(ctx context.Context, feedID int64, wait time.Duration) {
 			ch, err := scheduler.Submit(sched.Priority{FeedID: feedID, Full: true, Trigger: fetch.TriggerSubscribe})
@@ -298,11 +321,12 @@ func runServe() error {
 	uiAPI := api.New(api.Options{
 		DB: db, Sched: scheduler, Hub: hub, Logger: logger,
 		Reach: reachLive, ReaderLastSeen: readerAPI.LastSeen, Verifier: verifier,
-		Stats: recorder, Version: version, Build: buildInfo(), WebBuild: kweb.BuildID(), DataDir: cfg.DataDir, Guard: client.Transport, UserAgent: client.DefaultUserAgent, Runner: ftRunner, ImgCache: imgc,
+		Stats: recorder, Version: version, Build: buildInfo(), WebBuild: kweb.BuildID(), DataDir: opts.Data, Guard: client.Transport, UserAgent: client.DefaultUserAgent, Runner: ftRunner, ImgCache: imgc,
 		OnAPIPasswordChange: readerAPI.InvalidateAccount,
 		Setup:               setupMgr,
 		Gate:                openGate,
-		EnvAccount:          cfg.Username != "" && cfg.Password != "",
+		LogLevel:            logLevel,
+		LogForms:            &logForms,
 		Restart: func() {
 			logger.Info("stopping so the next start applies the restore or reset")
 			restart()
@@ -324,11 +348,11 @@ func runServe() error {
 		startWork()
 	}
 
-	srv := newServer(cfg.Addr, rootHandler(readerAPI.Front, mux, uiAPI.ImgMode, reachLive.Trusted, reachLive.Scheme, openGate.TailscaleServeRequest, logger, uiAPI.HostGate))
+	srv := newServer(opts.Listen, rootHandler(readerAPI.Front, mux, uiAPI.ImgMode, reachLive.Trusted, reachLive.Scheme, openGate.TailscaleServeRequest, logger, uiAPI.HostGate))
 
 	serveErr := make(chan error, 1)
 	go func() {
-		ln, err := listen(cfg.Addr)
+		ln, err := listen(opts.Listen)
 		if err != nil {
 			serveErr <- err
 			return

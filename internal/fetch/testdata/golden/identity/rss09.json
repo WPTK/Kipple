@@ -1,0 +1,52 @@
+{
+  "format": "rss",
+  "title": "RSS 0.9 feed",
+  "site_url": "https://old.example.org/",
+  "description": "An RSS 0.9 document",
+  "updated": null,
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "l:f9f9d34d4570609981cfffb3c61fbb0c",
+      "alt_uid": "l:9d880367e092e258fff4f0ef1fa9d742",
+      "guid": "",
+      "raw_link": "https://old.example.org/one",
+      "url": "https://old.example.org/one",
+      "link_hash": "f9f9d34d4570609981cfffb3c61fbb0c",
+      "title": "One",
+      "author": "",
+      "content_html": "",
+      "content_text": "",
+      "image_url": "",
+      "published": null,
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 0,
+      "content_hash": "52190a9dccf37eb15a234c004acf1a56",
+      "text_hash": "fc3142850e80c578226d74e74381b414"
+    },
+    {
+      "uid": "l:2b24a7ec4d40ded37da4680cb54b95e0",
+      "alt_uid": "l:840bdf85f1b15000019aeded871a7f0b",
+      "guid": "",
+      "raw_link": "https://old.example.org/two",
+      "url": "https://old.example.org/two",
+      "link_hash": "2b24a7ec4d40ded37da4680cb54b95e0",
+      "title": "Two",
+      "author": "",
+      "content_html": "",
+      "content_text": "",
+      "image_url": "",
+      "published": null,
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 0,
+      "content_hash": "905ab10869d01ed70fc884f327cf0c5d",
+      "text_hash": "cfd746f92f1bae15d87059ee11a250ce"
+    }
+  ]
+}

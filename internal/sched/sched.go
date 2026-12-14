@@ -40,9 +40,9 @@ const (
 
 // Options configure the scheduler. Zero values take the design defaults.
 type Options struct {
-	Workers int           // KIPPLE_FETCH_WORKERS, 8
-	PerHost int           // KIPPLE_FETCH_PER_HOST, 2
-	Tick    time.Duration // KIPPLE_SCHED_TICK, 30 s
+	Workers int           // server.fetch_workers, read at start; 8
+	PerHost int           // server.fetch_per_host, read at start; 2
+	Tick    time.Duration // 30 s; tests shorten it
 	Rand    fetch.Rand    // jitter source, default math/rand/v2
 
 	CommitTimeout time.Duration // per-commit deadline, 10 s
@@ -459,6 +459,9 @@ func (s *Scheduler) inDispatcher(fn func()) {
 		runtime.Goexit()
 	}
 }
+
+// Limits are the fetch worker count and the per-host limit this scheduler was built with.
+func (s *Scheduler) Limits() (workers, perHost int) { return s.opt.Workers, s.opt.PerHost }
 
 // Busy reports whether a run (refresh-all, import, retention) is active or the
 // scheduler is stopping, for background work that yields to them (the favicon

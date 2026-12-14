@@ -233,6 +233,21 @@ describe("the Gazette's order and name (#39)", () => {
     expect([bad.layout, bad.digestSections, bad.digestOrder, bad.listImages, bad.digestRows]).toEqual(["digest", "folder", "sidebar", true, 3]);
   });
 
+  it("keeps the collapsed-sidebar choice apart from the expanded one, false unless it is exactly true", () => {
+    const d = parseDevicePrefs(null);
+    expect([d.sidebarExpanded, d.sidebarCollapsed]).toEqual([false, false]);
+    expect(parseDevicePrefs(JSON.stringify({ sidebarCollapsed: true })).sidebarCollapsed).toBe(true);
+    expect(parseDevicePrefs(JSON.stringify({ sidebarCollapsed: true })).sidebarExpanded).toBe(false);
+    expect(parseDevicePrefs(JSON.stringify({ sidebarCollapsed: "yes" })).sidebarCollapsed).toBe(false);
+  });
+
+  it("keeps the chosen sidebar entries clean: known ids once each, null for the built-in list", () => {
+    expect(parseDevicePrefs(null).sidebarItems).toBeNull();
+    expect(parseDevicePrefs(JSON.stringify({ sidebarItems: "unread" })).sidebarItems).toBeNull();
+    expect(parseDevicePrefs(JSON.stringify({ sidebarItems: ["health", "unread", "unread", "stats", "x"] })).sidebarItems).toEqual(["health", "unread"]);
+    expect(parseDevicePrefs(JSON.stringify({ sidebarItems: [] })).sidebarItems).toEqual([]);
+  });
+
   it("keeps a valid name and blanks one the profile would refuse", () => {
     expect(parseDevicePrefs(null).paperName).toBe("");
     expect(parseDevicePrefs(JSON.stringify({ paperName: "Morning Notes" })).paperName).toBe("Morning Notes");

@@ -10,8 +10,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/WPTK/kipple/internal/config"
 )
 
 // settingsPhrase finds "Settings, <Tab>[, <section>]" and "Settings > <tab>[ > <section>]". A name ends at a comma,
@@ -33,7 +31,7 @@ var settingsDocs = func() []string {
 
 // settingsTabs reads the Settings tab labels from SETTINGS_GROUPS, the one list the screen is built from.
 func settingsTabs(t *testing.T) []string {
-	src := readRepoFile(t, "web/src/screens/SettingsScreen.tsx")
+	src := readRepoFile(t, "web/src/screens/settingsGroups.ts")
 	i := strings.Index(src, "export const SETTINGS_GROUPS")
 	require.GreaterOrEqual(t, i, 0, "SETTINGS_GROUPS not found")
 	end := strings.Index(src[i:], "] as const")
@@ -141,42 +139,5 @@ func TestPreReleasePatternCatchesTheStaleForms(t *testing.T) {
 	}
 	for _, in := range []string{"1.5.1", "v1.0.0", "SemVer with -rc.N"} {
 		require.Nil(t, preRelease.FindStringIndex(in), in)
-	}
-}
-
-// The defaults .env.example and deploy.md print are the ones config.Load applies. They were checked by eye.
-func TestDocumentedEnvDefaultsMatchTheLoader(t *testing.T) {
-	for _, k := range []string{"KIPPLE_ADDR", "KIPPLE_DATA", "KIPPLE_SCHED_TICK", "KIPPLE_FETCH_WORKERS", "KIPPLE_FETCH_PER_HOST", "KIPPLE_LOG_LEVEL"} {
-		t.Setenv(k, "")
-	}
-	cfg, err := config.Load()
-	require.NoError(t, err)
-	defaults := map[string]string{
-		"KIPPLE_ADDR":           cfg.Addr,
-		"KIPPLE_DATA":           cfg.DataDir,
-		"KIPPLE_SCHED_TICK":     cfg.SchedTick.String(),
-		"KIPPLE_FETCH_WORKERS":  strconv.Itoa(cfg.FetchWorkers),
-		"KIPPLE_FETCH_PER_HOST": strconv.Itoa(cfg.FetchPerHost),
-		"KIPPLE_LOG_LEVEL":      strings.ToLower(cfg.LogLevel.String()),
-	}
-	env := readRepoFile(t, ".env.example")
-	deploy := readRepoFile(t, "docs/deploy.md")
-	unquote := strings.NewReplacer("`", "", `"`, "")
-	for name, want := range defaults {
-		// The commented example line carries the default.
-		line := regexp.MustCompile(`(?m)^# ` + name + `=(.*)$`).FindStringSubmatch(env)
-		require.NotNil(t, line, "%s has no example line in .env.example", name)
-		require.Equal(t, want, line[1], "%s in .env.example", name)
-		// So does a sentence "Default X" in the comment block above it.
-		block := env[:strings.Index(env, line[0])]
-		block = block[strings.LastIndex(block, "\n\n")+2:]
-		if d := regexp.MustCompile(`(?i)\bdefault ([^\s.,;)]+)`).FindStringSubmatch(block); d != nil {
-			require.Equal(t, want, unquote.Replace(d[1]), "the default %s is said to have in .env.example", name)
-		}
-		// And the deploy guide's table row, where it gives one.
-		row := regexp.MustCompile(`(?m)^\| ` + "`" + name + "`" + ` \|[^\n]*?default ` + "`([^`]+)`").FindStringSubmatch(deploy)
-		if row != nil {
-			require.Equal(t, want, row[1], "the default %s is said to have in docs/deploy.md", name)
-		}
 	}
 }

@@ -181,11 +181,28 @@ export const patchFolder = (id: string, body: { name?: string; position?: number
   api<Folder>(`/api/folders/${id}`, { method: "PATCH", body });
 export const deleteFolder = (id: string) => api(`/api/folders/${id}`, { method: "DELETE" });
 
+/** A folder with no feed anywhere under it: its names from the top level down, and how many of its own filters go with it. */
+export interface EmptyFolder {
+  id: string;
+  path: string[];
+  filters: number;
+}
+export const emptyFoldersKey = ["folders", "empty"] as const;
+export const getEmptyFolders = () => api<{ folders: EmptyFolder[] }>("/api/folders/empty").then((r) => r.folders);
+/**
+ * Each folder goes with the number of filters the list showed for it. The server checks again inside the write: a
+ * `skipped` folder changed since the list was made (a feed, a subfolder or a filter arrived, or it was already gone) and
+ * was kept.
+ */
+export const deleteEmptyFolders = (folders: { id: string; filters: number }[]) =>
+  api<{ deleted: string[]; skipped: string[] }>("/api/folders/delete-empty", { method: "POST", body: { folders } });
+
 /** Fetch the feeds and folders anew; settles once the bootstrap is back, for a caller that acts on the redrawn list. */
 export const refetchFeeds = async (qc: QueryClient) => {
   // Saved searches that lost a deleted feed or folder as their scope are refetched on the server's
   // feed.changed / folder.changed events (api/events.ts), not here.
   void qc.invalidateQueries({ queryKey: ["health"] });
+  void qc.invalidateQueries({ queryKey: emptyFoldersKey });
   await qc.invalidateQueries({ queryKey: keys.bootstrap });
 };
 export const invalidateFeeds = (qc: QueryClient) => void refetchFeeds(qc);
@@ -342,8 +359,6 @@ export const removePassword = (current: string) => api("/api/account/password", 
 /** `current` is the web password; an account in open mode has none and sends nothing. */
 export const generateApiPassword = (current?: string) =>
   api<{ api_password: string }>("/api/account/api-password", { method: "POST", body: current === undefined ? { generate: true } : { current, generate: true } });
-/** GET /api/reset: whether KIPPLE_USERNAME and KIPPLE_PASSWORD are set (a reset ignores them until a new account exists). */
-export const fetchResetInfo = () => api<{ env_account: boolean }>("/api/reset");
 /** Confirms a reset: Kipple stops and the next start begins empty, in setup mode. `password` is "" for an account without one. */
 export const resetKipple = (body: { password: string; phrase: string }) =>
   api<{ restarting: true; estimate_seconds: number }>("/api/reset", { method: "POST", body });

@@ -46,6 +46,7 @@ func TestAboutReportsTheBuildAndNothingPrivate(t *testing.T) {
 	require.Equal(t, false, out["access_enabled"])
 	require.Equal(t, true, out["public_url_set"])
 	require.Equal(t, "3fa9c01b2d", out["web_build"])
+	require.Equal(t, []any{}, out["legacy_env"], "no old variables were found: an empty list, not null")
 
 	// Nothing a person would not paste into a public issue: no username, no address, no data path.
 	for _, secret := range []string{testUser, "reader.example.test", dir} {
@@ -55,6 +56,19 @@ func TestAboutReportsTheBuildAndNothingPrivate(t *testing.T) {
 	ents, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	require.Empty(t, ents)
+}
+
+// About lists the old environment variables the one-time copy found, so the owner knows what to remove.
+func TestAboutListsTheOldVariablesToRemove(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, h.db.SetSettings(t.Context(), map[string]any{
+		store.SettingLegacyEnvDone: "1", store.SettingLegacyEnvNames: []string{"KIPPLE_FETCH_WORKERS", "KIPPLE_USERNAME"},
+	}))
+	code, out, rec := h.api(h.login(), "GET", "/api/about", "")
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, []any{"KIPPLE_FETCH_WORKERS", "KIPPLE_USERNAME"}, out["legacy_env"])
+	require.NotContains(t, rec.Body.String(), "sys.legacy_env", "the rows are not exposed as settings")
 }
 
 func TestAboutDataDirNotWritable(t *testing.T) {

@@ -147,6 +147,29 @@ describe("Unread list (Magazine)", () => {
     expect(await screen.findByText("All caught up")).toBeInTheDocument();
   });
 
+  it("a feed whose articles are all muted is not called one that was never fetched (#999)", async () => {
+    // All leaves out muted articles, so All is empty here and only Muted holds them.
+    routes({ "GET /api/items": (url) => json(pageOf(url.searchParams.get("view") === "muted" ? [card(1, { read: true })] : [])) });
+    go("/l/unread?feed=1");
+    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+    expect(screen.queryByText("No articles yet")).toBeNull();
+  });
+
+  it("on All, a feed whose articles are all muted is not offered a refresh as one never fetched, and All is asked only once (#999)", async () => {
+    const { calls } = routes({ "GET /api/items": (url) => json(pageOf(url.searchParams.get("view") === "muted" ? [card(1, { read: true })] : [])) });
+    go("/l/all?feed=1");
+    await screen.findByText("No articles yet");
+    await waitFor(() => expect(calls.some((c) => c.url.searchParams.get("view") === "muted")).toBe(true));
+    expect(screen.queryByRole("button", { name: "Refresh now" })).toBeNull();
+    expect(calls.filter((c) => c.url.pathname === "/api/items" && c.url.searchParams.get("view") === "all")).toHaveLength(1); // the list itself
+  });
+
+  it("a feed with nothing in All or Muted is one that was never fetched (#999)", async () => {
+    routes({ "GET /api/items": () => json(pageOf([])) });
+    go("/l/unread?feed=1");
+    expect(await screen.findByText("No articles yet")).toBeInTheDocument();
+  });
+
   it("unread empty copy doesn't claim new articles are pending when none have arrived", () => {
     expect(emptyCopy({ view: "unread" })).toEqual({ title: "All caught up", body: "No unread articles.", next: "all" });
   });

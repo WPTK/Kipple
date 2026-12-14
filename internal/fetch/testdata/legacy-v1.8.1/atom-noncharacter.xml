@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://lf.example.net/">
+<title>Legacy forms</title><id>urn:lf</id><updated>2026-09-20T10:00:00Z</updated>
+<entry><title>Escaped and spaces</title><updated>2026-09-20T10:00:00Z</updated><link href="https://lf.example.net/a%EF%B7%90nbsp%EF%B7%91b  "/><summary>S0</summary></entry>
+<entry><title>Noncharacter references</title><updated>2026-09-19T10:00:00Z</updated><link href="https://lf.example.net/a&#xFDD0;nbsp&#xFDD1;b"/><summary>S1</summary></entry>
+<entry><title>Noncharacter title ﷐</title><updated>2026-09-18T10:00:00Z</updated><link href="https://lf.example.net/c  "/><summary>S2</summary></entry>
+</feed>

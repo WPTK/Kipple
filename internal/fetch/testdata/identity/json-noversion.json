@@ -1,0 +1,8 @@
+{
+  "title": "JSON with no version",
+  "home_page_url": "https://json-noversion.example.com/",
+  "items": [
+    {"id": "1", "url": "https://json-noversion.example.com/1", "title": "First", "content_text": "One.", "date_published": "2026-09-20T10:00:00Z"},
+    {"url": "https://json-noversion.example.com/2", "title": "Second, no id", "content_html": "<p>Two.</p>"}
+  ]
+}

@@ -6,7 +6,7 @@ import { useStore } from "@/lib/store";
 import { Link, useLocation, useNavigate } from "react-router";
 import { actionIcon, actionLabel, MoreIcon } from "@/lib/itemActionTable";
 import { Icon } from "@/ui/Icon";
-import { ChevronDown, ChevronLeft, ChevronUp, FileCheck, FileText, Share2, Star } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, FileCheck, FileText, Share2, Star, X } from "lucide-react";
 import { ApiError, failed as failedToast } from "@/api/client";
 import { showsWebPage, useFulltext, useItem, useOpenItem, useTextRequest, useToggleStar } from "@/api/queries";
 import { useSwipeBack } from "@/gestures/useSwipeBack";
@@ -29,7 +29,7 @@ import { openFeedEditor } from "@/lib/feedEditor";
 import { clearMarks, wrapMarks } from "@/lib/highlight";
 import { Hl, useGroups } from "@/lib/useHighlights";
 import { cn } from "@/lib/cn";
-import { announce, toast } from "@/shell/toasts";
+import { announce, toast, useRoomUnderToast } from "@/shell/toasts";
 import { EmptyState } from "@/ui/EmptyState";
 import { NotFoundBlock } from "@/ui/NotFoundBlock";
 import { endCopy, focusListRow, rememberListPlace } from "./ListPane";
@@ -38,7 +38,7 @@ import { ReadingMenu } from "./AppearanceControls";
 import { ListenBar } from "./ListenBar";
 import { OriginalAtEnd, TitleLink, useTitleLinked } from "./OriginalLink";
 import { SourceLine } from "./SourceLine";
-import { ARTICLE_BYLINE, ARTICLE_FRAME, ARTICLE_HEADER, ARTICLE_TITLE, ArticleSkeleton, columnWidth } from "./ArticleSkeleton";
+import { ARTICLE_BYLINE, ARTICLE_FRAME, ARTICLE_HEADER, ARTICLE_HEADER_PANE, ARTICLE_TITLE, ArticleSkeleton, columnWidth } from "./ArticleSkeleton";
 import { DropdownMenu } from "@/ui/menu";
 import { FullTextLine } from "./FullTextLine";
 
@@ -257,6 +257,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     scroller.current = el;
     setScrollerEl(el);
   }, []);
+  // What a toast covers of the scroller's end: it pads by that much, so the last line can be scrolled clear of the toast.
+  const toastRoom = useRoomUnderToast(scrollerEl);
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [id]);
@@ -354,6 +356,15 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     />
   );
 
+  // Close article: beside the list there is no Back, so a mouse or a touch needs its own way out (Escape did it already).
+  // It floats over the pane's top-right corner and is not a toolbar control: the toolbar's width budget
+  // (TOOLBAR_CONTROLS) sets the 900 px three-pane breakpoint, so an eighth control would move it.
+  const closeButton = (
+    <Button variant="ghost" size="icon" className="absolute top-1 right-1 z-10 rounded-md bg-bg/85 backdrop-blur-sm" aria-label="Close article" title="Close article (Esc)" onClick={() => leaveRef.current()}>
+      <Icon of={X} />
+    </Button>
+  );
+
   if (!a) {
     // The way back is there from the first frame: on a phone (an installed app has no browser Back) a slow load
     // must never be a screen with no exit.
@@ -368,7 +379,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
         {!pane && <TopBar onBack={back} />}
         {pane && toolbar(true)}
         {failed ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center">
+          <div className="relative flex min-h-0 flex-1 items-center justify-center">
+            {pane && closeButton}
             {gone ? (
               <NotFoundBlock noun="article" why="It may have been removed by a feed's retention limit or deleted." action={pane ? null : <Button onClick={back}>Back to the list</Button>} />
             ) : !browserOnline ? (
@@ -409,9 +421,14 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
           </div>
         ) : (
           // Drawn in the open article's own scroller, frame, header and column (ArticleSkeleton), so what loads in takes the place held.
-          <div aria-busy="true" role="status" className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
-            <span className="sr-only-live">Loading article</span>
-            <ArticleSkeleton card={cachedCard} />
+          // The close button sits at the same place in the tree as in the loaded article (first in the scroller, outside the
+          // busy region), so it is kept, with its focus, when the article arrives.
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+            {pane && <div className="sticky top-0 z-10 h-0">{closeButton}</div>}
+            <div aria-busy="true" role="status">
+              <span className="sr-only-live">Loading article</span>
+              <ArticleSkeleton card={cachedCard} pane={pane} />
+            </div>
           </div>
         )}
       </div>
@@ -422,9 +439,10 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     <div ref={frameRef} className="flex h-full min-h-0 flex-col bg-bg">
       {!pane && <TopBar onBack={back} />}
       {pane && toolbar(true)}
-      <div ref={scrollerRef} className="swipe-back-area min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+      <div ref={scrollerRef} className="swipe-back-area min-h-0 flex-1 overflow-y-auto overscroll-y-contain" style={{ paddingBottom: toastRoom, scrollPaddingBottom: toastRoom }}>
+        {pane && <div className="sticky top-0 z-10 h-0">{closeButton}</div>}
         <article className={ARTICLE_FRAME} aria-labelledby="article-title" style={{ "--kp-col": columnWidth(dp.articleWidth) } as CSSProperties}>
-          <header className={ARTICLE_HEADER}>
+          <header className={cn(ARTICLE_HEADER, pane && ARTICLE_HEADER_PANE)}>
             {/* The line runs in the feed name's direction: "Unread" has a dir of its own, so dir="auto" skips it and an
                 Arabic feed's line sits on the right like its title. */}
             <p dir="auto" className="text-sm text-fg2">
@@ -459,7 +477,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               {[fullDate(a.published_at), a.reading_minutes ? `${a.reading_minutes} min read` : null].filter(Boolean).join(" · ")}
             </p>
             <SourceLine siteUrl={a.feed.site_url} articleUrl={a.url} />
-            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine id={id} page={ftOn} busy={gettingPage} disabled={ftBusy} onSwitch={toggleFulltext} />}
+            {a.trimmed || !safeHttpUrl(a.url) ? null : <FullTextLine id={id} page={ftOn} busy={gettingPage} disabled={ftBusy} room={toastRoom} onSwitch={toggleFulltext} />}
           </header>
           {/* Not a live region: whatever muted the open article (a filter saved from it) says so in its own toast. */}
           {a.muted_by !== null && a.muted_by !== undefined ? (

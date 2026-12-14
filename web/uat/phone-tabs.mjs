@@ -9,7 +9,7 @@
 //   A2  Articles is the current tab on Unread, All, Starred and Muted, and not on a feed's list (that is Feeds);
 //   A3  the pills under the title are New, Unread, All and Starred, tapping Starred keeps Articles current, and tapping
 //       Articles from another tab opens Unread;
-//   A4  the Feeds screen lists Feed index and Feed health (each opens its screen) and repeats none of the whole-library lists;
+//   A4  the Feeds screen lists Latest by feed and Feed health (each opens its screen) and repeats none of the whole-library lists;
 //   A5  at 812x375 and at 320x568 with text size Largest the five tabs fit with their names whole.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
@@ -69,7 +69,7 @@ await t.eachViewport(async (page, vp) => {
 
   await step(`${tag} A4`, async () => {
     await open("/feeds");
-    for (const [name, to] of [["Feed index", "/feeds/index"], ["Feed health", "/health"]]) {
+    for (const [name, to] of [["Latest by feed", "/feeds/index"], ["Feed health", "/health"]]) {
       const link = page.getByRole("main").getByRole("link", { name, exact: true }).first();
       check(await link.isVisible().catch(() => false), `${tag} A4 ${name} listed`, `Feeds lists ${name}`, `Feeds does not list ${name}`);
       await link.click().catch(() => {});

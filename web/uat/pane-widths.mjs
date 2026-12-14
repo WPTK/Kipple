@@ -9,7 +9,8 @@
 //       480 px wide;
 //   P2  Show sidebar opens the sidebar, focus lands on the Hide sidebar button that replaces it, and the choice is still
 //       there after a reload (it is kept on this device); Hide sidebar goes back and focus lands on Show sidebar;
-//   P3  at 1100 px the sidebar is the full one (240 px) with no toggle, whatever was kept.
+//   P3  at 1100 px the sidebar is the full one (240 px) whatever was kept below 1100 px, and it has a Hide sidebar button;
+//       Hide sidebar collapses it to the rail, focus lands on Show sidebar, and the choice is still there after a reload.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start } from "./common.mjs";
@@ -41,7 +42,7 @@ await t.eachViewport(async (page, vp) => {
         focus: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? "",
       };
     });
-  await patch(page, { "client.sidebar_expanded": null });
+  await patch(page, { "client.sidebar_expanded": null, "client.sidebar_collapsed": null });
 
   await step("rail at 1024", async () => {
     await open(1024);
@@ -70,14 +71,26 @@ await t.eachViewport(async (page, vp) => {
     check(g.focus === "Show sidebar", "P2 focus close", "focus is on Show sidebar after Hide sidebar", `focus is on ${g.focus}`);
   });
 
-  await step("full sidebar at 1100", async () => {
+  await step("full sidebar at 1100, and it collapses", async () => {
     await patch(page, { "client.sidebar_expanded": false });
     await open(1100);
-    const g = await geometry();
-    check((await page.getByRole("button", { name: /sidebar$/ }).count()) === 0, "P3 toggle", "no sidebar toggle at 1100 px", "a toggle is on screen");
+    let g = await geometry();
+    check(await page.getByRole("button", { name: "Hide sidebar" }).isVisible(), "P3 toggle", "a Hide sidebar button is on screen at 1100 px", "there is none");
     check(g.sidebar >= 200, "P3 sidebar", "the sidebar is the full one at 1100 px", `the sidebar is ${g.sidebar} px wide`);
+    await page.getByRole("button", { name: "Hide sidebar" }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Show sidebar" }).waitFor();
+    g = await geometry();
+    check(g.focus === "Show sidebar", "P3 focus", "focus is on Show sidebar after Hide sidebar at 1100 px", `focus is on ${g.focus}`);
+    check(g.sidebar <= 80, "P3 rail", "the sidebar is an icon rail once collapsed at 1100 px", `the sidebar is ${g.sidebar} px wide`);
+    await page.reload({ waitUntil: "load" });
+    await page.getByRole("button", { name: "Show sidebar" }).waitFor();
+    g = await geometry();
+    check(g.sidebar <= 80, "P3 kept", "the collapsed sidebar is still the rail after a reload", `the sidebar is ${g.sidebar} px wide`);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    check(await page.getByRole("button", { name: "Show sidebar" }).isVisible(), "P3 apart", "below 1100 px the sidebar is still the rail (its own choice)", "");
   });
-  await patch(page, { "client.sidebar_expanded": null });
+  await patch(page, { "client.sidebar_expanded": null, "client.sidebar_collapsed": null });
 });
 
 await t.finish("pane-widths");

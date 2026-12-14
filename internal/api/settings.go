@@ -58,9 +58,10 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 			issues = append(issues, settingIssue{k, "read-only setting"})
 		case !known:
 			issues = append(issues, settingIssue{k, "unknown setting"})
-		case body[k] == nil && slices.Contains(store.ReachKeys, k):
-			// A reachability reset stores the default, so the row stays and its seed
-			// variable can never fill it again.
+		case body[k] == nil && (slices.Contains(store.ReachKeys, k) || strings.HasPrefix(k, "server.")) && store.DefaultSettings[k] != nil:
+			// A reset of a reachability or server setting stores the default, so the row stays and the old
+			// environment variable of Kipple 1.x (copied once, at the first start with an account) can never
+			// fill it again.
 			set[k] = store.DefaultSettings[k]
 		case body[k] == nil:
 			set[k] = nil
@@ -140,6 +141,7 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		// /api/events stream) so they re-check the open gate at once.
 		s.noteMode(ctx, nil)
 	}
+	s.applyLogSettings(ctx, set)
 	if _, ok := set["imgproxy.cache_mb"]; ok {
 		s.applyImgCacheCap(ctx) // a lower cap evicts, 0 turns the cache off and purges it
 	}
@@ -158,6 +160,17 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.writeSettings(w, ctx, http.StatusOK)
+}
+
+// applyLogSettings puts the log settings a write touched in force at once: the level of the logger and
+// whether the Reader API logs form values. The fetch limits are read when Kipple starts.
+func (s *Server) applyLogSettings(ctx context.Context, set map[string]any) {
+	if _, ok := set[store.SettingLogLevel]; ok && s.opt.LogLevel != nil {
+		s.opt.LogLevel.Set(s.db.LogLevel(ctx))
+	}
+	if _, ok := set[store.SettingLogReaderForms]; ok && s.opt.LogForms != nil {
+		s.opt.LogForms.Store(s.db.BoolSetting(ctx, store.SettingLogReaderForms, false))
+	}
 }
 
 // writeSettings answers GET/PATCH /api/settings: every user-visible key with its

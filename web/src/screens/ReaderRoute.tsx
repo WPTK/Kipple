@@ -225,8 +225,10 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
     // right one), so this header pads by 1rem there. With a notch on both sides it would otherwise take the inset a second time.
     // The title is the way back to the start of the list (its button fills the title's share of the row), and a tap on the
     // header's gaps does the same, as the status bar does in a native app.
+    // The same gutter as the list's scroller below (ListPane reserves it), so the header and the rows share one usable width: with
+    // classic scrollbars both lose the scrollbar's width, with overlay scrollbars both lose nothing. Hidden, so no bar is ever drawn here.
     <header
-      className={cn("pt-safe relative shrink-0 border-b border-line bg-bg", wide ? "px-4" : "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]", compact ? "pb-1" : "pb-2")}
+      className={cn("pt-safe relative shrink-0 overflow-hidden border-b border-line bg-bg [scrollbar-gutter:stable]", wide ? "px-4" : "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]", compact ? "pb-1" : "pb-2")}
       onClick={(e) => {
         // React bubbles clicks from portals (a menu sheet's backdrop, the Mark all dialog) through here: only a click
         // whose target is in the header's own DOM counts.
@@ -244,7 +246,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
           title={title}
           as={beside ? "h2" : "h1"}
           label={above ? `${above}${PATH_SEP}${title}` : undefined}
-          className={compact ? "pt-1" : undefined}
+          className={compact ? "pt-2" : undefined}
           tight={asSelect}
           press={{ onPress: () => controls?.toTop(), describedBy: `${ARRIVALS_ID} ${TOP_HINT_ID}`, tip: topHint }}
           status={{ id: ARRIVALS_ID, text: controls?.arrivals ?? "", short: compact }}

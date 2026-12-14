@@ -1,7 +1,6 @@
-# Secrets: only .env.example is committed
+# Secrets: Kipple reads no .env, but a compose project often has one
 .env
 .env.*
-!.env.example
 # Signing keys and certificates (releases are signed keyless; none belong in the repository)
 *.pem
 *.key

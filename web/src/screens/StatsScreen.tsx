@@ -19,7 +19,6 @@ import {
   changeLabel,
   previousPeriod,
   type ScreenRange,
-  mostStarred,
   READ_RULE,
   pctLabel,
   plural,
@@ -190,7 +189,7 @@ export function SummaryTiles({ data, compare = false, feed, streaks = false }: {
       </div>
       {period && wanted ? (
         <p id={noteId} role="status" className="mt-2 text-xs text-fg2">
-          {`Complete days only, so today is left out of both: compared with ${period.label}.`}
+          {`Compared with ${period.label}; today left out.`}
         </p>
       ) : null}
       {failed ? (
@@ -200,12 +199,11 @@ export function SummaryTiles({ data, compare = false, feed, streaks = false }: {
         </div>
       ) : null}
       {streaks ? <StreakTiles data={data} /> : null}
-      <p className="mt-2 text-xs text-fg2">
-        {READ_RULE}
-        {legacy > 0
-          ? ` ${plural(legacy, "article")} ${legacy === 1 ? "was" : "were"} read before reading time was recorded. ${legacy === 1 ? "It counts" : "They count"} as read but add${legacy === 1 ? "s" : ""} no time.`
-          : ""}
-      </p>
+      {legacy > 0 ? (
+        <p className="mt-2 text-xs text-fg2">
+          {`${plural(legacy, "article")} read before time was recorded add${legacy === 1 ? "s" : ""} no time.`}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -294,13 +292,13 @@ export function Sources({ data, onOpen }: { data: StatsSummary; onOpen?: (r: Sou
   const sources = data.sources;
   const rows = useMemo(() => {
     const base = by === "feeds" ? feedRows(sources ?? []) : folderRows(sources ?? []);
-    return sortRows(base, metric).filter((r) => r.items_read > 0 || r.active_seconds > 0 || r.opens > 0 || r.stars > 0);
+    const live = sortRows(base, metric).filter((r) => r.items_read > 0 || r.active_seconds > 0 || r.opens > 0 || r.stars > 0);
+    return metric === "stars" ? live.filter((r) => r.stars > 0) : live;
   }, [sources, metric, by]);
   if (rows.length === 0 && (sources?.length ?? 0) === 0) return <Empty />;
-  const val = (r: SourceRow) => (metric === "items" ? r.items_read : r.active_seconds);
-  const amount = (r: SourceRow) => (metric === "items" ? plural(r.items_read, "article") : durationLabel(r.active_seconds));
+  const val = (r: SourceRow) => (metric === "items" ? r.items_read : metric === "stars" ? r.stars : r.active_seconds);
+  const amount = (r: SourceRow) => (metric === "items" ? plural(r.items_read, "article") : metric === "stars" ? plural(r.stars, "star") : durationLabel(r.active_seconds));
   const max = Math.max(1, ...rows.map(val));
-  const starred = mostStarred(by === "feeds" ? feedRows(sources ?? []) : folderRows(sources ?? []));
   const shown = all ? rows : rows.slice(0, SHOWN);
   return (
     <div className="flex flex-col gap-3">
@@ -312,6 +310,7 @@ export function Sources({ data, onOpen }: { data: StatsSummary; onOpen?: (r: Sou
           options={[
             { value: "items", label: "Articles" },
             { value: "minutes", label: "Time" },
+            { value: "stars", label: "Stars" },
           ]}
         />
         <Segmented
@@ -324,11 +323,9 @@ export function Sources({ data, onOpen }: { data: StatsSummary; onOpen?: (r: Sou
           ]}
         />
       </div>
-      {data.sources_truncated ? <p className="text-xs text-fg2">Showing the most active feeds only. Folder totals count just those.</p> : null}
-      {starred.length > 0 ? (
-        <p className="text-sm text-fg2">Most starred: {starred.map((r) => `${r.name} (${r.stars})`).join(", ")}.</p>
-      ) : null}
-      <ul aria-label={`${by === "feeds" ? "Feeds" : "Folders"} by ${metric === "items" ? "articles read" : "reading time"}`} className="flex flex-col divide-y divide-line">
+      {data.sources_truncated ? <p className="text-xs text-fg2">Only the most active feeds are shown; folder totals count just those.</p> : null}
+      {rows.length === 0 ? <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-fg2">No starred articles in this range.</p> : null}
+      <ul aria-label={`${by === "feeds" ? "Feeds" : "Folders"} by ${metric === "items" ? "articles read" : metric === "stars" ? "stars" : "reading time"}`} className="flex flex-col divide-y divide-line">
         {shown.map((r) => (
           <SourceRowItem key={r.key} r={r} by={by} amount={amount(r)} share={val(r) / max} onOpen={onOpen} />
         ))}
@@ -538,7 +535,7 @@ export function StatsScreen() {
           title="Stats are off"
           action={
             <Link to="/settings/statistics" className="text-link underline underline-offset-2">
-              Turn them on in Settings &gt; Stats
+              Turn them on in Stats settings
             </Link>
           }
         />
@@ -552,8 +549,6 @@ export function StatsScreen() {
   } else if (data) {
     const t = data.totals;
     const empty = !t || (t.items_read === 0 && t.opens === 0 && t.active_seconds === 0);
-    const today = data.range?.to ?? todayString();
-    const history = data.first_event_date ? daysBetween(data.first_event_date, today) + 1 : null;
     // Nothing has ever been read: one screen-level explanation instead of a page of zeros and dashed boxes.
     const never = empty && !data.first_event_date;
     const refreshFailed = q.isError ? (
@@ -595,11 +590,6 @@ export function StatsScreen() {
             </Link>
           </div>
         ) : null}
-        {apiRange(range) !== "all" && !q.isPlaceholderData && history != null && history >= 1 && history < 7 && (t?.days_active ?? 0) > 0 ? (
-          <p className="mt-3 rounded-xl bg-surface px-3 py-2 text-sm text-fg2">
-            Only {plural(history, "day")} of reading so far.
-          </p>
-        ) : null}
         <SummaryStrip key={`${data.range?.key}-${data.range?.from}`} data={data} compare />
         {empty ? (
           <EmptyState title={NOTHING_IN_RANGE} why={READ_RULE} action={null} />
@@ -627,9 +617,8 @@ export function StatsScreen() {
           </>
         )}
         <Section title="Your data">
-          <p className="text-sm text-fg2">Export or delete what Kipple has recorded.</p>
           <Link to="/settings/statistics" className="inline-flex min-h-11 items-center text-sm text-link underline underline-offset-2">
-            Open Settings &gt; Stats
+            Export or delete your stats data
           </Link>
         </Section>
       </div>

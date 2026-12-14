@@ -16,12 +16,11 @@ import (
 	"github.com/WPTK/kipple/internal/store"
 )
 
-// withSeed seeds the reachability settings as the environment variables would
-// at start, and opens the server's Live on them.
-func withSeed(t *testing.T, seed reach.Seed) func(*Options) {
+// withStored stores reachability settings before the server is built (what an earlier session of Settings
+// left) and opens the server's Live on them.
+func withStored(t *testing.T, settings map[string]any) func(*Options) {
 	return func(o *Options) {
-		_, err := reach.SeedSettings(context.Background(), o.DB, seed)
-		require.NoError(t, err)
+		require.NoError(t, o.DB.SetSettings(context.Background(), settings))
 		l, err := reach.Open(context.Background(), o.DB, reach.Options{NoPrefetch: true})
 		require.NoError(t, err)
 		o.Reach = l
@@ -201,8 +200,7 @@ func TestConnectionSettingsApplyAtOnce(t *testing.T) {
 	require.Equal(t, true, about["public_url_set"])
 	require.Equal(t, "rss.example.com", h.srv.reach.Get().PublicHost, "the public URL's host is a Host gate name")
 
-	// A reset (null) is the default, off again, and stored as such: the row stays,
-	// so a seed variable can never fill it again.
+	// A reset (null) is the default, off again, and stored as such: the row stays.
 	code, _ = patchIssue(t, h, c, withCurrent(`{"security.trusted_proxies":null,"server.public_url":null}`), "")
 	require.Equal(t, http.StatusOK, code)
 	require.False(t, login())
@@ -212,9 +210,6 @@ func TestConnectionSettingsApplyAtOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, stored[store.SettingTrustedProxies])
 	require.True(t, stored[store.SettingPublicURL])
-	ignored, err := reach.SeedSettings(context.Background(), h.db, reach.Seed{PublicURL: "https://seed.example.com"})
-	require.NoError(t, err)
-	require.Equal(t, []string{store.SettingPublicURL}, ignored, "the reset value wins over the seed")
 
 	// Access on and off.
 	require.Equal(t, false, h.me(withCookie(c))["access_enabled"])

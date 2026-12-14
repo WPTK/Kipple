@@ -5,7 +5,7 @@
 //   node uat/wording.mjs --url http://127.0.0.1:7400 --screenshots <dir> --headed
 //
 // For each width (desktop 1280x800, phone 375x812) it checks:
-//   W1  Settings > Appearance has one Spacing picker whose help names the layouts that ignore it, and no Density;
+//   W1  Settings > Appearance has one Spacing picker, with no note about layouts that keep their own spacing, and no Density;
 //   W2  each layout in the Show and sort menu says what it is for (Headlines: "For catching up fast");
 //   W3  an open article's More menu says Edit feed, and it opens the feed's editor;
 //   W4  a folder's menu on Feeds says "Mark all N as read", the same words as the list's own menu;
@@ -28,7 +28,7 @@ await t.eachViewport(async (page, vp) => {
     const group = page.getByRole("group", { name: "Spacing", exact: true });
     await group.waitFor({ timeout: 15000 });
     const text = (await group.innerText()).replace(/\s+/g, " ");
-    check(/Cards and Gazette/.test(text), `${tag} W1 help`, "the Spacing help names Cards and Gazette", `help: ${text}`);
+    check(!/keep their own/.test(text), `${tag} W1 help`, "the Spacing help no longer says Cards and Gazette keep their own spacing", `help: ${text}`);
     const old = await page.getByRole("group", { name: /^(Density|List spacing)$/ }).count();
     check(old === 0, `${tag} W1 one word`, "no Density or List spacing picker is left", `${old} found`);
     await t.shot(page, `${tag}-settings-spacing`);

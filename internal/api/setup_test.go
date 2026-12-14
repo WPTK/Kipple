@@ -23,7 +23,6 @@ import (
 	"github.com/WPTK/kipple/internal/auth"
 	"github.com/WPTK/kipple/internal/clock"
 	"github.com/WPTK/kipple/internal/events"
-	"github.com/WPTK/kipple/internal/reach"
 	"github.com/WPTK/kipple/internal/setup"
 	"github.com/WPTK/kipple/internal/store"
 )
@@ -306,7 +305,9 @@ func TestSetupCSRF(t *testing.T) {
 // The Host gate refuses DNS-rebinding shapes on every route in setup mode.
 func TestSetupHostGate(t *testing.T) {
 	t.Parallel()
-	h := newSetupHarness(t, func(o *Options) { withSeed(t, reach.Seed{AllowedHosts: []string{"rss.example.com"}})(o) })
+	h := newSetupHarness(t, func(o *Options) {
+		withStored(t, map[string]any{store.SettingAllowedHosts: []string{"rss.example.com"}})(o)
+	})
 	for _, hv := range []string{"evil.example:1919", "evil.example.", "EVIL.EXAMPLE:1919", "127.0.0.1.nip.io:1919",
 		"localhost.evil.example", "", "evil.example:1919:1", "127.1:1919", "rss.example.com.evil.example"} {
 		for _, path := range []string{"/api/instance", "/", "/healthz", "/api/greader.php/accounts/ClientLogin"} {

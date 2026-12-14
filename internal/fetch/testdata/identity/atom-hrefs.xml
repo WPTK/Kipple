@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom hrefs without xml:base</title>
+  <id>urn:atom-hrefs</id>
+  <link href="https://atom-hrefs.example.net/"/>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <entry>
+    <title>Uppercase scheme and a non-ASCII path, no id</title>
+    <link href="HTTPS://Atom-Hrefs.example.net/Café au lait"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+    <summary>One.</summary>
+  </entry>
+  <entry>
+    <title>Href with spaces round it, no id</title>
+    <link href="  https://atom-hrefs.example.net/2  "/>
+    <updated>2026-09-20T09:00:00Z</updated>
+    <summary>Two.</summary>
+  </entry>
+  <entry>
+    <title>Href on its own lines, no id</title>
+    <link href="
+      https://atom-hrefs.example.net/3
+    "/>
+    <updated>2026-09-20T08:00:00Z</updated>
+    <summary>Three.</summary>
+  </entry>
+  <entry>
+    <title>Relative href, no id</title>
+    <link href="/posts/4"/>
+    <updated>2026-09-20T07:00:00Z</updated>
+    <summary>Four.</summary>
+  </entry>
+  <entry>
+    <title>Id with an uppercase scheme, no xml:base</title>
+    <id>URN:Hrefs:5</id>
+    <link href="https://atom-hrefs.example.net/5"/>
+    <updated>2026-09-20T06:00:00Z</updated>
+  </entry>
+  <entry>
+    <link rel="enclosure" type="audio/mpeg" length="1234" href=" https://atom-hrefs.example.net/media/Episode 6.mp3"/>
+    <updated>2026-09-20T05:00:00Z</updated>
+  </entry>
+</feed>

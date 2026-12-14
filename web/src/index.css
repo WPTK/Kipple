@@ -21,6 +21,26 @@
 @import "@fontsource/arvo/latin-700.css";
 @import "@fontsource/source-code-pro/latin-400.css";
 @import "@fontsource/source-code-pro/latin-700.css";
+@import "@fontsource-variable/host-grotesk/wght.css";
+@import "@fontsource-variable/host-grotesk/wght-italic.css";
+@import "@fontsource-variable/inter-tight/wght.css";
+@import "@fontsource-variable/inter-tight/wght-italic.css";
+@import "@fontsource-variable/open-sans/wght.css";
+@import "@fontsource-variable/open-sans/wght-italic.css";
+@import "@fontsource-variable/unbounded/wght.css";
+@import "@fontsource-variable/gelasio/wght.css";
+@import "@fontsource-variable/gelasio/wght-italic.css";
+@import "@fontsource-variable/castoro/wght.css";
+@import "@fontsource-variable/castoro/wght-italic.css";
+@import "@fontsource/news-cycle/latin-400.css";
+@import "@fontsource/news-cycle/latin-700.css";
+@import "@fontsource/neuton/latin-400.css";
+@import "@fontsource/neuton/latin-400-italic.css";
+@import "@fontsource/neuton/latin-700.css";
+@import "@fontsource/spectral/latin-400.css";
+@import "@fontsource/spectral/latin-400-italic.css";
+@import "@fontsource/spectral/latin-700.css";
+@import "@fontsource/spectral/latin-700-italic.css";
 @import "@fontsource/atkinson-hyperlegible-next/latin-400.css";
 @import "@fontsource/atkinson-hyperlegible-next/latin-400-italic.css";
 @import "@fontsource/atkinson-hyperlegible-next/latin-700.css";
@@ -68,18 +88,25 @@
 
   /* Reading density, Standard (T3). Overridden below. */
   --kp-lh: 1.6;
-  --kp-measure: 66ch;
   --kp-pgap: 1em;
   --kp-hgap: 1.6em;
   --kp-ls: 0em;
+  /* Text spacing (Less, Default, More) adds to the step's value, so More is never tighter than Default at any step. */
+  --kp-lh-add: 0;
+  --kp-pgap-add: 0em;
+  --kp-hgap-add: 0em;
+  --kp-ls-add: 0em;
+  /* Article width (Medium) is 66 characters at every step: width belongs to Article width alone. */
+  --kp-measure: 66ch;
+ 
 
   /* List density, Standard (D3). */
   --row-py: 0.75rem;
   --row-gap: 0.25rem;
-  --thumb: 5.5rem;
-  --title-lines: 3;
-  --snippet-lines: 2;
   --row-min: 3.5rem;
+  --block-gap: 1rem;
+  --compact-row: 3.5rem;
+  --head-row: 2.25rem;
 
   /* Toasts: an accent-tinted surface (18% accent into the scheme's surface). The text is the scheme's own
      text color; scripts/contrast.mjs checks 4.5:1 for it and 3:1 for the accent and danger borders, per theme. */
@@ -100,19 +127,21 @@
 }
 
 /* Reading density: Dense, Snug, Standard, Relaxed, Airy (T1-T5). */
-[data-reading-density="dense"] { --kp-lh: 1.4; --kp-measure: 78ch; --kp-pgap: 0.6em; --kp-hgap: 1.2em; --kp-ls: 0em; }
-[data-reading-density="snug"] { --kp-lh: 1.5; --kp-measure: 72ch; --kp-pgap: 0.8em; --kp-hgap: 1.4em; --kp-ls: 0em; }
-[data-reading-density="standard"] { --kp-lh: 1.6; --kp-measure: 66ch; --kp-pgap: 1em; --kp-hgap: 1.6em; --kp-ls: 0em; }
-[data-reading-density="relaxed"] { --kp-lh: 1.7; --kp-measure: 62ch; --kp-pgap: 1.25em; --kp-hgap: 1.8em; --kp-ls: 0.005em; }
-[data-reading-density="airy"] { --kp-lh: 1.8; --kp-measure: 58ch; --kp-pgap: 1.5em; --kp-hgap: 2em; --kp-ls: 0.01em; }
+[data-reading-density="dense"] { --kp-lh: 1.4; --kp-pgap: 0.6em; --kp-hgap: 1.2em; --kp-ls: 0em; }
+[data-reading-density="snug"] { --kp-lh: 1.5; --kp-pgap: 0.8em; --kp-hgap: 1.4em; --kp-ls: 0em; }
+[data-reading-density="standard"] { --kp-lh: 1.6; --kp-pgap: 1em; --kp-hgap: 1.6em; --kp-ls: 0em; }
+[data-reading-density="relaxed"] { --kp-lh: 1.7; --kp-pgap: 1.25em; --kp-hgap: 1.8em; --kp-ls: 0.005em; }
+[data-reading-density="airy"] { --kp-lh: 1.8; --kp-pgap: 1.5em; --kp-hgap: 2em; --kp-ls: 0.01em; }
 
-/* List density: Dense, Snug, Standard, Relaxed, Airy (D1-D5). Row heights are
+/* List density: Dense, Snug, Standard, Relaxed, Airy (D1-D5). Spacing means space only: padding, gaps and row minimum
+   heights grow with the step, in the same direction in every layout, and each step is larger than the one before
+   (densitySteps.test.ts). Picture size and the number of text lines never change with it. Row heights are
    max(--row-min, content), never fixed, so wrapped text grows the row. */
-[data-list-density="dense"] { --row-py: 0.25rem; --row-gap: 0.125rem; --thumb: 3.5rem; --title-lines: 2; --snippet-lines: 0; --row-min: 2.75rem; }
-[data-list-density="snug"] { --row-py: 0.5rem; --row-gap: 0.125rem; --thumb: 4.5rem; --title-lines: 2; --snippet-lines: 1; --row-min: 3rem; }
-[data-list-density="standard"] { --row-py: 0.75rem; --row-gap: 0.25rem; --thumb: 5.5rem; --title-lines: 3; --snippet-lines: 2; --row-min: 3.5rem; }
-[data-list-density="relaxed"] { --row-py: 1rem; --row-gap: 0.25rem; --thumb: 6rem; --title-lines: 3; --snippet-lines: 2; --row-min: 4rem; }
-[data-list-density="airy"] { --row-py: 1.25rem; --row-gap: 0.375rem; --thumb: 7rem; --title-lines: 3; --snippet-lines: 3; --row-min: 4.5rem; }
+[data-list-density="dense"] { --row-py: 0.25rem; --row-gap: 0.125rem; --row-min: 2.75rem; --compact-row: 2.75rem; --head-row: 1.75rem; --block-gap: 0.5rem; }
+[data-list-density="snug"] { --row-py: 0.5rem; --row-gap: 0.1875rem; --row-min: 3rem; --compact-row: 3rem; --head-row: 2rem; --block-gap: 0.75rem; }
+[data-list-density="standard"] { --row-py: 0.75rem; --row-gap: 0.25rem; --row-min: 3.5rem; --compact-row: 3.5rem; --head-row: 2.25rem; --block-gap: 1rem; }
+[data-list-density="relaxed"] { --row-py: 1rem; --row-gap: 0.3125rem; --row-min: 4rem; --compact-row: 4rem; --head-row: 2.75rem; --block-gap: 1.25rem; }
+[data-list-density="airy"] { --row-py: 1.25rem; --row-gap: 0.375rem; --row-min: 4.5rem; --compact-row: 4.5rem; --head-row: 3.25rem; --block-gap: 1.5rem; }
 
 /* ---------- Base ---------- */
 
@@ -378,8 +407,8 @@ a.sr-only-live:focus {
 
 .article-body {
   font-family: var(--kp-reading-font);
-  line-height: var(--kp-lh);
-  letter-spacing: var(--kp-ls);
+  line-height: calc(var(--kp-lh) + var(--kp-lh-add));
+  letter-spacing: calc(var(--kp-ls) + var(--kp-ls-add));
   max-width: min(var(--kp-col), 100%);
   margin-inline: auto;
   /* A long address breaks only where it would run past the column. break-word, not anywhere: anywhere also shrinks
@@ -395,12 +424,12 @@ a.sr-only-live:focus {
 .article-body > * + * { margin-block-start: 0; }
 .article-body p { text-wrap: pretty; }
 .article-body p, .article-body ul, .article-body ol, .article-body blockquote, .article-body pre,
-.article-body figure, .article-body table { margin-block: 0 var(--kp-pgap); }
+.article-body figure, .article-body table { margin-block: 0 calc(var(--kp-pgap) + var(--kp-pgap-add)); }
 .article-body h1, .article-body h2, .article-body h3, .article-body h4, .article-body h5, .article-body h6 {
   line-height: 1.25;
   font-weight: 650;
   text-wrap: balance;
-  margin-block: var(--kp-hgap) 0.5em;
+  margin-block: calc(var(--kp-hgap) + var(--kp-hgap-add)) 0.5em;
 }
 /* One heading scale, tied to the article title (1.75rem, set on the title itself): h1 to h3 step down from it. */
 .article-body h1 { font-size: 1.35em; }
@@ -473,22 +502,22 @@ a.sr-only-live:focus {
 .article-body ul ul, .article-body ol ul { list-style: circle; }
 .article-body ul ul ul, .article-body ol ul ul, .article-body ul ol ul, .article-body ol ol ul { list-style: square; }
 .article-body li > ul, .article-body li > ol { margin-block: 0.25em 0; }
-.article-body hr { border: 0; border-top: 1px solid var(--kp-border); margin-block: var(--kp-hgap); }
+.article-body hr { border: 0; border-top: 1px solid var(--kp-border); margin-block: calc(var(--kp-hgap) + var(--kp-hgap-add)); }
 
 /* ---------- List rows ---------- */
 
 .clamp-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--title-lines);
-  line-clamp: var(--title-lines);
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
 }
 .clamp-snippet {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--snippet-lines);
-  line-clamp: var(--snippet-lines);
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
   /* A long address with no spaces wraps instead of running past a narrow column (WCAG 1.4.10). */
   overflow-wrap: anywhere;
@@ -512,19 +541,23 @@ a.sr-only-live:focus {
   label:has(input:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   /* The card's lines carry their own muted color (text-fg2); on Highlight they must follow HighlightText too. */
   label:has(input:checked) * { color: HighlightText; }
-  /* A selected segment already has the Highlight outline and fill: its focus ring is drawn inside, in the text color. */
-  :where(:root:not([data-pointer-focus])) label[data-pressed="true"]:has(:focus) { outline: var(--kp-ring-w) solid HighlightText; outline-offset: calc(var(--kp-ring-w) * -2); box-shadow: none; }
+  /* A selected segment or card already has the Highlight outline and fill: its focus ring is drawn inside, in the text color. */
+  :where(:root:not([data-pointer-focus])) label:is([data-pressed="true"], :has(input[type="radio"]:checked)):has(:focus) { outline: var(--kp-ring-w) solid HighlightText; outline-offset: calc(var(--kp-ring-w) * -2); box-shadow: none; }
+  /* A control that is in a state already draws the Highlight outline for it. Its focus ring is another color (the text
+     color; a ring drawn on a filled label, like a switch's, is HighlightText), so the ring and the state both show. */
+  label:has(input:checked) { --kp-ring-color: HighlightText; }
+  :where(:root:not([data-pointer-focus])) :is([aria-current="page"], [aria-checked="true"], input:checked):focus-visible { outline: var(--kp-ring-w) solid CanvasText; outline-offset: 2px; }
   button, select, input, textarea { border: 1px solid ButtonText; }
   .swipe-panel { border: 1px solid CanvasText; }
   mark.kp-hl { forced-color-adjust: none; background: Mark; color: MarkText; border-bottom-color: MarkText; }
 }
 
-/* Reading spacing: Snug and Roomy override the Density step's line, paragraph and letter spacing.
-   Normal leaves the Density step in charge. Text boxes never have a fixed height, so a user stylesheet
+/* Reading spacing: Snug and Roomy nudge the Density step's line, paragraph and letter spacing up or down by a fixed
+   amount, so the steps stay in order whatever the choice. Normal adds nothing. Text boxes never have a fixed height, so a user stylesheet
    that raises line height to 1.5, paragraph spacing to 2x, letter spacing to 0.12em and word spacing to
    0.16em still shows everything (WCAG 1.4.12). */
-:root[data-spacing="snug"] .article-body { --kp-lh: 1.5; --kp-pgap: 0.75em; --kp-ls: 0em; }
-:root[data-spacing="roomy"] .article-body { --kp-lh: 1.85; --kp-pgap: 1.5em; --kp-hgap: 2em; --kp-ls: 0.02em; word-spacing: 0.06em; }
+:root[data-spacing="snug"] .article-body { --kp-lh-add: -0.1; --kp-pgap-add: -0.25em; }
+:root[data-spacing="roomy"] .article-body { --kp-lh-add: 0.15; --kp-pgap-add: 0.4em; --kp-hgap-add: 0.4em; --kp-ls-add: 0.01em; word-spacing: 0.06em; }
 
 .kp-check { --check-row: 2.75rem; }
 :root[data-targets="large"] .kp-check { --check-row: 3.5rem; }
@@ -626,19 +659,18 @@ a.sr-only-live:focus {
 .headline-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }
 :root[data-text-large] .headline-title { -webkit-line-clamp: 2; line-clamp: 2; }
 
-/* Row heights by list density step (D1 to D5): docs round-2 section 2.2.
-   Compact 44/48/56/64/72; Headlines 44 touch (28/32/36/56/64 with a mouse). */
-:root { --compact-row: 3.5rem; --head-row: 2.25rem; }
-[data-list-density="dense"] { --compact-row: 2.75rem; --head-row: 1.75rem; }
-[data-list-density="snug"] { --compact-row: 3rem; --head-row: 2rem; }
-[data-list-density="standard"] { --compact-row: 3.5rem; --head-row: 2.25rem; }
-[data-list-density="relaxed"] { --compact-row: 4rem; --head-row: 3.5rem; }
-[data-list-density="airy"] { --compact-row: 4.5rem; --head-row: 4rem; }
+/* Row heights by list density step (D1 to D5; the tokens are in the step table above).
+   Compact 44/48/56/64/72; Headlines 28/32/36/44/52 with a mouse, 44/48/52/60/68 with a finger. */
 .row-compact { min-height: var(--compact-row); }
 .row-headline { min-height: var(--head-row); }
 @media (any-pointer: coarse) {
   .row-compact, .row-headline { min-height: max(44px, var(--compact-row)); }
-  .row-headline { min-height: max(44px, calc(var(--head-row) + 0.5rem)); }
+  .row-headline { min-height: max(44px, calc(var(--head-row) + 1rem)); }
+}
+/* With a mouse the Headlines row buttons follow the step instead of holding the row at 32 px: the star and More are
+   28 px at Dense (the WCAG 2.5.8 floor is 24) and 32 px from Snug up, so each step is taller than the one before. */
+@media (any-pointer: fine) and (not (any-pointer: coarse)) {
+  .row-headline .hit-row { min-height: min(32px, var(--head-row)); }
 }
 
 /* The swipe layer: rows pan vertically by the browser and horizontally by us. */
@@ -752,3 +784,24 @@ a.sr-only-live:focus {
   :root:not([data-motion="on"]) .wrapped-card { animation: kp-wrapped-in 0.4s ease-out both; }
 }
 :root[data-motion="off"] .wrapped-card { animation: kp-wrapped-in 0.4s ease-out both; }
+
+/* The setting a Settings search result opened: an outline and the word "Found", so it is not marked by colour alone.
+   It clears on the next input (SettingsSearch.tsx). */
+[data-setting-anchor][data-found] { position: relative; outline: 2px solid var(--color-accent); outline-offset: 6px; border-radius: 0.5rem; }
+[data-setting-anchor][data-found]::before {
+  content: "Found";
+  position: absolute;
+  top: -1.5rem;
+  right: 0;
+  padding: 0 0.5rem;
+  border-radius: 0.25rem;
+  background: var(--color-accent);
+  color: var(--color-bg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+@media (forced-colors: active) {
+  [data-setting-anchor][data-found] { outline: 3px solid Highlight; }
+  [data-setting-anchor][data-found]::before { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

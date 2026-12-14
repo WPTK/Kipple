@@ -111,6 +111,9 @@ var layoutIDs = []string{"magazine", "cards", "compact", "inbox", "headlines", "
 // maxPaperName is the longest name, in characters, a device can give the Gazette layout.
 const maxPaperName = 60
 
+// sidebarItemIDs are the entries a person can show, hide and reorder in the sidebar (web/src/lib/destinations.ts SIDEBAR_ITEM_IDS).
+var sidebarItemIDs = []string{"unread", "all", "starred", "muted", "search", "feeds", "feedIndex", "health"}
+
 // oneLine reports whether s is valid UTF-8 with no control character (C0, DEL, C1, tab included) and no line or
 // paragraph separator (U+2028, U+2029): a name printed on one line. The web app's cleanPaperName applies the same rule.
 func oneLine(s string) bool {
@@ -200,6 +203,7 @@ var clientDefs = map[string]clientDef{
 	"client.list_width":         {boundedInt(260, 720), nil},
 	"client.sidebar_width":      {boundedInt(200, 420), 240},
 	"client.sidebar_expanded":   {boolVal, false}, // the sidebar is open rather than an icon rail in a window under 1100 px wide
+	"client.sidebar_collapsed":  {boolVal, false}, // the sidebar is an icon rail in a window 1100 px wide or more
 	"client.link_target":        {oneOf("new", "same"), nil},
 	"client.unread_badge":       {oneOf("count", "dot", "off"), "count"},
 	"client.text_size":          {floatOneOf(0.875, 1, 1.125, 1.25, 1.5), 1.0},
@@ -233,6 +237,25 @@ var clientDefs = map[string]clientDef{
 	"client.digest_sections": {oneOf("folder", "feed", "length"), "folder"},
 	"client.digest_order":    {oneOf("sidebar", "quiet"), "sidebar"},
 	"client.digest_rows":     {floatOneOf(3, 5, 10), 3.0},
+	// The sidebar's top block: which of the eight entries show, in order. Absent means the built-in list; Stats and Settings are pinned and not in it.
+	"client.sidebar_items": {func(v any) (any, string) {
+		const msg = "must be a list (at most 8) of sidebar entry ids without repeats"
+		arr, ok := v.([]any)
+		if !ok || len(arr) > len(sidebarItemIDs) {
+			return nil, msg
+		}
+		seen := map[string]bool{}
+		out := make([]any, 0, len(arr))
+		for _, x := range arr {
+			s, ok := x.(string)
+			if !ok || !slices.Contains(sidebarItemIDs, s) || seen[s] {
+				return nil, msg
+			}
+			seen[s] = true
+			out = append(out, s)
+		}
+		return out, ""
+	}, nil},
 	"client.collapsed_folders": {func(v any) (any, string) {
 		const msg = "must be a list (at most 200) of numeric-string folder ids without repeats"
 		arr, ok := v.([]any)

@@ -22,5 +22,4 @@ web/blob-report
 # Never ship env files or Go test binaries, wherever they sit
 **/.env
 **/.env.*
-!**/.env.example
 **/*.test

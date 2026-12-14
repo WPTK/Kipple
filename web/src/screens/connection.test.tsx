@@ -44,7 +44,7 @@ function world(values: Record<string, unknown> = {}) {
   return { v, body };
 }
 
-function show(w: ReturnType<typeof world>, patch?: (body: Record<string, unknown>) => Response, withPassword = false) {
+function show(w: ReturnType<typeof world>, patch?: (body: Record<string, unknown>) => Response | Promise<Response>, withPassword = false) {
   const api = mockFetch({
     ...(withPassword ? { "GET /api/bootstrap": () => json(bootstrap) } : {}),
     "GET /api/settings": () => json(w.body()),
@@ -130,6 +130,22 @@ describe("Address and access", () => {
       { "security.cloudflare_access": { team_domain: "myteam.cloudflareaccess.com", aud: "abc" } },
       { "security.cloudflare_access": {} },
     ]);
+  });
+
+  it("names the Save button for what it does while the write is on its way: Saving <label>", async () => {
+    let release: (r: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => (release = resolve));
+    const w = world();
+    show(w, () => held);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Public address"), "https://rss.example.com");
+    await user.click(screen.getByRole("button", { name: "Save Public address" }));
+    // Busy: the name says so, and the button is off.
+    const busy = await screen.findByRole("button", { name: "Saving Public address" });
+    expect(busy).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save Public address" })).toBeNull();
+    release(json(w.body()));
+    await screen.findByRole("button", { name: "Remove the public address" });
   });
 
   it("shows the server's reason next to the field, and the Access-in-use refusal", async () => {

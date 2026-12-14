@@ -4,6 +4,7 @@ import type { InfiniteData } from "@tanstack/react-query";
 import { FINISHED_KEEP_MAX, FINISHED_KEEP_MS, isRefreshKind, announcementFor, applyCounts, arrivalsAmong, clearPending, pendingFor, handleServerEvent, initialLive, liveStore, noteArrivals, takesArrivals, parseServerEvent, pollInterval, pollStatus, reduceEvent, resetCountsGuard, seedRun, seedRuns } from "./events";
 import { keys, scopeKey } from "./queries";
 import { savedSearchesKey } from "./savedSearches";
+import { emptyFoldersKey } from "./admin";
 import { noteFilterTouched, resetFilterTouched } from "./filterEdits";
 import type { ItemsPage, ServerEvent } from "./types";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
@@ -595,6 +596,18 @@ describe("cache reconciliation", () => {
     expect(qc.getQueryState(savedSearchesKey)?.isInvalidated).toBe(true);
   });
 
+  it("a feed or folder change from another device refetches the empty-folders list the Feeds menu is built from", () => {
+    for (const ev of [
+      { type: "feed.changed", data: { feed_id: "1" } },
+      { type: "folder.changed", data: { folder_id: "10" } },
+    ] as const) {
+      const qc = seeded();
+      qc.setQueryData(emptyFoldersKey, []);
+      handleServerEvent(qc, ev);
+      expect(qc.getQueryState(emptyFoldersKey)?.isInvalidated, ev.type).toBe(true);
+    }
+  });
+
   it("folder.changed refetches the bootstrap and saved searches, not the item lists", () => {
     const qc = seeded();
     qc.setQueryData(savedSearchesKey, []);
@@ -656,6 +669,14 @@ describe("pendingFor (what is waiting for a list)", () => {
     expect(pendingFor(pending, { view: "all", feed: "3" }, feeds, folders)).toBe(4);
     expect(pendingFor(pending, { view: "unread", folder: "a" }, feeds, folders)).toBe(5);
     expect(pendingFor(pending, { view: "unread", feed: "9" }, feeds, folders)).toBe(0);
+  });
+  it("does not count arrivals read since in an Unread list that passes them (#986)", () => {
+    const ids = { "1": ["a", "b", "c"] };
+    const loaded = { ids: new Set<string>(), pendingIds: ids, read: { a: true, b: true } as const };
+    expect(pendingFor({ "1": 3 }, { view: "unread" }, feeds, folders, loaded)).toBe(1);
+    expect(pendingFor({ "1": 3 }, { view: "unread" }, feeds, folders, { ...loaded, read: undefined })).toBe(3);
+    // A read arrival the list also holds is taken off once.
+    expect(pendingFor({ "1": 3 }, { view: "unread" }, feeds, folders, { ...loaded, ids: new Set(["a"]) })).toBe(1);
   });
   it("shows nothing for starred, search and oldest-first lists", () => {
     expect(pendingFor(pending, { view: "starred" }, feeds, folders)).toBe(0);

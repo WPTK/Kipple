@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CircleAlert, X } from "lucide-react";
 import { createStore, useStore } from "@/lib/store";
 import { dismissUndoToast, holdUndoToast, undoStore, undoToast } from "@/lib/undo";
 import { Icon } from "@/ui/Icon";
+import { useShort } from "@/lib/useMedia";
 
 type ToastAction = { label: string; run: () => void };
 
@@ -20,6 +21,42 @@ export interface ToastItem {
 }
 
 const toasts = createStore<ToastItem[]>([]);
+/** How tall the toast region is now, from its top to the window's bottom (0 when empty): whether a toast is up. */
+export const toastRoom = createStore(0);
+/**
+ * Where the toast region's top edge is, in window coordinates (null when no toast is up). What scrolls under the region
+ * works out its own room from this (`roomUnderToast`): only it knows where its own bottom edge is.
+ */
+export const toastTop = createStore<number | null>(null);
+
+/** The room a toast takes at the end of something whose bottom edge is at `bottom`: none where it ends above the toast. */
+export function roomUnderToast(bottom: number, top: number | null): number {
+  return top === null ? 0 : Math.max(0, Math.ceil(bottom - top));
+}
+
+/**
+ * How much of the end of `el` (a scroller) the toast covers: what it pads its end by, so its last line can be scrolled clear.
+ * It follows the toast, the element's own size and the window's, so it is right on a phone (the scroller ends above the
+ * bar the toast stands over) and in a wide column (the scroller does not reach the window's bottom).
+ */
+export function useRoomUnderToast(el: HTMLElement | null): number {
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const unTop = toastTop.subscribe(notify);
+      const ro = new ResizeObserver(notify);
+      if (el) ro.observe(el);
+      window.addEventListener("resize", notify);
+      return () => {
+        unTop();
+        ro.disconnect();
+        window.removeEventListener("resize", notify);
+      };
+    },
+    [el],
+  );
+  const read = () => (el ? roomUnderToast(el.getBoundingClientRect().bottom, toastTop.get()) : 0);
+  return useSyncExternalStore(subscribe, read, read);
+}
 let seq = 0;
 
 /** Polite live-region announcement (new items, refresh results, star state). */
@@ -100,8 +137,43 @@ export const TOAST_SURFACE =
  */
 export function Toasts({ children, inset = "tabbar", anchor = "window" }: { children?: ReactNode; inset?: ToastInset; anchor?: "window" | "column" }) {
   const list = useStore(toasts);
+  const region = useRef<HTMLDivElement>(null);
+  // The region says where its top edge is (`toastTop`), so what scrolls under it, an open article, pads its end by what the
+  // toast covers of it and a line the toast would cover can be scrolled clear. Nothing else ties the two.
+  useEffect(() => {
+    const el = region.current;
+    if (!el) return;
+    const publish = () => {
+      if (!el.childElementCount) {
+        toastTop.set(null);
+        toastRoom.set(0);
+        return;
+      }
+      const top = el.getBoundingClientRect().top;
+      toastTop.set(top);
+      toastRoom.set(Math.max(0, Math.ceil(window.innerHeight - top)));
+    };
+    // The region moves without changing size when the window is resized (or a phone turns: a new safe-area inset) and when
+    // a screen's bottom bar changes height (--bottom-bar-h, set on the root) while the toast stays up.
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    const mo = new MutationObserver(publish);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("resize", publish);
+    window.visualViewport?.addEventListener("resize", publish);
+    publish();
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener("resize", publish);
+      window.visualViewport?.removeEventListener("resize", publish);
+      toastTop.set(null);
+      toastRoom.set(0);
+    };
+  }, [list.length]);
   return (
     <div
+      ref={region}
       className={`pointer-events-none inset-x-0 z-50 flex flex-col gap-2 px-4 ${anchor === "column" ? "absolute items-start" : "fixed items-center"}`}
       data-testid="toast-region"
       data-inset={inset}
@@ -165,6 +237,10 @@ function ToastCard({
   onDismiss: () => void;
   onHold: (hold: boolean) => void;
 }) {
+  // A short screen (a phone held sideways) has no height for a second row: the toast stays one row and as wide as the
+  // window, so it does not reach the line that switches an article's text back.
+  const short = useShort();
+  const stacked = !!second && !short;
   const icon = kind === "error" ? <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-danger" /> : null;
   const first = action && (
     <button
@@ -185,13 +261,13 @@ function ToastCard({
       // Two actions do not fit beside the message on a narrow phone: the message takes the first row, and the actions a row
       // of their own under it, together at the start (a grid, so the tab order stays actions, then Dismiss). Dismiss spans
       // both rows at the end, so its 44 px do not leave a band under the message's text.
-      className={`pointer-events-auto min-h-11 w-full max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))] items-center rounded-xl px-4 py-2 text-sm ${second ? "grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 " : "flex gap-3 "}${TOAST_SURFACE}`}
+      className={`pointer-events-auto min-h-11 w-full ${second && short ? "max-w-full" : "max-w-[min(28rem,calc(var(--list-w,100vw)-2rem))]"} items-center rounded-xl px-4 py-2 text-sm ${stacked ? "grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 " : "flex gap-3 "}${TOAST_SURFACE}`}
       onPointerEnter={() => onHold(true)}
       onPointerLeave={() => onHold(false)}
       onFocus={() => onHold(true)}
       onBlur={() => onHold(false)}
     >
-      {second ? (
+      {stacked ? (
         <>
           <span className="col-start-1 row-start-1 flex items-center gap-3 font-medium">
             {icon}
@@ -210,12 +286,17 @@ function ToastCard({
           {icon}
           <span className="flex-1 font-medium">{message}</span>
           {first}
+          {second && (
+            <button type="button" className="hit rounded-md px-2 font-bold underline underline-offset-2" onClick={second.run}>
+              {second.label}
+            </button>
+          )}
         </>
       )}
       <button
         type="button"
         aria-label="Dismiss"
-        className={`hit -mr-2 inline-flex items-center justify-center rounded-md ${second ? "col-start-2 row-span-2 row-start-1 self-start" : ""}`}
+        className={`hit -mr-2 inline-flex items-center justify-center rounded-md ${stacked ? "col-start-2 row-span-2 row-start-1 self-start" : ""}`}
         onClick={onDismiss}
       >
         <Icon of={X} />

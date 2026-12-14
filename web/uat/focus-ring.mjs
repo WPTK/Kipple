@@ -18,9 +18,11 @@
 //   S2  A selected segment reached with Tab shows both rings: neither replaces the other.
 //   F5  The arrow keys move through a row of segments, and through the theme cards, with the ring (WebKit calls none of
 //       the focuses it moves that way visible).
+//   F6  Tab right after a new number in the "Mark old articles as read" sheet lands on the sheet's next control, not on the
+//       sheet itself (no wait between typing and Tab).
 //   S3  A stepper button's ring is not cut by any box around it.
 //   R1  In the Digest, Enter on "N more" puts focus on the first article it brought in, with the ring.
-//   R2  In the Feed index, Back after a headline opened with Enter gives the headline back its ring; opened by a press,
+//   R2  In Latest by feed, Back after a headline opened with Enter gives the headline back its ring; opened by a press,
 //       it comes back with none.
 // It changes only device settings in its own throwaway browser (the stepper it presses is the "try another number" one,
 // which saves nothing; the Digest is set for R1 and cleared after), and R2 marks the two headlines it opens read. It only
@@ -28,7 +30,7 @@
 // 1 findings, 2 setup error. First time on a machine: `npx playwright install webkit`.
 import { start, waitForPageStill } from "./common.mjs";
 
-const t = await start(import.meta.url, 28);
+const t = await start(import.meta.url, 30);
 const { check, step } = t;
 
 /** Whether `loc` draws a ring: an outline on the control, or for a radio inside a drawn choice, on that choice. */
@@ -238,8 +240,7 @@ await t.eachViewport(async (page, vp) => {
     const plus = sheet.getByRole("button", { name: /^Increase / });
     await plus.scrollIntoViewIfNeeded();
     await waitForPageStill(page);
-    // The stepper hands its number on 700 ms after the last press, which redraws the sheet: wait that out.
-    await pressThenTab(`${tag} F2`, plus, plus, 1000);
+    await pressThenTab(`${tag} F2`, plus, plus);
 
     await step(`${tag} S3`, async () => {
       await plus.evaluate((el) => el.focus());
@@ -266,6 +267,21 @@ await t.eachViewport(async (page, vp) => {
       await waitForPageStill(page);
       const ring = await ringOf(field);
       check((await isFocused(field)) && ring.shown, `${tag} F3`, `a number field keeps its ring after a ${verb}`, `focused ${await isFocused(field)}, ring ${ring.how}`);
+    });
+
+    await step(`${tag} F6`, async () => {
+      // Type a new number and press Tab at once: the sheet counts again, and focus must land on its next control.
+      const field = sheet.getByRole("spinbutton");
+      await field.focus();
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.type("77");
+      await page.keyboard.press("Tab");
+      const where = await page.evaluate(() => {
+        const a = document.activeElement;
+        const d = a?.closest("[role=dialog]");
+        return { inside: !!d, dialog: a === d, tag: a?.tagName ?? "none", name: a?.getAttribute("aria-label") ?? a?.textContent?.trim().slice(0, 30) ?? "" };
+      });
+      check(where.inside && !where.dialog && where.tag !== "BODY", `${tag} F6`, "Tab right after a new number lands on the next control in the sheet", `focus on ${where.tag} "${where.name}", in the sheet ${where.inside}, on the sheet itself ${where.dialog}`);
     });
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached", timeout: 10000 });
@@ -310,7 +326,7 @@ await t.eachViewport(async (page, vp) => {
       return settled(() => document.querySelectorAll("section[data-feed-block] article[data-item-id] a").length > 1);
     };
     await page.goto("/feeds/index", { waitUntil: "load" });
-    if (!(await ready())) return t.fail(`${tag} R2 setup`, "the Feed index shows fewer than two headlines");
+    if (!(await ready())) return t.fail(`${tag} R2 setup`, "Latest by feed shows fewer than two headlines");
     // Two headlines, so the second open does not find focus already where it is going.
     for (const [n, how] of [[0, "Enter"], [1, verb]]) {
       const headline = page.locator("section[data-feed-block] article[data-item-id] a").nth(n);

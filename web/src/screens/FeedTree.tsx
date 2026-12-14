@@ -1,12 +1,12 @@
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Search } from "lucide-react";
 import { useBootstrap } from "@/api/queries";
 import type { Feed, Folder } from "@/api/types";
 import { updateDevicePrefs, useDevicePrefs, type UnreadBadge } from "@/lib/devicePrefs";
 import { useFavorites } from "@/lib/favorites";
 import { childrenOf, folderPath, folderTree, subtreeFeeds, walkRows, type FolderTree, type RowRules } from "@/lib/folderTree";
-import { openListTo } from "@/lib/routes";
+import { listTo, openListTo } from "@/lib/routes";
 import { FIND_MIN_FEEDS, feedMatch } from "@/lib/feedFilter";
 import { allCollapsed, setAllCollapsed } from "@/lib/folderCollapse";
 import { visibleFeeds } from "@/lib/visibleFeeds";
@@ -18,6 +18,8 @@ import { FeedFilter } from "@/ui/FeedFilter";
 import { SavedSearchesNav } from "./SavedSearchesNav";
 import { feedLabel } from "./feeds/FeedRowName";
 import { FeedLine, FolderLine } from "./feeds/RowLine";
+import { FeedRowMenu, useFeedMenu, type FeedMenuActions } from "./feeds/feedMenu";
+import { useLongPressMenu } from "@/gestures/useLongPressMenu";
 import { unreadName } from "@/ui/UnreadCount";
 import { Icon } from "@/ui/Icon";
 import { focusFromScript } from "@/lib/lastInput";
@@ -177,6 +179,8 @@ interface TreeCtx {
   tabStop: string;
   /** Whether the item with this key is drawn (a long tree draws a step at a time). */
   drawn: (key: string) => boolean;
+  /** The shared feed menu's actions, for the menu a feed row opens (right click, long press, Menu key). */
+  menu: FeedMenuActions;
 }
 
 type Rules = Pick<TreeCtx, "tree" | "feedsOf" | "shown" | "collapsedIds" | "forceOpen">;
@@ -207,7 +211,7 @@ function FeedItem({ f, level, ctx, fav }: { f: Feed; level: number; ctx: TreeCtx
   const key = `${ctx.prefix}feed-${f.id}`;
   if (!ctx.drawn(key)) return null;
   return (
-    <FeedRow f={f} level={level} treeKey={key} unreadBadge={ctx.unreadBadge} tabStop={ctx.tabStop === key} starred={ctx.favs.has("feed", f.id)} toggleFav={ctx.favs.toggle} onNavigate={ctx.onNavigate} fav={fav} />
+    <FeedRow f={f} level={level} treeKey={key} unreadBadge={ctx.unreadBadge} tabStop={ctx.tabStop === key} starred={ctx.favs.has("feed", f.id)} toggleFav={ctx.favs.toggle} onNavigate={ctx.onNavigate} fav={fav} menu={ctx.menu} />
   );
 }
 
@@ -221,10 +225,19 @@ interface FeedRowProps {
   toggleFav: TreeCtx["favs"]["toggle"];
   onNavigate?: () => void;
   fav?: boolean;
+  menu: FeedMenuActions;
 }
 
 /** One feed's row, drawn again only when its feed, its star or the tab stop changes: a count that moves elsewhere leaves it alone. */
-const FeedRow = memo(function FeedRow({ f, level, treeKey: key, unreadBadge, tabStop, starred, toggleFav, onNavigate, fav }: FeedRowProps) {
+const FeedRow = memo(function FeedRow({ f, level, treeKey: key, unreadBadge, tabStop, starred, toggleFav, onNavigate, fav, menu }: FeedRowProps) {
+  // The menu opens from the row itself: a right click, a long press, the Menu key or Shift+F10. Its trigger is hidden
+  // and out of the Tab order, so the tree keeps one tab stop and the row no button (ui-decisions.md, feed menu).
+  const from = `tree-${key}`;
+  const press = useLongPressMenu(`feed-row:${from}`);
+  // Closing the menu returns focus to its hidden trigger: put it on the row, which is the item the keys work on.
+  const onFocusCapture = (e: React.FocusEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement).hasAttribute("data-row-actions")) focusFromScript(e.currentTarget);
+  };
   return (
     <li role="presentation">
       <div
@@ -236,12 +249,17 @@ const FeedRow = memo(function FeedRow({ f, level, treeKey: key, unreadBadge, tab
         tabIndex={tabStop ? 0 : -1}
         data-tree-key={key}
         data-fav={`feed:${f.id}`}
-        className="group/row flex items-center rounded-lg"
+        className="group/row relative flex items-center rounded-lg select-none [-webkit-touch-callout:none]"
+        {...press}
+        onFocusCapture={onFocusCapture}
       >
-        <Link tabIndex={-1} to={openListTo({ feed: f.id })} onClick={onNavigate} className={cn(row, "min-w-0 flex-1 text-sm", !fav && "pl-3")}>
+        <Link tabIndex={-1} to={openListTo({ feed: f.id })} onClick={onNavigate} draggable={false} className={cn(row, "min-w-0 flex-1 text-sm", !fav && "pl-3")}>
           <FeedLine feed={f} />
         </Link>
         <FavStar on={starred} name={feedLabel(f)} onToggle={() => toggleFav("feed", f.id)} className={fav ? undefined : reveal} tabIndex={-1} />
+        <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center opacity-0">
+          <FeedRowMenu feed={f} actions={menu} from={from} anchor="hidden" />
+        </span>
       </div>
     </li>
   );
@@ -264,7 +282,7 @@ function FolderItem({ fo, level, ctx, fav }: { fo: Folder; level: number; ctx: T
         aria-expanded={branch ? !collapsed : undefined}
         aria-owns={branch && !collapsed ? groupId : undefined}
         data-reveal-key={key}
-        aria-label={unreadName(name, fo.unread, ctx.unreadBadge)}
+        aria-label={branch ? unreadName(name, fo.unread, ctx.unreadBadge) : `${name}, empty`}
         tabIndex={ctx.tabStop === key ? 0 : -1}
         data-tree-key={key}
         data-folder-id={fo.id}
@@ -273,7 +291,7 @@ function FolderItem({ fo, level, ctx, fav }: { fo: Folder; level: number; ctx: T
       >
         {branch ? <CollapseToggle folder={fo} collapsed={collapsed} listId={groupId} collapsedIds={ctx.collapsedIds} tabIndex={-1} locked={ctx.forceOpen} /> : null}
         <Link tabIndex={-1} to={openListTo({ folder: fo.id })} onClick={ctx.onNavigate} className={cn(row, "min-w-0 flex-1 pl-1 text-sm font-semibold")}>
-          <FolderLine name={name} unread={fo.unread} icon={fav} />
+          <FolderLine name={name} unread={fo.unread} icon={fav} empty={!branch} />
         </Link>
         <FavStar on={ctx.favs.has("folder", fo.id)} name={folderPath(ctx.tree, fo.id)} onToggle={() => ctx.favs.toggle("folder", fo.id)} className={fav ? undefined : reveal} tabIndex={-1} />
       </div>
@@ -339,6 +357,15 @@ export function FeedTree({ onNavigate }: { onNavigate?: () => void }) {
     const counts = subtreeFeeds(lib.tree, (id) => (byFolder.get(id) ?? []).map((f) => f.id));
     return { ...lib, byFolder, shownIds: new Set(lib.tree.preorder.filter((id) => (counts.get(id)?.length ?? 0) > 0)) };
   }, [lib, match]);
+  // One shared feed menu for every feed row; its dialogs are drawn once. A deleted feed's open list has gone: Unread.
+  const navigate = useNavigate();
+  const here = useRef({ pathname: "", search: "" });
+  const feedMenu = useFeedMenu({
+    onDeleted: (feed) => {
+      const { pathname, search } = here.current;
+      if ((pathname === "/l" || pathname.startsWith("/l/")) && new URLSearchParams(search).get("feed") === feed.id) navigate(listTo({ view: "unread" }), { replace: true });
+    },
+  });
   // What the tree draws and how: built once per library and collapsed set, not on every render (a focus move re-renders).
   const base = useMemo(
     () =>
@@ -351,8 +378,9 @@ export function FeedTree({ onNavigate }: { onNavigate?: () => void }) {
         unreadBadge: dp.unreadBadge,
         favs,
         onNavigate,
+        menu: feedMenu.actions,
       },
-    [view, match, dp.collapsedFolders, dp.unreadBadge, favs, onNavigate],
+    [view, match, dp.collapsedFolders, dp.unreadBadge, favs, onNavigate, feedMenu.actions],
   );
   const top = useMemo(() => (view ? childrenOf(view.tree, null).filter((id) => view.shownIds.has(id)) : []), [view]);
   // The folders the collapse-all button acts on: every folder that holds a feed.
@@ -485,6 +513,17 @@ export function FeedTree({ onNavigate }: { onNavigate?: () => void }) {
       </ul>
       {match && top.length === 0 ? <p className="px-3 py-2 text-sm text-fg2">No feeds match.</p> : null}
       <RevealMore reveal={reveal} noun="feeds" />
+      <WhereWeAre intoRef={here} />
+      {feedMenu.dialogs}
     </>
   );
+}
+
+// Keeps the current location in a ref. Only this leaf re-renders on a navigation, not the whole tree, which reads it when a feed is deleted.
+function WhereWeAre({ intoRef }: { intoRef: { current: { pathname: string; search: string } } }) {
+  const { pathname, search } = useLocation();
+  useLayoutEffect(() => {
+    intoRef.current = { pathname, search };
+  }, [intoRef, pathname, search]);
+  return null;
 }

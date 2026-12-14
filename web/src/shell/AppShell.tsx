@@ -11,7 +11,7 @@ import { useSyncHighlights } from "@/lib/useHighlights";
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, DEFAULT_DEVICE_PREFS, updateDevicePrefs, useDevicePrefs } from "@/lib/devicePrefs";
 import { useRailRange, useShort, useWide } from "@/lib/useMedia";
 import { cn } from "@/lib/cn";
-import { ARTICLES_TAB, currentDestination, DESTINATIONS, isFeeds, isList, isScopedList, type Destination } from "@/lib/destinations";
+import { ARTICLES_TAB, currentDestination, DEFAULT_SIDEBAR_ITEMS, DESTINATIONS, isFeeds, isList, sidebarCurrent, type Destination } from "@/lib/destinations";
 import { navItemClass } from "@/ui/navItem";
 import { FeedTree } from "@/screens/FeedTree";
 import { WhatsNewHost } from "./WhatsNew";
@@ -96,18 +96,21 @@ function Sidebar() {
   const dp = useDevicePrefs();
   const c = boot.data?.counts;
   const { pathname, search } = useLocation();
-  // A feed's or a folder's list marks its own row in the tree below, so the Feeds row above it stays plain: one selection.
-  const here = isScopedList(search) ? null : currentDestination(pathname, search);
+  // A feed's or a folder's list, or a saved search, marks its own row below, so the destination rows stay plain: one selection.
+  // The top block shows the entries this device chose (or the built-in list); Stats and Settings are pinned below it.
+  const shown = dp.sidebarItems ?? DEFAULT_SIDEBAR_ITEMS;
+  const here = sidebarCurrent(pathname, search, shown);
   // The sidebar leaves the list and the article what their controls need (and the notch of a phone held sideways its
   // room), so at the breakpoint it cannot squeeze them.
   const need = useColumnNeeds();
   const limit = maxFor(useViewportWidth() - useSafeInsetRight(), need.list + need.article + 2 * need.gutter, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX);
   const width = Math.min(limit, dp.sidebarWidth);
   const box = useRef<HTMLDivElement>(null);
-  // Under 1100 px the sidebar is an icon rail until the person opens it (remembered on this device). The toggle changes
-  // component, so focus follows it to its counterpart: it never falls to the page.
+  // Under 1100 px the sidebar is an icon rail until the person opens it; from 1100 px it is open until the person
+  // collapses it. Each range keeps its own choice on this device. The toggle changes component, so focus follows it to its
+  // counterpart: it never falls to the page.
   const compact = useRailRange();
-  const rail = compact && !dp.sidebarExpanded;
+  const rail = compact ? !dp.sidebarExpanded : dp.sidebarCollapsed;
   const refocus = useRef(false);
   useLayoutEffect(() => {
     if (!refocus.current) return;
@@ -116,7 +119,7 @@ function Sidebar() {
   }, [rail]);
   const toggle = (open: boolean) => {
     refocus.current = true;
-    updateDevicePrefs({ sidebarExpanded: open });
+    updateDevicePrefs(compact ? { sidebarExpanded: open } : { sidebarCollapsed: !open });
   };
   const row = (d: Destination, count?: ReactNode) => (
     <Link key={d.id} to={d.to} className={navItemClass({ isActive: here === d.id })} aria-current={here === d.id ? "page" : undefined}>
@@ -126,10 +129,10 @@ function Sidebar() {
       {count}
     </Link>
   );
-  const { unread, all, starred, muted, search: find, feeds, feedIndex, stats: st, settings } = DESTINATIONS;
+  const { unread, stats: st, settings } = DESTINATIONS;
   if (rail) {
     // The primary destinations, each named by its label (a tooltip for a pointer, the name for a screen reader). The feed
-    // tree and the Feed index need the room, so they are in the open sidebar.
+    // tree and Latest by feed need the room, so they are in the open sidebar.
     // Unread alone keeps an indicator: a dot while anything is unread, unless the Unread badge setting is Off (the count and the
     // Muted count need room, so they are in the open sidebar). Its name carries the same words the open sidebar's badge does.
     const railRow = (d: Destination) => {
@@ -144,12 +147,12 @@ function Sidebar() {
     };
     return (
       <div className="relative h-full w-16 shrink-0">
-        <nav aria-label="Primary" className="pt-safe pl-safe flex h-full flex-col gap-1 border-r border-line bg-surface px-1">
-          <Button variant="ghost" size="icon" data-sidebar-toggle="" aria-label="Show sidebar" aria-expanded={false} title="Show sidebar" className="my-1 w-full" onClick={() => toggle(true)}>
+        <nav aria-label="Primary" className="pt-safe pl-safe flex h-full min-h-0 flex-col gap-1 overflow-y-auto border-r border-line bg-surface px-1">
+          <Button variant="ghost" size="icon" data-sidebar-toggle="" aria-label="Show sidebar" aria-expanded={false} title="Show sidebar" className="my-1 w-full shrink-0" onClick={() => toggle(true)}>
             <Icon of={PanelLeftOpen} />
           </Button>
-          {[unread, all, starred, muted, find, feeds].map(railRow)}
-          <div className="mt-auto flex flex-col gap-1 border-t border-line py-2">
+          {shown.filter((id) => id !== "feedIndex").map((id) => railRow(DESTINATIONS[id]))}
+          <div className="pb-safe mt-auto flex shrink-0 flex-col gap-1 border-t border-line py-2">
             {stats ? railRow(st) : null}
             {railRow(settings)}
           </div>
@@ -163,19 +166,11 @@ function Sidebar() {
         <div className="flex shrink-0 flex-col gap-1">
           <div className="flex items-center justify-between">
             <p className="px-3 py-3 text-lg font-bold">Kipple</p>
-            {compact ? (
-              <Button variant="ghost" size="icon" data-sidebar-toggle="" aria-label="Hide sidebar" aria-expanded={true} title="Hide sidebar" onClick={() => toggle(false)}>
-                <Icon of={PanelLeftClose} />
-              </Button>
-            ) : null}
+            <Button variant="ghost" size="icon" data-sidebar-toggle="" aria-label="Hide sidebar" aria-expanded={true} title="Hide sidebar" onClick={() => toggle(false)}>
+              <Icon of={PanelLeftClose} />
+            </Button>
           </div>
-          {row(unread, <UnreadCount n={c?.unread ?? 0} noun="" />)}
-          {row(all)}
-          {row(starred)}
-          {row(muted, <MutedCount n={c?.muted ?? 0} />)}
-          {row(find)}
-          {row(feeds)}
-          {row(feedIndex)}
+          {shown.map((id) => row(DESTINATIONS[id], id === "unread" ? <UnreadCount n={c?.unread ?? 0} noun="" /> : id === "muted" ? <MutedCount n={c?.muted ?? 0} /> : undefined))}
         </div>
         <div data-reveal-root="" className="min-h-0 flex-1 overflow-y-auto pb-2">
           <FeedTree />

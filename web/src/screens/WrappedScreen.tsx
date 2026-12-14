@@ -65,12 +65,12 @@ const LAST_CARD_BEFORE_NOTE = "@2xl:[&>:nth-last-child(2):nth-child(even)]:col-s
  */
 export function WrappedCards({ m }: { m: WrappedModel }) {
   const low = isLowData(m);
+  const topMax = Math.max(1, ...m.topSources.map((s) => s.items));
   return (
     <div className="@container">
       <div className={`mx-auto grid max-w-xl grid-cols-1 gap-4 @2xl:max-w-5xl @2xl:grid-cols-2 ${low ? LAST_CARD_BEFORE_NOTE : LAST_CARD}`}>
         <Card title={`Articles read in ${m.year}`} hero>
           <Big hero>{m.itemsRead}</Big>
-          {m.avgReadSeconds != null ? <Sub>An average read took {durationLabel(m.avgReadSeconds)}.</Sub> : null}
         </Card>
         <Card title="Active reading">
           <Big>{m.activeSeconds > 0 ? hoursLabel(m.activeSeconds) : "Not recorded"}</Big>
@@ -83,28 +83,38 @@ export function WrappedCards({ m }: { m: WrappedModel }) {
             <Big>{plural(m.longestStreak, "day")}</Big>
           </Card>
         ) : null}
-        {!low && m.busiestWeekday != null ? (
-          <Card title="Busiest day">
-            <Big>{weekdayName(m.busiestWeekday)}</Big>
-          </Card>
-        ) : null}
-        {!low && m.busiestHour != null ? (
-          <Card title="Busiest hour">
-            <Big>{hourLabel(m.busiestHour)}</Big>
-          </Card>
-        ) : null}
-        {!low && m.busiestMonth != null ? (
-          <Card title="Busiest month">
-            <Big>{monthName(m.busiestMonth)}</Big>
+        {!low && (m.busiestWeekday != null || m.busiestHour != null || m.busiestMonth != null) ? (
+          <Card title="Busiest">
+            <dl className="flex flex-col gap-2">
+              {(
+                [
+                  ["Day", m.busiestWeekday != null ? weekdayName(m.busiestWeekday) : null],
+                  ["Hour", m.busiestHour != null ? hourLabel(m.busiestHour) : null],
+                  ["Month", m.busiestMonth != null ? monthName(m.busiestMonth) : null],
+                ] as const
+              ).map(([label, value]) =>
+                value == null ? null : (
+                  <div key={label}>
+                    <dt className="text-sm text-fg2">{label}</dt>
+                    <dd className="text-3xl leading-tight font-bold">{value}</dd>
+                  </div>
+                ),
+              )}
+            </dl>
           </Card>
         ) : null}
         {m.topSources.length > 0 ? (
           <Card title="Top sources">
-            <ol className="flex flex-col gap-1 text-lg">
+            <ol className="flex flex-col gap-2 text-lg">
               {m.topSources.map((s) => (
-                <li key={s.feedId} className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{s.name}</span>
-                  <span className="shrink-0 tabular-nums text-fg2">{s.items}</span>
+                <li key={s.feedId}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{s.name}</span>
+                    <span className="shrink-0 tabular-nums text-fg2">{s.items}</span>
+                  </div>
+                  <div aria-hidden="true" className="mt-1 h-1.5 rounded-full bg-bg">
+                    <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, (s.items / topMax) * 100)}%` }} />
+                  </div>
                 </li>
               ))}
             </ol>
@@ -120,7 +130,7 @@ export function WrappedCards({ m }: { m: WrappedModel }) {
         ) : null}
         {low ? (
           <p className="rounded-xl bg-surface px-3 py-2 text-sm text-fg2 @2xl:col-span-2">
-            Only {plural(m.historyDays, "day")} of reading in {m.year} so far. Your busiest day, hour and month and your longest streak appear after a week of reading, and then you can share your year.
+            Only {plural(m.historyDays, "day")} of reading in {m.year} so far; streaks, busiest times and sharing come after a week.
           </p>
         ) : null}
       </div>
@@ -326,7 +336,7 @@ export function WrappedScreen() {
         title="Your year is off"
         action={
           <Link to="/settings/statistics" className="text-link underline underline-offset-2">
-            Turn it on in Settings &gt; Stats
+            Turn it on in Stats settings
           </Link>
         }
       />

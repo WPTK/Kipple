@@ -1,0 +1,261 @@
+{
+  "atom-entity-base.xml": [
+    {
+      "uid": "l:0d69be86ba48f40e8f3efa6c39430d55",
+      "alt_uid": "l:839ad311c4070f8407ddbbc9b5b6e746",
+      "url": "https://lf.example.net/r\u0026eacute;p/p/1",
+      "title": "Relative under an entity base"
+    },
+    {
+      "uid": "l:be397dbfe7bce49b15b232651f1ad131",
+      "alt_uid": "l:72c2fdae792f0e9129a83d39eb1b4b84",
+      "url": "https://lf.example.net/r\u0026eacute;p/p/2%20%20",
+      "title": "Relative and spaces"
+    },
+    {
+      "uid": "l:157a4cf2f1e3c07a9447a9842ae2eec8",
+      "alt_uid": "l:d34cd5536aaaa35c217464483cf9e4ce",
+      "url": "https://lf.example.net/x\u0026nbsp;y/p/3",
+      "title": "Entry base with an entity"
+    },
+    {
+      "uid": "l:a417fbea507ba572f3646f2f1051423d",
+      "alt_uid": "l:1f7a55fa1ae1284744230a970081bc5d",
+      "url": "https://lf.example.net/abs%20%20",
+      "title": "Absolute href"
+    },
+    {
+      "uid": "l:e96eaebb87af80854426f596b26d1a8c",
+      "alt_uid": "l:2bb73a27b465647003b52a7ffab95791",
+      "url": "https://lf.example.net/r\u0026eacute;p/q\u0026nbsp;r/s\u0026nbsp;t%20%20",
+      "title": "Entity in both"
+    }
+  ],
+  "atom-entity-href.xml": [
+    {
+      "uid": "l:2a4c4760b5a7f24640decb1896d032f9",
+      "alt_uid": "l:bb9f0d134c44800d9caefb40acf263a9",
+      "url": "https://lf.example.net/a\u0026nbsp;b",
+      "title": "Entity in the href"
+    },
+    {
+      "uid": "l:f461a3c6f79bb8404788dbc03cf38140",
+      "alt_uid": "l:c7cc58d78617ff713c20260e977166f9",
+      "url": "https://lf.example.net/c\u0026nbsp;d%20%20",
+      "title": "Entity and spaces"
+    },
+    {
+      "uid": "l:f3cc831e483f1c55efa2fe7bee07c2fd",
+      "alt_uid": "l:278328373d5befe9ba5ffabab26d4e31",
+      "url": "https://lf.example.net/e\u0026nbsp;f%20%20",
+      "title": "Escaped ampersand"
+    },
+    {
+      "uid": "l:816db4ef9986c022c336f6b466b502ff",
+      "alt_uid": "l:987455a9de35d81879f99d5a4aad97d0",
+      "url": "https://lf.example.net/g%C2%A0h",
+      "title": "Character reference"
+    },
+    {
+      "uid": "l:2c4e2c7c4383a5e0fc07fc8809894f01",
+      "alt_uid": "l:81f3d5a8bc9c9957313eb3ebd748fc1d",
+      "url": "https://lf.example.net/i\u0026bogus;j%20%20",
+      "title": "Unknown entity"
+    }
+  ],
+  "atom-id-base.xml": [
+    {
+      "uid": "g:6fd3024dbef8fe371b57638ebcc90d7d",
+      "alt_uid": "g:04ece79c530fcaea91844cbee82a6592",
+      "url": "https://lf.example.net/1",
+      "title": "Id under a base"
+    },
+    {
+      "uid": "g:28cbf8b8ede71bf7170b7cfab39605ee",
+      "alt_uid": "g:f6c9f8a6b466f3e851bfaf21ac7ad1f6",
+      "url": "https://lf.example.net/2",
+      "title": "Id without a base"
+    },
+    {
+      "uid": "g:eb36b2ddeb9eac0b8b1587468276c511",
+      "alt_uid": "g:5c352cfaf0b03621a7fdf4ca26ba3a76",
+      "url": "https://lf.example.net/3",
+      "title": "Id typed text"
+    }
+  ],
+  "atom-id-mode.xml": [
+    {
+      "uid": "g:fa992c0a6d6b599077363d109f541b51",
+      "alt_uid": "g:55e47a945f608a2f7d2129dc96427087",
+      "url": "https://lf.example.net/4",
+      "title": "Id in base64"
+    },
+    {
+      "uid": "g:f5e14be14b1e85ed92ae846fd0c01975",
+      "alt_uid": "g:de190d94eed4f832d1853d143fb178e3",
+      "url": "https://lf.example.net/5",
+      "title": "Same id under a base"
+    }
+  ],
+  "atom-noncharacter.xml": [
+    {
+      "uid": "l:6855ba1fc4a80ac502945beb5306f1dd",
+      "alt_uid": "l:a37434c1314ba8492d4325e7fe514fa0",
+      "url": "https://lf.example.net/a%EF%B7%90nbsp%EF%B7%91b%20%20",
+      "title": "Escaped and spaces"
+    },
+    {
+      "uid": "l:db408621ac2a13eec716c25428b4f63a",
+      "alt_uid": "l:120589ddbe4de8caeabb232c766f5086",
+      "url": "https://lf.example.net/a%EF%B7%90nbsp%EF%B7%91b",
+      "title": "Noncharacter references"
+    },
+    {
+      "uid": "l:54936b857cfe04274dc4e9276d010b56",
+      "alt_uid": "l:c439e0351658d282fb49c0cce0fc97a2",
+      "url": "https://lf.example.net/c%20%20",
+      "title": "Noncharacter title ﷐"
+    }
+  ],
+  "atom-other-links.xml": [
+    {
+      "uid": "l:09a13a5b208a3567079ce79e4370c232",
+      "alt_uid": "l:9f00bcc3e90342d3ce213611766b3d39",
+      "url": "https://lf.example.net/6%20%20",
+      "title": "Spaces"
+    },
+    {
+      "uid": "g:287b744a8189e14c57b39b3c15d6710f",
+      "alt_uid": "g:1f93a15e89fcae9f2b7bd13f2ca7d6ae",
+      "url": "https://lf.example.net/7",
+      "title": "Source link"
+    },
+    {
+      "uid": "g:80c2a941b6f3b3cadd7114eab75cf6fc",
+      "alt_uid": "g:34f4232231330894af0dd0cec3365b55",
+      "url": "https://lf.example.net/8%20%20",
+      "title": "Content link"
+    }
+  ],
+  "atom-xmlbase-blank.xml": [
+    {
+      "uid": "l:89b63bbacf65f4465d047b7edfe48b2b",
+      "alt_uid": "l:f8eb9fe4c33ff38aff6ec8e29139d285",
+      "url": "https://lf.example.net/dir/",
+      "title": "Blank href"
+    },
+    {
+      "uid": "h:830ee777b213a4fbf909f81d81fbca32",
+      "url": "",
+      "title": "Line feed href"
+    },
+    {
+      "uid": "l:3acd92acd70b5e216c39b8e4cf53a98b",
+      "alt_uid": "l:37538feb2b56388658e6d5ce0b07af24",
+      "url": "https://lf.example.net/dir/i",
+      "title": "Second link related"
+    }
+  ],
+  "atom-xmlbase-nested.xml": [
+    {
+      "uid": "l:dd89ed99823de7a9d7a68f9c867ebd72",
+      "alt_uid": "l:a734a657fe0dc1fbc9e219463ebeb49f",
+      "url": "https://lf.example.net/root/a%20%20",
+      "title": "Entry base"
+    },
+    {
+      "uid": "l:a761148959398815f05be1635b061bb2",
+      "alt_uid": "l:bb469deec581332be13a6744bcf71f3b",
+      "url": "https://lf.example.net/root/sub/b%20%20",
+      "title": "Relative entry base"
+    },
+    {
+      "uid": "l:08068d0f821ce948c81a7d691c2c5020",
+      "alt_uid": "l:993a83300d1931f6e5c678d4e27edca6",
+      "url": "https://lf.example.net/up/d%20%20",
+      "title": "Dot segments"
+    },
+    {
+      "uid": "l:caa02dee7ea69f099c5242522739404e",
+      "alt_uid": "l:b5f2bddff4192680544a92abbab7a9e0",
+      "url": "https://lf.example.net/root/#frag%20%20",
+      "title": "Fragment only"
+    },
+    {
+      "uid": "l:0cca756f813624bfac8eee8d40ce011f",
+      "alt_uid": "l:d6d2a7ea033b6cbde51b8d83614aefa4",
+      "url": "https://lf.example.net/root/?q=1",
+      "title": "Query"
+    },
+    {
+      "uid": "l:3f79bb7b435b05321651daefd374cdc6",
+      "alt_uid": "l:2f4316cee15d5b6df4f888ce0fc0f3df",
+      "url": "https://lf.example.net/e",
+      "title": "Line feed before"
+    },
+    {
+      "uid": "l:252f10c83610ebca1a059c0bae8255eb",
+      "alt_uid": "l:37f0ff4ede9662f78aeb34f871614194",
+      "url": "https://lf.example.net/f",
+      "title": "Tab after"
+    },
+    {
+      "uid": "l:4dc28b898aaa37f6c30d3e24f800a0f3",
+      "alt_uid": "l:b12cfba41a5eb5c28240b1309fc31003",
+      "url": "https://lf.example.net/root/g%20%20",
+      "title": "Empty base"
+    },
+    {
+      "uid": "l:d680ec138f35e32154f943024f009f69",
+      "alt_uid": "l:ec48a8c7b8a7d5fcaa2aceb8294706b3",
+      "url": "https://lf.example.net/root/h%20%20",
+      "title": "Base that does not parse"
+    }
+  ],
+  "rss-href-base.xml": [
+    {
+      "uid": "l:b847dbc3649222163ad44a197aae6344",
+      "alt_uid": "l:5c090cb8dc3444771a1ea76262150007",
+      "url": "https://lf.example.com/d/p/1%20%20",
+      "title": "Href and spaces"
+    },
+    {
+      "uid": "l:f84ef3def43a26a5757bf0e0c3f4b338",
+      "alt_uid": "l:12d37341829511ab3a4685da974a7621",
+      "url": "https://lf.example.com/d/p/2\u0026nbsp;x",
+      "title": "Href entity"
+    },
+    {
+      "uid": "l:9110b112c7fe53a2fd2341fcdc87e4d1",
+      "alt_uid": "l:748630121821fe92c4095cda239a2023",
+      "url": "https://lf.example.org/e/p/3%20%20",
+      "title": "Item base"
+    },
+    {
+      "uid": "l:5ce192017f49ec6323e344152a1e29bb",
+      "alt_uid": "l:09e0f410784b317a70031734767b092f",
+      "url": "https://lf.example.com/t/4",
+      "title": "Text link"
+    },
+    {
+      "uid": "l:4ba5f379c952a196a277314e28a08dae",
+      "alt_uid": "l:932611838c1d2d0685fcdda0c0e3b73f",
+      "url": "https://lf.example.com/a%20b",
+      "title": "Href with a space inside"
+    }
+  ],
+  "rss-href-entity-base.xml": [
+    {
+      "uid": "l:b9b0f040e050c3e03be5760b0352f833",
+      "alt_uid": "l:599cdd19eb620c6d3ede0b4d86c55dbd",
+      "url": "https://lf.example.com/a\u0026nbsp;b/p/1",
+      "title": "Relative href"
+    },
+    {
+      "uid": "l:a9c7d834f125ac1a8fd71d7423955093",
+      "alt_uid": "l:cdb4047820a5961f5fb5fa6b25e14c24",
+      "url": "https://lf.example.com/a\u0026nbsp;b/p/2%20%20",
+      "title": "Relative and spaces"
+    }
+  ]
+}

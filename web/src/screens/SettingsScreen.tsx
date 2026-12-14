@@ -1,9 +1,10 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
+import { toast } from "@/shell/toasts";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { buttonVariants } from "@/ui/button";
 import { NotFoundBlock } from "@/ui/NotFoundBlock";
-import { Link, Route, Routes, useLocation, useMatch } from "react-router";
-import { BarChart3, ChevronRight, Filter, Info, Palette, Rss, SlidersHorizontal, UserRound, type LucideIcon } from "lucide-react";
+import { Link, Route, Routes, useLocation, useMatch, useSearchParams } from "react-router";
+import { ChevronRight } from "lucide-react";
 import { useSettings, type SettingGroup, type SettingMeta } from "@/api/admin";
 import { AUTO_READ_PRESETS, autoReadLabel } from "@/api/autoRead";
 import { errorMessage } from "@/api/client";
@@ -47,7 +48,12 @@ import { ConnectionSection } from "./ConnectionSection";
 import { AutoReadCatchUp } from "./AutoReadCatchUp";
 import { ImageCachePanel } from "./ImageCachePanel";
 import { SavedSearchesSection } from "./SavedSearchesSection";
+import { SidebarItemsSection } from "./SidebarItemsSection";
 import { SettingField } from "./SettingField";
+import { SETTINGS_GROUPS, groupById, type SettingsGroup, type SettingsGroupId } from "./settingsGroups";
+import { SettingAnchor } from "./settingsIndex/anchor";
+import { SettingsResults, SettingsSearchField, useSearchEntries, useSettingsQuery } from "./SettingsSearch";
+import { searchSettings } from "./settingsIndex/search";
 import { SavedMark, useSavedMark } from "./settingUi";
 import { StatsDataSection } from "./StatsDataDialogs";
 import { loadRange } from "@/lib/statsFormat";
@@ -58,22 +64,7 @@ import { loadRange } from "@/lib/statsFormat";
  * /settings is the list of groups and a group is a page of its own with a back button.
  */
 
-/** The seven groups, in rail order. `id` is the URL segment. */
-export const SETTINGS_GROUPS = [
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "sync", label: "Sync & Feeds", icon: Rss },
-  { id: "statistics", label: "Stats", icon: BarChart3 },
-  { id: "filters", label: "Filters & Saved Searches", icon: Filter },
-  { id: "account", label: "Account & Devices", icon: UserRound },
-  { id: "advanced", label: "Advanced", icon: SlidersHorizontal },
-  { id: "about", label: "About", icon: Info },
-] as const satisfies readonly { id: string; label: string; icon: LucideIcon }[];
-
-export type SettingsGroupId = (typeof SETTINGS_GROUPS)[number]["id"];
-type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 const FIRST_GROUP: SettingsGroup = SETTINGS_GROUPS[0];
-
-const groupById = (id: string | undefined) => SETTINGS_GROUPS.find((g) => g.id === id);
 
 /**
  * Where a setting is kept: "This device" (only this browser) or "All devices" (the account, on the server). One pair of
@@ -168,11 +159,13 @@ function SettingRows({ list, all, rowScope }: { list: SettingMeta[]; all: Settin
   return (
     <>
       {list.map((s) => (
-        <div key={s.key} className="flex flex-col gap-3">
-          {rowScope ? <ScopeMark scope={rowScope} /> : null}
-          <SettingField meta={s} presets={PRESETS[s.key]} />
-          {extra(s)}
-        </div>
+        <SettingAnchor key={s.key} id={`server.${s.key}`}>
+          <div className="flex flex-col gap-3">
+            {rowScope ? <ScopeMark scope={rowScope} /> : null}
+            <SettingField meta={s} presets={PRESETS[s.key]} />
+            {extra(s)}
+          </div>
+        </SettingAnchor>
       ))}
     </>
   );
@@ -247,6 +240,7 @@ function PaperNameField() {
   const [refused, setRefused] = useState<string | null>(null);
   const mark = useSavedMark();
   return (
+    <SettingAnchor id="appearance.paper-name">
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-semibold">
         Name of the Gazette
@@ -279,6 +273,7 @@ function PaperNameField() {
         <SavedMark show={mark.saved} />
       </span>
     </div>
+    </SettingAnchor>
   );
 }
 
@@ -316,18 +311,26 @@ function AccessibilitySection() {
   return (
     <Section stack title="Accessibility" aside={<ScopeMark scope="device" />}>
       <p className="text-sm text-fg2">Kipple also follows your device's text, motion and contrast settings.</p>
-      <SpacingControl />
-      <Segmented<Motion>
-        legend="Reduce motion"
-        value={p.motion}
-        onChange={(motion) => updatePrefs({ motion })}
-        options={MOTIONS.map((m) => ({ value: m, label: MOTION_LABELS[m] }))}
-      />
-      <Switch
-        label="Mark articles read as I scroll"
-        checked={p.markReadOnScroll}
-        onChange={(markReadOnScroll) => updatePrefs({ markReadOnScroll })}
-      />
+      <SettingAnchor id="appearance.text-spacing">
+        <SpacingControl />
+      </SettingAnchor>
+      <SettingAnchor id="appearance.motion">
+        <Segmented<Motion>
+          legend="Reduce motion"
+          value={p.motion}
+          onChange={(motion) => updatePrefs({ motion })}
+          options={MOTIONS.map((m) => ({ value: m, label: MOTION_LABELS[m] }))}
+        />
+      </SettingAnchor>
+      <SettingAnchor id="appearance.mark-read-on-scroll">
+        <Switch
+          label="Mark articles read as I scroll"
+          checked={p.markReadOnScroll}
+          onChange={(markReadOnScroll) => updatePrefs({ markReadOnScroll })}
+        />
+      </SettingAnchor>
+      <SettingAnchor id="appearance.listen">
+      <div className="flex flex-col gap-5">
       <Switch
         label="Listen to articles"
         help={supported ? undefined : "This browser can't read aloud."}
@@ -346,11 +349,15 @@ function AccessibilitySection() {
           />
         </>
       ) : null}
-      <Switch
-        label="Larger buttons"
-        checked={p.largeTargets}
-        onChange={(largeTargets) => updatePrefs({ largeTargets })}
-      />
+      </div>
+      </SettingAnchor>
+      <SettingAnchor id="appearance.large-targets">
+        <Switch
+          label="Larger buttons"
+          checked={p.largeTargets}
+          onChange={(largeTargets) => updatePrefs({ largeTargets })}
+        />
+      </SettingAnchor>
     </Section>
   );
 }
@@ -362,13 +369,22 @@ function AppearancePage() {
   return (
     <>
       <Section stack title="Reading appearance" aside={<ScopeMark scope="device" />}>
-        <ThemePicker />
-        <FontSelect preview="large" />
-        <TextSizeControl />
-        <DensityControl />
+        <SettingAnchor id="appearance.theme">
+          <ThemePicker />
+        </SettingAnchor>
+        <SettingAnchor id="appearance.font">
+          <FontSelect preview="large" />
+        </SettingAnchor>
+        <SettingAnchor id="appearance.text-size">
+          <TextSizeControl />
+        </SettingAnchor>
+        <SettingAnchor id="appearance.density">
+          <DensityControl />
+        </SettingAnchor>
       </Section>
 
       <Section stack title="Lists" aside={<ScopeMark scope="device" />}>
+        <SettingAnchor id="appearance.layout">
         <fieldset className="min-w-0" aria-describedby="layout-hint">
           <legend className="text-sm font-semibold">Layout</legend>
           <p id="layout-hint" className="mb-2 text-xs text-fg2">Each feed and folder can override it from the Show and sort button in its list.</p>
@@ -378,6 +394,8 @@ function AppearancePage() {
             ))}
           </div>
         </fieldset>
+        </SettingAnchor>
+        <SettingAnchor id="appearance.pictures">
         <Segmented<"show" | "hide">
           legend="Pictures"
           hint="Thumbnails in the Inbox and images in the Digest. Editorial and Cards always show pictures."
@@ -388,6 +406,8 @@ function AppearancePage() {
             { value: "hide", label: "Hide" },
           ]}
         />
+        </SettingAnchor>
+        <SettingAnchor id="appearance.unread-badge">
         <Segmented<UnreadBadge>
           legend="Unread badge"
           hint="Rows show the number, with thousands as 1.2k. The tab bar stops at 99+."
@@ -395,16 +415,28 @@ function AppearancePage() {
           onChange={(unreadBadge) => updateDevicePrefs({ unreadBadge })}
           options={UNREAD_BADGES.map((b) => ({ value: b, label: b === "count" ? "Count" : b === "dot" ? "Dot only" : "Off" }))}
         />
+        </SettingAnchor>
         <PaperNameField />
-        <Button onClick={() => updateDevicePrefs({ peekSeen: false, pageTipSeen: false })} className="self-start">
-          Show swipe tips again
-        </Button>
-        <Link to="/feeds" className="inline-flex min-h-11 items-center self-start text-sm text-link underline underline-offset-2">
-          Feeds and folders
-        </Link>
+        <SettingAnchor id="appearance.swipe-tips">
+          <Button onClick={() => updateDevicePrefs({ peekSeen: false, pageTipSeen: false })} className="self-start">
+            Show swipe tips again
+          </Button>
+        </SettingAnchor>
+        <SettingAnchor id="appearance.feeds-link">
+          <Link to="/feeds" className="inline-flex min-h-11 items-center self-start text-sm text-link underline underline-offset-2">
+            Feeds and folders
+          </Link>
+        </SettingAnchor>
+      </Section>
+
+      <Section stack title="Sidebar" aside={<ScopeMark scope="device" />}>
+        <SettingAnchor id="appearance.sidebar-items">
+          <SidebarItemsSection />
+        </SettingAnchor>
       </Section>
 
       <Section stack title="Articles">
+        <SettingAnchor id="appearance.article-width">
         <Scoped scope="device">
           <Segmented<ArticleWidth>
             legend="Article width"
@@ -413,6 +445,8 @@ function AppearancePage() {
             options={ARTICLE_WIDTHS.map((w) => ({ value: w, label: ARTICLE_WIDTH_LABELS[w] }))}
           />
         </Scoped>
+        </SettingAnchor>
+        <SettingAnchor id="appearance.open-links">
         <Scoped scope="device">
           <Segmented<LinkTarget>
             legend="Open links in"
@@ -425,6 +459,7 @@ function AppearancePage() {
             ]}
           />
         </Scoped>
+        </SettingAnchor>
         <ServerPart groups={[{ id: "reading" }]} inline rowScope="all" />
       </Section>
 
@@ -445,11 +480,13 @@ function SyncPage() {
         ]}
         empty="No sync or feed settings to change yet."
       />
-      <div className="py-3">
-        <Link to="/health" className="inline-flex min-h-11 items-center text-sm text-link underline underline-offset-2">
-          Feed health
-        </Link>
-      </div>
+      <SettingAnchor id="sync.feed-health">
+        <div className="py-3">
+          <Link to="/health" className="inline-flex min-h-11 items-center text-sm text-link underline underline-offset-2">
+            Feed health
+          </Link>
+        </div>
+      </SettingAnchor>
     </>
   );
 }
@@ -470,10 +507,14 @@ function FiltersPage() {
   return (
     <>
       <Section stack title="Filters" aside={<ScopeMark scope="all" />}>
-        <FiltersSection />
+        <SettingAnchor id="filters.filters">
+          <FiltersSection />
+        </SettingAnchor>
       </Section>
       <Section stack title="Saved searches" aside={<ScopeMark scope="all" />}>
-        <SavedSearchesSection />
+        <SettingAnchor id="filters.saved-searches">
+          <SavedSearchesSection />
+        </SettingAnchor>
       </Section>
     </>
   );
@@ -533,7 +574,7 @@ const PAGES: Record<SettingsGroupId, () => ReactNode> = {
 /** Wide: the rail of groups beside the page, with the app sidebar's own item look. */
 function Rail({ shown }: { shown: SettingsGroupId }) {
   return (
-    <nav aria-label="Settings sections" className="w-60 shrink-0 overflow-y-auto border-r border-line px-2 py-3">
+    <nav aria-label="Settings sections" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
       <ul className="flex flex-col gap-1">
         {SETTINGS_GROUPS.map(({ id, label, icon: Icon }) => (
           <li key={id}>
@@ -597,6 +638,11 @@ export function SettingsScreen() {
   const wide = useWide();
   const location = useLocation();
   const match = useMatch("/settings/:group");
+  const [params, setParams] = useSearchParams();
+  const finding = params.has("find");
+  const findId = params.get("find");
+  const settingsLoaded = !!useSettings().data;
+  const { query, text, setText } = useSettingsQuery();
   const current = groupById(match?.params.group);
   // The group on screen: the URL's, or on a wide screen with a bare /settings the first one (shown in place, not by
   // a redirect, so the /settings history entry is never rewritten under a back button that expects the list there).
@@ -622,9 +668,28 @@ export function SettingsScreen() {
   const cameFrom = trail.from;
 
   const drilled = !wide && current;
+  // The results take the place of the list (narrow) or the page (wide) while there are words in the field.
+  const searching = query.trim() !== "" && (wide || !current);
+  const entries = useSearchEntries();
+  // An address that names a setting no entry has (an old bookmark, a server key that was removed) opens the page and says so.
+  const unknownFind = !!findId && settingsLoaded && !entries.some((e) => e.id === findId);
+  useEffect(() => {
+    if (!unknownFind) return;
+    toast("That setting was not found");
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("find");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [unknownFind, setParams]);
+  const found = searching ? searchSettings(query, entries) : null;
+  const field = <SettingsSearchField text={text} setText={setText} count={found ? found.length : null} className={wide ? "px-2 pt-3" : "mx-auto w-full max-w-[720px] px-4 pb-2"} />;
   // The tab names the page on screen: the group when one is shown (wide always shows one), else the list.
   useDocumentTitle(shown && (wide || current) ? `${shown.label} - Settings` : "Settings");
-  const page = (group: SettingsGroup) => <GroupPage group={group} wide={wide} focusHeading={wide && cameFrom !== undefined && cameFrom !== group.id} />;
+  const page = (group: SettingsGroup) => <GroupPage group={group} wide={wide} focusHeading={wide && !finding && cameFrom !== undefined && cameFrom !== group.id} />;
 
   return (
     <div className="ui-font flex h-full min-h-0 flex-col">
@@ -641,16 +706,26 @@ export function SettingsScreen() {
             Settings
           </h1>
         )}
+        {!wide && !drilled ? field : null}
       </header>
       <div className="flex min-h-0 flex-1">
-        {shown && wide ? <Rail shown={shown.id} /> : null}
+        {shown && wide ? (
+          <div className="flex w-60 shrink-0 flex-col border-r border-line">
+            {field}
+            <Rail shown={shown.id} />
+          </div>
+        ) : null}
         {/* Keyed by group so each page starts at the top and with fresh state. */}
-        <div key={shown?.id ?? "list"} className="min-h-0 flex-1 overflow-y-auto">
-          <Routes>
-            <Route index element={wide ? page(FIRST_GROUP) : <GroupList returnTo={cameFrom} />} />
-            <Route path=":group" element={current ? page(current) : unknownPage} />
-            <Route path="*" element={unknownPage} />
-          </Routes>
+        <div key={found ? "search" : (shown?.id ?? "list")} className="min-h-0 flex-1 overflow-y-auto">
+          {found ? (
+            <SettingsResults found={found} query={query} />
+          ) : (
+            <Routes>
+              <Route index element={wide ? page(FIRST_GROUP) : <GroupList returnTo={cameFrom} />} />
+              <Route path=":group" element={current ? page(current) : unknownPage} />
+              <Route path="*" element={unknownPage} />
+            </Routes>
+          )}
         </div>
       </div>
     </div>

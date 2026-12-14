@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -155,4 +156,61 @@ func (s *Server) deleteFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	s.publishFolderChanged(id)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// GET /api/folders/empty: the folders that have no feed anywhere under them, in tree order, each with its path (names
+// from the top level down) and the number of its own filters, which go with it. The delete's confirmation names them.
+func (s *Server) emptyFolders(w http.ResponseWriter, r *http.Request) {
+	list, err := s.db.EmptyFolders(r.Context())
+	if err != nil {
+		s.serverError(w, "list empty folders", err)
+		return
+	}
+	out := make([]map[string]any, len(list))
+	for i, f := range list {
+		out[i] = map[string]any{"id": strconv.FormatInt(f.ID, 10), "path": f.Path, "filters": f.Filters}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"folders": out})
+}
+
+// POST /api/folders/delete-empty {folders: [{id, filters}]}: delete those folders that are still empty when the write
+// runs; filters is the number of filters the confirmation showed for the folder. Answers {"deleted": [id],
+// "skipped": [id]}: a skipped folder changed since the list was made (it gained a feed, a subfolder or a filter, or it
+// is gone or not an empty folder at all) and is kept. A folder's subfolders go with it and are named in deleted.
+func (s *Server) deleteEmptyFolders(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Folders []struct {
+			ID      json.RawMessage `json:"id"`
+			Filters *int            `json:"filters"`
+		} `json:"folders"`
+	}
+	if !decodeBody(w, r, &body, false) {
+		return
+	}
+	if len(body.Folders) == 0 || len(body.Folders) > maxBulkDelete {
+		writeErrorMsg(w, http.StatusBadRequest, "bad_request", "give between 1 and "+strconv.Itoa(maxBulkDelete)+" folders")
+		return
+	}
+	asks := make([]store.EmptyFolderAsk, 0, len(body.Folders))
+	seen := make(map[int64]bool, len(body.Folders))
+	for _, f := range body.Folders {
+		id, ok := parseID(f.ID)
+		if !ok || f.Filters == nil || *f.Filters < 0 {
+			writeErrorMsg(w, http.StatusBadRequest, "bad_request", "folders is a list of {id, filters}: a folder id and the number of filters it showed")
+			return
+		}
+		if !seen[id] { // a repeated id counts once, as the feed bulk routes do
+			seen[id] = true
+			asks = append(asks, store.EmptyFolderAsk{ID: id, Filters: *f.Filters})
+		}
+	}
+	deleted, skipped, err := s.db.DeleteEmptyFolders(r.Context(), asks)
+	if err != nil {
+		s.serverError(w, "delete empty folders", err)
+		return
+	}
+	for _, id := range deleted {
+		s.publishFolderChanged(id)
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"deleted": idStrings(deleted), "skipped": idStrings(skipped)})
 }

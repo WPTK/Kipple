@@ -247,7 +247,7 @@ func readWordsSQL(prefix string, all bool) string {
 }
 
 func cardCols(all bool) string {
-	return `i.id, i.feed_id, i.title, i.url, i.author, substr(COALESCE(c.content_text, ''), 1, 1200), i.image_url,
+	return `i.id, i.feed_id, i.title, i.url, i.author, substr(COALESCE(c.content_text, ''), 1, 1200), ` + listImageSQL() + `,
 	i.published_at, i.sort_at, i.read, i.starred, ` + readWordsSQL("i.", all) + `,
 	i.origin_title, (SELECT ` + feedTitleSQL("feeds") + ` FROM feeds WHERE id = i.feed_id),
 	i.muted_by, (SELECT name FROM filters WHERE id = i.muted_by)`

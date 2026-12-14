@@ -52,19 +52,11 @@ const SENTINEL = ".kipple-dev-seed";
 // KIPPLE_SEED_SET=fresh: no account (so Kipple starts in setup mode) and no import.
 const fresh = process.env.KIPPLE_SEED_SET === "fresh";
 
-const env = {
-  ...process.env,
-  KIPPLE_ADDR: addr,
-  KIPPLE_DATA: join(dataDir, "data"),
-  KIPPLE_USERNAME: "dev",
-  KIPPLE_PASSWORD: "dev-password-only-for-local-testing",
-  KIPPLE_LOG_LEVEL: "warn",
-};
-if (fresh) {
-  delete env.KIPPLE_USERNAME;
-  delete env.KIPPLE_PASSWORD;
-  delete env.KIPPLE_API_PASSWORD;
-}
+// Kipple reads no environment variable: the address and the data folder are flags (kipple serve --listen --data), and
+// the dev account is made through the setup wizard's API once the server is up (ensureDevAccount).
+const DEV_USER = "dev";
+const DEV_PASSWORD = "dev-password-only-for-local-testing";
+const kippleData = join(dataDir, "data");
 
 const FEEDS = [
   ["Go Blog", "https://go.dev/blog/feed.atom"],
@@ -141,7 +133,7 @@ async function refuseIfTaken() {
 
 await refuseIfTaken();
 if (!keep) wipeDataDir();
-mkdirSync(join(dataDir, "data"), { recursive: true });
+mkdirSync(kippleData, { recursive: true });
 writeFileSync(join(dataDir, SENTINEL), "Created by web/scripts/seed.mjs; deleted and recreated on each run without --keep.\n");
 
 // The web build is embedded in the binary, so build it first when it is missing or older than its sources.
@@ -159,7 +151,7 @@ const opmlPath = join(dataDir, "seed.opml");
 const outlines = SEED.feeds.map(([t, u]) => `    <outline type="rss" text="${t}" title="${t}" xmlUrl="${u}"/>`).join("\n");
 writeFileSync(opmlPath, `<?xml version="1.0"?>\n<opml version="2.0"><head><title>Kipple seed</title></head><body>\n  <outline text="${SEED.folder}">\n${outlines}\n  </outline>\n</body></opml>\n`);
 
-const server = spawn(bin, ["serve"], { env, stdio: fresh ? ["ignore", "inherit", "pipe"] : "inherit" });
+const server = spawn(bin, ["serve", "--listen", addr, "--data", kippleData], { stdio: fresh ? ["ignore", "inherit", "pipe"] : "inherit" });
 if (fresh) {
   // Keep a copy of the server log where a script (web/uat/wizard.mjs) or a person can read it.
   const log = createWriteStream(join(dataDir, "server-stderr.log"));
@@ -203,11 +195,28 @@ async function waitReady() {
   throw new Error("server did not become ready");
 }
 
+const origin = `http://${addr}`;
+const hdr = { "Content-Type": "application/json", "X-Kipple-Client": "web", Origin: origin };
+
+/**
+ * A new data folder starts in setup mode: make the dev account the way the wizard does (a password, no Cloudflare
+ * Access), skip the onboarding steps, and turn the log down to warnings. A kept folder already has its account.
+ */
+async function ensureDevAccount() {
+  const inst = await (await fetch(`${origin}/api/instance`, { headers: { Accept: "application/json" } })).json();
+  if (!inst.setup) return;
+  const made = await fetch(`${origin}/api/setup/account`, { method: "POST", headers: hdr, body: JSON.stringify({ username: DEV_USER, password: DEV_PASSWORD }) });
+  if (made.status !== 201) throw new Error(`seed: creating the dev account failed (${made.status} ${await made.text()})`);
+  const cookie = made.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  for (const [path, body] of [["/api/onboarding/complete", {}], ["/api/settings", { "server.log_level": "warn" }]]) {
+    const r = await fetch(`${origin}${path}`, { method: path === "/api/settings" ? "PATCH" : "POST", headers: { ...hdr, Cookie: cookie }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(`seed: ${path}: ${r.status} ${await r.text()}`);
+  }
+}
+
 /** Signs in as the seed's account; returns `post(path, body)` and `get(path)` for the API. */
 async function apiSession() {
-  const origin = `http://${addr}`;
-  const hdr = { "Content-Type": "application/json", "X-Kipple-Client": "web", Origin: origin };
-  const login = await fetch(`${origin}/api/auth/login`, { method: "POST", headers: hdr, body: JSON.stringify({ username: env.KIPPLE_USERNAME, password: env.KIPPLE_PASSWORD }) });
+  const login = await fetch(`${origin}/api/auth/login`, { method: "POST", headers: hdr, body: JSON.stringify({ username: DEV_USER, password: DEV_PASSWORD }) });
   const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
   if (!login.ok || !cookie) throw new Error(`seed sign-in failed (${login.status})`);
   const post = async (path, body) => {
@@ -283,12 +292,13 @@ if (fresh) {
   console.log(`\nKipple is running at http://${addr} in SETUP MODE (no account). Its log is ${join(dataDir, "server-stderr.log")}.`);
   console.log("Open the address and create the account. Ctrl-C stops the server.");
 } else {
+  await ensureDevAccount();
   if (design) await addDesignFeeds(await designFeedBase());
   else if (fixtureBase) await addFixtureFeeds();
   else {
-    const imp = spawnSync(bin, ["import", opmlPath], { env, stdio: "inherit" });
+    const imp = spawnSync(bin, ["import", "--data", kippleData, opmlPath], { stdio: "inherit" });
     if (imp.status !== 0) console.error("import failed; feeds were not added");
   }
-  console.log(`\nKipple is running at http://${addr}  (sign in as dev / dev-password-only-for-local-testing)`);
+  console.log(`\nKipple is running at http://${addr}  (sign in as ${DEV_USER} / ${DEV_PASSWORD})`);
   console.log("Feeds fetch over the next minute. Run `npm run dev` for the hot-reloading UI. Ctrl-C stops the server.");
 }

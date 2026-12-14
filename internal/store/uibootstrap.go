@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"net/url"
 	"slices"
@@ -26,6 +27,50 @@ func (d *DB) IntSetting(ctx context.Context, key string, def int) int {
 	return settingInt(ctx, d.reader, key, def)
 }
 
+// The server settings of the Advanced page (what the environment variables used to carry).
+// server.log_level and server.log_reader_forms apply at once; the two fetch limits are read
+// when Kipple starts.
+const (
+	SettingLogLevel       = "server.log_level"        // "debug", "info", "warn" or "error"
+	SettingLogReaderForms = "server.log_reader_forms" // bool: form values in the Reader API debug log
+	SettingFetchWorkers   = "server.fetch_workers"    // int, MinFetchWorkers to MaxFetchWorkers
+	SettingFetchPerHost   = "server.fetch_per_host"   // int, MinFetchPerHost to MaxFetchPerHost
+
+	DefaultLogLevel     = "info"
+	DefaultFetchWorkers = 8
+	DefaultFetchPerHost = 2
+	MinFetchWorkers     = 1
+	MaxFetchWorkers     = 32
+	MinFetchPerHost     = 1
+	MaxFetchPerHost     = 8
+)
+
+// SlogLevel is the log level a server.log_level value names (debug, info, warn or error); anything else is info.
+func SlogLevel(name string) slog.Level {
+	switch name {
+	case "debug":
+		return slog.LevelDebug
+	case "warn":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	}
+	return slog.LevelInfo
+}
+
+// LogLevel is the server.log_level setting as a log level.
+func (d *DB) LogLevel(ctx context.Context) slog.Level {
+	return SlogLevel(d.StringSetting(ctx, SettingLogLevel, DefaultLogLevel))
+}
+
+// FetchLimits are the server.fetch_workers and server.fetch_per_host settings, each kept within its range
+// (a row that a hand edit pushed out of it is never trusted).
+func (d *DB) FetchLimits(ctx context.Context) (workers, perHost int) {
+	workers = min(max(d.IntSetting(ctx, SettingFetchWorkers, DefaultFetchWorkers), MinFetchWorkers), MaxFetchWorkers)
+	perHost = min(max(d.IntSetting(ctx, SettingFetchPerHost, DefaultFetchPerHost), MinFetchPerHost), MaxFetchPerHost)
+	return workers, perHost
+}
+
 // DefaultSettings are the user-visible settings with their defaults (design
 // §2.2: a row exists only for an overridden key). System keys (sys.*) are never
 // listed.
@@ -41,6 +86,10 @@ var DefaultSettings = map[string]any{
 	SettingAllowedHosts:         []any{},
 	SettingTrustedProxies:       []any{},
 	SettingCloudflareAccess:     map[string]any{},
+	SettingLogLevel:             DefaultLogLevel,
+	SettingLogReaderForms:       false,
+	SettingFetchWorkers:         DefaultFetchWorkers,
+	SettingFetchPerHost:         DefaultFetchPerHost,
 	"stats.enabled":             true,
 	"stats.week_start":          "sunday",
 	"stats.wrapped_enabled":     true,
@@ -111,8 +160,10 @@ type Font struct{ ID, Name string }
 // Fonts are the bundled and system reading faces of CLAUDE.md, in menu order. "default" is the platform default.
 var Fonts = []Font{
 	{"default", "Default"}, {"easy", "Atkinson Hyperlegible Next"}, {"literata", "Literata"}, {"vollkorn", "Vollkorn"},
-	{"gentium", "Gentium Book Plus"}, {"source-serif", "Source Serif 4"}, {"arvo", "Arvo"}, {"inter", "Inter"},
-	{"manrope", "Manrope"}, {"source-sans", "Source Sans 3"}, {"jetbrains-mono", "JetBrains Mono"},
+	{"gentium", "Gentium Book Plus"}, {"source-serif", "Source Serif 4"}, {"arvo", "Arvo"},
+	{"neuton", "Neuton"}, {"spectral", "Spectral"}, {"castoro", "Castoro"}, {"gelasio", "Gelasio"}, {"inter", "Inter"},
+	{"manrope", "Manrope"}, {"source-sans", "Source Sans 3"}, {"host-grotesk", "Host Grotesk"}, {"inter-tight", "Inter Tight"},
+	{"open-sans", "Open Sans"}, {"unbounded", "Unbounded"}, {"news-cycle", "News Cycle"}, {"jetbrains-mono", "JetBrains Mono"},
 	{"source-code", "Source Code Pro"}, {"new-york", "New York"}, {"charter", "Charter"}, {"sf-pro", "SF Pro"},
 	{"sf-mono", "SF Mono"}, {"georgia", "Georgia"}, {"menlo", "Menlo"},
 }

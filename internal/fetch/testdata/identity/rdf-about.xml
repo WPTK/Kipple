@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://rdf.example.org/">
+    <title>RDF identity</title>
+    <link>https://rdf.example.org/</link>
+    <description>RSS 1.0 items with and without rdf:about and guid</description>
+  </channel>
+  <item rdf:about="https://rdf.example.org/a">
+    <title>A: about equals link, no guid</title>
+    <link>https://rdf.example.org/a</link>
+    <description>Text A</description>
+  </item>
+  <item rdf:about="https://rdf.example.org/about-b">
+    <title>B: about differs from link</title>
+    <link>https://rdf.example.org/b</link>
+    <description>Text B</description>
+  </item>
+  <item rdf:about="https://rdf.example.org/c">
+    <title>C: about and a guid</title>
+    <link>https://rdf.example.org/c</link>
+    <guid>urn:c</guid>
+    <description>Text C</description>
+  </item>
+  <item rdf:about="https://rdf.example.org/d">
+    <title>D: guid equal to the about</title>
+    <link>https://rdf.example.org/d</link>
+    <guid isPermaLink="false">https://rdf.example.org/d</guid>
+    <description>Text D</description>
+  </item>
+  <item>
+    <title>E: no about</title>
+    <link>https://rdf.example.org/e</link>
+    <description>Text E</description>
+  </item>
+  <item rdf:about="https://rdf.example.org/f">
+    <title>F: about, no link, title only</title>
+  </item>
+</rdf:RDF>

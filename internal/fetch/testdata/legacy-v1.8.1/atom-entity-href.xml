@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<title>Legacy forms</title><id>urn:lf</id><updated>2026-09-20T10:00:00Z</updated>
+<entry><title>Entity in the href</title><updated>2026-09-20T10:00:00Z</updated><link href="https://lf.example.net/a&nbsp;b"/><summary>S0</summary></entry>
+<entry><title>Entity and spaces</title><updated>2026-09-19T10:00:00Z</updated><link href="https://lf.example.net/c&nbsp;d  "/><summary>S1</summary></entry>
+<entry><title>Escaped ampersand</title><updated>2026-09-18T10:00:00Z</updated><link href="https://lf.example.net/e&amp;nbsp;f  "/><summary>S2</summary></entry>
+<entry><title>Character reference</title><updated>2026-09-17T10:00:00Z</updated><link href="https://lf.example.net/g&#160;h"/><summary>S3</summary></entry>
+<entry><title>Unknown entity</title><updated>2026-09-16T10:00:00Z</updated><link href="https://lf.example.net/i&bogus;j  "/><summary>S4</summary></entry>
+</feed>

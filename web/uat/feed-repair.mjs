@@ -9,7 +9,7 @@
 //   R2  Feed health: a failing feed's row has Edit address and Try now, the reason in words, and the server's own text
 //       only behind Details;
 //   R3  Edit feed: grouped into Basics, This feed's schedule and On this device; every inherited choice names what it follows
-//       with its value; Save is "Save" and off until something changes; the off switch is "Pause this feed";
+//       with its value; Save is "Save" and off until something changes; the off switch is "Pause this feed"; (uat-labels: ignore, the Edit feed dialog's Save)
 //   R4  Delete feed: the confirmation says how many articles go and that it can't be undone, and the button names it;
 //   R5  Add feed: Title and Folder sit under Options; an address on the reader's own network shows its checkbox as it is
 //       typed; while Kipple looks, the line says so and the address is read-only.
@@ -17,54 +17,20 @@
 // dialog is closed with Escape and the Add feed submit is answered by the browser itself. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { expect } from "@playwright/test";
-import { createServer } from "node:http";
-import { start } from "./common.mjs";
+import { addFailingFeed, start } from "./common.mjs";
 
 const t = await start(import.meta.url, 21);
 const { check, step } = t;
 
 const TITLE = "UAT repair failing";
-const servers = [];
-
-/** A feed server on 127.0.0.1 that answers until `broken` is set, then a 500. */
-async function serve() {
-  const feed = { broken: false, url: "" };
-  const server = createServer((req, res) => {
-    if (req.url !== "/feed.xml") return res.writeHead(404).end();
-    if (feed.broken) return res.writeHead(500, { "Content-Type": "text/plain" }).end("broken on purpose");
-    res.writeHead(200, { "Content-Type": "application/rss+xml" }).end('<?xml version="1.0"?><rss version="2.0"><channel><title>UAT repair</title><link>http://127.0.0.1/</link><description>t</description><item><title>An article</title><link>http://127.0.0.1/a</link><guid>uat-repair-1</guid><description>words</description></item></channel></rss>');
-  });
-  await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
-  servers.push(server);
-  feed.url = `http://127.0.0.1:${server.address().port}/feed.xml`;
-  return feed;
-}
-
-/** Adds the feed, then breaks it and asks for refreshes until it records a failed fetch. Returns its id or null. */
-async function addFailing(page) {
-  const srv = await serve();
-  const add = await page.request.post("/api/feeds", { headers: t.WRITE, data: { url: srv.url, title: TITLE, allow_private_net: true } });
-  if (!add.ok()) return null;
-  const id = (await add.json()).feed?.id;
-  srv.broken = true;
-  for (let i = 0; id && i < 3; i++) {
-    await page.request.post("/api/refresh", { headers: t.WRITE, data: {} });
-    const s = await t.settle(page, (b) => b.feeds.some((f) => f.id === id && f.last_error), i === 0 ? 30000 : 12000);
-    if (s.b.feeds.some((f) => f.id === id && f.last_error)) return id;
-  }
-  return id ?? null;
-}
-
 await t.eachViewport(async (page, vp) => {
-  let id = null;
+  const failing = await addFailingFeed(t, page, TITLE);
   try {
-    id = await addFailing(page);
-    await viewport(page, vp, id);
+    await viewport(page, vp, failing.id);
   } finally {
-    if (id) await page.request.delete(`/api/feeds/${id}`, { headers: t.WRITE }).catch(() => {});
+    await failing.stop();
   }
 });
-for (const s of servers) s.close();
 
 async function viewport(page, vp, failingId) {
   const tag = vp.id;
@@ -130,14 +96,14 @@ async function viewport(page, vp, failingId) {
       check((await dlg.getByRole("region", { name }).count()) === 1, `${tag} R3 ${name}`, `the ${name} group is there`, `no ${name} group`);
     }
     const save = dlg.getByRole("button", { name: "Save", exact: true });
-    check(await save.isDisabled(), `${tag} R3 save off`, "Save is off until something changes", "Save is on with nothing changed");
+    check(await save.isDisabled(), `${tag} R3 save off`, "Save is off until something changes", "Save is on with nothing changed"); // uat-labels: ignore, the Edit feed dialog's own Save, not a settings Save button
     for (const label of ["Check for new articles", "Articles to keep", "Mark as read after"]) {
       const first = await dlg.getByLabel(label).locator("option").first().textContent();
       check(/^Same as Settings \(.+\)$/.test(first ?? ""), `${tag} R3 ${label}`, `${label} reads "${first}"`, `${label} reads "${first}", not "Same as Settings (value)"`); // uat-labels: ignore
     }
     check((await dlg.getByRole("checkbox", { name: /^Pause this feed/ }).count()) === 1, `${tag} R3 pause`, "Pause this feed", "no Pause this feed");
     await dlg.getByLabel("Title").fill("A changed title");
-    check(await save.isEnabled(), `${tag} R3 save on`, "Save turns on after a change", "Save stayed off after a change");
+    check(await save.isEnabled(), `${tag} R3 save on`, "Save turns on after a change", "Save stayed off after a change"); // uat-labels: ignore, the Edit feed dialog's own Save, not a settings Save button
     await t.shot(page, `${tag}-edit-feed`);
     await dlg.getByLabel("Title").fill("");
     await dlg.getByLabel("Title").press("Escape");

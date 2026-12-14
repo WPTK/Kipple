@@ -634,7 +634,7 @@ func WarnUntrustedProxyHeaders(next http.Handler, trusted func() []netip.Prefix,
 
 // Web and Reader API password length limits, in bytes (the upper bound keeps the
 // hashing input sane). MinPasswordLen applies only when a web password is set
-// (the wizard, a restore, the account endpoint, KIPPLE_PASSWORD and
+// (the wizard, a restore, the account endpoint and
 // `kipple password`); sign-in never checks it, so a shorter password set
 // earlier keeps working until it is changed. A chosen (not generated) Reader API password
 // must be at least MinAPIPasswordLen: it guards the public ClientLogin, where

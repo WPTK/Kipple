@@ -66,13 +66,6 @@ func TestValidTimeEpochEdge(t *testing.T) {
 	require.Nil(t, validTime(&east))
 }
 
-// The author is the first name that is not blank: the main author, then the list, then Dublin Core.
-func TestItemAuthorSkipsBlankNames(t *testing.T) {
-	require.Equal(t, "A", itemAuthor(&gofeed.Item{Author: &gofeed.Person{Name: " A "}, Authors: []*gofeed.Person{{Name: "B"}}}))
-	require.Equal(t, "B", itemAuthor(&gofeed.Item{Author: &gofeed.Person{Name: " "}, Authors: []*gofeed.Person{nil, {Name: " "}, {Name: "B"}}}))
-	require.Equal(t, "B", itemAuthor(&gofeed.Item{Authors: []*gofeed.Person{{Name: "B"}}}))
-}
-
 // media:content counts as an image by its type or its medium, and only with a usable URL; otherwise the thumbnail.
 func TestMediaImageOrder(t *testing.T) {
 	m := func(content ...map[string]string) map[string][]ext.Extension {
@@ -185,4 +178,67 @@ func TestTTLEdges(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, want, f.TTLMinutes, ttl)
 	}
+}
+
+// A picture URL that declares a size under 300 px is small; one that declares none, or a larger one, is not.
+func TestSmallPicture(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://x.example/a.jpg?resize=55%2C55":      true,
+		"https://x.example/a.jpg?resize=55,55":        true,
+		"https://x.example/a.jpg?w=120":               true,
+		"https://x.example/a.jpg?width=299&height=10": true,
+		"https://x.example/logo-150x150.png":          true,
+		"https://x.example/a.jpg?resize=800%2C600":    false,
+		"https://x.example/a.jpg?w=300":               false,
+		"https://x.example/a-1200x630.jpg":            false,
+		"https://x.example/a.jpg":                     false,
+		"https://x.example/a.jpg?id=55":               false,
+		"://bad":                                      false,
+	} {
+		require.Equal(t, want, SmallPicture(raw), raw)
+	}
+}
+
+// A picture the feed names with a declared size under 300 px ranks behind the body's own pictures; with no body
+// picture it is still the lead. media:content width and height count as well as the URL.
+func TestPickImagesSmallFeedPictureRanksBehindBodyPictures(t *testing.T) {
+	body := `<p><img src="https://x.example/body.jpg" width="600" height="400"></p>`
+	small := map[string][]ext.Extension{"content": {{Attrs: map[string]string{"type": "image/jpeg", "url": "https://x.example/s.jpg?resize=55%2C55"}}}}
+	got := pickImages(&gofeed.Item{Extensions: map[string]map[string][]ext.Extension{"media": small}}, body, nil)
+	require.Equal(t, []string{"https://x.example/body.jpg", "https://x.example/s.jpg?resize=55%2C55"}, got)
+
+	got = pickImages(&gofeed.Item{Extensions: map[string]map[string][]ext.Extension{"media": small}}, "<p>text</p>", nil)
+	require.Equal(t, []string{"https://x.example/s.jpg?resize=55%2C55"}, got)
+
+	attrs := map[string][]ext.Extension{"content": {{Attrs: map[string]string{"medium": "image", "url": "https://x.example/m.jpg", "width": "100", "height": "80"}}}}
+	got = pickImages(&gofeed.Item{Extensions: map[string]map[string][]ext.Extension{"media": attrs}}, body, nil)
+	require.Equal(t, []string{"https://x.example/body.jpg", "https://x.example/m.jpg"}, got)
+
+	enc := &gofeed.Item{Enclosures: []*gofeed.Enclosure{{URL: "https://x.example/e-150x150.jpg", Type: "image/jpeg"}}}
+	require.Equal(t, []string{"https://x.example/body.jpg", "https://x.example/e-150x150.jpg"}, pickImages(enc, body, nil))
+
+	// A fair size, or none declared, keeps the feed's picture first.
+	big := map[string][]ext.Extension{"content": {{Attrs: map[string]string{"type": "image/jpeg", "url": "https://x.example/b.jpg?resize=800%2C600", "width": "800"}}}}
+	got = pickImages(&gofeed.Item{Extensions: map[string]map[string][]ext.Extension{"media": big}}, body, nil)
+	require.Equal(t, []string{"https://x.example/b.jpg?resize=800%2C600", "https://x.example/body.jpg"}, got)
+}
+
+// gofeed copies an RSS media:content picture into the item's image, so the size attributes on that element
+// must still decide whether it is small, whichever way they point.
+func TestParseFeedRSSMediaContentSizeAttributesDecide(t *testing.T) {
+	doc := func(url, w, h string) []byte {
+		return []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>t</title><link>https://x.example/</link>
+<item><title>a</title><link>https://x.example/a</link><guid>a</guid>
+<description><![CDATA[<p><img src="https://x.example/body.jpg" width="600" height="400"></p>]]></description>
+<media:content url="` + url + `" medium="image" width="` + w + `" height="` + h + `"/></item></channel></rss>`)
+	}
+	lead := func(url, w, h string) string {
+		f, err := ParseFeed(doc(url, w, h), ParseOptions{})
+		require.NoError(t, err)
+		require.Len(t, f.Items, 1)
+		return f.Items[0].ImageURL
+	}
+	require.Equal(t, "https://x.example/body.jpg", lead("https://x.example/m.jpg", "100", "80"))
+	require.Equal(t, "https://x.example/p-150x150.jpg", lead("https://x.example/p-150x150.jpg", "1200", "800"))
 }

@@ -6,9 +6,10 @@ import { ListImage, useImageFailure } from "@/layouts/parts";
 import type { Card } from "@/api/types";
 import { SourceLineRoom } from "./SourceLine";
 import { FullTextLineRoom } from "./FullTextLine";
+import { cn } from "@/lib/cn";
 import { TitleMark, useTitleLinked } from "./OriginalLink";
 
-/** The article column's max width for the "Article width" setting; Medium is undefined: the stylesheet gives it the density's own measure (.kp-article). */
+/** The article column's max width for the "Article width" setting; Medium is undefined: the stylesheet gives it 66 characters at every step (.kp-article). */
 export function columnWidth(w: keyof typeof ARTICLE_WIDTH_REM): string | undefined {
   const rem = ARTICLE_WIDTH_REM[w];
   return w === "medium" ? undefined : rem === null ? "100%" : `${rem}rem`;
@@ -22,6 +23,8 @@ export const ARTICLE_FRAME = "kp-article px-4 pt-4 pb-10 md:px-6";
 export const ARTICLE_HEADER = "kp-ui mx-auto mb-5 max-w-[min(var(--kp-col),100%)]";
 // On a touch screen the title is a link: the wider gap above keeps the feed name's 44 px clear of it, and the one
 // below is the room the link's own 44 px reaches into (OriginalLink), so neither takes a tap meant for its neighbour.
+// Beside the list the Close article button floats over the top-right corner (44 px plus 4 px): keep the text clear of it.
+export const ARTICLE_HEADER_PANE = "pr-12";
 export const ARTICLE_TITLE = "mt-1 any-pointer-coarse:mt-3 text-title leading-tight font-[650] text-balance wrap-anywhere outline-none [font-family:var(--kp-reading-font)] [font-size-adjust:0.5]";
 export const ARTICLE_BYLINE = "mt-2 any-pointer-coarse:mt-3 text-sm text-fg2";
 
@@ -37,13 +40,13 @@ function byline(c: Card): string {
  * as it will; with no list behind it the title and source are bars of the same heights. The body starts with the lead
  * picture's place when the list had one, in the reader column's width.
  */
-export function ArticleSkeleton({ card }: { card?: Card }) {
+export function ArticleSkeleton({ card, pane = false }: { card?: Card; pane?: boolean }) {
   const dp = useDevicePrefs();
   const failure = useImageFailure(card?.image);
   const titleLinked = useTitleLinked(card?.url);
   return (
     <article aria-hidden="true" className={ARTICLE_FRAME} style={{ "--kp-col": columnWidth(dp.articleWidth) } as CSSProperties}>
-      <header className={ARTICLE_HEADER}>
+      <header className={cn(ARTICLE_HEADER, pane && ARTICLE_HEADER_PANE)}>
         <div dir="auto" className="text-sm text-fg2">
           {card ? card.source || " " : <Bone className="h-[1lh] w-1/3" />}
         </div>

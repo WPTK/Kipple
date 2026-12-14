@@ -440,14 +440,14 @@ async function startFreshServer() {
   });
   const data = join(work, "data");
   mkdirSync(data, { recursive: true });
-  // None of the shell's KIPPLE_ settings: an account or a data folder set there would keep the server out of setup mode.
+  // Kipple reads no variable now; none of the shell's old KIPPLE_ ones is passed on (the server refuses to start with a moved
+  // data path or port). The port and folder are flags.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith("KIPPLE_")));
-  Object.assign(env, { KIPPLE_ADDR: `127.0.0.1:${port}`, KIPPLE_DATA: data, KIPPLE_LOG_LEVEL: "warn" });
   const fail = (message) => Object.assign(new Error(message), { exitCode: 2 });
   // A file that cannot run fails at once on Windows (spawn throws) and a moment later elsewhere (an "error" event).
   let child;
   try {
-    child = spawn(bin, ["serve"], { env, stdio: ["ignore", "ignore", "inherit"] });
+    child = spawn(bin, ["serve", "--listen", `127.0.0.1:${port}`, "--data", data], { env, stdio: ["ignore", "ignore", "inherit"] });
   } catch (e) {
     throw fail(`could not start ${bin}: ${e.message}`);
   }

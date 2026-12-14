@@ -15,13 +15,14 @@
 //   L4  (text size Largest) at 568x320 and 320x568 no tab name is cut off, and at 320 wide Your year is shown whole;
 //   I1  the list header has four controls or fewer besides its title (a button with a 44 px target) and no Refresh button; the actions menu has Refresh all feeds, and (uat-labels: ignore)
 //       choosing it asks the server for a refresh, and while it runs the menu button stays as it is and a line under the header shows it;
-//   A1  the title bar's count of new articles (written in by hand: the layout is what is checked) stays inside the header, so
+//   A1  the title bar's count of new articles (written in by hand: the layout is what is checked) stays inside the header, at least 8 px under its top, so
 //       over no row, covers none of a one-line or two-line title's letters, and neither moves the title nor grows the header;
 //   B1  Your year, a Settings group and Feed health each go back with a chevron before the title (a control with no (uat-labels: ignore)
 //       text of its own, named Back to ..., at least 44 px) that goes to the parent, and no text link says Back to Stats;
 //   B2  from the Settings list into a group the chevron goes back to the list with focus on the row just left; from (uat-labels: ignore)
 //       Stats (off) through its Settings link the chevron lands on the screen its label names, and the system Back (uat-labels: ignore)
 //       does not return to the group;
+//   H1  at 375 and 320 wide Feed health's title is shown whole, in Select mode and out of it, and at 956x440 every table sort button is at least 44 x 44 px;
 //   R1  the Stats ranges are Week, Month, Year, Monthly and All, each on one line, each on one line at 375 wide, and a select with the same five under 360;
 //   D1  (desktop) the list header has five controls or fewer besides its title, no Refresh button and no Settings link; the actions menu has (uat-labels: ignore)
 //       Refresh all feeds. (uat-labels: ignore)
@@ -31,6 +32,9 @@
 import { start, waitForStillFor } from "./common.mjs";
 
 const t = await start(import.meta.url, 30, { serviceWorkers: "block" });
+// What every seed has (web/scripts/seed.mjs, web/scripts/fixture-feeds.mjs): a feed and the folder it sits in.
+const SEED_FEED = "Go Blog";
+const SEED_FOLDER = "Dev seed";
 const { check, step } = t;
 
 await t.eachViewport(async (page, vp) => {
@@ -53,8 +57,10 @@ await t.eachViewport(async (page, vp) => {
     await page.locator("main h1, main h2").first().waitFor({ timeout: 15000 });
     await laidOut();
   };
-  const feed = (await t.boot(page)).feeds[0];
-  if (!feed) return t.fail(`${tag} setup`, "the seeded instance has no feed");
+  // By name, not by position: another flow can leave a feed with a long right-to-left title, or a folder, ahead of the seed's.
+  const library = await t.boot(page);
+  const feed = library.feeds.find((f) => f.title === SEED_FEED);
+  if (!feed) return t.fail(`${tag} setup`, `the seeded instance has no feed called "${SEED_FEED}"`);
   const list = `/l/unread?feed=${feed.id}`;
 
   // The header's controls, less the title: it is a button too, but not one of the controls the header is limited to.
@@ -79,8 +85,9 @@ await t.eachViewport(async (page, vp) => {
 
   const patchDevice = (body) =>
     page.evaluate((b) => fetch("/api/device", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Kipple-Client": "web" }, body: JSON.stringify(b) }).then((r) => r.status), body);
-  const folder = (await t.boot(page)).folders[0];
-  const scopes = [["unread", "/l/unread"], ["feed", list], ...(folder ? [["folder", `/l/unread?folder=${folder.id}`]] : []), ["muted feed", `/l/muted?feed=${feed.id}`]];
+  const folder = library.folders.find((f) => f.name === SEED_FOLDER);
+  if (!folder) return t.fail(`${tag} setup`, `the seeded instance has no folder called "${SEED_FOLDER}"`);
+  const scopes = [["unread", "/l/unread"], ["feed", list], ["folder", `/l/unread?folder=${folder.id}`], ["muted feed", `/l/muted?feed=${feed.id}`]];
 
   /** What the header and the tab bar take, where the Show control and the feed switch are, and whether anything is cut off. */
   const rows = () =>
@@ -280,6 +287,7 @@ await t.eachViewport(async (page, vp) => {
           const where = `${tag} A1 ${w}x${h} ${name}${long ? ", a long title" : ""}`;
           const s = after.status;
           check(s.right > s.left && s.top >= after.header.top - 0.5 && s.bottom <= after.header.bottom + 0.5 && s.left >= -0.5 && s.right <= w + 0.5, `${where} inside`, "the count stays inside the header", `the count is not inside the header: ${JSON.stringify({ count: s, header: after.header })}`);
+          check(s.top >= after.header.top + 8 - 0.5, `${where} room`, "the count is at least 8 px under the top of the header", `the count is ${Math.round(s.top - after.header.top)} px under the top of the header`);
           const over = after.lines.filter((l) => hits(s, l));
           check(over.length === 0, `${where} title`, "the count covers none of the title", `the count covers the title: ${JSON.stringify({ count: s, lines: over })}`);
           check(same(before.title, after.title) && Math.abs(before.header.bottom - after.header.bottom) < 0.5, `${where} still`, "a count appearing moves nothing", `a count appearing moved the header or the title: ${JSON.stringify({ before: [before.title, before.header.bottom], after: [after.title, after.header.bottom] })}`);
@@ -334,7 +342,7 @@ await t.eachViewport(async (page, vp) => {
     const isSummary = (u) => u.pathname === "/api/stats/summary";
     await page.route(isSummary, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ enabled: false }) }));
     await open("/stats");
-    await page.getByRole("main").getByRole("link", { name: "Settings > Stats" }).click({ timeout: 5000 }); // uat-labels: ignore
+    await page.getByRole("main").getByRole("link", { name: "Stats settings" }).click({ timeout: 5000 }); // uat-labels: ignore
     await page.waitForURL((u) => u.pathname === "/settings/statistics", { timeout: 5000 });
     const back = chevron();
     await back.waitFor({ timeout: 5000 });
@@ -348,6 +356,43 @@ await t.eachViewport(async (page, vp) => {
     await waitForStillFor(page, 200, pathOf, { label: "the pathname to stop changing after Back" });
     check(pathOf() !== "/settings/statistics", `${tag} B2 history`, "the system Back does not return to the group just left", "the system Back returned to the group");
     await page.unroute(isSummary);
+  });
+
+  await step(`${tag} H1`, async () => {
+    // #997: Feed health's title is whole at 375 px, in and out of Select mode; at 320 px the header buttons are icons and the heading fits in the window (at least 120 px). A table's sort buttons are 44 px targets.
+    for (const w of [375, 320]) {
+      await page.setViewportSize({ width: w, height: 667 });
+      for (const selecting of [false, true]) {
+        await open("/health");
+        if (selecting) await page.getByRole("button", { name: "Select" }).click();
+        const heading = page.getByRole("heading", { level: 1, name: "Feed health" });
+        const h1 = await heading.evaluate((e) => {
+          const r = e.getBoundingClientRect();
+          return { cut: e.scrollWidth > e.clientWidth, w: Math.round(r.width), left: Math.round(r.left), right: Math.round(r.right), sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+        });
+        const mode = selecting ? "in Select mode" : "outside Select mode";
+        const id = `${tag} H1 title ${w} ${selecting ? "select" : "list"}`;
+        if (w === 375) {
+          check(!h1.cut, id, `${mode} at ${w} wide Feed health is shown whole (${h1.w} px)`, `Feed health is cut off ${mode} at ${w} wide (${h1.w} px wide)`);
+        } else {
+          // The title is whole at 375 px; at 320 px the buttons are icons, so what is checked does not depend on the machine's font:
+          // no button shows a word, the heading is inside the window, and it gets at least 120 px.
+          const buttons = page.getByRole("button", { name: selecting ? /^(Update list|Done)$/ : /^(Update list|Select)$/ });
+          // Update list and Select (Done); a page with no feeds offers no Select. Found, so a renamed or removed button cannot pass for icons.
+          const wanted = (await t.boot(page)).feeds.length > 0 ? 2 : 1;
+          const found = await buttons.count();
+          check(found === wanted, `${id} buttons`, `the ${wanted} header button(s) were found by name ${mode} at ${w} wide`, `${found} button(s) found by name ${mode} at ${w} wide, wanted ${wanted}`);
+          const words = await buttons.locator("span").evaluateAll((els) => els.filter((e) => e.textContent.trim() && getComputedStyle(e).display !== "none").map((e) => e.textContent.trim()));
+          const ok = words.length === 0 && h1.left >= 0 && h1.right <= w && !h1.sideways && h1.w >= 120;
+          check(ok, id, `${mode} at ${w} wide both buttons are icons, the heading is inside the window and has ${h1.w} px`, `${mode} at ${w} wide: visible words "${words.join(", ")}", heading ${h1.left} to ${h1.right} (${h1.w} px), sideways scroll ${h1.sideways}`);
+        }
+        if (w === 375 && selecting) await t.shot(page, `${tag}-health-select`);
+      }
+    }
+    await page.setViewportSize({ width: 956, height: 440 });
+    await open("/health");
+    const small = await page.locator("thead button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`));
+    check(small.length === 0, `${tag} H1 sort`, "every sort button is at least 44 x 44 px", `sort buttons under 44 px: ${small.join(", ")}`);
   });
 
   await step(`${tag} R1`, async () => {

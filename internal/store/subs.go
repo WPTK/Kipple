@@ -28,7 +28,7 @@ type Subscription struct {
 // gone feeds included, never the archive feed (listedFeedSQL).
 func (d *DB) Subscriptions(ctx context.Context) ([]Subscription, error) {
 	rows, err := d.reader.QueryContext(ctx, `
-		SELECT f.id, `+feedTitleSQL("f")+`, f.url, f.site_url, COALESCE(fp.path, ''), COALESCE(fi.hash, '')
+		SELECT f.id, `+feedTitleSQL("f")+`, f.url, `+siteURLSQL("f")+`, COALESCE(fp.path, ''), COALESCE(fi.hash, '')
 		FROM feeds f LEFT JOIN folder_paths fp ON fp.id = f.folder_id
 		LEFT JOIN feed_icons fi ON fi.feed_id = f.id
 		WHERE `+listedFeedSQL+`

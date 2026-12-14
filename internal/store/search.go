@@ -234,7 +234,7 @@ func (d *DB) searchCardsRun(ctx context.Context, q CardQuery, limit int) ([]Card
 		args2 = append(args2, id)
 	}
 	sqlText := `SELECT i.id, i.feed_id, i.title, i.url, i.author,
-			substr(COALESCE(c.content_text, ''), 1, 1200), i.image_url, i.published_at, i.sort_at, i.read, i.starred, ` + readWordsSQL("i.", all) + `, i.origin_title,
+			substr(COALESCE(c.content_text, ''), 1, 1200), ` + listImageSQL() + `, i.published_at, i.sort_at, i.read, i.starred, ` + readWordsSQL("i.", all) + `, i.origin_title,
 			(SELECT ` + feedTitleSQL("feeds") + ` FROM feeds WHERE id = i.feed_id),
 			i.muted_by, (SELECT name FROM filters WHERE id = i.muted_by),
 			snippet(items_fts, 2, '` + snipOpen + `', '` + snipClose + `', '…', 24)

@@ -1,0 +1,52 @@
+{
+  "format": "rss",
+  "title": "RSS with atom:link items",
+  "site_url": "https://atomlink.example.com/",
+  "description": "Items that name their page only by atom:link",
+  "updated": null,
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "g:f34c862d7e4af9c8ac4f4e6bb0fc8f79",
+      "alt_uid": "",
+      "guid": "al-1",
+      "raw_link": "",
+      "url": "",
+      "link_hash": "",
+      "title": "A guid and an atom:link",
+      "author": "",
+      "content_html": "",
+      "content_text": "",
+      "image_url": "",
+      "published": null,
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 0,
+      "content_hash": "f392afd43b3c7e06af94f12e210189d2",
+      "text_hash": "7d54008b10e62e735c7866b5683c7af5"
+    },
+    {
+      "uid": "h:278443c7b8bed52a6c782d89009d6d24",
+      "alt_uid": "",
+      "guid": "",
+      "raw_link": "",
+      "url": "",
+      "link_hash": "",
+      "title": "Only an atom:link",
+      "author": "",
+      "content_html": "",
+      "content_text": "",
+      "image_url": "",
+      "published": null,
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 0,
+      "content_hash": "a57536aaa9762ad390f12e60ab8eee13",
+      "text_hash": "278443c7b8bed52a6c782d89009d6d24"
+    }
+  ]
+}

@@ -158,7 +158,7 @@ describe("restore days guard", () => {
   it("asks on Reset when the default is lower, and does nothing until confirmed", async () => {
     const calls = mount({ ...restoreDays(180), default: 90 } as SettingMeta);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /Reset .* to default/ }));
+    await user.click(screen.getByRole("button", { name: /^Reset to default: / }));
     const dlg = await screen.findByRole("dialog", { name: "Keep removed articles for fewer days?" });
     expect(dlg).toHaveTextContent("more than 90 days ago can no longer be brought back after tonight");
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);

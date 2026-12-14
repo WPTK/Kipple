@@ -43,10 +43,7 @@ A proxy **must not**:
 
 - Be listed with a range wider than the proxies themselves. A range wider than an IPv4 `/8` or an IPv6
   `/20` that covers public addresses (`0.0.0.0/0`, `::/0`) is refused, per entry: Cloudflare's published ranges all
-  pass. In `KIPPLE_TRUSTED_PROXY_IPS` such a range stops the start when it would be stored, and no address or access
-  setting is stored. The database is already upgraded at that point (on a new version, to the new schema, with the
-  pre-migration snapshot in the backup folder): fix or remove the variable and start again, and restore that snapshot
-  only to go back to the previous version ([deploy.md](deploy.md#roll-back-an-upgrade-that-migrated-the-schema)).
+  pass.
 - Rewrite `Host` to the upstream's address (`proxy_set_header Host $proxy_host` in nginx, a `Host` rewrite in a
   Caddy `header_up`, and so on).
 - Strip `X-Forwarded-Proto` when it terminates TLS, or forward a client's `X-Forwarded-Proto` unchanged. Without a trusted
@@ -78,8 +75,7 @@ read the log:
 
 The line is a `WARN` that names the peer, for example `"peer":"172.18.0.1:53422"`. Take the address without the port
 (`172.18.0.1`) and add it under **Proxy addresses** in Settings, Advanced, Address and access. It applies at
-once. (Kipple logs this warning at most once an hour. For a scripted first start, `KIPPLE_TRUSTED_PROXY_IPS=172.18.0.1`
-in `.env` seeds the setting.) The usual cases:
+once. (Kipple logs this warning at most once an hour.) The usual cases:
 
 - **Proxy on the host, Kipple published on `127.0.0.1:1919`.** Kipple sees the Docker bridge gateway, for example
   `172.18.0.1`. The published port is reachable from this machine only, so listing the gateway is safe.

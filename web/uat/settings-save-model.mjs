@@ -79,8 +79,8 @@ await t.eachViewport(async (page, vp) => {
     await settingsPatch({ "fetch.user_agent": "" });
     await open("sync");
     const box = page.getByRole("textbox", { name: "Custom browser identity", exact: true });
-    const save = page.getByRole("button", { name: "Save Custom browser identity" });
-    check(await save.isDisabled(), `${tag} V2 idle`, "Save waits for a change", "Save is enabled with nothing typed");
+    const save = page.getByRole("button", { name: /^Sav(e|ing) Custom browser identity$/ });
+    check(await save.isDisabled(), `${tag} V2 idle`, "Save waits for a change", "Save is enabled with nothing typed"); // uat-labels: ignore, only the words of the message; the control is the line above
     await box.fill("x".repeat(201));
     await save.click();
     await page.getByText("Use one line of at most 200 characters.").waitFor({ timeout: 5000 });

@@ -1,0 +1,74 @@
+{
+  "format": "rss",
+  "title": "RSS identifiers with comments",
+  "site_url": "https://rss-cmt.example.com/",
+  "description": "Comments and instructions inside guid, link and title",
+  "items": [
+    {
+      "uid": "g:c630b5c7b03bbdb722439c0b410574f1",
+      "guid": "a\u003c!--1--\u003eb",
+      "raw_link": "https://rss-cmt.example.com/posts/1",
+      "url": "https://rss-cmt.example.com/posts/1",
+      "link_hash": "99762306feb1ebcf24642d888c277986",
+      "title": "One",
+      "content_html": "One.",
+      "content_text": "One.",
+      "published": "2026-09-20T10:00:00Z",
+      "content_hash": "a6880d50e62eaf9ff6925c557c7a331e",
+      "text_hash": "212da133db3fa9bcff8c4ca16e2a7af7"
+    },
+    {
+      "uid": "g:297f0746ef8364f3ba3e9de09510a8cc",
+      "guid": "a\u003c!--2--\u003eb",
+      "raw_link": "https://rss-cmt.example.com/posts/2",
+      "url": "https://rss-cmt.example.com/posts/2",
+      "link_hash": "a370e399a7f0795f4f7fdb8ffd77ab75",
+      "title": "Two",
+      "content_html": "Two.",
+      "content_text": "Two.",
+      "published": "2026-09-20T09:00:00Z",
+      "content_hash": "21a8b9edc05b1ac8a2ba65ca8eac1844",
+      "text_hash": "714f9b70f55eb3c0c3f6f1ac94331430"
+    },
+    {
+      "uid": "g:d052230fe7b611ef0cd8161d6614724b",
+      "guid": "c\u003c?pi x?\u003ed",
+      "raw_link": "https://rss-cmt.example.com/posts/3",
+      "url": "https://rss-cmt.example.com/posts/3",
+      "link_hash": "bb84973bd1fd49b9c45fde6d67733228",
+      "title": "Three",
+      "content_html": "Three.",
+      "content_text": "Three.",
+      "published": "2026-09-20T08:00:00Z",
+      "content_hash": "5eb7201ff6857f887112845bed89bcc8",
+      "text_hash": "f8e73e3db94293bb0231062b98a1b3de"
+    },
+    {
+      "uid": "l:645941fa321fa1b6ad690e80183c60e2",
+      "raw_link": "https://rss-cmt.example.com/posts\u003c!-- x --\u003e/4",
+      "url": "https://rss-cmt.example.com/posts%3C%21--%20x%20--%3E/4",
+      "link_hash": "f21297374fa37c48e202edcefde2c712",
+      "title": "Four",
+      "content_html": "Four.",
+      "content_text": "Four.",
+      "published": "2026-09-20T07:00:00Z",
+      "content_hash": "1a39da9834b70a45d4ffd6684cc2a87f",
+      "text_hash": "ad509c13faa0f10fdcde94396c419ef0"
+    },
+    {
+      "uid": "g:77897481c679655f4f01c9d80ee2f411",
+      "guid": "rss-cmt-5",
+      "raw_link": "https://rss-cmt.example.com/posts/5",
+      "url": "https://rss-cmt.example.com/posts/5",
+      "link_hash": "35f11ec7ebe31c1b8965826f2afc2332",
+      "title": "Hello world",
+      "author": "Ann\u003c!-- x --\u003e",
+      "content_html": "Five.",
+      "content_text": "Five.",
+      "published": "2026-09-20T06:00:00Z",
+      "content_hash": "347e3c632f19dd9715b4f8d11f95ed27",
+      "text_hash": "67ca535b36f6f0cf2a3b2e3b488dd056"
+    }
+  ],
+  "charset": "utf-8"
+}

@@ -271,7 +271,7 @@ function Gate() {
           <Route path="i/:id" />
         </Route>
         <Route path="feeds" element={<Lazy label="Loading feeds"><FeedsScreen /></Lazy>} />
-        <Route path="feeds/index" element={<Lazy label="Loading the feed index"><FeedIndexScreen /></Lazy>} />
+        <Route path="feeds/index" element={<Lazy label="Loading Latest by feed"><FeedIndexScreen /></Lazy>} />
         <Route path="health" element={<Lazy label="Loading feed health"><HealthScreen /></Lazy>} />
         <Route path="search" element={<SearchScreen />} />
         <Route path="stats" element={<Lazy label="Loading stats" header="stats"><StatsScreen /></Lazy>} />

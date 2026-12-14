@@ -9,14 +9,8 @@ import { SavedMark, useSavedMark } from "./settingUi";
 import { Button } from "@/ui/button";
 import { HelpText } from "./settingUi";
 import { Disclosure, Field, Notice, PasswordField, Skeleton, inputCls } from "@/ui/kit";
-
-/** The reachability settings: how other devices reach Kipple and who may. */
-const CONNECTION_KEYS = {
-  publicUrl: "server.public_url",
-  allowedHosts: "security.allowed_hosts",
-  trustedProxies: "security.trusted_proxies",
-  access: "security.cloudflare_access",
-} as const;
+import { SettingAnchor, useFindId } from "./settingsIndex/anchor";
+import { CONNECTION_KEYS } from "./settingsIndex/server";
 
 interface AccessValue {
   team_domain?: string;
@@ -122,7 +116,7 @@ function PublicUrlField({ meta }: { meta: SettingMeta }) {
         )}
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" aria-label={`Save ${meta.label}`} disabled={busy || !changed}>
+        <Button type="submit" aria-label={`${busy ? "Saving" : "Save"} ${meta.label}`} disabled={busy || !changed}>
           {busy ? "Saving" : "Save"}
         </Button>
         {changed ? (
@@ -181,7 +175,7 @@ function ListField({ meta, placeholder, guarded = false }: { meta: SettingMeta; 
       {askPassword && changed ? <CurrentPassword what={meta.label.toLowerCase()} value={current} onChange={setCurrent} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          aria-label={`Save ${meta.label}`}
+          aria-label={`${busy ? "Saving" : "Save"} ${meta.label}`}
           disabled={busy || !changed || (askPassword && current === "")}
           onClick={() => {
             void save(parseList(draft), askPassword ? current : undefined).then((ok) => {
@@ -297,7 +291,7 @@ function AccessField({ meta }: { meta: SettingMeta }) {
       {askPassword && (changed || on) ? <CurrentPassword what={meta.label} value={current} onChange={setCurrent} /> : null}
       <div className="flex flex-wrap gap-2">
         <Button
-          aria-label={`Save ${meta.label}`}
+          aria-label={`${busy ? "Saving" : "Save"} ${meta.label}`}
           disabled={busy || !changed || (askPassword && current === "")}
           onClick={() => void save({ team_domain: teamDraft.trim(), aud: audDraft.trim() }, sendCurrent).then(reset)}
         >
@@ -345,12 +339,48 @@ export function ConnectionSection() {
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-fg2">Changes apply at once.</p>
-      {url ? <PublicUrlField meta={url} /> : null}
-      {hosts ? <ListField meta={hosts} placeholder="For example nas.local" /> : null}
-      <Disclosure label="For servers behind a proxy" defaultOpen={[proxies, access].some((m) => m && m.value !== null && m.value !== undefined && JSON.stringify(m.value) !== "[]" && JSON.stringify(m.value) !== "{}")}>
-        {proxies ? <ListField meta={proxies} placeholder="For example 192.0.2.10" guarded /> : null}
-        {access ? <AccessField meta={access} /> : null}
-      </Disclosure>
+      {url ? (
+        <SettingAnchor id={`server.${url.key}`}>
+          <PublicUrlField meta={url} />
+        </SettingAnchor>
+      ) : null}
+      {hosts ? (
+        <SettingAnchor id={`server.${hosts.key}`}>
+          <ListField meta={hosts} placeholder="For example nas.local" />
+        </SettingAnchor>
+      ) : null}
+      <ProxyDisclosure proxies={proxies} access={access} />
     </div>
+  );
+}
+
+/**
+ * The proxy and Cloudflare Access fields, folded away until one has a value. The fold is unmounted while closed, so a
+ * search result that names one of them opens it first, and the anchor is there for the arrival.
+ */
+function ProxyDisclosure({ proxies, access }: { proxies?: SettingMeta; access?: SettingMeta }) {
+  const find = useFindId();
+  const named = find !== null && (find === `server.${proxies?.key}` || find === `server.${access?.key}`);
+  const hasValue = [proxies, access].some((m) => m && m.value !== null && m.value !== undefined && JSON.stringify(m.value) !== "[]" && JSON.stringify(m.value) !== "{}");
+  const [open, setOpen] = useState(hasValue || named);
+  // A later result that names one of the fields opens it too (state adjusted during render).
+  const [seen, setSeen] = useState(find);
+  if (seen !== find) {
+    setSeen(find);
+    if (named) setOpen(true);
+  }
+  return (
+    <Disclosure label="For servers behind a proxy" open={open} onOpenChange={setOpen}>
+      {proxies ? (
+        <SettingAnchor id={`server.${proxies.key}`}>
+          <ListField meta={proxies} placeholder="For example 192.0.2.10" guarded />
+        </SettingAnchor>
+      ) : null}
+      {access ? (
+        <SettingAnchor id={`server.${access.key}`}>
+          <AccessField meta={access} />
+        </SettingAnchor>
+      ) : null}
+    </Disclosure>
   );
 }
