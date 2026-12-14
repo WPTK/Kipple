@@ -17,7 +17,7 @@ import * as toasts from "@/shell/toasts";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
 import { fingerOnly, wide } from "@/test/media";
 import { clearListMemory } from "./ListPane";
-import { LOOK_DELAY_MS } from "./useNewArrivals";
+import { LOOK_DELAY_MS, LOOK_GAP_MS } from "./useNewArrivals";
 
 // Articles arrive while a list is open (#966). At the top with nothing in hand the list loads them with no prompt.
 // Anywhere else nothing moves: the title bar says how many sort above the reader, and a press on it loads them.
@@ -794,7 +794,7 @@ describe("arrivals that keep coming while a load reads", () => {
     await screen.findByText("Article number 10", undefined, { timeout: 6000 });
   });
 
-  it("what overtook the last of a load's reads is looked at after it", { timeout: 15_000 }, async () => {
+  it("what overtook the last of a load's reads is looked at after it", { timeout: 30_000 }, async () => {
     let items = five();
     let hold = false;
     const reading: (() => void)[] = [];
@@ -811,7 +811,8 @@ describe("arrivals that keep coming while a load reads", () => {
     fetchDone(["1006"]);
     // Each of the load's three reads is overtaken by another arrival.
     for (const n of [7, 8, 9]) {
-      await waitFor(() => expect(reading).toHaveLength(1), { timeout: 3000 });
+      // A further read is a new look, made only once the gap between looks is over.
+      await waitFor(() => expect(reading).toHaveLength(1), { timeout: LOOK_GAP_MS + 2000 });
       items = [arrival(n), ...items];
       fetchDone([`100${n}`]);
       await settle(n === 9 ? LOOK_DELAY_MS + 150 : 30); // the last one: the look it asks for comes while the read is still out
@@ -933,7 +934,7 @@ describe("the request that reads the list's start", () => {
 });
 
 describe("a refresh that ends while the list is being read", () => {
-  it("is said aloud even when it ended during the last of a load's reads", { timeout: 15_000 }, async () => {
+  it("is said aloud even when it ended during the last of a load's reads", { timeout: 30_000 }, async () => {
     const say = vi.spyOn(toasts, "announce");
     let items = five();
     let hold = false;
@@ -950,7 +951,8 @@ describe("a refresh that ends while the list is being read", () => {
     items = [arrival(6), ...items];
     fetchDone(["1006"]);
     for (const n of [7, 8, 9]) {
-      await waitFor(() => expect(reading).toHaveLength(1), { timeout: 3000 });
+      // A further read is a new look, made only once the gap between looks is over.
+      await waitFor(() => expect(reading).toHaveLength(1), { timeout: LOOK_GAP_MS + 2000 });
       if (n === 9) refreshEnds();
       else {
         items = [arrival(n), ...items];
