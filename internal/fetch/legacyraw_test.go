@@ -178,3 +178,16 @@ func atomRaw(attrs, entries string) []byte {
 	return []byte(`<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom" ` + attrs +
 		`><title>Bounded</title><id>urn:b</id><updated>2026-09-20T10:00:00Z</updated>` + entries + `</feed>`)
 }
+
+// A base with a host (//host/p) does not use its parent's path, so under a parent base past the bound it is resolved as
+// goxpp resolves it, and the links under it keep their facts.
+func TestLegacyFactsSchemeRelativeBaseUnderLongBase(t *testing.T) {
+	body := atomRaw(`xml:base="https://lk.example.net/`+strings.Repeat("a", 2*maxLegacyLen)+`/"`,
+		`<entry xml:base="//lk.example.org/p/"><title>S</title><link href="q  "/></entry>`)
+	facts := readLegacyFacts(body, parsedAtom(t, body))
+	require.Equal(t, linkFact{old: "https://lk.example.org/p/q%20%20"}, facts.links["https://lk.example.org/p/q"], "%+v", facts.links)
+	// A relative base under it is still not resolved, and the document has no link facts.
+	body = atomRaw(`xml:base="https://lk.example.net/`+strings.Repeat("a", 2*maxLegacyLen)+`/"`,
+		`<entry xml:base="p/"><title>S</title><link href="q  "/></entry>`)
+	require.Nil(t, readLegacyFacts(body, parsedAtom(t, body)).links)
+}

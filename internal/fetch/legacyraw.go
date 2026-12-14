@@ -396,7 +396,8 @@ func (r *factReader) add(v, old string) {
 // otherwise the element keeps its parent's. A value with a tab or line feed at either end, or a space before its
 // scheme, does not parse. n is the length of the base written out (parentLen is the parent's). A relative value under
 // a parent longer than maxLegacyLen is not resolved (its cost grows with the parent's length): the parent stands in for
-// it, which is still a base for an id, and is long, so no link under it is read.
+// it, which is still a base for an id, and is long, so no link under it is read. A value with a scheme or a host
+// (//host/p) does not use the parent's path, so it is resolved as goxpp resolves it.
 func xmlBase(parent *url.URL, parentLen int, attrs []xml.Attr) (*url.URL, int) {
 	for _, a := range attrs {
 		if a.Name.Local == "base" && a.Name.Space == xmlNS {
@@ -408,7 +409,7 @@ func xmlBase(parent *url.URL, parentLen int, attrs []xml.Attr) (*url.URL, int) {
 				return parent, parentLen
 			}
 			if parent != nil {
-				if parentLen > maxLegacyLen && u.Scheme == "" {
+				if parentLen > maxLegacyLen && u.Scheme == "" && u.Host == "" {
 					return parent, parentLen
 				}
 				u = parent.ResolveReference(u)
