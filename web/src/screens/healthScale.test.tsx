@@ -177,13 +177,13 @@ describe.each([
   }, 60_000);
 
   // jsdom cannot measure: the phone UAT (phone-header.mjs, H1) measures; this pins the classes the measure rests on (#997).
-  it("Select mode gives Update list up to an icon below 560 px, and every sort button has a 44 px target", async () => {
+  it("Update list is an icon below 560 px, in Select mode or not, and every sort button has a 44 px target", async () => {
     if (isWide) wide();
     const { container } = go();
     const main = await ready();
     const update = within(main).getByRole("button", { name: "Update list" });
     expect(update.querySelector("svg")).not.toBeNull();
-    expect(update.querySelector("span")).not.toHaveClass("hidden");
+    expect(update.querySelector("span")).toHaveClass("hidden", "min-[560px]:inline");
     await userEvent.setup().click(within(main).getByRole("button", { name: "Select" }));
     const after = within(main).getByRole("button", { name: "Update list" });
     expect(after.querySelector("span")).toHaveClass("hidden", "min-[560px]:inline");
