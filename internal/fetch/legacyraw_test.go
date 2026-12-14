@@ -138,6 +138,10 @@ func TestLegacyFactsBoundedWork(t *testing.T) {
 		// The id facts are still read when the link facts are spent.
 		{name: "long base, ids", ids: true, body: atomRaw(`xml:base="https://lk.example.net/`+strings.Repeat("a", 256<<10)+`/"`,
 			links(2000, "p/6  ")+`<entry><title>I</title><id>https://ids.lk.example.org/a/../b</id></entry>`)},
+		// Many short hrefs against a base just under the bound: each form is short, but making it walks the whole base,
+		// so what is charged is the cost of making a form, not the length of what it makes.
+		{name: "short hrefs, base at the bound", body: atomRaw(`xml:base="https://lk.example.net/`+strings.Repeat("a", maxLegacyLen-40)+`/b/"`,
+			`<entry><title>S</title>`+strings.Repeat(`<link href="../../../ "/>`, 90000)+`</entry>`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			orig := parsedAtom(t, tc.body)
