@@ -6,10 +6,10 @@
 //
 // For each width (desktop 1280x800, phone 375x812) it opens Settings and checks:
 //   Q1  a "Search settings" field sits in a search landmark; typing "font size" lists Text size, keeps the words in ?q=,
-//       and says how many settings it found in a status;
+//       and says how many results it found in a status;
 //   Q2  choosing the result opens Appearance with Text size focused and marked "Found" (data-found); the next input
 //       clears the mark, and Back returns to the results with the words still in the field;
-//   Q3  "opml" finds Feeds and folders; words that match nothing say "No settings match ..." in plain text;
+//   Q3  "opml" finds Feeds and folders; words that match nothing say "No results match ..." in plain text;
 //   Q4  Escape in the field clears the words and the address.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
@@ -30,7 +30,7 @@ await t.eachViewport(async (page, vp) => {
   await result.waitFor({ timeout: 10000 });
   check(new URL(page.url()).searchParams.get("q") === "font size", `${tag} Q1 address`, "the words are kept in ?q=", `the address is ${page.url()}`);
   const status = (await page.getByRole("search").getByRole("status").innerText()).trim();
-  check(/^\d+ settings?$/.test(status), `${tag} Q1 status`, "the status says how many settings were found", `got "${status}"`);
+  check(/^\d+ results?$/.test(status), `${tag} Q1 status`, "the status says how many settings were found", `got "${status}"`);
   await t.shot(page, `${tag}-results`);
 
   await result.click();
@@ -56,9 +56,9 @@ await t.eachViewport(async (page, vp) => {
   check((await page.getByRole("link", { name: /^Feeds and folders/ }).count()) === 1, `${tag} Q3 opml`, "opml finds Feeds and folders", "no such result");
 
   await box.fill("zzqqxx");
-  const none = page.getByText("No settings match zzqqxx").first();
+  const none = page.getByText("No results match zzqqxx").first();
   await none.waitFor({ timeout: 10000 }).catch(() => {});
-  check((await none.count()) === 1, `${tag} Q3 none`, "words that match nothing say so", "no 'No settings match' message");
+  check((await none.count()) === 1, `${tag} Q3 none`, "words that match nothing say so", "no 'No results match' message");
   await t.shot(page, `${tag}-none`);
 
   await box.press("Escape");

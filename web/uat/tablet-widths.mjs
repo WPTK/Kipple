@@ -43,7 +43,11 @@ await t.eachViewport(async (page, vp) => {
       const row = scroll?.querySelector("[data-item-id]")?.closest(".kp-row");
       const head = document.querySelector("main header [data-title-row]");
       const buttons = [...document.querySelectorAll("main header [data-title-row] button")].filter((b) => b.getClientRects().length).map((b) => b.getAttribute("aria-label") || b.textContent);
+      // The list reserves its scrollbar gutter, so its outer box is wider than the space rows can use. "Centred" to a
+      // person is within what rows can use: the scroller's content box (clientWidth, which leaves the gutter out).
+      const usable = scroll ? { left: Math.round(scroll.getBoundingClientRect().left), right: Math.round(scroll.getBoundingClientRect().left + scroll.clientWidth) } : null;
       return {
+        usable,
         rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
         row: row ? box(row) : null,
         head: head ? box(head) : null,
@@ -66,7 +70,7 @@ await t.eachViewport(async (page, vp) => {
         // Where the list is narrower than the column the rows fill it and the header keeps its own 1 rem of padding.
         const capped = !!m.list && m.list.width > cap + 32;
         check(!capped || (!!m.row && !!m.head && Math.abs(m.row.left - m.head.left) <= 1), `${col} ${id} aligned`, "the header and the rows share one left edge", `row at ${m.row?.left}, header at ${m.head?.left}`);
-        check(!!m.row && !!m.list && Math.abs(m.row.left - m.list.left - (m.list.right - m.row.right)) <= 2, `${col} ${id} centered`, "the column is centered in the list", `row ${m.row?.left}..${m.row?.right} in list ${m.list?.left}..${m.list?.right}`);
+        check(!!m.row && !!m.list && !!m.usable && Math.abs(m.row.left - m.usable.left - (m.usable.right - m.row.right)) <= 2, `${col} ${id} centered`, "the column is centered in the list", `row ${m.row?.left}..${m.row?.right} in list ${m.usable?.left}..${m.usable?.right}`);
         check(m.buttons.includes("Oldest first"), `${col} ${id} order`, "the header has Oldest first", `the header buttons are ${m.buttons.join(", ")}`);
       });
     }

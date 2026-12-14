@@ -20,7 +20,7 @@
 import { createServer } from "node:http";
 import { URL } from "node:url";
 import { deflateSync } from "node:zlib";
-import { onPageError, start, waitForPageStill } from "./common.mjs";
+import { start, waitForPageStill } from "./common.mjs";
 
 const t = await start(import.meta.url, 19);
 const { check, step } = t;
@@ -103,7 +103,9 @@ try {
       page.evaluate((x) => fetch("/api/device", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Kipple-Client": "web" }, body: JSON.stringify(x) }).then((r) => r.status), b);
     const seen = new Set();
     const errors = [];
-    onPageError(page, (e) => errors.push(String(e).slice(0, 200)));
+    // Not through onPageError: that helper drops the ResizeObserver "undelivered notifications" notice, which is the one
+    // error this flow exists to catch (a frame that renders synchronously inside a ResizeObserver callback raises it).
+    page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
     const sizes = vp.mobile ? [[vp.width, vp.height]] : [[vp.width, vp.height], [700, 800]];
 
     await step(`${tag} P`, async () => {
