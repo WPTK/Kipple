@@ -247,6 +247,10 @@ func (it *Item) makeLegacyKeys() []LegacyKey {
 	}
 	guids := append([]oldGUID{{guid: l.guid, exact: true}}, oldGUIDs...)
 	links := append([]string{it.RawLink}, oldLinks...)
+	titled := make([]string, len(links)) // the link and title key of each link form, which no guid form changes
+	for li, ol := range links {
+		titled[li] = "l:" + hashParts(ol, sep, it.Title)
+	}
 	var out []LegacyKey
 	have := map[string]bool{it.UID: true, it.AltUID: true, "": true}
 	add := func(k LegacyKey) {
@@ -261,9 +265,8 @@ func (it *Item) makeLegacyKeys() []LegacyKey {
 				continue
 			}
 			lu, la := keysFor(l.mode, g.guid, ol, it.Title, l.guidRepeated, l.linkShared, l.n, it.fallbackUID)
-			titled := "l:" + hashParts(ol, sep, it.Title)
 			// A guid key names the entry only when the guid form is its own; a link key does not depend on the guid.
-			named := func(k string) bool { return (g.exact && strings.HasPrefix(k, "g:")) || k == titled }
+			named := func(k string) bool { return (g.exact && strings.HasPrefix(k, "g:")) || k == titled[li] }
 			own := li == 0
 			add(LegacyKey{UID: lu, Exact: g.exact, Tomb: g.exact || named(lu), link: ol, own: own})
 			add(LegacyKey{UID: la, Tomb: named(la), link: ol, own: own})

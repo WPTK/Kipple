@@ -774,12 +774,10 @@ func (d *DB) rekey(ctx context.Context, tx *sql.Tx, feedID int64, doc, fresh []f
 // new. Each carried row counts in the fetch note "rekeyed: k".
 //
 // Pass 2, the keys a 1.x release stored the entry under (fetch.Item.LegacyKeys), for entries pass 1 did not keep. A
-// row under one, claimed by no entry of this document and not already found for another entry, is adopted: it keeps
-// its key (so a rollback to 1.x still finds it), and is updated in place. It is refused, and the entry inserted, when
-// the entry has no URL; when the row's URL is neither the entry's nor the one 1.x stored for that key (a guid key of
-// this very entry excepted); or, for a link key, when the title differs, unless the key is the entry's own and the
-// row already has its URL (a title edited after the row was adopted). A tombstone under a key marked Tomb keeps the
-// entry out and is refreshed, not moved. The fetch notes count "legacy_keys: k" and "legacy_key_refused: k".
+// row under one, claimed by no entry of this document and not already found for another entry, is adopted when
+// legacyRowFits accepts it: it keeps its key (so a rollback to 1.x still finds it), and is updated in place. A row
+// legacyRowFits refuses leaves the entry to be inserted. A tombstone under a key marked Tomb keeps the entry out and
+// is refreshed, not moved. The fetch notes count "legacy_keys: k" and "legacy_key_refused: k".
 func carryOtherKeys(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Result, fresh []fetch.Item, now int64, st *commitState) ([]fetch.Item, []string, error) {
 	if (st.before == 0 && !st.hasTomb) || res.Feed == nil || res.Outcome != fetch.OutcomeOK {
 		return fresh, nil, nil // nothing stored yet to carry
