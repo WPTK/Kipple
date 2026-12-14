@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<title>Legacy forms</title><id>urn:lf</id><updated>2026-09-20T10:00:00Z</updated>
+<entry><title>Spaces</title><updated>2026-09-20T10:00:00Z</updated><link href="https://lf.example.net/6  "/><summary>S0</summary></entry>
+<entry><title>Source link</title><updated>2026-09-19T10:00:00Z</updated><id>urn:lf:s</id><source><id>urn:s</id><link href="https://lf.example.net/6"/></source><link href="https://lf.example.net/7"/><summary>S1</summary></entry>
+<entry><title>Content link</title><updated>2026-09-18T10:00:00Z</updated><id>urn:lf:c</id><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><link href="https://lf.example.net/8"/></div></content><link href="https://lf.example.net/8  "/><summary>S2</summary></entry>
+</feed>

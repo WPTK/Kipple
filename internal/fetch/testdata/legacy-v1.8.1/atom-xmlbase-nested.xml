@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://lf.example.net/root/">
+<title>Legacy forms</title><id>urn:lf</id><updated>2026-09-20T10:00:00Z</updated>
+<entry><title>Entry base</title><updated>2026-09-20T10:00:00Z</updated><link href="a  "/><summary>S0</summary></entry>
+<entry><title>Relative entry base</title><updated>2026-09-19T10:00:00Z</updated><link xml:base="sub/" href="b  "/><summary>S1</summary></entry>
+<entry><title>Dot segments</title><updated>2026-09-18T10:00:00Z</updated><link xml:base="../up/" href="./c/../d  "/><summary>S2</summary></entry>
+<entry><title>Fragment only</title><updated>2026-09-17T10:00:00Z</updated><link href="#frag  "/><summary>S3</summary></entry>
+<entry><title>Query</title><updated>2026-09-16T10:00:00Z</updated><link href="?q=1"/><summary>S4</summary></entry>
+<entry><title>Line feed before</title><updated>2026-09-15T10:00:00Z</updated><link href="&#10;e"/><summary>S5</summary></entry>
+<entry><title>Tab after</title><updated>2026-09-14T10:00:00Z</updated><link href="f&#9;"/><summary>S6</summary></entry>
+<entry><title>Empty base</title><updated>2026-09-13T10:00:00Z</updated><link xml:base="" href="g  "/><summary>S7</summary></entry>
+<entry><title>Base that does not parse</title><updated>2026-09-12T10:00:00Z</updated><link xml:base="&#10;https://lf.example.org/" href="h  "/><summary>S8</summary></entry>
+</feed>

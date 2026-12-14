@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel xml:base="https://lf.example.com/d/"><title>Legacy forms</title><link>https://lf.example.com/</link><description>d</description>
+<item><title>Href and spaces</title><pubDate>Sun, 20 Sep 2026 10:00:00 GMT</pubDate><link href="p/1  "/><description>D0</description></item>
+<item><title>Href entity</title><pubDate>Sun, 19 Sep 2026 10:00:00 GMT</pubDate><link href="p/2&nbsp;x"/><description>D1</description></item>
+<item><title>Item base</title><pubDate>Sun, 18 Sep 2026 10:00:00 GMT</pubDate><link xml:base="https://lf.example.org/e/" href="p/3  "/><description>D2</description></item>
+<item><title>Text link</title><pubDate>Sun, 17 Sep 2026 10:00:00 GMT</pubDate><link>https://lf.example.com/t/4</link><description>D3</description></item>
+<item><title>Href with a space inside</title><pubDate>Sun, 16 Sep 2026 10:00:00 GMT</pubDate><link href="https://lf.example.com/a b"/><description>D4</description></item>
+</channel></rss>

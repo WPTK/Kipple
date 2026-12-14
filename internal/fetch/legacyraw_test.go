@@ -96,6 +96,24 @@ func TestLegacyLinkCharacterReferenceIsNoEntity(t *testing.T) {
 	}
 }
 
+// A link element anywhere in the document (an entry's atom:source, XHTML content) that 1.7 gives the same address as
+// an entry's link, but that 1.5 stored differently, leaves the entry with no form: the address does not tell which
+// element had the spaces.
+func TestLegacyLinkFactsReadEveryLinkElement(t *testing.T) {
+	const six = "https://lk.example.net/6"
+	for _, tc := range []struct{ name, other string }{
+		{"atom:source", `<title>U</title><source><id>urn:s</id><link href="` + six + `"/></source>`},
+		{"XHTML content", `<title>U</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><link href="` + six + `"/></div></content>`},
+		{"foreign namespace", `<title>U</title><x:link xmlns:x="urn:x" href="` + six + `"/>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := ParseFeed(legacyAtom("", `<title>T</title><link href="`+six+`  "/>`, tc.other), ParseOptions{FeedURL: "https://lk.example.net/atom"})
+			require.NoError(t, err)
+			require.Empty(t, f.Items[0].LegacyKeys())
+		})
+	}
+}
+
 // The second read's work is bounded, not only what it keeps: past maxFactBytes of link forms made the document has no
 // link facts and the read stops, and a link under an xml:base longer than maxLegacyLen is not resolved at all.
 func TestLegacyFactsBoundedWork(t *testing.T) {

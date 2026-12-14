@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<title>Legacy forms</title><id>urn:lf</id><updated>2026-09-20T10:00:00Z</updated>
+<entry><title>Id in base64</title><updated>2026-09-20T10:00:00Z</updated><id mode="base64">aHR0cHM6Ly9pZHMubGYuZXhhbXBsZS5vcmcvYS8uLi9i</id><link href="https://lf.example.net/4"/><summary>S0</summary></entry>
+<entry><title>Same id under a base</title><updated>2026-09-19T10:00:00Z</updated><id xml:base="https://lf.example.net/">https://ids.lf.example.org/a/../b</id><link href="https://lf.example.net/5"/><summary>S1</summary></entry>
+</feed>
