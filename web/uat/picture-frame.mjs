@@ -103,6 +103,7 @@ try {
       page.evaluate((x) => fetch("/api/device", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Kipple-Client": "web" }, body: JSON.stringify(x) }).then((r) => r.status), b);
     const seen = new Set();
     const errors = [];
+    // This flow is the deliberate exception to common.mjs isResizeObserverNotice: it fails on the ResizeObserver loop notice on purpose.
     // Not through onPageError: that helper drops the ResizeObserver "undelivered notifications" notice, which is the one
     // error this flow exists to catch (a frame that renders synchronously inside a ResizeObserver callback raises it).
     page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
