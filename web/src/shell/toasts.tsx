@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CircleAlert, X } from "lucide-react";
 import { createStore, useStore } from "@/lib/store";
 import { dismissUndoToast, holdUndoToast, undoStore, undoToast } from "@/lib/undo";
@@ -40,21 +40,22 @@ export function roomUnderToast(bottom: number, top: number | null): number {
  * bar the toast stands over) and in a wide column (the scroller does not reach the window's bottom).
  */
 export function useRoomUnderToast(el: HTMLElement | null): number {
-  const top = useStore(toastTop);
-  const [room, setRoom] = useState(0);
-  useLayoutEffect(() => {
-    if (!el) return setRoom(0);
-    const measure = () => setRoom(roomUnderToast(el.getBoundingClientRect().bottom, top));
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    window.addEventListener("resize", measure);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [el, top]);
-  return room;
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const unTop = toastTop.subscribe(notify);
+      const ro = new ResizeObserver(notify);
+      if (el) ro.observe(el);
+      window.addEventListener("resize", notify);
+      return () => {
+        unTop();
+        ro.disconnect();
+        window.removeEventListener("resize", notify);
+      };
+    },
+    [el],
+  );
+  const read = () => (el ? roomUnderToast(el.getBoundingClientRect().bottom, toastTop.get()) : 0);
+  return useSyncExternalStore(subscribe, read, read);
 }
 let seq = 0;
 
