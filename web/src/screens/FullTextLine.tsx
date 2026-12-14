@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Card } from "@/api/types";
 import { safeHttpUrl } from "@/lib/safeUrl";
-import { toastRoom } from "@/shell/toasts";
-import { useStore } from "@/lib/store";
 import { Button } from "@/ui/button";
 
 const GETTING = "Getting the web page…";
@@ -18,12 +16,14 @@ export function FullTextLine({
   page,
   busy,
   disabled = false,
+  room,
   onSwitch,
 }: {
   /** The article: the line is kept from one to the next, so focus stays on its button. */ id: string;
   /** The web page's text is what is on screen. */ page: boolean;
   /** The web page is being fetched. */ busy: boolean;
   /** A request about the article's text is on its way. */ disabled?: boolean;
+  /** What a toast covers of the end of the article's scroller: the same number that scroller pads its end by (`useRoomUnderToast`). */ room: number;
   onSwitch: () => void;
 }) {
   // Said only when a fetch for this article ends with the page on screen, never for an article that opens on it.
@@ -34,8 +34,8 @@ export function FullTextLine({
     setArrived(seen.id === id && !busy && page);
   }
   // A toast that goes up (the feed's new mode is said in one) never covers this line: the article's scroller pads its end
-  // by what the toast covers of it (useRoomUnderToast), and the line is scrolled just clear of it.
-  const room = useStore(toastRoom);
+  // by `room`, what the toast covers of it, and the line is scrolled just clear of it. The effect runs on that same number, so
+  // the scroll never happens before the padding it relies on is in place.
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (room > 0) row.current?.scrollIntoView({ block: "nearest" });
