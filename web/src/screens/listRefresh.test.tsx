@@ -1139,6 +1139,36 @@ describe("a refresh that ends during a read that replaces the list", () => {
     await settle(LATER);
     expect(updatedCount(say)).toBe(1);
   });
+
+  it("says List updated when a fill that failed after a refresh loads on its retry", { timeout: 20_000 }, async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server, loads } = gated();
+    server.items = [];
+    await screen.findByText("All caught up");
+    server.broken = true;
+    server.items = [arrival(9)];
+    const before = loads();
+    refreshEnds();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1), { timeout: 3000 });
+    await settle(300);
+    expect(updatedCount(say)).toBe(0);
+    server.broken = false;
+    await screen.findByText("Article number 9", undefined, { timeout: 8000 });
+    await settle(LATER);
+    expect(say).toHaveBeenCalledWith("List updated");
+  });
+
+  it("stays quiet when the tab comes back and there was no refresh", async () => {
+    const say = vi.spyOn(toasts, "announce");
+    const { server } = gated();
+    await screen.findByText("Article number 1");
+    server.items = [arrival(9), ...server.items];
+    hiddenFor(AWAY_MS);
+    await screen.findByText("Article number 9", undefined, { timeout: 3000 });
+    await settle(LATER);
+    expect(updatedCount(say)).toBe(0);
+  });
 });
 
 describe("a layout changed while the list is being read", () => {
