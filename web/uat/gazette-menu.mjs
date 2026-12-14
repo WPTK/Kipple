@@ -142,7 +142,16 @@ try {
           await checkMenu(`${tag} M4 menu`);
           check(page.url().includes("/l/all"), `${tag} M4 not opened`, "the long press did not open the article", `now at ${page.url()}`);
           await t.shot(page, `${tag}-gazette-menu`);
+          // A person lifts the finger, then taps: the menu ignores a click on the item under the press within 400 ms of
+          // the lift (it is the press's own leftover, by design). The sheet sits at the bottom of the screen, and a story
+          // low on the page is pressed right where an item is, so a click 50 ms after the lift is not a tap, and the
+          // menu rightly stayed open (the 2.0.0 Gazette, which drops 1x1 pictures, put this story lower than 1.8.1 did).
+          await page.waitForTimeout(600);
           await page.getByRole("menuitem", { name: "Star", exact: true }).click();
+          await page.getByRole("menu").waitFor({ state: "detached", timeout: 5000 }).then(
+            () => t.pass(`${tag} M4 closes`, "the menu closes after Star"),
+            () => t.fail(`${tag} M4 closes`, "the menu stayed open after Star"),
+          );
           check(await itemIs(first, "starred"), `${tag} M4 star`, "Star stars the story", "the story was not starred");
           await stayed(home, `${tag} M4 place`);
           await storyOf(third).getByRole("link").tap();
