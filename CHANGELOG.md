@@ -30,7 +30,7 @@ Kipple 2.0.0 takes its settings from the app and the command line instead of env
 
 - Feeds: some Atom articles are stored again in a cleaner form, with escaped text shown as written, and a Google Reader compatible app may list them as changed once. (#1000)
 - Building from source passes the version, commit and date with `--build-arg` on `docker compose build`; no environment variable is involved. (#1020)
-- Settings: Spacing changes only space, in every layout including Cards and the Gazette, and each of the five steps is larger than the one before. Dense and Snug lists show two summary lines. Headlines rows at Relaxed and Airy are shorter with a mouse (44 and 52 px, from 56 and 64 px). Medium article width is now a fixed 66 characters at every step. (#1013)
+- Settings: Spacing changes only space, in every layout, and each of the five steps is larger than the one before. Dense and Snug lists show two summary lines, Headlines rows at Relaxed and Airy are shorter with a mouse, and Medium article width is a fixed 66 characters. (#1013)
 - Feeds: after the upgrade a few articles from unusually written feeds may appear once more as new, such as a podcast episode known only by its file in a feed that sets a base address, an entry whose id or link holds an XML comment, or an id, link or title over 2,048 characters; the rest are rarer forms of the same. Author names that contained an XML comment and links inside some Atom content are corrected once, without marking the article changed. (#1000)
 - Feed health: a feed's menu now has the same items as the feed menu elsewhere (Edit feed, Refresh now, Mark all as read, Open website, Move to folder) beside Fetch log, Pause or Resume and Reset trimmed-unread count. (#989)
 - Feeds: Feed index is renamed Latest by feed. (#1010)
@@ -44,7 +44,7 @@ Kipple 2.0.0 takes its settings from the app and the command line instead of env
 
 ### Removed
 
-- Configuration: Kipple reads no environment variable. The listen address and data folder are the --listen and --data flags of serve, which the image needs neither of. A start that still sets KIPPLE_DATA to a folder other than /data, or KIPPLE_ADDR to anything but port 1919 on every address (127.0.0.1:1919 is refused too), is refused with what to change (unless you name it with --listen or --data), the tuning and logging variables are copied into Settings once, and Settings, About lists the old variables to remove. (#1020)
+- Configuration: Kipple reads no environment variable; the listen address and data folder are the --listen and --data flags of serve, and the image needs neither. A start that still sets the 1.x KIPPLE_DATA or KIPPLE_ADDR to anything but its default is refused with what to change, and the old tuning and logging variables are copied into Settings once. (#1020)
 
 ### Fixed
 
