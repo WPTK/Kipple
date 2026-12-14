@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, X } from "lucide-react";
 import { createStore, useStore } from "@/lib/store";
 import { dismissUndoToast, holdUndoToast, undoStore, undoToast } from "@/lib/undo";
@@ -21,8 +21,41 @@ export interface ToastItem {
 }
 
 const toasts = createStore<ToastItem[]>([]);
-/** How tall the toast region is now (0 when empty), the figure --toast-h carries. */
+/** How tall the toast region is now, from its top to the window's bottom (0 when empty): whether a toast is up. */
 export const toastRoom = createStore(0);
+/**
+ * Where the toast region's top edge is, in window coordinates (null when no toast is up). What scrolls under the region
+ * works out its own room from this (`roomUnderToast`): only it knows where its own bottom edge is.
+ */
+export const toastTop = createStore<number | null>(null);
+
+/** The room a toast takes at the end of something whose bottom edge is at `bottom`: none where it ends above the toast. */
+export function roomUnderToast(bottom: number, top: number | null): number {
+  return top === null ? 0 : Math.max(0, Math.ceil(bottom - top));
+}
+
+/**
+ * How much of the end of `el` (a scroller) the toast covers: what it pads its end by, so its last line can be scrolled clear.
+ * It follows the toast, the element's own size and the window's, so it is right on a phone (the scroller ends above the
+ * bar the toast stands over) and in a wide column (the scroller does not reach the window's bottom).
+ */
+export function useRoomUnderToast(el: HTMLElement | null): number {
+  const top = useStore(toastTop);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    if (!el) return setRoom(0);
+    const measure = () => setRoom(roomUnderToast(el.getBoundingClientRect().bottom, top));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [el, top]);
+  return room;
+}
 let seq = 0;
 
 /** Polite live-region announcement (new items, refresh results, star state). */
@@ -104,25 +137,36 @@ export const TOAST_SURFACE =
 export function Toasts({ children, inset = "tabbar", anchor = "window" }: { children?: ReactNode; inset?: ToastInset; anchor?: "window" | "column" }) {
   const list = useStore(toasts);
   const region = useRef<HTMLDivElement>(null);
-  // The region says how tall it is (--toast-h on the root: from its top to the window's bottom, 0 when empty), so what scrolls under it, an open article,
-  // pads its end by that much and a line the toast would cover can be scrolled clear. Nothing else ties the two.
+  // The region says where its top edge is (`toastTop`), so what scrolls under it, an open article, pads its end by what the
+  // toast covers of it and a line the toast would cover can be scrolled clear. Nothing else ties the two.
   useEffect(() => {
     const el = region.current;
     if (!el) return;
-    const root = document.documentElement.style;
     const publish = () => {
-      // From the region's top to the window's bottom: the toast sits above the bar and its inset, and what scrolls under
-      // all of that is covered, not just the toast's own height.
-      const h = el.childElementCount ? Math.max(0, Math.ceil(window.innerHeight - el.getBoundingClientRect().top)) : 0;
-      root.setProperty("--toast-h", `${h}px`);
-      toastRoom.set(h);
+      if (!el.childElementCount) {
+        toastTop.set(null);
+        toastRoom.set(0);
+        return;
+      }
+      const top = el.getBoundingClientRect().top;
+      toastTop.set(top);
+      toastRoom.set(Math.max(0, Math.ceil(window.innerHeight - top)));
     };
+    // The region moves without changing size when the window is resized (or a phone turns: a new safe-area inset) and when
+    // a screen's bottom bar changes height (--bottom-bar-h, set on the root) while the toast stays up.
     const ro = new ResizeObserver(publish);
     ro.observe(el);
+    const mo = new MutationObserver(publish);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("resize", publish);
+    window.visualViewport?.addEventListener("resize", publish);
     publish();
     return () => {
       ro.disconnect();
-      root.setProperty("--toast-h", "0px");
+      mo.disconnect();
+      window.removeEventListener("resize", publish);
+      window.visualViewport?.removeEventListener("resize", publish);
+      toastTop.set(null);
       toastRoom.set(0);
     };
   }, [list.length]);

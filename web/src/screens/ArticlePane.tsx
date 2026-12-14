@@ -29,7 +29,7 @@ import { openFeedEditor } from "@/lib/feedEditor";
 import { clearMarks, wrapMarks } from "@/lib/highlight";
 import { Hl, useGroups } from "@/lib/useHighlights";
 import { cn } from "@/lib/cn";
-import { announce, toast } from "@/shell/toasts";
+import { announce, toast, useRoomUnderToast } from "@/shell/toasts";
 import { EmptyState } from "@/ui/EmptyState";
 import { NotFoundBlock } from "@/ui/NotFoundBlock";
 import { endCopy, focusListRow, rememberListPlace } from "./ListPane";
@@ -257,6 +257,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     scroller.current = el;
     setScrollerEl(el);
   }, []);
+  // What a toast covers of the scroller's end: it pads by that much, so the last line can be scrolled clear of the toast.
+  const toastRoom = useRoomUnderToast(scrollerEl);
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [id]);
@@ -437,7 +439,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     <div ref={frameRef} className="flex h-full min-h-0 flex-col bg-bg">
       {!pane && <TopBar onBack={back} />}
       {pane && toolbar(true)}
-      <div ref={scrollerRef} className="swipe-back-area min-h-0 flex-1 overflow-y-auto overscroll-y-contain pb-[var(--toast-h,0px)] scroll-pb-[var(--toast-h,0px)]">
+      <div ref={scrollerRef} className="swipe-back-area min-h-0 flex-1 overflow-y-auto overscroll-y-contain" style={{ paddingBottom: toastRoom, scrollPaddingBottom: toastRoom }}>
         {pane && <div className="sticky top-0 z-10 h-0">{closeButton}</div>}
         <article className={ARTICLE_FRAME} aria-labelledby="article-title" style={{ "--kp-col": columnWidth(dp.articleWidth) } as CSSProperties}>
           <header className={cn(ARTICLE_HEADER, pane && ARTICLE_HEADER_PANE)}>

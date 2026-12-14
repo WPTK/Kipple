@@ -1,8 +1,8 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import { SHORT_QUERY } from "@/lib/useMedia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetUndo } from "@/lib/undo";
-import { INFO_MS, LiveRegion, Toasts, clearToasts, dismissToast, progressToast, toast } from "./toasts";
+import { INFO_MS, LiveRegion, Toasts, clearToasts, dismissToast, progressToast, roomUnderToast, toast, toastRoom, toastTop, useRoomUnderToast } from "./toasts";
 
 beforeEach(() => {
   clearToasts();
@@ -106,12 +106,69 @@ describe("a toast for work under way", () => {
 });
 
 describe("the room a toast takes", () => {
-  it("is published as --toast-h while a toast is up and 0 when none is", () => {
+  // jsdom lays nothing out: the region's top is whatever the test says it is now.
+  let regionTop = 600;
+  beforeEach(() => {
+    regionTop = 600;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const top = this.dataset.testid === "toast-region" ? regionTop : 0;
+      return { top, bottom: top + 40, left: 0, right: 0, width: 0, height: 40, x: 0, y: top, toJSON: () => ({}) };
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is where the region's top is while a toast is up, and nothing when none is", () => {
     render(<Toasts />);
-    expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe("0px");
+    expect(toastTop.get()).toBeNull();
+    expect(toastRoom.get()).toBe(0);
     act(() => void toast("This feed now opens on the web page.", "info"));
-    expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe(`${window.innerHeight}px`);
+    expect(toastTop.get()).toBe(600);
+    expect(toastRoom.get()).toBe(Math.max(0, Math.ceil(window.innerHeight - 600)));
     act(() => clearToasts());
-    expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe("0px");
+    expect(toastTop.get()).toBeNull();
+    expect(toastRoom.get()).toBe(0);
+  });
+
+  it("follows the region when the window is resized while the toast stays up", () => {
+    render(<Toasts />);
+    act(() => void toast("Saved", "info"));
+    regionTop = 480;
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(toastTop.get()).toBe(480);
+  });
+
+  it("follows the region when a bar's height changes while the toast stays up", async () => {
+    render(<Toasts />);
+    act(() => void toast("Saved", "info"));
+    regionTop = 540;
+    await act(async () => {
+      document.documentElement.style.setProperty("--bottom-bar-h", "60px");
+      await Promise.resolve();
+    });
+    expect(toastTop.get()).toBe(540);
+    document.documentElement.style.removeProperty("--bottom-bar-h");
+  });
+
+  it("is only what the toast covers of a scroller's end", () => {
+    // A phone: the scroller ends above the bar, the toast stands over the bar, so only the overlap counts.
+    expect(roomUnderToast(700, 650)).toBe(50);
+    // The wide column: the scroller does not reach the window's bottom, the toast is below its end.
+    expect(roomUnderToast(500, 600)).toBe(0);
+    expect(roomUnderToast(700, null)).toBe(0);
+    expect(roomUnderToast(700.2, 650)).toBe(51);
+  });
+
+  it("is measured from the scroller's own bottom edge", () => {
+    const el = document.createElement("div");
+    document.body.append(el);
+    // The scroller ends at 40 (the mock), the toast starts at 600: no overlap, however tall the window is.
+    const { result } = renderHook(() => useRoomUnderToast(el));
+    act(() => toastTop.set(600));
+    expect(result.current).toBe(0);
+    act(() => toastTop.set(10));
+    expect(result.current).toBe(30);
+    act(() => toastTop.set(null));
+    expect(result.current).toBe(0);
+    el.remove();
   });
 });

@@ -34,7 +34,7 @@ export function FullTextLine({
     setArrived(seen.id === id && !busy && page);
   }
   // A toast that goes up (the feed's new mode is said in one) never covers this line: the article's scroller pads its end
-  // by the toast's height (--toast-h), and the line is scrolled just clear of it.
+  // by what the toast covers of it (useRoomUnderToast), and the line is scrolled just clear of it.
   const room = useStore(toastRoom);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
