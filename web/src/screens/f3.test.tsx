@@ -230,7 +230,7 @@ describe("Settings renderer", () => {
     expect(sw).not.toBeChecked(); // optimistic
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH" && body(c)["links.strip_tracking"] === false)).toBe(true));
     // A non-default value offers a per-setting reset.
-    const reset = await screen.findByRole("button", { name: "Reset Remove tracking from links to default" });
+    const reset = await screen.findByRole("button", { name: "Reset to default: Remove tracking from links" });
     await user.click(reset);
     await waitFor(() => expect(calls.filter((c) => c.method === "PATCH").some((c) => body(c)["links.strip_tracking"] === null)).toBe(true));
 
