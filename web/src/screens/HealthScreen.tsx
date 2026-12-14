@@ -513,7 +513,7 @@ export function HealthScreen() {
           {noFeeds ? null : (
             <Button variant="ghost" onClick={() => (selecting ? exitSelect() : setSelecting(true))} aria-label={selecting ? "Done" : "Select"}>
               {selecting ? <Check aria-hidden="true" /> : <CheckSquare aria-hidden="true" />}
-              <span className={selecting ? "hidden min-[360px]:inline" : "hidden min-[560px]:inline"}>{selecting ? "Done" : "Select"}</span>
+              <span className={selecting ? "hidden min-[380px]:inline" : "hidden min-[560px]:inline"}>{selecting ? "Done" : "Select"}</span>
             </Button>
           )}
         </div>

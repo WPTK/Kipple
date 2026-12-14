@@ -104,12 +104,12 @@ describe("the Feed health header on a phone", () => {
     expect(words(select)?.className).toContain("hidden");
   });
 
-  it("keeps Update list icon-only in Select mode, and Done shows its word only from 360 px", async () => {
+  it("keeps Update list icon-only in Select mode, and Done shows its word only from 380 px", async () => {
     await screen.findByRole("searchbox", { name: "Search feeds" });
     await userEvent.setup().click(screen.getByRole("button", { name: "Select" }));
     const update = screen.getByRole("button", { name: "Update list" });
     expect(words(update)?.className).toContain("min-[560px]:inline");
     const done = screen.getByRole("button", { name: "Done" });
-    expect(words(done)?.className).toContain("min-[360px]:inline");
+    expect(words(done)?.className).toContain("min-[380px]:inline");
   });
 });
