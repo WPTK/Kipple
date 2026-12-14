@@ -1,9 +1,8 @@
 package fetch
 
 import (
-	"bytes"
-	"encoding/xml"
 	"net/url"
+	"slices"
 	"strings"
 
 	gatom "github.com/mmcdole/gofeed/atom"
@@ -20,41 +19,30 @@ type entryKeys struct {
 }
 
 // legacySource is what an entry's gofeed 1.5 forms are rebuilt from, only when the store asks for them: the parse
-// itself does none of that work.
+// itself does none of that work beyond the second read of a document that needs one (readLegacyFacts).
 type legacySource struct {
 	rss  bool   // an RSS item: the link is its own link
 	atom bool   // an Atom entry; neither for JSON Feed, which has no other forms
 	id   string // the Atom id as the parser gave it
 	href string // the Atom alternate href as the parser gave it
-	base bool   // an xml:base was in scope for the Atom id (atomIDsUnderBase)
+	link string // the RSS link as the parser gave it
+	base bool   // an xml:base was in scope for the Atom id, as 1.5 saw it (legacyFacts)
+	// old is the link 1.8.1 stored, read from the document (legacyFacts), when hasOld; it may be empty: 1.8.1
+	// stored no link where 1.7 gives one.
+	old    string
+	hasOld bool
 }
 
-// oldGUID is the form gofeed 1.5 gave an entry's guid; exact as for oldLink.
+// oldGUID is the form gofeed 1.5 gave an entry's guid. exact: 1.5 gave this entry exactly this form, not only one
+// that another entry could have had.
 type oldGUID struct {
 	guid  string
 	exact bool
 }
 
-// oldLink is one form gofeed 1.5 could have given an entry's link: link followed by pad escaped spaces (%20 each),
-// kept apart so a padded form is never built unless its URL is asked for. exact: 1.5 gave this entry exactly this
-// form, not only one that trims to it.
-type oldLink struct {
-	link  string
-	pad   int
-	exact bool
-}
-
-// String is the form as 1.8.1 stored it.
-func (l oldLink) String() string {
-	return l.link + strings.Repeat("%20", l.pad)
-}
-
-// shortcut: rows stored by Kipple 1.x (gofeed 1.5) are found for up to 16 trailing spaces; remove by the rule in
-// docs/design.md (legacy keys).
-const maxLegacyPad = 16
-
-// maxLegacyLen is the longest link or id whose gofeed 1.5 forms are rebuilt. shortcut: a longer one has no legacy
-// key, so a 1.x article under one comes in once more; it bounds the work a hostile feed can ask of every fetch.
+// maxLegacyLen is the longest link, link form, guid, id or title an entry's legacy keys are made from. shortcut: a
+// longer one gives no legacy key, so a 1.x article under one comes in once more; it bounds the work a hostile feed
+// can ask of every fetch.
 const maxLegacyLen = 2048
 
 // keysAt reads the keys of entry i of the parser's original feed. The merged items are built from the original
@@ -86,7 +74,7 @@ func rssKeys(ri *grss.Item) entryKeys {
 	if ri.GUID != nil && ri.GUID.IsPermalink != "" {
 		k.guid = ri.GUID.Value
 	}
-	k.legacy.rss = true
+	k.legacy.rss, k.legacy.link = true, ri.Link
 	return k
 }
 
@@ -189,132 +177,46 @@ func dotFreeID(id, guid string) (string, bool) {
 // xmlNS is the namespace of the xml: prefix as the decoder names it, which gofeed's parser compares xml:base with.
 const xmlNS = "http://www.w3.org/XML/1998/namespace"
 
-// atomIDsUnderBase reads an Atom document's entry ids, by their text, trimmed, and reports for each whether an
-// xml:base was in scope for it on every entry that has it: gofeed 1.7 keeps no trace of the base (oldGUIDs). In scope
-// is decided as gofeed 1.5 did (baseInScope). It reads only when an entry has an id whose 1.5 form differs and the
-// document names xml:base at all. The read uses a decoder set up as gofeed's; one it cannot finish gives what it read
-// before, and an id it did not read, or read once with a base and once without, counts as having no base, so its 1.5
-// form is not exact: the safe side.
-func atomIDsUnderBase(body []byte, ids []string) map[string]bool {
-	need := false
-	for _, id := range ids {
-		if len(id) <= maxLegacyLen {
-			if _, ok := dotFreeID(id, atomURI(id)); ok {
-				need = true
-				break
-			}
-		}
-	}
-	if !need || !(bytes.Contains(body, []byte("xml:base")) || bytes.Contains(body, []byte(xmlNS))) {
+// oldLinks are the forms gofeed 1.5 gave an entry's link where 1.7 gives link, each exactly the one 1.8.1 stored for
+// this entry.
+func (s legacySource) oldLinks(link string) []string {
+	if (!s.rss && !s.atom) || len(link) > maxLegacyLen {
 		return nil
 	}
-	d := xml.NewDecoder(xmlFilter{bytes.NewReader(body)})
-	d.Strict = false
-	d.CharsetReader = refuseCharset
-	out := map[string]bool{}
-	var base []bool    // per open element: an xml:base is in scope inside it
-	var names []string // per open element: its local name
-	var text []byte    // the text of the entry id being read
-	inID := false
-	for {
-		tok, err := d.Token()
-		if err != nil {
-			return out
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			b := (len(base) > 0 && base[len(base)-1]) || baseInScope(t.Attr)
-			inID = t.Name.Local == "id" && len(names) > 0 && names[len(names)-1] == "entry"
-			text = text[:0]
-			base, names = append(base, b), append(names, t.Name.Local)
-		case xml.EndElement:
-			if len(names) == 0 {
-				return out
-			}
-			if inID {
-				id := strings.TrimSpace(string(text))
-				under, seen := out[id]
-				out[id] = base[len(base)-1] && (under || !seen)
-				inID = false
-			}
-			base, names = base[:len(base)-1], names[:len(names)-1]
-		case xml.CharData:
-			if inID && len(text) <= maxLegacyLen {
-				text = append(text, t...)
-			}
-		}
-	}
-}
-
-// baseInScope reports whether an element's own attributes set an xml:base, as goxpp v2.0.0 (gofeed 1.5's pull parser,
-// pushBase) decides it: the first xml:base attribute counts, as written, and only when it is not empty and Go's URL
-// parser reads it; otherwise the element keeps its parent's base. A value with a tab or line feed at either end, or a
-// space before its scheme, does not parse.
-func baseInScope(attrs []xml.Attr) bool {
-	for _, a := range attrs {
-		if a.Name.Space == xmlNS && a.Name.Local == "base" {
-			if a.Value == "" {
-				return false
-			}
-			_, err := url.Parse(a.Value)
-			return err == nil
-		}
-	}
-	return false
-}
-
-// oldLinks are the forms gofeed 1.5 could have given an entry's link where 1.7 gives link.
-func (s legacySource) oldLinks(link string) []oldLink {
-	if link == "" || (!s.rss && !s.atom) || len(link) > maxLegacyLen || len(s.href) > maxLegacyLen {
-		return nil
-	}
-	var out []oldLink
-	if s.rss {
+	var out []string
+	if s.rss && link != "" {
 		// gofeed 1.5 put a <link href> through Go's URL parser; 1.7 keeps it as written. A text link was kept as
 		// written by both, and its parsed form names the same page, so it is a safe candidate either way.
 		if a := strings.TrimSpace(atomURI(link)); a != link {
-			out = append(out, oldLink{link: a, exact: true})
+			out = append(out, a)
 		}
-		return paddedLinks(link, link, out)
 	}
-	// gofeed 1.5 left an href padded with a tab, carriage return or line feed unparsed, and 1.8.1 trimmed it; 1.7
-	// trims the padding first and parses. When TrimSpace would take Unicode spaces too (a no-break space at the end),
-	// there is no such form: 1.5 gave an href without the line feeds the form of this link, and the trimmed form is
-	// another page's address that only an href 1.7 cannot show us had.
-	if h := strings.TrimSpace(s.href); h != link && h == s.href {
-		out = append(out, oldLink{link: h, exact: true})
+	// What the document's link really held, where 1.7 changes it before Kipple sees it: spaces after the address,
+	// which 1.5 escaped (%20 each); a tab, carriage return or line feed at either end, for which 1.5 left the whole
+	// value unparsed (and unresolved) and 1.8.1 trimmed it; an HTML entity, which 1.5 kept as written. An empty form
+	// is the entry as 1.8.1 keyed it with no link.
+	if s.hasOld && s.old != link && len(s.old) <= maxLegacyLen && !slices.Contains(out, s.old) {
+		out = append(out, s.old)
 	}
-	return paddedLinks(s.href, link, out)
-}
-
-// paddedLinks appends what gofeed 1.5 made of href followed by 1..maxLegacyPad spaces, as 1.8.1 stored it: 1.5
-// escaped the spaces (%20), 1.7 trims them. None is exact: 1.7 trims the spaces before Kipple sees the href, so
-// whether there were any is unknown, and the same form is the address of a page that really ends in %20 (for RSS
-// also because a text link and an href look the same in the parser's item). One parse is enough: a space added at the end of an address that parses
-// is escaped where it stands, so n spaces give the form of one followed by n-1 more %20. None when the spaces were
-// trimmed away (after a query, a bare host, an opaque address); one form for every count when the padded address
-// does not parse and 1.8.1 stored it trimmed, as written.
-func paddedLinks(href, link string, out []oldLink) []oldLink {
-	c := strings.TrimSpace(atomURI(href + " "))
-	if c == link {
-		return out
-	}
-	if base, ok := strings.CutSuffix(c, "%20"); ok {
-		for n := 1; n <= maxLegacyPad; n++ {
-			out = append(out, oldLink{link: base, pad: n})
-		}
-		return out
-	}
-	return append(out, oldLink{link: c})
+	return out
 }
 
 // atomURI is an Atom id or href as Go's URL parser writes it, or as written when it does not parse. Articles stored
 // from Atom feeds are keyed by this form: the feed parser wrote every id and href this way up to gofeed 1.5.
-func atomURI(s string) string {
-	if u, err := url.Parse(strings.TrimLeft(s, " ")); err == nil {
-		return u.String()
+func atomURI(s string) string { return oldURI(nil, s) }
+
+// oldURI is a URI as gofeed 1.5 wrote it (shared.XmlBaseResolveUrl, which its resolveAttrs applied to every href):
+// read by Go's URL parser after its leading spaces, and resolved against base when one is in scope; as written when
+// it does not parse. Spaces after the address come out escaped (%20 each).
+func oldURI(base *url.URL, s string) string {
+	u, err := url.Parse(strings.TrimLeft(s, " "))
+	if err != nil {
+		return s
 	}
-	return s
+	if base != nil {
+		u = base.ResolveReference(u)
+	}
+	return u.String()
 }
 
 // jsonKeys: the guid is the item's id, the link its url, and the author the first name that is not blank of its

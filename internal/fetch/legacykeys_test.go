@@ -1,12 +1,13 @@
 package fetch
 
 import (
+	"bytes"
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
+	gatom "github.com/mmcdole/gofeed/atom"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,6 +31,22 @@ func legacyAtom(base string, entries ...string) []byte {
 func legacyAtomAttrs(attrs string, entries ...string) []byte {
 	const open = `<feed xmlns="http://www.w3.org/2005/Atom"`
 	return []byte(strings.Replace(string(legacyAtom("", entries...)), open, open+" "+attrs, 1))
+}
+
+// legacyRSSBase is legacyRSS with an xml:base on the channel.
+func legacyRSSBase(base string, items ...string) []byte {
+	return []byte(strings.Replace(string(legacyRSS(items...)), "<channel>", `<channel xml:base="`+base+`">`, 1))
+}
+
+// onlyKeys checks that an item's legacy keys are exactly uids, in any order.
+func onlyKeys(uids ...string) func(*testing.T, Item) {
+	return func(t *testing.T, it Item) {
+		var got []string
+		for _, k := range it.LegacyKeys() {
+			got = append(got, k.UID)
+		}
+		require.ElementsMatch(t, uids, got)
+	}
 }
 
 func legacyRSS(items ...string) []byte {
@@ -147,20 +164,26 @@ func TestLegacyKeys(t *testing.T) {
 		none  bool                   // no legacy key at all
 		check func(*testing.T, Item) // extra checks
 	}{
+		// The spaces were really there (the document is read a second time for what 1.7 trims): the key is the one
+		// 1.8.1 gave this very entry, so it is exact and a tombstone under it is the entry's.
 		{name: "atom one trailing space", body: legacyAtom("", `<title>T</title><link href="`+six+pad(1)+`"/>`),
-			// Not exact: 1.7 trimmed the spaces, so they may never have been there; a tombstone has no title to tell.
-			wants: []want{{uid: "l:" + H(six+enc(1)), url: six + enc(1), exact: false, tomb: false, checkFlags: true}}},
+			wants: []want{{uid: "l:" + H(six+enc(1)), url: six + enc(1), exact: true, tomb: true, checkFlags: true}}},
 		{name: "atom two trailing spaces", body: legacyAtom("", `<title>T</title><link href="`+six+pad(2)+`"/>`),
+			check: onlyKeys("l:"+H(six+enc(2)), "l:"+H(six+enc(2)+sep+"T")),
 			wants: []want{
-				{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: false, tomb: false, checkFlags: true},
+				{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: true, tomb: true, checkFlags: true},
 				{uid: "l:" + H(six+enc(2)+sep+"T"), url: six + enc(2), exact: false, tomb: true, checkFlags: true},
 			}},
 		{name: "atom sixteen trailing spaces", body: legacyAtom("", `<title>T</title><link href="`+six+pad(16)+`"/>`),
-			wants: []want{{uid: "l:" + H(six+enc(16)), url: six + enc(16)}}},
-		{name: "atom seventeen trailing spaces is past the bound", body: legacyAtom("", `<title>T</title><link href="`+six+pad(17)+`"/>`),
-			wants: []want{{uid: "l:" + H(six+enc(17)), absent: true}, {uid: "l:" + H(six+enc(16))}}},
+			wants: []want{{uid: "l:" + H(six+enc(16)), url: six + enc(16)}, {uid: "l:" + H(six+enc(15)), absent: true}}},
+		{name: "atom forty trailing spaces", body: legacyAtom("", `<title>T</title><link href="`+six+pad(40)+`"/>`),
+			wants: []want{{uid: "l:" + H(six+enc(40)), url: six + enc(40), exact: true, tomb: true, checkFlags: true}}},
+		{name: "atom spaces written as character references", body: legacyAtom("", `<title>T</title><link href="`+six+`&#32;&#x20;"/>`),
+			wants: []want{{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: true, tomb: true, checkFlags: true}}},
 		{name: "atom leading and trailing spaces", body: legacyAtom("", `<title>T</title><link href="  `+six+pad(2)+`"/>`),
 			wants: []want{{uid: "l:" + H(six+enc(2)), url: six + enc(2)}}},
+		{name: "atom leading spaces only", body: legacyAtom("", `<title>T</title><link href="  `+six+`"/>`), none: true},
+		{name: "atom no spaces: no padded form", body: legacyAtom("", `<title>T</title><link href="`+six+`"/>`), none: true},
 		{name: "atom spaces after a fragment", body: legacyAtom("", `<title>T</title><link href="`+six+`#part`+pad(2)+`"/>`),
 			wants: []want{{uid: "l:" + H(six+"#part"+enc(2))}}},
 		{name: "atom spaces after host slash", body: legacyAtom("", `<title>T</title><link href="https://lk.example.net/`+pad(2)+`"/>`),
@@ -168,29 +191,56 @@ func TestLegacyKeys(t *testing.T) {
 		{name: "atom spaces after a non-ASCII path", body: legacyAtom("", `<title>T</title><link href="https://lk.example.net/café`+pad(2)+`"/>`),
 			wants: []want{{uid: "l:" + H("https://lk.example.net/caf%C3%A9"+enc(2))}}},
 		{name: "atom relative href and spaces under xml:base", body: legacyAtom("https://lk.example.net/dir/", `<title>T</title><link href="post/6`+pad(2)+`"/>`),
-			wants: []want{{uid: "l:" + H("https://lk.example.net/dir/post/6"+enc(2)), url: "https://lk.example.net/dir/post/6" + enc(2)}}},
+			wants: []want{{uid: "l:" + H("https://lk.example.net/dir/post/6"+enc(2)), url: "https://lk.example.net/dir/post/6" + enc(2), exact: true, tomb: true, checkFlags: true}}},
+		{name: "atom empty fragment and spaces under xml:base", body: legacyAtom("https://lk.example.net/dir/", `<title>T</title><link href="post/6#`+pad(2)+`"/>`),
+			wants: []want{{uid: "l:" + H("https://lk.example.net/dir/post/6#"+enc(2)), exact: true, tomb: true, checkFlags: true}}},
+		// 1.5 read the base and the href with the entity as written (&nbsp;), 1.7 as a no-break space.
+		{name: "atom HTML entity in the base and the href", body: legacyAtom("",
+			`<title>T</title><link xml:base="https://lk.example.net/a&nbsp;b/" href="p&nbsp;q`+pad(2)+`"/>`),
+			wants: []want{{uid: "l:" + H("https://lk.example.net/a&nbsp;b/p&nbsp;q"+enc(2)), exact: true, tomb: true, checkFlags: true}}},
+		{name: "atom HTML entity in the href, no spaces", body: legacyAtom("", `<title>T</title><link href="https://lk.example.net/a&nbsp;b"/>`),
+			wants: []want{{uid: "l:" + H("https://lk.example.net/a&nbsp;b"), exact: true, tomb: true, checkFlags: true}}},
+		{name: "atom XML entity in the href", body: legacyAtom("", `<title>T</title><link href="https://lk.example.net/?a=1&amp;b=2"/>`), none: true},
+		// An href of nothing but spaces under xml:base: 1.7 gives the base, 1.5 stored no link and keyed the entry by
+		// its title and text.
+		{name: "atom blank href under xml:base", body: legacyAtom("https://lk.example.net/dir/", `<title>T</title><link href=" &#10;"/><summary>S</summary>`),
+			wants: []want{{uid: textFallbackUID("T", "S"), url: "", exact: true, tomb: true, checkFlags: true}}},
+		// An empty fragment with spaces: 1.7 gives no link at all, 1.5 stored #%20%20.
+		{name: "atom empty fragment and spaces, no base", body: legacyAtom("", `<title>T</title><link href="#  "/>`),
+			wants: []want{{uid: "l:" + H("#%20%20"), exact: true, tomb: true, checkFlags: true}}},
+		{name: "atom relative href after a line feed under xml:base", body: legacyAtom("https://lk.example.net/dir/", `<title>T</title><link href="&#10;post/6"/>`),
+			// 1.5 could not read it and left it unresolved; 1.8.1 resolved what it stored against the feed address.
+			wants: []want{{uid: "l:" + H("post/6"), url: "https://lk.example.net/post/6", exact: true, tomb: true, checkFlags: true}}},
+		{name: "atom spaces after the URL under a base that does not parse", body: legacyAtomAttrs(`xml:base="&#10;https://lk.example.net/dir/"`,
+			`<title>T</title><link href="post/6`+pad(2)+`"/>`),
+			wants: []want{{uid: "l:" + H("post/6"+enc(2)), url: "https://lk.example.net/post/6" + enc(2), exact: true, tomb: true, checkFlags: true}}},
 		{name: "atom line feeds round an uppercase scheme, no base", body: legacyAtom("", `<title>T</title><link href="&#10;HTTPS://lk.example.net/6&#10;"/>`),
 			wants: []want{{uid: "l:" + H("HTTPS://lk.example.net/6"), url: six, exact: true, tomb: true, checkFlags: true}}},
-		// 1.7 trims the line feeds, so this href looks like one without them, which 1.5 gave the form 2.0 gives: .../6 is
-		// another page's address.
+		// 1.5 could not read the href for its line feeds and kept it whole; 1.8.1 trimmed the no-break space with them.
 		{name: "atom no-break space inside line feeds", body: legacyAtom("", `<title>T</title><link href="&#10;`+six+`&#160;&#10;"/>`),
-			wants: []want{{uid: "l:" + H(six), absent: true}}},
+			wants: []want{{uid: "l:" + H(six), url: six, exact: true, tomb: true, checkFlags: true}}},
+		{name: "atom bare no-break space", body: legacyAtom("", `<title>T</title><link href="`+six+`&#160;"/>`), none: true},
 		{name: "atom spaces after a query", body: legacyAtom("", `<title>T</title><link href="https://lk.example.net/?p=6`+pad(2)+`"/>`), none: true},
 		{name: "atom spaces after a bare host", body: legacyAtom("", `<title>T</title><link href="https://lk.example.net`+pad(2)+`"/>`), none: true},
-		{name: "atom line feeds round a normal URL", body: legacyAtom("", `<title>T</title><link href="&#10;`+six+`&#10;"/>`),
-			check: func(t *testing.T, it Item) {
-				// Only the forms of trailing spaces 1.5 could have read: the line feeds themselves left no other form.
-				require.Len(t, it.LegacyKeys(), 2*maxLegacyPad)
-				for _, k := range it.LegacyKeys() {
-					require.True(t, strings.HasPrefix(it.LegacyURL(k), six+"%20"), it.LegacyURL(k))
-				}
-			}},
+		{name: "atom line feeds round a normal URL", body: legacyAtom("", `<title>T</title><link href="&#10;`+six+`&#10;"/>`), none: true},
+		{name: "atom spaces then a tab", body: legacyAtom("", "<title>T</title><link href=\""+six+pad(2)+"\t\"/>"), none: true},
+		// Two links that 1.7 makes one address, one written with spaces and one without: which entry had the spaces is
+		// not told by the address, so neither gets a padded form.
+		{name: "atom the same address with and without spaces", body: legacyAtom("",
+			`<title>T</title><link href="`+six+pad(2)+`"/>`, `<title>U</title><link href="`+six+`"/>`), none: true},
+		{name: "atom the same address with spaces in two entries", item: 1, body: legacyAtom("",
+			`<title>T</title><link href="`+six+pad(2)+`"/>`, `<title>U</title><link href="`+six+pad(2)+`"/>`),
+			wants: []want{{uid: "l:" + H(six+enc(2)+sep+"U"), exact: true, tomb: true, checkFlags: true}}},
+		{name: "atom the same address with one and two spaces", body: legacyAtom("",
+			`<title>T</title><link href="`+six+pad(2)+`"/>`, `<title>U</title><link rel="related" href="`+six+pad(1)+`"/>`), none: true},
+		// A character Kipple marks entities with, written in the document: it is not read a second time.
+		{name: "atom document holding the entity mark", body: legacyAtom("", "<title>T\ufdd0</title><link href=\""+six+pad(2)+"\"/>"), none: true},
 		{name: "link mode with an id", mode: DedupLink, body: legacyAtom("", `<title>T</title><id>urn:lk:6</id><link href="`+six+pad(2)+`"/>`),
-			wants: []want{{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: false, tomb: false, checkFlags: true}}},
+			wants: []want{{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: true, tomb: true, checkFlags: true}}},
 		{name: "repeated id", item: 0, body: legacyAtom("",
 			`<title>T</title><id>urn:lk:dup</id><link href="`+six+pad(2)+`"/>`,
 			`<title>U</title><id>urn:lk:dup</id><link href="https://lk.example.net/7"/>`),
-			wants: []want{{uid: "g:" + H("urn:lk:dup|"+six+enc(2)), exact: false, tomb: true, checkFlags: true}}},
+			wants: []want{{uid: "g:" + H("urn:lk:dup|"+six+enc(2)), exact: true, tomb: true, checkFlags: true}}},
 		{name: "id with dot segments under xml:base", body: legacyAtom("https://lk.example.net/d/",
 			`<title>T</title><id>https://ids.lk.example.org/a/../b</id><link href="one.html"/>`),
 			wants: []want{{uid: "g:" + H("https://ids.lk.example.org/b"), url: "https://lk.example.net/d/one.html", exact: true, tomb: true, checkFlags: true}}},
@@ -234,7 +284,26 @@ func TestLegacyKeys(t *testing.T) {
 			`<title>T</title><id>https://ids.lk.example.org/a/../b</id><link href="https://lk.example.net/one.html"/>`),
 			wants: []want{dotsInexact}},
 		{name: "rss link href with trailing spaces", body: legacyRSS(`<title>T</title><link href="https://lk.example.com/1  "/>`),
-			wants: []want{{uid: "l:" + H("https://lk.example.com/1%20%20"), url: "https://lk.example.com/1%20%20", exact: false, tomb: false, checkFlags: true}}},
+			wants: []want{{uid: "l:" + H("https://lk.example.com/1%20%20"), url: "https://lk.example.com/1%20%20", exact: true, tomb: true, checkFlags: true}}},
+		{name: "rss link href with spaces under xml:base", body: legacyRSSBase("https://lk.example.com/d/", `<title>T</title><link href="p/1  "/>`),
+			wants: []want{{uid: "l:" + H("https://lk.example.com/d/p/1%20%20"), exact: true, tomb: true, checkFlags: true}}},
+		// 1.x only trimmed a text link: it has no other form.
+		{name: "rss text link with trailing spaces", body: legacyRSS(`<title>T</title><link>https://lk.example.com/1  </link>`), none: true},
+		{name: "rss text link wins over a padded href", body: legacyRSS(`<title>T</title><link href="https://lk.example.com/1  ">https://lk.example.com/1</link>`), none: true},
+		{name: "rss padded href, empty text", body: legacyRSS(`<title>T</title><link href="https://lk.example.com/1  ">
+			</link>`),
+			wants: []want{{uid: "l:" + H("https://lk.example.com/1%20%20"), exact: true, tomb: true, checkFlags: true}}},
+		{name: "rss padded href and a text link to the same page", body: legacyRSS(
+			`<title>T</title><link href="https://lk.example.com/1  "/>`, `<title>U</title><link>https://lk.example.com/1</link>`), none: true},
+		// A text link whose value Kipple does not work out (an entity, a comment, markup inside): it may be any page,
+		// so no link of the document gets a form read from it.
+		{name: "rss padded href beside a text link with an entity", body: legacyRSS(
+			`<title>T</title><link href="https://lk.example.com/1  "/>`, `<title>U</title><link>https://lk.example.com/2?a=1&amp;b=2</link>`), none: true},
+		{name: "rss padded href beside a text link with a comment", body: legacyRSS(
+			`<title>T</title><link href="https://lk.example.com/1  "/>`, `<title>U</title><link>https://lk.example.com/<!--x-->1</link>`), none: true},
+		{name: "rss padded href beside a plain text link", body: legacyRSS(
+			`<title>T</title><link href="https://lk.example.com/1  "/>`, `<title>U</title><link>https://lk.example.com/2</link>`),
+			wants: []want{{uid: "l:" + H("https://lk.example.com/1%20%20"), exact: true, tomb: true, checkFlags: true}}},
 		{name: "rss link href with a space in the path", body: legacyRSS(`<title>T</title><link href="https://lk.example.com/a b"/>`),
 			wants: []want{{uid: "l:" + H("https://lk.example.com/a%20b"), url: "https://lk.example.com/a%20b", exact: true, tomb: true, checkFlags: true}}},
 		{name: "counter key", item: 2, body: legacyAtom("",
@@ -273,46 +342,16 @@ func TestLegacyKeys(t *testing.T) {
 	}
 }
 
-// paddedLinksByParse is paddedLinks as first written, one parse per count: the reference the one-parse form must match.
-func paddedLinksByParse(href, link string) []string {
-	var out []string
-	for n := 1; n <= maxLegacyPad; n++ {
-		c := strings.TrimSpace(atomURI(href + strings.Repeat(" ", n)))
-		if c == link {
-			break
-		}
-		if !slices.Contains(out, c) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// checkPaddedLinks fails when paddedLinks gives other forms than one parse per count, or its hashes differ from H of
-// the built form.
-func checkPaddedLinks(t *testing.T, href string) {
-	t.Helper()
-	link := strings.TrimSpace(atomURI(href))
-	var got []string
-	for _, l := range paddedLinks(href, link, nil) {
-		s := l.String()
-		if h, want := linkHash("p", "|", l, sep, "t"), H("p|"+s+sep+"t"); h != want {
-			t.Fatalf("linkHash(%q) = %s, want %s", s, h, want)
-		}
-		got = append(got, s)
-	}
-	if want := paddedLinksByParse(href, link); !slices.Equal(got, want) {
-		t.Fatalf("paddedLinks(%q) = %q, want %q", href, got, want)
-	}
-}
-
-func TestPaddedLinksOneParse(t *testing.T) {
-	for _, href := range []string{
-		"https://lk.example.net/6", "https://lk.example.net/6#frag", "https://lk.example.net/?p=6", "https://lk.example.net",
-		"https://lk.example.net/", "HTTPS://LK.example.net", "https://lk.example.net/café", "post/6", "mailto:a@b", "urn:x:y",
-		"https://lk.example.net/6%", "https://lk.example.net/6%2", "https://lk.example.net/a b", "https://[::1", "", "#",
-		"https://lk.example.net/6#", "https://lk.example.net/6\u00a0", "//host/p", "https://lk.example.net/6;x=1",
-	} {
-		checkPaddedLinks(t, href)
-	}
+// A second read that stops before the root element closes gives no facts: an element it did not reach could hold a
+// link that makes another one's fact not hold.
+func TestLegacyFactsNeedTheWholeRoot(t *testing.T) {
+	whole := legacyAtom("", `<title>T</title><link href="https://ex.com/6  "/>`, `<title>U</title><link href="https://ex.com/6"/>`)
+	cut := whole[:bytes.LastIndex(whole, []byte(`<entry>`))]
+	f := readLegacyFacts(cut, &gatom.Feed{})
+	require.Empty(t, f.links)
+	f = readLegacyFacts(whole, &gatom.Feed{})
+	require.True(t, f.links["https://ex.com/6"].bad, "the two links give one address with two stored forms")
+	// What follows the root element is not read, as gofeed does not read it.
+	f = readLegacyFacts(append(legacyAtom("", `<title>T</title><link href="https://ex.com/6  "/>`), `<link href="https://ex.com/6"/><x>`...), &gatom.Feed{})
+	require.Equal(t, linkFact{old: "https://ex.com/6%20%20"}, f.links["https://ex.com/6"])
 }

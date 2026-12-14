@@ -74,11 +74,10 @@ func TestLegacyKeyKeepsArticle(t *testing.T) {
 	}
 }
 
-// A trimmed article's tombstone under its 1.x key keeps it from coming back when the key names the entry (here a link
-// and title key, link_title mode): with live rows in the feed, with every row trimmed, and after the feed's address
-// was edited. The tombstone stays under the old key and is refreshed. Under a padded link key without the title it is
-// not taken: a tombstone has no title, and the same key is a page whose address ends in %20, so the article comes in
-// once more (the safe side, docs/design.md §4.8).
+// A trimmed article's tombstone under its 1.x key keeps it from coming back: with live rows in the feed, with every row
+// trimmed, and after the feed's address was edited. The tombstone stays under the old key and is refreshed. The key
+// here is a link and title key (link_title mode); a link key without the title is the entry's too, since Kipple reads
+// from the document that its href really had the spaces 1.5 escaped.
 func TestLegacyKeyTombstone(t *testing.T) {
 	t.Parallel()
 	keep := atomEntry{"urn:keep", "Keep", "https://ex.com/keep"}
@@ -114,7 +113,26 @@ func TestLegacyKeyTombstone(t *testing.T) {
 		id := e.addFeed("http://a.example/feed")
 		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixStored})).New)
 		e.trimToTombstone(id, sixKey)
-		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded})).New)
+		e.clk.Advance(time.Hour)
+		require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded})).New)
+		require.Equal(t, 1, e.count("SELECT count(*) FROM trimmed_items WHERE feed_id = ? AND uid = ? AND last_seen_at = ?",
+			id, sixKey, e.clk.Now().Unix()))
+	})
+	// Many trimmed articles of a feed whose every href has spaces after it: none comes back.
+	t.Run("every href padded", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		var stored, padded []atomEntry
+		for i := range 30 {
+			u := fmt.Sprintf("https://ex.com/p/%d", i)
+			stored = append(stored, atomEntry{"", fmt.Sprintf("Post %d", i), u + "%20"})
+			padded = append(padded, atomEntry{"", fmt.Sprintf("Post %d", i), u + " "})
+		}
+		require.Equal(t, 30, e.fetchBody(id, atomDoc(stored...)).New)
+		for i := range 30 {
+			e.trimToTombstone(id, "l:"+fetch.H(fmt.Sprintf("https://ex.com/p/%d%%20", i)))
+		}
+		require.Equal(t, 0, e.fetchBody(id, atomDoc(padded...)).New)
 	})
 }
 
@@ -146,28 +164,50 @@ func TestLegacyKeyRefused(t *testing.T) {
 		require.Contains(t, e.lastNote(id), "legacy_key_refused: 1")
 		require.Equal(t, 1, e.count("SELECT keep FROM fetch_log WHERE feed_id = ? ORDER BY id DESC LIMIT 1", id))
 	})
-	// An href ending in a no-break space: 1.8.1 stored .../6%C2%A0 for it, as 2.0 does, unless line feeds were round
-	// it, which 1.7 trims away; .../6 is then another article's address, whatever its title.
-	for _, href := range []string{six + "&#160;", "&#10;" + six + "&#160;&#10;"} {
-		for _, title := range []string{"Other", "Six"} {
-			t.Run("no-break space "+href+" "+title, func(t *testing.T) {
-				e := newEnv(t)
-				id := e.addFeed("http://a.example/feed")
-				require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", title, six})).New)
-				require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", href})).New)
-				require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND title = ? AND uid = ?", id, title, "l:"+fetch.H(six)))
-			})
-			t.Run("no-break space tombstone "+href+" "+title, func(t *testing.T) {
-				e := newEnv(t)
-				id := e.addFeed("http://a.example/feed")
-				require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", title, six})).New)
-				e.trimToTombstone(id, "l:"+fetch.H(six))
-				require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", href})).New)
-			})
-		}
+	// An href ending in a no-break space: 1.8.1 stored .../6%C2%A0 for it, as 2.0 does, so .../6 is another article's
+	// address, whatever its title.
+	for _, title := range []string{"Other", "Six"} {
+		t.Run("no-break space "+title, func(t *testing.T) {
+			e := newEnv(t)
+			id := e.addFeed("http://a.example/feed")
+			require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", title, six})).New)
+			require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", six + "&#160;"})).New)
+			require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND title = ? AND uid = ?", id, title, "l:"+fetch.H(six)))
+		})
+		t.Run("no-break space tombstone "+title, func(t *testing.T) {
+			e := newEnv(t)
+			id := e.addFeed("http://a.example/feed")
+			require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", title, six})).New)
+			e.trimToTombstone(id, "l:"+fetch.H(six))
+			require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", six + "&#160;"})).New)
+		})
 	}
-	// A page whose address really ends in %20, trimmed, then a new article at the address without it: the tombstone
-	// has no title, so it is not taken for the new article.
+	// Line feeds round it: 1.5 could not read the href, kept it whole, and 1.8.1 trimmed the no-break space with the
+	// line feeds, so it stored this very entry under .../6. A row there is taken as 1.8.1 would have taken it, under
+	// the title rule of a link key; a tombstone there keeps the entry out.
+	const nbspLF = "&#10;" + six + "&#160;&#10;"
+	t.Run("no-break space in line feeds, row with the title", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", six})).New)
+		require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"", "Six", nbspLF})).New)
+	})
+	t.Run("no-break space in line feeds, row with another title", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Other", six})).New)
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", nbspLF})).New)
+		require.Contains(t, e.lastNote(id), "legacy_key_refused: 1")
+	})
+	t.Run("no-break space in line feeds, tombstone", func(t *testing.T) {
+		e := newEnv(t)
+		id := e.addFeed("http://a.example/feed")
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", six})).New)
+		e.trimToTombstone(id, "l:"+fetch.H(six))
+		require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"", "Six", nbspLF})).New)
+	})
+	// A page whose address really ends in %20, trimmed, then a new article at the address without it: an href with no
+	// spaces after it has no padded key, so the tombstone is not looked at.
 	t.Run("tombstone of a page ending in %20", func(t *testing.T) {
 		e := newEnv(t)
 		id := e.addFeed("http://a.example/feed")
@@ -181,13 +221,11 @@ func TestLegacyKeyRefused(t *testing.T) {
 		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Episode 5", six + "%20"})).New)
 		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Episode 6", six})).New)
 	})
-	// Not covered (docs/design.md §4.8): the same title on a page whose address really ends in %20 cannot be told from
-	// the same article stored by 1.x from an href with a space after it, so the row is taken.
-	t.Run("row of a page ending in %20, same title, taken", func(t *testing.T) {
+	t.Run("row of a page ending in %20, same title", func(t *testing.T) {
 		e := newEnv(t)
 		id := e.addFeed("http://a.example/feed")
 		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Episode", six + "%20"})).New)
-		require.Equal(t, 0, e.fetchBody(id, atomDoc(atomEntry{"", "Episode", six})).New)
+		require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Episode", six})).New)
 	})
 }
 
@@ -236,7 +274,8 @@ func TestLegacyKeyAdoptedRowNotRekeyed(t *testing.T) {
 	id := e.addFeed("http://a.example/feed")
 	row := e.seed18(id, "Six")
 	e.exec("UPDATE feeds SET rekey_pending = 1 WHERE id = ?", id)
-	require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded}, atomEntry{"urn:guid", "Guid", six})).New)
+	// Both hrefs are padded alike: a link 1.7 gives with two different 1.5 forms would have none.
+	require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"", "Six", sixPadded}, atomEntry{"urn:guid", "Guid", sixPadded})).New)
 	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE id = ? AND uid = ? AND title = 'Six'", row, sixKey))
 	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND uid = ? AND read = 1", id, "g:"+fetch.H("urn:guid")))
 }
@@ -297,8 +336,9 @@ func TestLegacyKeyTombstoneOncePerCommit(t *testing.T) {
 	}
 }
 
-// 1.5 stored .../6%20 "Part 1" (since trimmed) and .../6 "Part 2"; 1.7 makes both links .../6. Part 1's tombstone
-// sits under a link key without its title, which may be any entry's on that page, so Part 1 comes in once more.
+// 1.5 stored .../6%20 "Part 1" (since trimmed) and .../6 "Part 2"; 1.7 makes both links .../6. Which of the two
+// entries had the space is not told by the link 1.7 gives, so neither gets a padded key, and Part 1 comes in once
+// more (docs/design.md §4.8, not covered).
 func TestLegacyKeyLinksBecomeEqual(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -371,17 +411,18 @@ func TestKnownItems(t *testing.T) {
 	e := newEnv(t)
 	id := e.addFeed("http://a.example/feed")
 	const seven, eight = "https://ex.com/7", "https://ex.com/8"
+	const plain, dotted = "https://ids.ex.com/8", "https://ids.ex.com/x/../8"
 	require.Equal(t, 3, e.fetchBody(id, atomDoc(
-		atomEntry{"", "Six", sixStored}, atomEntry{"", "Seven", seven + "%20%20"}, atomEntry{"", "Eight", eight})).New)
+		atomEntry{"", "Six", sixStored}, atomEntry{"", "Seven", seven + "%20%20"}, atomEntry{plain, "Eight", eight})).New)
 	e.trimToTombstone(id, "l:"+fetch.H(seven+"%20%20"))
-	e.trimToTombstone(id, "l:"+fetch.H(eight))
+	e.trimToTombstone(id, "g:"+fetch.H(plain))
 	e.mkFilter(newFilter("mute", "nothing matches this"))
 
 	res := e.okResult(e.snap(id), atomDoc(
-		atomEntry{"", "Six", sixPadded},                         // a live row under an exact legacy key
-		atomEntry{"", "Seven", seven + "  "},                    // a tombstone under a padded link key, not Tomb
-		atomEntry{"", "Eight", "&#10;" + eight + "&#160;&#10;"}, // a tombstone under a key that is not Tomb
-		atomEntry{"", "Nine", "https://ex.com/9"},               // unrelated
+		atomEntry{"", "Six", sixPadded},           // a live row under an exact legacy key
+		atomEntry{"", "Seven", seven + "  "},      // a tombstone under a padded link key, the entry's own
+		atomEntry{dotted, "Eight", eight},         // a tombstone under a key that is not Tomb (dot-free id, no base)
+		atomEntry{"", "Nine", "https://ex.com/9"}, // unrelated
 	))
 	byTitle := map[string]string{}
 	for _, it := range res.Feed.Items {
@@ -390,14 +431,14 @@ func TestKnownItems(t *testing.T) {
 	known, err := e.db.KnownItems(e.ctx, id, res.Feed.Items)
 	require.NoError(t, err)
 	require.True(t, known[byTitle["Six"]])
-	require.False(t, known[byTitle["Seven"]])
+	require.True(t, known[byTitle["Seven"]])
 	require.False(t, known[byTitle["Eight"]])
 	require.False(t, known[byTitle["Nine"]])
 
 	p := e.db.preEvaluate(e.ctx, res, res.Feed.Items)
 	require.NotNil(t, p)
 	require.NotContains(t, p.results, byTitle["Six"])
-	require.Contains(t, p.results, byTitle["Seven"])
+	require.NotContains(t, p.results, byTitle["Seven"])
 	require.Contains(t, p.results, byTitle["Eight"])
 	require.Contains(t, p.results, byTitle["Nine"])
 }
@@ -414,7 +455,7 @@ func TestKnownItemsRowChecks(t *testing.T) {
 	e.exec("UPDATE items SET url = 'https://ex.com/elsewhere' WHERE feed_id = ? AND title = 'Seven'", id)
 
 	res := e.okResult(e.snap(id), atomDoc(
-		atomEntry{"", "Episode 6", six},            // another title: refused
+		atomEntry{"", "Episode 6", six},            // no spaces after it: no padded key
 		atomEntry{"", "Seven", seven + " "},        // the row has another URL: refused
 		atomEntry{"", "Eight", eight + " "},        // taken
 		atomEntry{"", "Owner", "https://ex.com/9"}, // unrelated

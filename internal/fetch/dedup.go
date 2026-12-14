@@ -53,16 +53,6 @@ func hashParts(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
-// linkHash is H(guid + mark + link + post) for a link form, its escaped spaces included, without building it.
-func linkHash(guid, mark string, link oldLink, post ...string) string {
-	var a [5 + maxLegacyPad]string
-	parts := append(a[:0], guid, mark, link.link)
-	for range link.pad {
-		parts = append(parts, "%20")
-	}
-	return hashParts(append(parts, post...)...)
-}
-
 // textFallbackUID is the last-resort uid: 'h:' + h(title 0x1f text).
 func textFallbackUID(title, text string) string { return "h:" + H(title+sep+text) }
 
@@ -115,7 +105,7 @@ func AssignUIDs(items []Item, mode string) (kept []Item, notes []string) {
 		}
 
 		n := guidCount[guid]
-		uid, alt := keysFor(mode, guid, oldLink{link: it.RawLink}, it.Title, guidTotal[guid] > 1, linkTotal[it.RawLink] > 1, n, it.fallbackUID)
+		uid, alt := keysFor(mode, guid, it.RawLink, it.Title, guidTotal[guid] > 1, linkTotal[it.RawLink] > 1, n, it.fallbackUID)
 		counter := false
 		if guid != "" && guidTotal[guid] > 1 && mode != DedupLink && mode != DedupLinkTitle {
 			// Pathological: same guid and same link repeated. Keep
@@ -163,18 +153,18 @@ func (it Item) CarriesTombstone() bool {
 // keysFor is an entry's uid and its other key (AltUID) in a dedup mode, from its guid (trimmed), link and title and
 // from whether the guid is repeated, or the link shared by guid-less entries, in the document. n is how many entries
 // with this guid came before it. AssignUIDs adds the counter key of a guid and link both repeated.
-func keysFor(mode, guid string, link oldLink, title string, guidRepeated, linkShared bool, n int, fallback func() string) (uid, alt string) {
-	hasLink := link.link != ""
+func keysFor(mode, guid, link, title string, guidRepeated, linkShared bool, n int, fallback func() string) (uid, alt string) {
+	hasLink := link != ""
 	switch mode {
 	case DedupLink:
 		if hasLink {
-			uid = "l:" + linkHash("", "", link)
+			uid = "l:" + hashParts(link)
 		} else {
 			uid = fallback()
 		}
 	case DedupLinkTitle:
 		if hasLink {
-			uid = "l:" + linkHash("", "", link, sep, title)
+			uid = "l:" + hashParts(link, sep, title)
 		} else {
 			uid = fallback()
 		}
@@ -183,7 +173,7 @@ func keysFor(mode, guid string, link oldLink, title string, guidRepeated, linkSh
 		case guid != "":
 			uid = "g:" + H(guid)
 			if hasLink {
-				alt = "g:" + linkHash(guid, "|", link)
+				alt = "g:" + hashParts(guid, "|", link)
 			}
 			if guidRepeated {
 				// Every occurrence of a repeated guid is keyed by its link, so
@@ -203,11 +193,11 @@ func keysFor(mode, guid string, link oldLink, title string, guidRepeated, linkSh
 			// link_title key, so none is dropped for its link and none replaces
 			// another's row. Like a repeated guid, this depends on whether the
 			// link is shared in this document; alt is the key on the other side.
-			uid = "l:" + linkHash("", "", link, sep, title)
-			alt = "l:" + linkHash("", "", link)
+			uid = "l:" + hashParts(link, sep, title)
+			alt = "l:" + hashParts(link)
 		case hasLink:
-			uid = "l:" + linkHash("", "", link)
-			alt = "l:" + linkHash("", "", link, sep, title)
+			uid = "l:" + hashParts(link)
+			alt = "l:" + hashParts(link, sep, title)
 		default:
 			uid = fallback()
 		}
@@ -218,12 +208,13 @@ func keysFor(mode, guid string, link oldLink, title string, guidRepeated, linkSh
 // LegacyKeys are the keys a 1.x release (gofeed 1.5) stored this entry under where they differ from UID and AltUID:
 // the keys of every pair of a guid form and a link form, the current ones and the 1.5 ones, but the current pair, in
 // the repeat and shared state of the document AssignUIDs keyed it in. A key that is UID or AltUID, or repeats an
-// earlier one, is left out; a counter key has none. Exact and Tomb are as LegacyKey says: only the primary key of an
-// exact link form is exact, and a tombstone is the entry's under a guid key or a link and title key, as for AltUID
-// (CarriesTombstone). They are made on the first call, which the store makes only for an entry it did not find under
-// UID, and shared by every copy of the item after that, so the parse does none of this work and a fetch does it once.
-// The work per entry is bounded: no form of a link or id longer than maxLegacyLen, at most maxLegacyPad padded
-// forms, each hashed without being built; the URL of a form is only made when the store asks (LegacyURL).
+// earlier one, is left out; a counter key has none. Exact and Tomb are as LegacyKey says: the primary key of an exact
+// guid form is exact (every link form is the one 1.8.1 stored for this entry), and a tombstone is the entry's under
+// an exact key, a guid key of an exact guid form or a link and title key, as for AltUID (CarriesTombstone). They are
+// made on the first call, which the store makes only for an entry it did not find under UID, and shared by every
+// copy of the item after that, so a fetch does this work once. The work per entry is bounded: at most two guid forms
+// and three link forms, none longer than maxLegacyLen; the URL of a form is only made when the store asks
+// (LegacyURL).
 func (it *Item) LegacyKeys() []LegacyKey {
 	if it.legacyKeys == nil {
 		return it.makeLegacyKeys()
@@ -255,7 +246,7 @@ func (it *Item) makeLegacyKeys() []LegacyKey {
 		return nil
 	}
 	guids := append([]oldGUID{{guid: l.guid, exact: true}}, oldGUIDs...)
-	links := append([]oldLink{{link: it.RawLink, exact: true}}, oldLinks...)
+	links := append([]string{it.RawLink}, oldLinks...)
 	var out []LegacyKey
 	have := map[string]bool{it.UID: true, it.AltUID: true, "": true}
 	add := func(k LegacyKey) {
@@ -270,12 +261,11 @@ func (it *Item) makeLegacyKeys() []LegacyKey {
 				continue
 			}
 			lu, la := keysFor(l.mode, g.guid, ol, it.Title, l.guidRepeated, l.linkShared, l.n, it.fallbackUID)
-			titled := "l:" + linkHash("", "", ol, sep, it.Title)
-			own := li == 0
+			titled := "l:" + hashParts(ol, sep, it.Title)
 			// A guid key names the entry only when the guid form is its own; a link key does not depend on the guid.
 			named := func(k string) bool { return (g.exact && strings.HasPrefix(k, "g:")) || k == titled }
-			exact := g.exact && ol.exact
-			add(LegacyKey{UID: lu, Exact: exact, Tomb: exact || named(lu), link: ol, own: own})
+			own := li == 0
+			add(LegacyKey{UID: lu, Exact: g.exact, Tomb: g.exact || named(lu), link: ol, own: own})
 			add(LegacyKey{UID: la, Tomb: named(la), link: ol, own: own})
 		}
 	}
@@ -291,7 +281,7 @@ func (it *Item) LegacyURL(k LegacyKey) string {
 	case it.legacy.origURL != "":
 		return it.legacy.origURL
 	}
-	return sanitize.ResolveURL(k.link.String(), it.legacy.feedURL)
+	return sanitize.ResolveURL(k.link, it.legacy.feedURL)
 }
 
 // ContentHash is h(title | url | author | sanitized content_html). Fields are
