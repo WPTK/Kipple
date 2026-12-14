@@ -1,6 +1,0 @@
-# actionlint does not know the `$/` form for this repository's own composite actions (the form gh actions-lock
-# follows and pins, see docs/maintainers/RELEASING.md, "Actions lockfile"), so it reports it as an invalid reference.
-paths:
-  .github/workflows/**/*.yml:
-    ignore:
-      - 'specifying action "\$/\.github/actions/[a-z-]+" in invalid format because ref is missing'
