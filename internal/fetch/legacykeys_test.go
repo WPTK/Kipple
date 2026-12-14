@@ -26,6 +26,12 @@ func legacyAtom(base string, entries ...string) []byte {
 	return []byte(b.String())
 }
 
+// legacyAtomAttrs is legacyAtom with attrs written into the feed element as given.
+func legacyAtomAttrs(attrs string, entries ...string) []byte {
+	const open = `<feed xmlns="http://www.w3.org/2005/Atom"`
+	return []byte(strings.Replace(string(legacyAtom("", entries...)), open, open+" "+attrs, 1))
+}
+
 func legacyRSS(items ...string) []byte {
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Legacy keys</title>` +
@@ -130,6 +136,8 @@ func TestLegacyKeys(t *testing.T) {
 		checkFlags  bool
 		absent      bool
 	}
+	const dotsEntry = `<title>T</title><id>https://ids.lk.example.org/a/../b</id><link href="https://lk.example.net/one.html"/>`
+	dotsInexact := want{uid: "g:" + H("https://ids.lk.example.org/b"), exact: false, tomb: false, checkFlags: true}
 	cases := []struct {
 		name  string
 		body  []byte
@@ -196,6 +204,35 @@ func TestLegacyKeys(t *testing.T) {
 		{name: "id with dot segments, the base on the id itself", body: legacyAtom("",
 			`<title>T</title><id xml:base="https://lk.example.net/">https://ids.lk.example.org/a/../b</id><link href="https://lk.example.net/one.html"/>`),
 			wants: []want{{uid: "g:" + H("https://ids.lk.example.org/b"), exact: true, tomb: true, checkFlags: true}}},
+		// gofeed 1.5 (goxpp v2.0.0 pushBase) takes the first xml:base of an element, as written: an empty one, or one
+		// that does not parse (a tab or line feed at either end, a space before a scheme), is no base, and the element
+		// keeps its parent's.
+		{name: "id with dot segments, an empty xml:base", body: legacyAtomAttrs(`xml:base=""`, dotsEntry),
+			wants: []want{dotsInexact}},
+		{name: "id with dot segments, an empty xml:base on the id", body: legacyAtom("",
+			`<title>T</title><id xml:base="">https://ids.lk.example.org/a/../b</id><link href="https://lk.example.net/one.html"/>`),
+			wants: []want{dotsInexact}},
+		{name: "id with dot segments, a line feed before the base", body: legacyAtomAttrs(`xml:base="&#10;https://lk.example.net/"`, dotsEntry),
+			wants: []want{dotsInexact}},
+		{name: "id with dot segments, a line feed after the base", body: legacyAtomAttrs(`xml:base="https://lk.example.net/&#10;"`, dotsEntry),
+			wants: []want{dotsInexact}},
+		{name: "id with dot segments, a tab before the base", body: legacyAtomAttrs("xml:base=\"\thttps://lk.example.net/\"", dotsEntry),
+			wants: []want{dotsInexact}},
+		{name: "id with dot segments, a space before the base", body: legacyAtomAttrs(`xml:base=" https://lk.example.net/"`, dotsEntry),
+			wants: []want{dotsInexact}},
+		{name: "id with dot segments, the first of two bases empty", body: legacyAtomAttrs(
+			`xmlns:x="http://www.w3.org/XML/1998/namespace" x:base="" xml:base="https://lk.example.net/"`, dotsEntry),
+			wants: []want{dotsInexact}},
+		{name: "id with dot segments, the first of two bases set", body: legacyAtomAttrs(
+			`xmlns:x="http://www.w3.org/XML/1998/namespace" x:base="https://lk.example.net/" xml:base=""`, dotsEntry),
+			wants: []want{{uid: dotsInexact.uid, exact: true, tomb: true, checkFlags: true}}},
+		{name: "id with dot segments, an empty base inside a set one", body: legacyAtom("https://lk.example.net/",
+			`<title>T</title><id xml:base="">https://ids.lk.example.org/a/../b</id><link href="https://lk.example.net/one.html"/>`),
+			wants: []want{{uid: dotsInexact.uid, exact: true, tomb: true, checkFlags: true}}},
+		{name: "id with dot segments, the same id with and without a base", item: 1, body: legacyAtom("",
+			`<title>S</title><id xml:base="https://lk.example.net/">https://ids.lk.example.org/a/../b</id><link href="https://lk.example.net/s"/>`,
+			`<title>T</title><id>https://ids.lk.example.org/a/../b</id><link href="https://lk.example.net/one.html"/>`),
+			wants: []want{dotsInexact}},
 		{name: "rss link href with trailing spaces", body: legacyRSS(`<title>T</title><link href="https://lk.example.com/1  "/>`),
 			wants: []want{{uid: "l:" + H("https://lk.example.com/1%20%20"), url: "https://lk.example.com/1%20%20", exact: false, tomb: false, checkFlags: true}}},
 		{name: "rss link href with a space in the path", body: legacyRSS(`<title>T</title><link href="https://lk.example.com/a b"/>`),

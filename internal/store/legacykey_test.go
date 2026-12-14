@@ -340,6 +340,21 @@ func TestLegacyKeyIDDots(t *testing.T) {
 		require.Equal(t, 1, e.count(`SELECT count(*) FROM items WHERE id = ? AND title = 'Old post' AND url = 'https://ex.com/old'
 			AND read = 1 AND starred = 1`, row))
 	})
+	// 1.5 took an empty xml:base, or one with a line feed at either end that does not parse, as no base.
+	for _, base := range []string{"", "&#10;https://ex.com/", "https://ex.com/&#10;"} {
+		t.Run(fmt.Sprintf("base %q is no base: another article's id", base), func(t *testing.T) {
+			e := newEnv(t)
+			id := e.addFeed("http://a.example/feed")
+			require.Equal(t, 1, e.fetchBody(id, atomDoc(atomEntry{"https://ex.com/b", "Old post", "https://ex.com/old"})).New)
+			row := scalar[int64](t, e.db.Reader(), "SELECT id FROM items WHERE feed_id = ?", id)
+			e.exec("UPDATE items SET read = 1, starred = 1 WHERE id = ?", row)
+			info := e.fetchBody(id, atomDocBase(base, atomEntry{"https://ex.com/x/../b", "New post", "https://ex.com/new"}))
+			require.Equal(t, 1, info.New)
+			require.Equal(t, 0, info.Updated)
+			require.Equal(t, 1, e.count(`SELECT count(*) FROM items WHERE id = ? AND title = 'Old post' AND url = 'https://ex.com/old'
+				AND read = 1 AND starred = 1`, row))
+		})
+	}
 	t.Run("no base: a tombstone under the form without dots is not the entry's", func(t *testing.T) {
 		e := newEnv(t)
 		id := e.addFeed("http://a.example/feed")
