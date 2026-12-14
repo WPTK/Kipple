@@ -250,7 +250,9 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
   // The planned picture's frame: the story's full width, 4:3 for a photo cell and 16:9 for a lead. The story stays drawn
   // when the picture is dropped, so its FrameProbe measures the frame in every slot, column count and page width.
   const plannedPicture = !!item.image && (planned.kind === "photo" || ((planned.kind === "lead" || planned.kind === "co-lead") && !!planned.picture));
-  const frameShape = cn("w-full", planned.kind === "photo" ? "aspect-[4/3]" : "aspect-video");
+  // min-h-0: a box with an aspect ratio is not shorter than its content by default, so a picture taller than the frame
+  // (a 3:2 picture in the 16:9 lead) would stretch it; the frame keeps its shape and the picture is cut to it.
+  const frameShape = cn("w-full min-h-0", planned.kind === "photo" ? "aspect-[4/3]" : "aspect-video");
   return (
     <article
       data-item-id={item.id}

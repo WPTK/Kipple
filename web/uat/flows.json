@@ -77,6 +77,7 @@
     "focus-ring.mjs",
     "settings-search.mjs",
     "text-switch-toast.mjs",
+    "picture-frame.mjs",
     "row.mjs"
   ],
   "webkit": ["feeds.mjs", "states.mjs", "downloads.mjs", "images.mjs", "row-name.mjs", "wrapping.mjs", "touch-menus.mjs", "stats.mjs", "stats-tiles.mjs", "rotate.mjs", "phone-header.mjs", "gazette-place.mjs", "nav.mjs", "layout-walk.mjs", "focus-ring.mjs"],
