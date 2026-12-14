@@ -248,12 +248,8 @@ func (r *factReader) read(body []byte) legacyFacts {
 					}
 				}
 			}
-			if r.ids && f.name == "id" && len(open) > 0 && open[len(open)-1].name == "entry" {
-				for _, a := range t.Attr {
-					if a.Name.Space == "" && strings.EqualFold(a.Name.Local, "type") && !strings.EqualFold(a.Value, "text") {
-						r.idsBad = true // read as markup by the parser, not as the text below
-					}
-				}
+			if r.ids && f.name == "id" && len(open) > 0 && open[len(open)-1].name == "entry" && !plainID(t.Attr) {
+				r.idsBad = true // the parser's text for it is not the text below
 			}
 			open = append(open, f)
 		case xml.EndElement:
@@ -276,6 +272,22 @@ func (r *factReader) read(body []byte) legacyFacts {
 	}
 }
 
+// plainID reports whether gofeed 1.5 and 1.7 read an Atom id with these attributes as the text it holds: it has no
+// Atom 0.3 mode (base64 is decoded, escaped is not) and no type other than text, in any namespace and of any case
+// (1.5 takes the last type attribute of any namespace, 1.7 the first without one and else the first with one; a binary
+// media type is base64, html and xhtml are markup).
+func plainID(attrs []xml.Attr) bool {
+	for _, a := range attrs {
+		switch {
+		case strings.EqualFold(a.Name.Local, "mode"):
+			return false
+		case strings.EqualFold(a.Name.Local, "type") && !strings.EqualFold(a.Value, "text"):
+			return false
+		}
+	}
+	return true
+}
+
 func (r *factReader) done() legacyFacts {
 	if r.idsBad {
 		r.facts.idBase = nil
@@ -286,8 +298,8 @@ func (r *factReader) done() legacyFacts {
 	return r.facts
 }
 
-// id records an Atom entry id read as its content, trimmed, when that is plain text (no entity, no markup): an id is
-// under a base only if every one with its text is.
+// id records an Atom entry id read as its content, trimmed, when that is plain text (no entity, no markup, no mode or
+// type that makes the parser read it otherwise: plainID): an id is under a base only if every one with its text is.
 func (r *factReader) id(f frame, content []byte) {
 	if bytes.ContainsAny(content, "&<") {
 		r.idsBad = true // the parser's text for it is not worked out here, so it could be any id
