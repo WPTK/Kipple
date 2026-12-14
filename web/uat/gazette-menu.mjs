@@ -146,7 +146,7 @@ try {
           // the lift (it is the press's own leftover, by design). The sheet sits at the bottom of the screen, and a story
           // low on the page is pressed right where an item is, so a click 50 ms after the lift is not a tap, and the
           // menu rightly stayed open (the 2.0.0 Gazette, which drops 1x1 pictures, put this story lower than 1.8.1 did).
-          await page.waitForTimeout(600);
+          await page.waitForTimeout(600); // real time: the menu ignores a click at the press's place for 400 ms after the lift, which has no DOM signal
           await page.getByRole("menuitem", { name: "Star", exact: true }).click();
           await page.getByRole("menu").waitFor({ state: "detached", timeout: 5000 }).then(
             () => t.pass(`${tag} M4 closes`, "the menu closes after Star"),
