@@ -600,6 +600,8 @@ describe("arrivals while the reader is elsewhere", () => {
     open(() => five());
     await screen.findByText("Article number 1");
     expect(list().className).toContain("[scrollbar-gutter:stable]");
+    // The header above it reserves the same gutter, so the header and the rows share one usable width.
+    expect(list().closest("main")?.querySelector("header")?.className).toContain("[scrollbar-gutter:stable]");
   });
 
   it("waits for the tab to be shown before looking, then looks once", async () => {
