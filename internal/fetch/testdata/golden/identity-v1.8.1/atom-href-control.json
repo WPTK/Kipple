@@ -1,0 +1,60 @@
+{
+  "format": "atom",
+  "title": "Atom hrefs padded with control whitespace",
+  "updated": "2026-09-20T10:00:00Z",
+  "items": [
+    {
+      "uid": "l:81a48d81fe793188533997dc7cc91f72",
+      "raw_link": "post/2",
+      "url": "https://atom-ctl.example.net/post/2",
+      "link_hash": "92f59a73f059ec138ffb86795aa441da",
+      "title": "Line feed and spaces before a relative href, no id",
+      "content_html": "Two.",
+      "content_text": "Two.",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": "2026-09-20T10:00:00Z",
+      "content_hash": "7229c783a9b7fb7fc8568678ce2fd428",
+      "text_hash": "54542e8a518db7de7d61ecdeee71481b"
+    },
+    {
+      "uid": "l:cf3cd709efe1073d76c2a1c0147081f6",
+      "raw_link": "post/3",
+      "url": "https://atom-ctl.example.net/post/3",
+      "link_hash": "a90249e9f23bb89c02a6e5d1803c6ab9",
+      "title": "Tab before a relative href, no id",
+      "content_html": "Three.",
+      "content_text": "Three.",
+      "published": "2026-09-20T09:00:00Z",
+      "updated": "2026-09-20T09:00:00Z",
+      "content_hash": "bbbc2d6902ad13a648d263541fdfd7dc",
+      "text_hash": "034068f01f3a2f6fcea4046523b77398"
+    },
+    {
+      "uid": "l:787d22ada62d5efdd60fb70988fdaa9f",
+      "raw_link": "post/4",
+      "url": "https://atom-ctl.example.net/post/4",
+      "link_hash": "90464d216bf3d37586565eee5b8f75be",
+      "title": "Carriage return before a relative href, no id",
+      "content_html": "Four.",
+      "content_text": "Four.",
+      "published": "2026-09-20T08:00:00Z",
+      "updated": "2026-09-20T08:00:00Z",
+      "content_hash": "89a2f5f769bef3ac06514890dcdac5cc",
+      "text_hash": "77f6dbcd7b20cafaccde35d801a9ad9f"
+    },
+    {
+      "uid": "l:bf14873369082a416ce7d4d9f617b6cd",
+      "raw_link": "https://atom-ctl.example.net/abs/5",
+      "url": "https://atom-ctl.example.net/abs/5",
+      "link_hash": "bf14873369082a416ce7d4d9f617b6cd",
+      "title": "Line feed before an absolute href, no id",
+      "content_html": "Five.",
+      "content_text": "Five.",
+      "published": "2026-09-20T07:00:00Z",
+      "updated": "2026-09-20T07:00:00Z",
+      "content_hash": "7458e95e87c5d8e3ae3dbbfcd921d7a6",
+      "text_hash": "9aa57bdac41994bd02812f395cab1ce5"
+    }
+  ],
+  "charset": "utf-8"
+}

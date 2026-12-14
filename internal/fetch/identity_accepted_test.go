@@ -244,6 +244,42 @@ func TestLegacyKeysCoverAcceptedUIDChanges(t *testing.T) {
 	}
 }
 
+// TestV15RecordsMatchV181: the 1.5 records (testdata/golden/identity-v1.5) were made by Kipple's own code on gofeed
+// 1.5, not by the release people ran. For every golden with an accepted uid change, the record Kipple 1.8.1 (commit
+// 432e3812, gofeed 1.5) made of the same fixture with the same feed address (testdata/golden/identity-v1.8.1) agrees
+// with it, item by item, in every field the stored article's key, address and hashes are made from. The legacy keys
+// rebuild what these records hold.
+func TestV15RecordsMatchV181(t *testing.T) {
+	dir := filepath.Join("testdata", "golden", "identity-v1.8.1")
+	var want []string
+	for _, a := range acceptedSinceV15 {
+		if a.item != feedFields && slices.ContainsFunc(a.fields, func(f string) bool { return f == "uid" || f == "alt_uid" }) &&
+			!slices.Contains(want, a.golden+".json") {
+			want = append(want, a.golden+".json")
+		}
+	}
+	sums := readSums(t, filepath.Join(dir, "SHA256SUMS"))
+	require.ElementsMatch(t, want, slices.Collect(maps.Keys(sums)), "SHA256SUMS names one record per golden with a uid change")
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	require.NoError(t, err)
+	require.Len(t, files, len(want), "the records are exactly the files SHA256SUMS names")
+	for name, sum := range sums {
+		require.Equal(t, sum, fileSum(t, filepath.Join(dir, name)), name)
+		v181 := readGolden(t, filepath.Join(dir, name))["items"].([]any)
+		v15 := readGolden(t, filepath.Join("testdata", "golden", "identity-v1.5", name))["items"].([]any)
+		require.Len(t, v181, len(v15), name)
+		for i := range v15 {
+			a, b := v15[i].(map[string]any), v181[i].(map[string]any)
+			for _, f := range []string{"uid", "guid", "raw_link", "url", "title", "text_hash", "content_hash"} {
+				// 1.8.1 leaves an empty guid or raw_link out of its JSON; the 1.5 record writes it empty.
+				av, _ := a[f].(string)
+				bv, _ := b[f].(string)
+				require.Equal(t, av, bv, "%s items[%d].%s", name, i, f)
+			}
+		}
+	}
+}
+
 func readSums(t *testing.T, path string) map[string]string {
 	t.Helper()
 	raw, err := os.ReadFile(path)
