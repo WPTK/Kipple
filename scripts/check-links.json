@@ -11,6 +11,10 @@
     {
       "url": "https://github.com/sharanda/manrope",
       "reason": "A copyright line quoted verbatim from the font's own licence by scripts/gen-notices.mjs into THIRD_PARTY_NOTICES.md; the upstream author moved the repository, and the notice must keep the licence text as published."
+    },
+    {
+      "url": "http://www.21326.info/",
+      "reason": "A copyright line quoted verbatim from the Neuton font's own licence by scripts/gen-notices.mjs into THIRD_PARTY_NOTICES.md; the font author's site no longer resolves, and the notice must keep the licence text as published."
     }
   ]
 }
