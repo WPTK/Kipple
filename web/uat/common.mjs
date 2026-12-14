@@ -7,6 +7,7 @@
 // Waiting: wait for a state, not for a time. The waitFor* helpers below cover the common ones. The number of fixed
 // sleeps in web/uat is capped by sleeps.test.mjs (a ratchet that only goes down); a sleep that must stay because the
 // flow measures real time carries a one-line comment saying so.
+import { createServer } from "node:http";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,6 +161,42 @@ export async function startSelect(page) {
 
 /** The feed address every disposable feed uses: it never resolves, so nothing is fetched and nothing leaves the machine. */
 export const deadFeed = (n) => `http://uat-feed-${n}.invalid/feed.xml`;
+
+/**
+ * Adds a feed that fails: a small server of the flow's own on 127.0.0.1 answers the feed, then a 500, and refreshes are
+ * asked for until the library records a failed fetch. Returns `{ id, stop }`: `id` is the feed's id (null if it was not
+ * added) and `stop()` removes the feed and closes the server; call it on every exit path. `t` is what `start` returned.
+ */
+export async function addFailingFeed(t, page, title) {
+  let broken = false;
+  const server = createServer((req, res) => {
+    if (req.url !== "/feed.xml") return res.writeHead(404).end();
+    if (broken) return res.writeHead(500, { "Content-Type": "text/plain" }).end("broken on purpose");
+    res.writeHead(200, { "Content-Type": "application/rss+xml" }).end('<?xml version="1.0"?><rss version="2.0"><channel><title>UAT failing</title><link>http://127.0.0.1/</link><description>t</description><item><title>An article</title><link>http://127.0.0.1/a</link><guid>uat-failing-1</guid><description>words</description></item></channel></rss>');
+  });
+  await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  let id = null;
+  const stop = async () => {
+    if (id) await page.request.delete(`/api/feeds/${id}`, { headers: t.WRITE }).catch(() => {});
+    server.close();
+  };
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/feed.xml`;
+    const add = await page.request.post("/api/feeds", { headers: t.WRITE, data: { url, title, allow_private_net: true } });
+    if (!add.ok()) return { id: null, stop };
+    id = (await add.json()).feed?.id ?? null;
+    broken = true;
+    for (let i = 0; id && i < 3; i++) {
+      await page.request.post("/api/refresh", { headers: t.WRITE, data: {} });
+      const s = await t.settle(page, (b) => b.feeds.some((f) => f.id === id && f.last_error), i === 0 ? 30000 : 12000);
+      if (s.b.feeds.some((f) => f.id === id && f.last_error)) break;
+    }
+  } catch (e) {
+    await stop();
+    throw e;
+  }
+  return { id, stop };
+}
 
 /**
  * The URL of WebKit's "Fetch API cannot load <url> due to access control checks." console error, as Playwright hands it

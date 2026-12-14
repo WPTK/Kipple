@@ -17,54 +17,20 @@
 // dialog is closed with Escape and the Add feed submit is answered by the browser itself. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { expect } from "@playwright/test";
-import { createServer } from "node:http";
-import { start } from "./common.mjs";
+import { addFailingFeed, start } from "./common.mjs";
 
 const t = await start(import.meta.url, 21);
 const { check, step } = t;
 
 const TITLE = "UAT repair failing";
-const servers = [];
-
-/** A feed server on 127.0.0.1 that answers until `broken` is set, then a 500. */
-async function serve() {
-  const feed = { broken: false, url: "" };
-  const server = createServer((req, res) => {
-    if (req.url !== "/feed.xml") return res.writeHead(404).end();
-    if (feed.broken) return res.writeHead(500, { "Content-Type": "text/plain" }).end("broken on purpose");
-    res.writeHead(200, { "Content-Type": "application/rss+xml" }).end('<?xml version="1.0"?><rss version="2.0"><channel><title>UAT repair</title><link>http://127.0.0.1/</link><description>t</description><item><title>An article</title><link>http://127.0.0.1/a</link><guid>uat-repair-1</guid><description>words</description></item></channel></rss>');
-  });
-  await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
-  servers.push(server);
-  feed.url = `http://127.0.0.1:${server.address().port}/feed.xml`;
-  return feed;
-}
-
-/** Adds the feed, then breaks it and asks for refreshes until it records a failed fetch. Returns its id or null. */
-async function addFailing(page) {
-  const srv = await serve();
-  const add = await page.request.post("/api/feeds", { headers: t.WRITE, data: { url: srv.url, title: TITLE, allow_private_net: true } });
-  if (!add.ok()) return null;
-  const id = (await add.json()).feed?.id;
-  srv.broken = true;
-  for (let i = 0; id && i < 3; i++) {
-    await page.request.post("/api/refresh", { headers: t.WRITE, data: {} });
-    const s = await t.settle(page, (b) => b.feeds.some((f) => f.id === id && f.last_error), i === 0 ? 30000 : 12000);
-    if (s.b.feeds.some((f) => f.id === id && f.last_error)) return id;
-  }
-  return id ?? null;
-}
-
 await t.eachViewport(async (page, vp) => {
-  let id = null;
+  const failing = await addFailingFeed(t, page, TITLE);
   try {
-    id = await addFailing(page);
-    await viewport(page, vp, id);
+    await viewport(page, vp, failing.id);
   } finally {
-    if (id) await page.request.delete(`/api/feeds/${id}`, { headers: t.WRITE }).catch(() => {});
+    await failing.stop();
   }
 });
-for (const s of servers) s.close();
 
 async function viewport(page, vp, failingId) {
   const tag = vp.id;

@@ -14,7 +14,7 @@
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { expect } from "@playwright/test";
-import { startSelect, start } from "./common.mjs";
+import { addFailingFeed, startSelect, start } from "./common.mjs";
 
 const t = await start(import.meta.url, 14);
 const { check, step } = t;
@@ -90,22 +90,28 @@ await t.eachViewport(async (page, vp) => {
   });
 
   await step(`${tag} B4`, async () => {
-    await page.goto("/health", { waitUntil: "load" });
-    await page.getByTestId("health-summary").waitFor({ timeout: 15000 });
-    await page.getByRole("button", { name: "Select", exact: true }).click();
-    const box = page.getByRole("checkbox", { name: /^Select / }).first();
-    await box.waitFor({ timeout: 15000 });
-    const w = await box.evaluate((el) => el.getBoundingClientRect().width);
-    check(w === 20, `${tag} B4 box`, "the tick box is the shared 20 px box", `width ${w}`);
-    check((await page.locator("details").count()) === 0, `${tag} B4 details`, "no native details element on Feed health", "a native details element is left");
-    const details = page.getByRole("button", { name: "Details", exact: true }).first();
-    await details.waitFor({ timeout: 15000 });
-    await details.click();
-    await expect(details).toHaveAttribute("aria-expanded", "true", { timeout: 5000 });
-    const panel = page.locator(`[id="${await details.getAttribute("aria-controls")}"]`);
-    const text = ((await panel.textContent()) ?? "").trim().length > 0 && (await panel.isVisible());
-    check(text, `${tag} B4 open`, "Details opens the server's error text", "the error text is not visible after opening Details");
-    await t.shot(page, `${tag}-health-details`);
+    // A fresh seed has no failing feed, so this check adds its own and removes it on every exit path.
+    const failing = await addFailingFeed(t, page, "UAT look failing");
+    try {
+      await page.goto("/health", { waitUntil: "load" });
+      await page.getByTestId("health-summary").waitFor({ timeout: 15000 });
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      const box = page.getByRole("checkbox", { name: /^Select / }).first();
+      await box.waitFor({ timeout: 15000 });
+      const w = await box.evaluate((el) => el.getBoundingClientRect().width);
+      check(w === 20, `${tag} B4 box`, "the tick box is the shared 20 px box", `width ${w}`);
+      check((await page.locator("details").count()) === 0, `${tag} B4 details`, "no native details element on Feed health", "a native details element is left");
+      const details = page.getByRole("button", { name: "Details", exact: true }).first();
+      await details.waitFor({ timeout: 15000 });
+      await details.click();
+      await expect(details).toHaveAttribute("aria-expanded", "true", { timeout: 5000 });
+      const panel = page.locator(`[id="${await details.getAttribute("aria-controls")}"]`);
+      const text = ((await panel.textContent()) ?? "").trim().length > 0 && (await panel.isVisible());
+      check(text, `${tag} B4 open`, "Details opens the server's error text", "the error text is not visible after opening Details");
+      await t.shot(page, `${tag}-health-details`);
+    } finally {
+      await failing.stop();
+    }
   });
 });
 
