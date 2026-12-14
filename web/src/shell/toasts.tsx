@@ -104,14 +104,16 @@ export const TOAST_SURFACE =
 export function Toasts({ children, inset = "tabbar", anchor = "window" }: { children?: ReactNode; inset?: ToastInset; anchor?: "window" | "column" }) {
   const list = useStore(toasts);
   const region = useRef<HTMLDivElement>(null);
-  // The region says how tall it is (--toast-h on the root; 0 when empty), so what scrolls under it, an open article,
+  // The region says how tall it is (--toast-h on the root: from its top to the window's bottom, 0 when empty), so what scrolls under it, an open article,
   // pads its end by that much and a line the toast would cover can be scrolled clear. Nothing else ties the two.
   useEffect(() => {
     const el = region.current;
     if (!el) return;
     const root = document.documentElement.style;
     const publish = () => {
-      const h = el.childElementCount ? Math.ceil(el.getBoundingClientRect().height) : 0;
+      // From the region's top to the window's bottom: the toast sits above the bar and its inset, and what scrolls under
+      // all of that is covered, not just the toast's own height.
+      const h = el.childElementCount ? Math.max(0, Math.ceil(window.innerHeight - el.getBoundingClientRect().top)) : 0;
       root.setProperty("--toast-h", `${h}px`);
       toastRoom.set(h);
     };

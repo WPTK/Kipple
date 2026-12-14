@@ -110,7 +110,7 @@ describe("the room a toast takes", () => {
     render(<Toasts />);
     expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe("0px");
     act(() => void toast("This feed now opens on the web page.", "info"));
-    expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe("800px");
+    expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe(`${window.innerHeight}px`);
     act(() => clearToasts());
     expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe("0px");
   });
