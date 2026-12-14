@@ -5,9 +5,8 @@ import { useSettings } from "@/api/admin";
 import { useBootstrap } from "@/api/queries";
 import { cn } from "@/lib/cn";
 import { inputCls } from "@/ui/kit";
-import { groupById } from "./settingsGroups";
 import { allEntries } from "./settingsIndex";
-import { searchSettings } from "./settingsIndex/search";
+import { resultPlace, searchSettings } from "./settingsIndex/search";
 import type { SettingEntry } from "./settingsIndex/types";
 
 /** The words a person typed, as the URL keeps them (`?q=`), so Back from a result brings the same results back. */
@@ -138,7 +137,7 @@ export function SettingsResults({ found, query }: { found: readonly SettingEntry
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="text-base font-medium">{e.label}</span>
                     <span className="text-sm text-fg2">
-                      {KIND_LABEL[e.kind]} in {groupById(e.group)?.label}, {e.section}
+                      {KIND_LABEL[e.kind]} in {resultPlace(e)}
                     </span>
                   </span>
                   <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-fg2" />

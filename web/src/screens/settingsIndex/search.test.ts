@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { searchSettings } from "./search";
+import { resultPlace, searchSettings } from "./search";
 import { allEntries, STATIC_ENTRIES } from "./index";
 import { serverEntries } from "./server";
 import type { SettingEntry } from "./types";
@@ -119,5 +119,15 @@ describe("server settings", () => {
     ];
     for (const q of ["refresh", "refresh interval", "poll"]) expect(ids(q, allEntries(list)), q).toContain("server.refresh.interval_minutes");
     for (const q of ["retention", "old articles"]) expect(ids(q, allEntries(list)), q).toContain("server.retention.default");
+  });
+});
+
+describe("resultPlace", () => {
+  it("names the place once when the section has the group's name", () => {
+    expect(resultPlace({ group: "advanced", section: "Advanced" })).toBe("Advanced");
+    expect(resultPlace({ group: "statistics", section: "Stats settings" })).toBe("Stats settings");
+  });
+  it("keeps both when they differ", () => {
+    expect(resultPlace({ group: "appearance", section: "Reading appearance" })).toBe("Appearance, Reading appearance");
   });
 });

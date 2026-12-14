@@ -84,3 +84,9 @@ export function searchSettings(query: string, entries: readonly SettingEntry[]):
   });
   return scored.sort((a, b) => b.score - a.score || a.at - b.at).map((s) => s.e);
 }
+
+/** Where a result lives, in words: the group, and the section after it unless the section only repeats the group's name. */
+export function resultPlace(e: Pick<SettingEntry, "group" | "section">): string {
+  const group = groupById(e.group)?.label ?? "";
+  return group === e.section ? group : `${group}, ${e.section}`;
+}
