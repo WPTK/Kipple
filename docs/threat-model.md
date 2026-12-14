@@ -47,7 +47,7 @@ the owner's password or a shell on the host; denial of service by someone who ca
 | Feed document that holds far more memory than its size | Before gofeed reads a body, a token pass refuses nesting, elements, attributes, namespace declarations and entries past fixed limits, and a guard on the reader refuses one start or end tag with more than 1 MiB of markup outside its quoted values before the XML decoder holds it | `internal/fetch/parse.go`, `internal/fetch/tagguard.go` |
 | Hostile OPML or backup archive | Go's XML decoder has no external entities; imported feeds never get the private-network or insecure-TLS exceptions; archive entry names are flat and bounded | `internal/opml`, `internal/backup/archive.go` |
 | Container compromise | Non-root, read-only root, no capabilities, no-new-privileges, memory and process limits | `docker-compose.example.yml`, `docs/deploy.md` |
-| Tampered image or dependency | Signed image, build provenance, SBOM, SHA-pinned actions and base image, `.github/workflows/actions.lock` (verified by the zizmor workflow with `gh actions-lock --verify`), Trivy, govulncheck, gitleaks | `.github/workflows/` |
+| Tampered image or dependency | Signed image, build provenance, SBOM, SHA-pinned actions and base image, Trivy, govulncheck, gitleaks | `.github/workflows/` |
 
 ## Residual risks (accepted)
 
