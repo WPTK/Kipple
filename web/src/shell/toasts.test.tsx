@@ -104,3 +104,14 @@ describe("a toast for work under way", () => {
     expect(screen.queryByText("Refreshing Alpha…")).toBeNull();
   });
 });
+
+describe("the room a toast takes", () => {
+  it("is published as --toast-h while a toast is up and 0 when none is", () => {
+    render(<Toasts />);
+    expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe("0px");
+    act(() => void toast("This feed now opens on the web page.", "info"));
+    expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe("800px");
+    act(() => clearToasts());
+    expect(document.documentElement.style.getPropertyValue("--toast-h")).toBe("0px");
+  });
+});

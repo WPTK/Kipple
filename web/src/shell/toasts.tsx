@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, X } from "lucide-react";
 import { createStore, useStore } from "@/lib/store";
 import { dismissUndoToast, holdUndoToast, undoStore, undoToast } from "@/lib/undo";
@@ -21,6 +21,8 @@ export interface ToastItem {
 }
 
 const toasts = createStore<ToastItem[]>([]);
+/** How tall the toast region is now (0 when empty), the figure --toast-h carries. */
+export const toastRoom = createStore(0);
 let seq = 0;
 
 /** Polite live-region announcement (new items, refresh results, star state). */
@@ -101,8 +103,30 @@ export const TOAST_SURFACE =
  */
 export function Toasts({ children, inset = "tabbar", anchor = "window" }: { children?: ReactNode; inset?: ToastInset; anchor?: "window" | "column" }) {
   const list = useStore(toasts);
+  const region = useRef<HTMLDivElement>(null);
+  // The region says how tall it is (--toast-h on the root; 0 when empty), so what scrolls under it, an open article,
+  // pads its end by that much and a line the toast would cover can be scrolled clear. Nothing else ties the two.
+  useEffect(() => {
+    const el = region.current;
+    if (!el) return;
+    const root = document.documentElement.style;
+    const publish = () => {
+      const h = el.childElementCount ? Math.ceil(el.getBoundingClientRect().height) : 0;
+      root.setProperty("--toast-h", `${h}px`);
+      toastRoom.set(h);
+    };
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    publish();
+    return () => {
+      ro.disconnect();
+      root.setProperty("--toast-h", "0px");
+      toastRoom.set(0);
+    };
+  }, [list.length]);
   return (
     <div
+      ref={region}
       className={`pointer-events-none inset-x-0 z-50 flex flex-col gap-2 px-4 ${anchor === "column" ? "absolute items-start" : "fixed items-center"}`}
       data-testid="toast-region"
       data-inset={inset}

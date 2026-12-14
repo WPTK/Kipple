@@ -437,7 +437,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     <div ref={frameRef} className="flex h-full min-h-0 flex-col bg-bg">
       {!pane && <TopBar onBack={back} />}
       {pane && toolbar(true)}
-      <div ref={scrollerRef} className="swipe-back-area min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+      <div ref={scrollerRef} className="swipe-back-area min-h-0 flex-1 overflow-y-auto overscroll-y-contain pb-[var(--toast-h,0px)] scroll-pb-[var(--toast-h,0px)]">
         {pane && <div className="sticky top-0 z-10 h-0">{closeButton}</div>}
         <article className={ARTICLE_FRAME} aria-labelledby="article-title" style={{ "--kp-col": columnWidth(dp.articleWidth) } as CSSProperties}>
           <header className={cn(ARTICLE_HEADER, pane && ARTICLE_HEADER_PANE)}>

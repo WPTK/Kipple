@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Card } from "@/api/types";
 import { safeHttpUrl } from "@/lib/safeUrl";
+import { toastRoom } from "@/shell/toasts";
+import { useStore } from "@/lib/store";
 import { Button } from "@/ui/button";
 
 const GETTING = "Getting the web page…";
@@ -31,9 +33,16 @@ export function FullTextLine({
     setSeen({ id, busy });
     setArrived(seen.id === id && !busy && page);
   }
+  // A toast that goes up (the feed's new mode is said in one) never covers this line: the article's scroller pads its end
+  // by the toast's height (--toast-h), and the line is scrolled just clear of it.
+  const room = useStore(toastRoom);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (room > 0) row.current?.scrollIntoView({ block: "nearest" });
+  }, [room]);
   return (
     // The margin keeps the button's focus ring off the byline above it.
-    <div data-testid="full-text-line" className="kp-ui mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-fg2">
+    <div ref={row} data-testid="full-text-line" className="kp-ui mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-fg2">
       <span role="status" className="sr-only-live">
         {busy ? GETTING : arrived && page ? "Showing the web page text" : ""}
       </span>

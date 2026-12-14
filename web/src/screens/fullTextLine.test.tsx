@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { FullTextLine } from "./FullTextLine";
+import { toastRoom } from "@/shell/toasts";
 
 const line = () => screen.getByTestId("full-text-line");
 const button = () => screen.getByRole("button");
@@ -61,5 +62,15 @@ describe("the line under the byline", () => {
     expect(button()).toHaveAttribute("aria-disabled", "true");
     await userEvent.setup().click(button());
     expect(onSwitch).not.toHaveBeenCalled();
+  });
+
+  it("scrolls itself just clear of a toast that goes up", () => {
+    const spy = vi.spyOn(Element.prototype, "scrollIntoView");
+    render(<FullTextLine id="1" page busy={false} onSwitch={() => {}} />);
+    spy.mockClear();
+    act(() => toastRoom.set(64));
+    expect(spy).toHaveBeenCalledWith({ block: "nearest" });
+    act(() => toastRoom.set(0));
+    spy.mockRestore();
   });
 });
