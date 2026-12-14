@@ -46,22 +46,22 @@ jobs:
 
       # Each audit may fail without stopping the others; the last step fails the run if any did.
       - id: govulncheck
-        uses: $/.github/actions/audit-govulncheck
+        uses: ./.github/actions/audit-govulncheck # zizmor: ignore[self-repository]
         continue-on-error: true
 
       - id: npm
-        uses: $/.github/actions/audit-npm
+        uses: ./.github/actions/audit-npm # zizmor: ignore[self-repository]
         continue-on-error: true
 
       - id: build
-        uses: $/.github/actions/build-image
+        uses: ./.github/actions/build-image # zizmor: ignore[self-repository]
         continue-on-error: true
         with:
           tag: kipple:audit
 
       - id: trivy
         if: steps.build.outcome == 'success'
-        uses: $/.github/actions/audit-image
+        uses: ./.github/actions/audit-image # zizmor: ignore[self-repository]
         continue-on-error: true
         with:
           image-ref: kipple:audit
