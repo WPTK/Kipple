@@ -462,5 +462,8 @@ describe("the probe is the drawn frame", () => {
     const [box] = layersOf(innermost(view.container, "34"));
     expect(shape(tokens(box))).toEqual(shape(tokens(img.parentElement)));
     expect(shape(tokens(box)).some((t) => t.startsWith("aspect"))).toBe(true);
+    // min-h-0 keeps a tall picture from stretching the frame: the drawn frame and its probe both carry it.
+    expect(tokens(img.parentElement)).toContain("min-h-0");
+    expect(tokens(box)).toContain("min-h-0");
   });
 });

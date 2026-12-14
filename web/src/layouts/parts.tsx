@@ -108,6 +108,7 @@ const frameWatchers = new Map<Element, () => void>();
 let frameObserver: ResizeObserver | undefined;
 // True while a row starts watching (inside its layout effect, where React cannot flush): an observer that answers at
 // once then has its change applied by the effect's own render, which also lands before paint.
+// The guard exists for synchronous test doubles of ResizeObserver, which answer inside observe().
 let starting = false;
 function watchFrame(el: Element, onChange: () => void): () => void {
   if (typeof ResizeObserver === "undefined") return () => undefined;

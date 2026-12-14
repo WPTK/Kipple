@@ -20,7 +20,7 @@
 import { createServer } from "node:http";
 import { URL } from "node:url";
 import { deflateSync } from "node:zlib";
-import { start, waitForPageStill } from "./common.mjs";
+import { onPageError, start, waitForPageStill } from "./common.mjs";
 
 const t = await start(import.meta.url, 19);
 const { check, step } = t;
@@ -102,6 +102,8 @@ try {
     const patch = (b) =>
       page.evaluate((x) => fetch("/api/device", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Kipple-Client": "web" }, body: JSON.stringify(x) }).then((r) => r.status), b);
     const seen = new Set();
+    const errors = [];
+    onPageError(page, (e) => errors.push(String(e).slice(0, 200)));
     const sizes = vp.mobile ? [[vp.width, vp.height]] : [[vp.width, vp.height], [700, 800]];
 
     await step(`${tag} P`, async () => {
@@ -138,6 +140,7 @@ try {
           ? [["Cards, a swiping card's 2:1 frame", /^cards\|\|aspect-\[2\/1\]/], ["Editorial below 34rem", /^magazine\|\|.*\|narrow/], ["Gazette photo", /^gazette\|photo/], ["Gazette lead", /^gazette\|(co-)?lead/]]
           : [["Cards, the grid's 16:9 frame", /^cards\|\|aspect-video/], ["Editorial below 34rem", /^magazine\|\|.*\|narrow/], ["Editorial above 34rem", /^magazine\|\|.*\|wide/], ["Gazette photo", /^gazette\|photo/], ["Gazette lead", /^gazette\|(co-)?lead/]];
         for (const [name, re] of want) check(has(re), `${tag} P2 ${name}`, "the flow measured it", `no row of this kind was measured (saw ${cases.join(", ") || "nothing"})`);
+        check(errors.length === 0, `${tag} P3 page errors`, "none", errors.slice(0, 3).join("; "));
       } finally {
         await patch({ "client.layout": null, "client.list_images": null });
         await page.setViewportSize({ width: vp.width, height: vp.height });
