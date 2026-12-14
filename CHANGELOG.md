@@ -8,6 +8,71 @@ All notable changes to Kipple are documented here. The format follows
 
 Changes not yet in a release are one file each in [`changes/`](changes/); they are folded into this file when a release is cut.
 
+## [2.0.0] - 2026-12-14
+
+Kipple 2.0.0 takes its settings from the app and the command line instead of environment variables, and reads feeds with a newer parser.
+
+### Added
+
+- Reader: an article open beside the list has a Close article button, and the list and sidebar resize handles show a grip. (#1004)
+- Command line: kipple address shows the public address, host names, proxy addresses and Cloudflare Access, and kipple address clear empties them when a wrong entry locks you out. (#1018)
+- Settings: four server settings under Advanced set the log detail, the logging of sync app form values, the number of feeds fetched at once and the number fetched at once from one site. (#1018)
+- Feeds: Delete empty folders in the actions menu and in the OPML import result lists every folder with no feeds by its full path, says how many filters go with them, and deletes them in one step. (#1007)
+- Sidebar: a feed opens its menu from a right click, a long press, the Menu key or Shift+F10. (#989)
+- Feed health: Delete feed is in a feed's menu and asks before it deletes. (#1006)
+- Themes: seven more colorways, Legal pad, Celadon and Terracotta for light and Evergreen, Plum, Oxblood and Deep sea for dark, under More themes.
+- Reading fonts: nine more, Host Grotesk, Inter Tight, Open Sans, Unbounded and News Cycle (sans-serif) and Neuton, Spectral, Castoro and Gelasio (serif).
+- Settings: a search field finds any setting or action by name, description, option or common word, and opens its page with the control marked. (#1005)
+- Settings: choose which entries the sidebar shows at the top, put them in your order, and add Feed health, on each device. (#1011)
+- Sidebar: the sidebar collapses to the icon rail at every width that has one, and the choice is kept on this device. (#1009)
+
+### Changed
+
+- Feeds: some Atom articles are stored again in a cleaner form, with escaped text shown as written, and a Google Reader compatible app may list them as changed once. (#1000)
+- Building from source passes the version, commit and date with `--build-arg` on `docker compose build`; no environment variable is involved. (#1020)
+- Settings: Spacing changes only space, in every layout including Cards and the Gazette, and each of the five steps is larger than the one before. Dense and Snug lists show two summary lines. Headlines rows at Relaxed and Airy are shorter with a mouse (44 and 52 px, from 56 and 64 px). Medium article width is now a fixed 66 characters at every step. (#1013)
+- Feeds: after the upgrade a few articles from unusually written feeds may appear once more as new, such as a podcast episode known only by its file in a feed that sets a base address, an entry whose id or link holds an XML comment, or an id, link or title over 2,048 characters; the rest are rarer forms of the same. Author names that contained an XML comment and links inside some Atom content are corrected once, without marking the article changed. (#1000)
+- Feed health: a feed's menu now has the same items as the feed menu elsewhere (Edit feed, Refresh now, Mark all as read, Open website, Move to folder) beside Fetch log, Pause or Resume and Reset trimmed-unread count. (#989)
+- Feeds: Feed index is renamed Latest by feed. (#1010)
+- Sidebar: a folder with nothing in it says Empty. (#1014)
+- Stats and Your year: blocks that repeat their title lose the extra text, Sources has a Stars measure in place of the Most starred sentence, and Your year shows Busiest day, hour and month as one card. (#1012)
+- Settings: the Stats group is named Stats settings. (#998)
+
+### Deprecated
+
+- Configuration: refusing a start that still sets the 1.x KIPPLE_DATA or KIPPLE_ADDR, and copying the old tuning and logging variables into Settings, ends in 3.0.0. Remove the old variables from your compose file or .env before then. (#1020)
+
+### Removed
+
+- Configuration: Kipple reads no environment variable. The listen address and data folder are the --listen and --data flags of serve, which the image needs neither of. A start that still sets KIPPLE_DATA to a folder other than /data, or KIPPLE_ADDR to anything but port 1919 on every address (127.0.0.1:1919 is refused too), is refused with what to change (unless you name it with --listen or --data), the tuning and logging variables are copied into Settings once, and Settings, About lists the old variables to remove. (#1020)
+
+### Fixed
+
+- Feeds: an article whose link had stray spaces after the address opens at the right page and stays read or starred as it was. (#1000)
+- Settings: Tab right after changing the days in "Mark old articles as read" moves to the next control. (#993)
+- Digest: a new page counts a folder that gained its first unread article while changes were waiting to be sent. (#990)
+- Digest: a folder that has only articles waiting to be counted now shows its error and a Retry when its first load fails. (#990)
+- Reader: an empty feed says "No articles yet" on Unread as well as All and offers Refresh now. (#999)
+- Reader: links in an empty list, such as Show all articles, are 44 px tall. (#996)
+- Feed menu: Mark all as read marks only the articles that were there when you opened the question; one that arrives while it is open stays unread. (#988)
+- Forced colors: keyboard focus on a ticked checkbox, an on switch, the current link and a checked menu item shows a ring that differs from the state outline. (#987)
+- Reader: a busy answer to a full-text request says the site is busy and for how long. (#991)
+- Reader API: a feed whose site address is its own feed file gives an empty htmlUrl, as the web app does. (#992)
+- Feed health: in Select mode on a phone the title is shown whole, and every sort button is at least 44 by 44 px. (#997)
+- Reader: an empty list says "Loading new articles" while it loads them, and does not count new articles read meanwhile. (#986)
+- Reader: the count of new articles has more room above it. (#983)
+- Sidebar: the icon rail scrolls on a short landscape screen, so Settings stays reachable. (#994)
+- Sidebar: a saved search's results mark only its own row, not Search as well. (#985)
+- Settings: a choice you are pointing at, but have not picked, no longer looks picked. (#984)
+- Lists: an article whose feed declares only a tiny picture shows the larger lead picture of its page once the page has been read. (#1008)
+- Feeds: a picture a feed names at a declared size under 300 px ranks behind the pictures in the article body. (#1008)
+- Lists: a lead picture is shown at its own size when it is too small to enlarge cleanly, and a very small one is left out of the large frames. (#1008)
+- Reader: on a short screen, the message after switching an article's text is one row and stays clear of the line that switches back. (#995)
+
+### Security
+
+- Built with Go 1.27.5, which fixes security advisories in the standard library, and updated to golang.org/x/net 0.64.0.
+
 ## [1.8.1] - 2026-12-05
 
 ### Added
@@ -1445,7 +1510,8 @@ Phase 1: fetch, store and Reader API.
 - One-file status page at `/_status` with login, feed health, refresh and live events.
 - Multi-stage Docker image and CI.
 
-[Unreleased]: https://github.com/WPTK/Kipple/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/WPTK/Kipple/compare/v1.8.1...v2.0.0
 [1.8.1]: https://github.com/WPTK/Kipple/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/WPTK/Kipple/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/WPTK/Kipple/compare/v1.6.0...v1.7.0
