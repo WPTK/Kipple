@@ -12,7 +12,7 @@ import { bootstrap, json, mockFetch, pageOf } from "@/test/mockApi";
 import { HealthScreen } from "./HealthScreen";
 
 // The Feed health header on a narrow phone: the title keeps its room because the buttons beside it show only their icons
-// (a unit test cannot measure width; web/uat/phone-health-header.mjs measures the title in a browser).
+// (a unit test cannot measure width; web/uat/phone-header.mjs, check H1, measures the title in a browser).
 
 class NoES {
   addEventListener() {}

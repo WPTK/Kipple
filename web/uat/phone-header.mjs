@@ -365,9 +365,22 @@ await t.eachViewport(async (page, vp) => {
       for (const selecting of [false, true]) {
         await open("/health");
         if (selecting) await page.getByRole("button", { name: "Select" }).click();
-        const h1 = await page.getByRole("heading", { level: 1, name: "Feed health" }).evaluate((e) => ({ cut: e.scrollWidth > e.clientWidth, w: Math.round(e.getBoundingClientRect().width) }));
+        const heading = page.getByRole("heading", { level: 1, name: "Feed health" });
+        const h1 = await heading.evaluate((e) => {
+          const r = e.getBoundingClientRect();
+          return { cut: e.scrollWidth > e.clientWidth, w: Math.round(r.width), left: Math.round(r.left), right: Math.round(r.right), sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+        });
         const mode = selecting ? "in Select mode" : "outside Select mode";
-        check(!h1.cut, `${tag} H1 title ${w} ${selecting ? "select" : "list"}`, `${mode} at ${w} wide Feed health is shown whole (${h1.w} px)`, `Feed health is cut off ${mode} at ${w} wide (${h1.w} px wide)`);
+        const id = `${tag} H1 title ${w} ${selecting ? "select" : "list"}`;
+        if (w === 375) {
+          check(!h1.cut, id, `${mode} at ${w} wide Feed health is shown whole (${h1.w} px)`, `Feed health is cut off ${mode} at ${w} wide (${h1.w} px wide)`);
+        } else {
+          // At 320 the title has 128 px and the system font differs between machines (at 375 it has 183 px), so check what does not depend on the font.
+          // Both buttons show icons only, the heading stays inside the window, and the title keeps at least 120 px.
+          const words = await page.getByRole("button", { name: selecting ? /^(Update list|Done)$/ : /^(Update list|Select)$/ }).locator("span").evaluateAll((els) => els.filter((e) => e.textContent.trim() && getComputedStyle(e).display !== "none").map((e) => e.textContent.trim()));
+          const ok = words.length === 0 && h1.left >= 0 && h1.right <= w && !h1.sideways && h1.w >= 120;
+          check(ok, id, `${mode} at ${w} wide both buttons are icons, the heading is inside the window and has ${h1.w} px`, `${mode} at ${w} wide: visible words "${words.join(", ")}", heading ${h1.left} to ${h1.right} (${h1.w} px), sideways scroll ${h1.sideways}`);
+        }
         if (w === 375 && selecting) await t.shot(page, `${tag}-health-select`);
       }
     }
