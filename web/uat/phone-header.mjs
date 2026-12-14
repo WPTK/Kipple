@@ -359,7 +359,7 @@ await t.eachViewport(async (page, vp) => {
   });
 
   await step(`${tag} H1`, async () => {
-    // #997: at 375 and 320 px Feed health's title is whole, in and out of Select mode, and a table's sort buttons are 44 px targets.
+    // #997: Feed health's title is whole at 375 px, in and out of Select mode; at 320 px the header buttons are icons and the heading fits in the window (at least 120 px). A table's sort buttons are 44 px targets.
     for (const w of [375, 320]) {
       await page.setViewportSize({ width: w, height: 667 });
       for (const selecting of [false, true]) {
@@ -375,9 +375,14 @@ await t.eachViewport(async (page, vp) => {
         if (w === 375) {
           check(!h1.cut, id, `${mode} at ${w} wide Feed health is shown whole (${h1.w} px)`, `Feed health is cut off ${mode} at ${w} wide (${h1.w} px wide)`);
         } else {
-          // At 320 the title has 128 px and the system font differs between machines (at 375 it has 183 px), so check what does not depend on the font.
-          // Both buttons show icons only, the heading stays inside the window, and the title keeps at least 120 px.
-          const words = await page.getByRole("button", { name: selecting ? /^(Update list|Done)$/ : /^(Update list|Select)$/ }).locator("span").evaluateAll((els) => els.filter((e) => e.textContent.trim() && getComputedStyle(e).display !== "none").map((e) => e.textContent.trim()));
+          // The title is whole at 375 px; at 320 px the buttons are icons, so what is checked does not depend on the machine's font:
+          // no button shows a word, the heading is inside the window, and it gets at least 120 px.
+          const buttons = page.getByRole("button", { name: selecting ? /^(Update list|Done)$/ : /^(Update list|Select)$/ });
+          // Update list and Select (Done); a page with no feeds offers no Select. Found, so a renamed or removed button cannot pass for icons.
+          const wanted = (await t.boot(page)).feeds.length > 0 ? 2 : 1;
+          const found = await buttons.count();
+          check(found === wanted, `${id} buttons`, `the ${wanted} header button(s) were found by name ${mode} at ${w} wide`, `${found} button(s) found by name ${mode} at ${w} wide, wanted ${wanted}`);
+          const words = await buttons.locator("span").evaluateAll((els) => els.filter((e) => e.textContent.trim() && getComputedStyle(e).display !== "none").map((e) => e.textContent.trim()));
           const ok = words.length === 0 && h1.left >= 0 && h1.right <= w && !h1.sideways && h1.w >= 120;
           check(ok, id, `${mode} at ${w} wide both buttons are icons, the heading is inside the window and has ${h1.w} px`, `${mode} at ${w} wide: visible words "${words.join(", ")}", heading ${h1.left} to ${h1.right} (${h1.w} px), sideways scroll ${h1.sideways}`);
         }
