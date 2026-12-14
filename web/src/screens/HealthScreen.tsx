@@ -508,12 +508,12 @@ export function HealthScreen() {
             }}
           >
             <RefreshCw aria-hidden="true" />
-            <span className={selecting ? "hidden min-[560px]:inline" : undefined}>Update list</span>
+            <span className="hidden min-[560px]:inline">Update list</span>
           </Button>
           {noFeeds ? null : (
             <Button variant="ghost" onClick={() => (selecting ? exitSelect() : setSelecting(true))} aria-label={selecting ? "Done" : "Select"}>
               {selecting ? <Check aria-hidden="true" /> : <CheckSquare aria-hidden="true" />}
-              <span className={selecting ? undefined : "hidden min-[560px]:inline"}>{selecting ? "Done" : "Select"}</span>
+              <span className={selecting ? "hidden min-[360px]:inline" : "hidden min-[560px]:inline"}>{selecting ? "Done" : "Select"}</span>
             </Button>
           )}
         </div>

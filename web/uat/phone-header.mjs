@@ -22,7 +22,7 @@
 //   B2  from the Settings list into a group the chevron goes back to the list with focus on the row just left; from (uat-labels: ignore)
 //       Stats (off) through its Settings link the chevron lands on the screen its label names, and the system Back (uat-labels: ignore)
 //       does not return to the group;
-//   H1  in Select mode at 375 wide Feed health's title is shown whole, and at 956x440 every table sort button is at least 44 x 44 px;
+//   H1  at 375 and 320 wide Feed health's title is shown whole, in Select mode and out of it, and at 956x440 every table sort button is at least 44 x 44 px;
 //   R1  the Stats ranges are Week, Month, Year, Monthly and All, each on one line, each on one line at 375 wide, and a select with the same five under 360;
 //   D1  (desktop) the list header has five controls or fewer besides its title, no Refresh button and no Settings link; the actions menu has (uat-labels: ignore)
 //       Refresh all feeds. (uat-labels: ignore)
@@ -359,13 +359,18 @@ await t.eachViewport(async (page, vp) => {
   });
 
   await step(`${tag} H1`, async () => {
-    // #997: in Select mode at 375 px Feed health's title is whole, and a table's sort buttons are 44 px targets.
-    await page.setViewportSize({ width: 375, height: 667 });
-    await open("/health");
-    await page.getByRole("button", { name: "Select" }).click();
-    const h1 = await page.getByRole("heading", { level: 1, name: "Feed health" }).evaluate((e) => ({ cut: e.scrollWidth > e.clientWidth, w: Math.round(e.getBoundingClientRect().width) }));
-    check(!h1.cut, `${tag} H1 title`, `in Select mode at 375 wide Feed health is shown whole (${h1.w} px)`, `Feed health is cut off in Select mode (${h1.w} px wide)`);
-    await t.shot(page, `${tag}-health-select`);
+    // #997: at 375 and 320 px Feed health's title is whole, in and out of Select mode, and a table's sort buttons are 44 px targets.
+    for (const w of [375, 320]) {
+      await page.setViewportSize({ width: w, height: 667 });
+      for (const selecting of [false, true]) {
+        await open("/health");
+        if (selecting) await page.getByRole("button", { name: "Select" }).click();
+        const h1 = await page.getByRole("heading", { level: 1, name: "Feed health" }).evaluate((e) => ({ cut: e.scrollWidth > e.clientWidth, w: Math.round(e.getBoundingClientRect().width) }));
+        const mode = selecting ? "in Select mode" : "outside Select mode";
+        check(!h1.cut, `${tag} H1 title ${w} ${selecting ? "select" : "list"}`, `${mode} at ${w} wide Feed health is shown whole (${h1.w} px)`, `Feed health is cut off ${mode} at ${w} wide (${h1.w} px wide)`);
+        if (w === 375 && selecting) await t.shot(page, `${tag}-health-select`);
+      }
+    }
     await page.setViewportSize({ width: 956, height: 440 });
     await open("/health");
     const small = await page.locator("thead button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`));
