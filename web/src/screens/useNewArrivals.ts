@@ -20,7 +20,7 @@ import { sortsAbove, type ListSource, type ListStart, type News } from "./listSo
 /** How long after articles arrive the list looks at them (feeds finish one after another). */
 export const LOOK_DELAY_MS = 300;
 /** The list looks by itself at most this often, however many feeds finish. A tap does not wait for it. */
-const LOOK_GAP_MS = 3000;
+export const LOOK_GAP_MS = 3000;
 /** A read that failed is tried again by itself this much later, twice as long after each further failure. */
 const RETRY_MS = 5000;
 const RETRY_MAX_MS = 60_000;
