@@ -44,15 +44,16 @@ jobs:
       # The lockfile pins every action, and the actions those call, to a commit. Verify only: it writes nothing, so the
       # full-SHA pins with version comments in the workflows stay as they are. Bump the extension on purpose. A pull
       # request that changes an action regenerates actions.lock with `gh actions-lock` in the same change; this step
-      # fails it otherwise (docs/maintainers/RELEASING.md, "Actions lockfile"). Local ./ actions are skipped; they live
-      # in this repo. The extension is installed by release tag, not commit: it ships as a precompiled binary that
-      # `gh extension install --pin` resolves from a release tag only, so this one fetch is not SHA-pinned.
+      # fails it otherwise (docs/maintainers/RELEASING.md, "Actions lockfile"). Local composite actions are called as
+      # $/, so the actions they use are locked per calling workflow. The extension is installed by release tag, not
+      # commit: it ships as a precompiled binary that `gh extension install --pin` resolves from a release tag only, so
+      # this one fetch is not SHA-pinned.
       - name: Verify the actions lockfile
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh extension install github/gh-actions-lock --pin v0.5.1
-          gh actions-lock --verify --ignore-local-actions --no-interactive
+          gh actions-lock --verify --no-interactive
 
   # Binary, not tools/go.mod: that module shares one go.yaml.in/yaml/v4 version across the Go linters, and actionlint
   # does not build against the one they need. shellcheck comes preinstalled on the runner and actionlint uses it.

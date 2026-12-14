@@ -254,16 +254,17 @@ The README shows four badges: CI, release, license and the image. Two more check
 ### Actions lockfile
 
 `.github/workflows/actions.lock` pins every action the workflows use, and the actions those call, to a commit. The
-`zizmor` workflow runs `gh actions-lock --verify --ignore-local-actions --no-interactive` and fails with "lockfile
+`zizmor` workflow runs `gh actions-lock --verify --no-interactive` and fails with "lockfile
 stale" when a workflow's `uses:` lines and the lockfile disagree. That is the first thing to check on a pull request
 that bumps or adds an action, including Dependabot's. Dependabot does not regenerate the lockfile (it is not in
 `.github/dependabot.yml`), so do it on the branch and push it in the same change:
 
 ```
 gh extension install github/gh-actions-lock --pin v0.5.1
-gh actions-lock --ignore-local-actions --no-interactive
+gh actions-lock --no-interactive
 ```
 
 Commit the new `actions.lock` with the workflow change. The extension version is set in `zizmor.yml` (`--pin`); bump it
-there and here together, on purpose. zizmor itself is pinned in the same file (`version:`). Local `./` actions are
-skipped because they live in this repository.
+there and here together, on purpose. zizmor itself is pinned in the same file (`version:`). Workflows call this repository's own composite actions as `$/.github/actions/...`, not `./...`. The
+extension then locks the actions those composites use under each workflow that calls them, and the runner refuses a job without those
+pins. A `./` call is not followed, so a workflow that uses one fails when it reaches that step.

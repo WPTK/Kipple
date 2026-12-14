@@ -189,7 +189,7 @@ jobs:
 
       # Shared with the weekly audit (audit.yml).
       - if: needs.changes.outputs.code != 'false'
-        uses: ./.github/actions/audit-govulncheck # zizmor: ignore[self-repository]
+        uses: $/.github/actions/audit-govulncheck
 
       - name: staticcheck
         if: needs.changes.outputs.code != 'false'
@@ -307,7 +307,7 @@ jobs:
       # Shared with the weekly audit (audit.yml).
       - if: needs.changes.outputs.code != 'false'
         timeout-minutes: 5 # a slow registry fails the step in minutes; rerun it and the job keeps its budget
-        uses: ./.github/actions/audit-npm # zizmor: ignore[self-repository]
+        uses: $/.github/actions/audit-npm
       # Registry signatures and provenance of what was installed (a different check from the advisory audit above).
       # A registry hiccup here is fixed by re-running the job.
       - if: needs.changes.outputs.code != 'false'
@@ -330,12 +330,12 @@ jobs:
       - run: bash scripts/ci-prune-prose.sh --delete
 
       # Build and scan are shared with the weekly audit (audit.yml). Local actions are accepted by zizmor inline.
-      - uses: ./.github/actions/build-image # zizmor: ignore[self-repository]
+      - uses: $/.github/actions/build-image
         with:
           tag: kipple:ci
           cache-scope: ci
 
-      - uses: ./.github/actions/audit-image # zizmor: ignore[self-repository]
+      - uses: $/.github/actions/audit-image
         with:
           image-ref: kipple:ci
 
