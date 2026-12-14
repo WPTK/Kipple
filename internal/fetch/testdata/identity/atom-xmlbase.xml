@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://atom-base.example.net/blog/">
+  <title>Atom nested xml:base</title>
+  <id>urn:atom-base</id>
+  <link href="./"/>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <entry xml:base="2026/">
+    <title>Entry base, relative id and href</title>
+    <id>posts/1</id>
+    <link xml:base="09/" href="first.html"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+    <content type="html">&lt;p&gt;&lt;img src="pic.jpg"&gt; &lt;a href="../other.html"&gt;other&lt;/a&gt;&lt;/p&gt;</content>
+  </entry>
+  <entry xml:base="https://elsewhere.example.org/archive/">
+    <title>Absolute entry base</title>
+    <id>2</id>
+    <link href="second.html"/>
+    <updated>2026-09-20T09:00:00Z</updated>
+    <summary>Second.</summary>
+  </entry>
+  <entry>
+    <title>Relative href, no id</title>
+    <link href="third.html"/>
+    <updated>2026-09-20T08:00:00Z</updated>
+    <summary>Third.</summary>
+  </entry>
+</feed>

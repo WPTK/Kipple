@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://atom-ids.example.net/blog/">
+  <title>Atom ids</title>
+  <id>urn:atom-ids</id>
+  <link href="https://atom-ids.example.net/"/>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <entry>
+    <title>Uppercase scheme</title>
+    <id>HTTPS://Atom-Ids.example.net/Posts/1</id>
+    <link href="https://atom-ids.example.net/1"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>Non-ASCII id with a space</title>
+    <id>https://atom-ids.example.net/café au lait</id>
+    <link href="https://atom-ids.example.net/2"/>
+    <updated>2026-09-20T09:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>Tag id</title>
+    <id>tag:atom-ids.example.net,2026:post-3</id>
+    <link href="https://atom-ids.example.net/3"/>
+    <updated>2026-09-20T08:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>Relative id under xml:base</title>
+    <id>posts/4</id>
+    <link href="posts/4.html"/>
+    <updated>2026-09-20T07:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>Full IANA alternate rel</title>
+    <id>urn:ids:5</id>
+    <link rel="http://www.iana.org/assignments/relation/alternate" href="https://atom-ids.example.net/5"/>
+    <updated>2026-09-20T06:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>Href padded with whitespace</title>
+    <id>urn:ids:6</id>
+    <link rel="alternate" href="  https://atom-ids.example.net/6  "/>
+    <updated>2026-09-20T05:00:00Z</updated>
+  </entry>
+</feed>

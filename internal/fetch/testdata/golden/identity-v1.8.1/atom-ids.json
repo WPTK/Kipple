@@ -1,0 +1,91 @@
+{
+  "format": "atom",
+  "title": "Atom ids",
+  "site_url": "https://atom-ids.example.net/",
+  "updated": "2026-09-20T10:00:00Z",
+  "items": [
+    {
+      "uid": "g:8df56e9476888cc90f3361639ee0c6af",
+      "guid": "https://Atom-Ids.example.net/Posts/1",
+      "raw_link": "https://atom-ids.example.net/1",
+      "url": "https://atom-ids.example.net/1",
+      "link_hash": "4831f891ae096c1632fe2316621d1344",
+      "title": "Uppercase scheme",
+      "content_html": "",
+      "content_text": "",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": "2026-09-20T10:00:00Z",
+      "content_hash": "f229ea777755be8de2dfb4521be85cd1",
+      "text_hash": "7eab3312be88f86c523c32390feb4321"
+    },
+    {
+      "uid": "g:30b1a271329f9398dfb4de8969128324",
+      "guid": "https://atom-ids.example.net/caf%C3%A9%20au%20lait",
+      "raw_link": "https://atom-ids.example.net/2",
+      "url": "https://atom-ids.example.net/2",
+      "link_hash": "5f23bde0efdd4c8e429302140c948b46",
+      "title": "Non-ASCII id with a space",
+      "content_html": "",
+      "content_text": "",
+      "published": "2026-09-20T09:00:00Z",
+      "updated": "2026-09-20T09:00:00Z",
+      "content_hash": "675b4b5cedcc1e1de7ae43521668c78e",
+      "text_hash": "d963acde11244fefad3acfba79d8a17b"
+    },
+    {
+      "uid": "g:c57edcd7341567b0a522624380971837",
+      "guid": "tag:atom-ids.example.net,2026:post-3",
+      "raw_link": "https://atom-ids.example.net/3",
+      "url": "https://atom-ids.example.net/3",
+      "link_hash": "3ba54cdca3b832a5b534d1bd2d930f0c",
+      "title": "Tag id",
+      "content_html": "",
+      "content_text": "",
+      "published": "2026-09-20T08:00:00Z",
+      "updated": "2026-09-20T08:00:00Z",
+      "content_hash": "56239c00e6eb3cd858d82108df8134fc",
+      "text_hash": "5894d6d5196e4930681f3f0e0c5e5761"
+    },
+    {
+      "uid": "g:086e03aaaa21c77f0f8ce8490d988d7d",
+      "guid": "https://atom-ids.example.net/blog/posts/4",
+      "raw_link": "https://atom-ids.example.net/blog/posts/4.html",
+      "url": "https://atom-ids.example.net/blog/posts/4.html",
+      "link_hash": "c274f1776c7067dfd8737f13ce1c5b7e",
+      "title": "Relative id under xml:base",
+      "content_html": "",
+      "content_text": "",
+      "published": "2026-09-20T07:00:00Z",
+      "updated": "2026-09-20T07:00:00Z",
+      "content_hash": "b69ab2cff8a6922f17c489f3e41396ce",
+      "text_hash": "d48031ba0c96d4bd6d05fa74138d4fd4"
+    },
+    {
+      "uid": "g:7096a4858631eb512a1d4c354e66493b",
+      "guid": "urn:ids:5",
+      "url": "",
+      "title": "Full IANA alternate rel",
+      "content_html": "",
+      "content_text": "",
+      "published": "2026-09-20T06:00:00Z",
+      "updated": "2026-09-20T06:00:00Z",
+      "content_hash": "824dbb77d3354b267efb889e80aadac7",
+      "text_hash": "f3d7fd80e5f06db7e581278057dcd977"
+    },
+    {
+      "uid": "g:dc777abf37f97d1aff71c8b6257dbbb2",
+      "guid": "urn:ids:6",
+      "raw_link": "https://atom-ids.example.net/6%20%20",
+      "url": "https://atom-ids.example.net/6%20%20",
+      "link_hash": "b1f5b311a9508d49a30f810c7b508475",
+      "title": "Href padded with whitespace",
+      "content_html": "",
+      "content_text": "",
+      "published": "2026-09-20T05:00:00Z",
+      "updated": "2026-09-20T05:00:00Z",
+      "content_hash": "b8a5943affc73a844f7f7a2f20f512b3",
+      "text_hash": "f3502a2bbd2e0b2b8d6d2405dc995771"
+    }
+  ],
+  "charset": "utf-8"
+}

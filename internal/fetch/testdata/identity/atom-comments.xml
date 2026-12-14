@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom identifiers with comments</title>
+  <id>urn:atom-cmt</id>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <entry>
+    <title>Comment in the id</title>
+    <id>urn:atom-cmt:a<!-- x -->b</id>
+    <link href="https://atom-cmt.example.net/1"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+    <summary>One.</summary>
+  </entry>
+  <entry>
+    <title>Instruction in the id</title>
+    <id>urn:atom-cmt:c<?pi x?>d</id>
+    <link href="https://atom-cmt.example.net/2"/>
+    <updated>2026-09-20T09:00:00Z</updated>
+    <summary>Two.</summary>
+  </entry>
+  <entry>
+    <title>Comment in the author's name</title>
+    <id>urn:atom-cmt:3</id>
+    <link href="https://atom-cmt.example.net/3"/>
+    <author><name>Ann<!-- x --></name></author>
+    <updated>2026-09-20T08:00:00Z</updated>
+    <summary>Three.</summary>
+  </entry>
+</feed>

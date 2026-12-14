@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://lf.example.net/dir/">
+<title>Legacy forms</title><id>urn:lf</id><updated>2026-09-20T10:00:00Z</updated>
+<entry><title>Blank href</title><updated>2026-09-20T10:00:00Z</updated><link href="  "/><summary>S0</summary></entry>
+<entry><title>Line feed href</title><updated>2026-09-19T10:00:00Z</updated><link href="&#10;"/><summary>S1</summary></entry>
+<entry><title>Second link related</title><updated>2026-09-18T10:00:00Z</updated><link href="i"/><link rel="related" href="i  "/><summary>S2</summary></entry>
+</feed>

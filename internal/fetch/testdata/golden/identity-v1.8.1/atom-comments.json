@@ -1,0 +1,51 @@
+{
+  "format": "atom",
+  "title": "Atom identifiers with comments",
+  "updated": "2026-09-20T10:00:00Z",
+  "items": [
+    {
+      "uid": "g:709a14ac1f708e628484d3ce0888546c",
+      "guid": "urn:atom-cmt:a\u003c!-- x --\u003eb",
+      "raw_link": "https://atom-cmt.example.net/1",
+      "url": "https://atom-cmt.example.net/1",
+      "link_hash": "2b8d528f1862626f4106d466a607e210",
+      "title": "Comment in the id",
+      "content_html": "One.",
+      "content_text": "One.",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": "2026-09-20T10:00:00Z",
+      "content_hash": "4a03d51e72d9004dca6c7457748e18b5",
+      "text_hash": "a3e6040c8072f99ecbecf37898a5b3bf"
+    },
+    {
+      "uid": "g:32139d23f2f344b26cf10f1f54645e80",
+      "guid": "urn:atom-cmt:c\u003c?pi x?\u003ed",
+      "raw_link": "https://atom-cmt.example.net/2",
+      "url": "https://atom-cmt.example.net/2",
+      "link_hash": "08fca31234da4a086fba2d8d8f961637",
+      "title": "Instruction in the id",
+      "content_html": "Two.",
+      "content_text": "Two.",
+      "published": "2026-09-20T09:00:00Z",
+      "updated": "2026-09-20T09:00:00Z",
+      "content_hash": "f7fe2e6af8849d62b31b753944ebc83f",
+      "text_hash": "abd01e89fe1f3c9d9de76e6338b6d5db"
+    },
+    {
+      "uid": "g:1fb88dfc8d7ba6b21369119a1206d0b5",
+      "guid": "urn:atom-cmt:3",
+      "raw_link": "https://atom-cmt.example.net/3",
+      "url": "https://atom-cmt.example.net/3",
+      "link_hash": "ae3e5aad0c42e9adc3506626a4bc01a7",
+      "title": "Comment in the author's name",
+      "author": "Ann\u003c!-- x --\u003e",
+      "content_html": "Three.",
+      "content_text": "Three.",
+      "published": "2026-09-20T08:00:00Z",
+      "updated": "2026-09-20T08:00:00Z",
+      "content_hash": "7c671a1dd330545f67cab00866bb91b7",
+      "text_hash": "9ecb3535320324b8b1d1abb366cdadca"
+    }
+  ],
+  "charset": "utf-8"
+}

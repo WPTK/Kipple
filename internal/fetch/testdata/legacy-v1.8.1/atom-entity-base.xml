@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://lf.example.net/r&eacute;p/">
+<title>Legacy forms</title><id>urn:lf</id><updated>2026-09-20T10:00:00Z</updated>
+<entry><title>Relative under an entity base</title><updated>2026-09-20T10:00:00Z</updated><link href="p/1"/><summary>S0</summary></entry>
+<entry><title>Relative and spaces</title><updated>2026-09-19T10:00:00Z</updated><link href="p/2  "/><summary>S1</summary></entry>
+<entry><title>Entry base with an entity</title><updated>2026-09-18T10:00:00Z</updated><link xml:base="https://lf.example.net/x&nbsp;y/" href="p/3"/><summary>S2</summary></entry>
+<entry><title>Absolute href</title><updated>2026-09-17T10:00:00Z</updated><link href="https://lf.example.net/abs  "/><summary>S3</summary></entry>
+<entry><title>Entity in both</title><updated>2026-09-16T10:00:00Z</updated><link xml:base="q&nbsp;r/" href="s&nbsp;t  "/><summary>S4</summary></entry>
+</feed>

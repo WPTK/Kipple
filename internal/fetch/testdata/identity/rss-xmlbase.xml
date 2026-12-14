@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xml:base="https://rss-base.example.com/root/">
+  <channel xml:base="https://rss-base.example.com/channel/">
+    <title>RSS xml:base</title>
+    <link>https://rss-base.example.com/</link>
+    <description>Relative markup under xml:base</description>
+    <item xml:base="https://cdn.rss-base.example.com/posts/">
+      <title>Item base</title>
+      <link>https://rss-base.example.com/posts/1</link>
+      <guid>rss-base-1</guid>
+      <pubDate>Sun, 20 Sep 2026 10:00:00 GMT</pubDate>
+      <description>&lt;p&gt;&lt;img src="pic.jpg" alt="pic"&gt; See &lt;a href="../more.html"&gt;more&lt;/a&gt;.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Channel base</title>
+      <link>https://rss-base.example.com/posts/2</link>
+      <guid>rss-base-2</guid>
+      <pubDate>Sun, 20 Sep 2026 09:00:00 GMT</pubDate>
+      <description>&lt;p&gt;&lt;img src="img/two.jpg"&gt; &lt;a href="two.html"&gt;two&lt;/a&gt;&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>

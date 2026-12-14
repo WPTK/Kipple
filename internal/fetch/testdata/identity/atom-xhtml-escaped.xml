@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom XHTML escaped</title>
+  <id>urn:atom-xhtml-escaped</id>
+  <link href="https://atom-xhtml-escaped.example.net/"/>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <entry>
+    <title>Escaped markup and CDATA inside XHTML</title>
+    <id>urn:atom-xhtml-escaped:1</id>
+    <link href="https://atom-xhtml-escaped.example.net/1"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Write &lt;code&gt; in angle brackets.</p><p>Raw: <![CDATA[<b>not bold</b> & more]]> after.</p></div></content>
+  </entry>
+</feed>

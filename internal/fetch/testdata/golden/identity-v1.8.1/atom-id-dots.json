@@ -1,0 +1,64 @@
+{
+  "format": "atom",
+  "title": "Atom absolute ids",
+  "updated": "2026-09-20T10:00:00Z",
+  "items": [
+    {
+      "uid": "g:b90342d0481622800476d79ad0f63504",
+      "guid": "https://ids.atom-dots.example.org/b",
+      "raw_link": "https://atom-dots.example.net/d/one.html",
+      "url": "https://atom-dots.example.net/d/one.html",
+      "link_hash": "358ec2195f546d2d464863c91b638d5a",
+      "title": "Absolute id with dot segments, under a base",
+      "content_html": "One.",
+      "content_text": "One.",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": "2026-09-20T10:00:00Z",
+      "content_hash": "97ce98432ed878dd64455819cafe5de0",
+      "text_hash": "e3cc5217201c3920dda8d02cadd3f088"
+    },
+    {
+      "uid": "g:9fd43280a52b46c38dea76de6c4b5b5d",
+      "guid": "https://ids.atom-dots.example.org/plain/2",
+      "raw_link": "https://atom-dots.example.net/d/two.html",
+      "url": "https://atom-dots.example.net/d/two.html",
+      "link_hash": "8f0ceab2ea091dc3d67e91922390d7b2",
+      "title": "Absolute id, under a base",
+      "content_html": "Two.",
+      "content_text": "Two.",
+      "published": "2026-09-20T09:00:00Z",
+      "updated": "2026-09-20T09:00:00Z",
+      "content_hash": "f708277e258f8788f7f0709b6ff20554",
+      "text_hash": "5c1e2a61c7bae871a70c72439e246497"
+    },
+    {
+      "uid": "g:8dc8e065bf665e2c2b43fd686ae0bb57",
+      "guid": "tag:atom-dots.example.org,2026:3",
+      "raw_link": "https://atom-dots.example.net/d/three.html",
+      "url": "https://atom-dots.example.net/d/three.html",
+      "link_hash": "ec04f66a5f4467a112a4d5afc107d72f",
+      "title": "Tag id, under a base",
+      "content_html": "Three.",
+      "content_text": "Three.",
+      "published": "2026-09-20T08:00:00Z",
+      "updated": "2026-09-20T08:00:00Z",
+      "content_hash": "1797792f27c2431a54c93f36d1d3dd00",
+      "text_hash": "906b20c3bce7d752ff28c4293113c431"
+    },
+    {
+      "uid": "g:157dbb8e29880e4bb34925f75ac9f3a4",
+      "guid": "https://ids.atom-dots.example.org/c/../d",
+      "raw_link": "https://atom-dots.example.net/four.html",
+      "url": "https://atom-dots.example.net/four.html",
+      "link_hash": "25fd040daf990e4d966fff7d593950ed",
+      "title": "Absolute id with dot segments, no base",
+      "content_html": "Four.",
+      "content_text": "Four.",
+      "published": "2026-09-20T07:00:00Z",
+      "updated": "2026-09-20T07:00:00Z",
+      "content_hash": "da1fd49358924cfb9f7efd96c94b2a37",
+      "text_hash": "8a9e22df5464e90536cb9d02a3da290b"
+    }
+  ],
+  "charset": "utf-8"
+}

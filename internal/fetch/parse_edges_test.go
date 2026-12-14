@@ -66,13 +66,6 @@ func TestValidTimeEpochEdge(t *testing.T) {
 	require.Nil(t, validTime(&east))
 }
 
-// The author is the first name that is not blank: the main author, then the list, then Dublin Core.
-func TestItemAuthorSkipsBlankNames(t *testing.T) {
-	require.Equal(t, "A", itemAuthor(&gofeed.Item{Author: &gofeed.Person{Name: " A "}, Authors: []*gofeed.Person{{Name: "B"}}}))
-	require.Equal(t, "B", itemAuthor(&gofeed.Item{Author: &gofeed.Person{Name: " "}, Authors: []*gofeed.Person{nil, {Name: " "}, {Name: "B"}}}))
-	require.Equal(t, "B", itemAuthor(&gofeed.Item{Authors: []*gofeed.Person{{Name: "B"}}}))
-}
-
 // media:content counts as an image by its type or its medium, and only with a usable URL; otherwise the thumbnail.
 func TestMediaImageOrder(t *testing.T) {
 	m := func(content ...map[string]string) map[string][]ext.Extension {

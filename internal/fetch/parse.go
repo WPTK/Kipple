@@ -64,6 +64,33 @@ type Item struct {
 	// entries, differs in the document (AssignUIDs). "" when there is none: no link, a counter key, link and
 	// link_title modes. Never stored and not in the golden output; the commit carries a row stored under it over to UID.
 	AltUID string `json:"-"`
+	// legacy is what LegacyKeys rebuilds the keys a 1.x release stored this entry under from. Never stored and not
+	// in the golden output.
+	legacy     legacyState
+	legacyKeys *legacyKeys // LegacyKeys once made, shared by the item's copies
+}
+
+// LegacyKey is one key a 1.x release stored an entry under.
+type LegacyKey struct {
+	UID string
+	// Exact: the key 1.8.1 gave this very entry for that form of its link or id, not one a similar entry could have.
+	Exact bool
+	// Tomb: a tombstone (a trimmed row) under this key is this entry's.
+	Tomb bool
+	link string // the link form the key was made from (Item.LegacyURL)
+	own  bool   // that form is the entry's current link
+}
+
+// legacyState is the entry's legacySource and what the url 1.8.1 stored is made from (convertItem), with the
+// document's repeat and shared state its uid was keyed in (AssignUIDs).
+type legacyState struct {
+	src                      legacySource
+	origURL                  string // the resolved feedburner:origLink, "" when none
+	feedURL                  string
+	mode, guid               string
+	guidRepeated, linkShared bool
+	counter                  bool // the uid is a counter key, which has no stable other form
+	n                        int  // entries with this guid before this one
 }
 
 // Feed is the normalized parse result.
@@ -125,7 +152,8 @@ var decodeBody = DecodeBody
 // fetcher decodes once for the body-hash check and parses the same bytes
 // (opt.HTTPCharset is not used).
 func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
-	if err := checkNesting(dec.Body); err != nil {
+	body := trimLeadingBlank(dec.Body) // dec.BodyHash stays the hash of the whole body
+	if err := checkNesting(body); err != nil {
 		return nil, err
 	}
 	fp := gofeed.NewParser()
@@ -133,7 +161,7 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 	// The default RSS translator runs a full HTML parse per item to find an
 	// image; we do our own pick (with tracker filtering and the base chain).
 	fp.RSSTranslator = &gofeed.DefaultRSSTranslator{DisableContentImageScan: true}
-	gf, err := fp.Parse(bytes.NewReader(dec.Body))
+	gf, err := fp.Parse(bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -190,9 +218,11 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 	}
 	items := make([]Item, 0, len(keep))
 	skipped, cut := 0, 0
+	orig := gf.OriginalFeed()
+	facts := readLegacyFacts(body, orig) // what 1.7 leaves no trace of, when one may matter (Item.LegacyKeys)
 	for _, i := range keep {
 		gi := entries[i]
-		it, ok, wasCut := convertItem(i, gi, out.SiteURL, out.Title, opt, content, jsonItems)
+		it, ok, wasCut := convertItem(i, gi, orig, out.SiteURL, out.Title, opt, content, jsonItems)
 		if wasCut {
 			cut++ // counted whatever becomes of the entry: a repeat of another one is dropped below
 		}
@@ -200,6 +230,7 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 			skipped++
 			continue
 		}
+		facts.apply(&it.legacy.src)
 		items = append(items, it)
 	}
 
@@ -332,30 +363,34 @@ const MaxElements = 500_000
 // bounded by the body size alone.
 const MaxTagBytes = 1 << 20
 
-// detectionWindow is how much of a document gofeed.Parser.Parse reads to find its type (gofeed's detectionPeekSize),
-// so it is all the pre-scan reads: gofeed.DetectFeedType copies the whole reader it is given. A window smaller than
-// gofeed's would let a document through unscanned; TestDetectionWindowMatchesGofeed fails if gofeed's grows.
-const detectionWindow = 4096
-
 // errCharsetSwitch refuses a document whose XML decoder is told to change charset. DecodeBody has converted the body
 // to UTF-8 and rewritten its declaration, so any <?xml encoding?> instruction a decoder still honours converts bytes
-// that are already converted. encoding/xml honours every one it meets and wraps one more converter round the rest of
-// the document each time.
+// that are already converted, and encoding/xml honours every one it meets, wrapping one more converter round the rest
+// of the document each time. gofeed 1.7 gives its decoders a charset reader that converts nothing; the refusal stays,
+// so the checks never depend on that.
 var errCharsetSwitch = errors.New("document declares a charset after it was decoded")
 
 // refuseCharset is the CharsetReader of a decoder that checks a body before gofeed reads it.
 func refuseCharset(string, io.Reader) (io.Reader, error) { return nil, errCharsetSwitch }
 
+// errTooDeep refuses a document nested deeper than MaxNesting: XML elements, or JSON objects and arrays.
+var errTooDeep = fmt.Errorf("document nests elements deeper than %d levels", MaxNesting)
+
+// errUTF16WithoutMark refuses a body in UTF-16 (or UTF-32) that has no byte order mark. DecodeBody converts those
+// encodings only from their mark, so the checks below would read such a body's raw bytes, not the text a parser that
+// recognises it by its zero bytes reads. Feeds in UTF-16 carry the mark.
+var errUTF16WithoutMark = errors.New("document is in UTF-16 without a byte order mark, which Kipple does not read")
+
 // errTagTooLong is what a decoder reading through a tagGuard stops on when a tag passes MaxTagBytes.
 var errTagTooLong = fmt.Errorf("document has a tag with more than %d bytes of markup", MaxTagBytes)
 
-// checkProlog refuses a charset switch between the start of an XML document and its first element. gofeed finds the
-// document type by reading that far with its own decoder, from the bytes as they are (its control-byte filter runs
-// only in the RSS and Atom parsers), so this part is checked unfiltered as well.
+// checkProlog refuses a charset switch between the start of an XML document and its first element, read from the bytes
+// as they are, before the full scan reads them with C0 control bytes dropped: a document passes only if it passes
+// both ways.
 func checkProlog(body []byte) error {
 	i := 0
-	for i < len(body) && strings.IndexByte(" \r\n\t\xfe\xff\x00\xef\xbb\xbf", body[i]) >= 0 {
-		i++ // the bytes gofeed.DetectFeedType skips
+	for i < len(body) && strings.IndexByte(leadingBlank, body[i]) >= 0 {
+		i++ // the bytes trimLeadingBlank drops
 	}
 	if i == len(body) || body[i] != '<' {
 		return nil // not XML: no XML decoder reads it
@@ -369,7 +404,7 @@ func checkProlog(body []byte) error {
 			return err
 		}
 		if err != nil {
-			return nil // gofeed's detection fails at the same token, and the document is never parsed
+			return nil // the full scan reads on, as the parser does, and decides
 		}
 		if _, ok := tok.(xml.StartElement); ok {
 			return nil
@@ -378,25 +413,52 @@ func checkProlog(body []byte) error {
 }
 
 // checkNesting reads a body once before gofeed does, building nothing, and refuses a document gofeed would spend
-// unbounded memory on: one that changes charset after DecodeBody converted it, one nested deeper than MaxNesting, one
-// with more than MaxNamespaces namespace declarations in scope, one with a tag longer than MaxTagBytes (the decoder
-// reads through a tagGuard), and one with more than MaxElements elements or MaxDocumentEntries entries. For RSS and Atom it reads the bytes gofeed's XML parsers read (C0 control bytes
-// dropped, see xmlFilter) with the same non-strict decoder, and counts start and end tokens as that decoder yields
-// them: Token closes an unclosed element (a raw <br>) at the next mismatched end tag, as RawToken never does. The
-// depth counted is never less than the depth gofeed walks; it can be more, since gofeed reads some elements (a
-// description) without recursing into them. A token error refuses the body: the parser's decoder would stop there
-// too, so only the message differs. The scan ends where the parser does, when the root element closes.
+// unbounded memory on: one in UTF-16 without a byte order mark, one that changes charset after DecodeBody converted
+// it, one nested deeper than MaxNesting, one with more than MaxNamespaces namespace declarations in scope, one with a
+// tag longer than MaxTagBytes (the decoder reads through a tagGuard), and one with more than MaxElements elements or
+// MaxDocumentEntries entries. A body that opens with "{" is scanned as JSON (checkJSON); every other body is scanned
+// as XML, whatever the parser's type detection would make of it. The XML scan reads the bytes gofeed's XML parsers
+// read (C0 control bytes dropped, see xmlFilter) with the same non-strict decoder, and counts start and end tokens as
+// that decoder yields them: Token closes an unclosed element (a raw <br>) at the next mismatched end tag, as RawToken
+// never does. The depth counted is never less than the depth gofeed walks; it can be more, since gofeed reads some
+// elements (a description) without recursing into them. A token error refuses the body: the parser's decoder would
+// stop there too, so only the message differs. The scan ends where the parser does, when the root element closes. A
+// refused document whose root is not a feed's is reported as not a feed, as the parser reports it.
 func checkNesting(body []byte) error {
+	// The first markup of a UTF-16 document without its mark: "<" beside a zero byte, in either order (ParseDecoded
+	// has dropped leading blank bytes, NUL among them, so a big-endian body reaches here as "<" then zero too).
+	if len(body) >= 2 && (body[0] == '<' && body[1] == 0 || body[0] == 0 && body[1] == '<') {
+		return errUTF16WithoutMark
+	}
 	if err := checkProlog(body); err != nil {
 		return err
 	}
-	kind := gofeed.DetectFeedType(bytes.NewReader(body[:min(len(body), detectionWindow)]))
-	if kind == gofeed.FeedTypeJSON {
+	// Routed by the first byte, not by the parser's type detection, which differs between parser versions in what it
+	// skips before the root: a document the parser reads must never miss the scan.
+	if len(body) > 0 && body[0] == '{' {
 		return checkJSON(body)
 	}
-	if kind != gofeed.FeedTypeRSS && kind != gofeed.FeedTypeAtom {
-		return nil // an undetected type is never parsed
+	root, err := scanXML(body)
+	if err != nil && !feedRoot(root) {
+		// Not a feed: what the scan met is what a feed parser would build, and a page whose root is not a feed's is
+		// never parsed. Report it as the parser does, so a web page or a text file reads as not a feed.
+		return gofeed.ErrFeedTypeNotDetected
 	}
+	return err
+}
+
+// feedRoot reports whether an XML root element is one a feed parser reads: rss, rdf (RSS 1.0) or feed (Atom), in any
+// case, as the parser's type detection compares them.
+func feedRoot(local string) bool {
+	switch strings.ToLower(local) {
+	case "rss", "rdf", "feed":
+		return true
+	}
+	return false
+}
+
+// scanXML is checkNesting's XML scan. root is the local name of the document's first element, "" before one is read.
+func scanXML(body []byte) (root string, err error) {
 	d := xml.NewDecoder(&tagGuard{r: xmlFilter{bytes.NewReader(body)}})
 	d.Strict = false
 	// A decoder set up as gofeed's is, except that it refuses the document where gofeed's would change charset.
@@ -406,26 +468,29 @@ func checkNesting(body []byte) error {
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
-			return nil
+			return root, nil
 		}
 		if err != nil {
-			return err
+			return root, err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if root == "" {
+				root = t.Name.Local
+			}
 			if len(scope) == MaxNesting {
-				return fmt.Errorf("document nests elements deeper than %d levels", MaxNesting)
+				return root, errTooDeep
 			}
 			if elements++; elements > MaxElements {
-				return fmt.Errorf("document has more than %d elements", MaxElements)
+				return root, fmt.Errorf("document has more than %d elements", MaxElements)
 			}
 			if name := strings.ToLower(t.Name.Local); name == "item" || name == "entry" {
 				if entries++; entries > MaxDocumentEntries {
-					return fmt.Errorf("document has more than %d entries", MaxDocumentEntries)
+					return root, fmt.Errorf("document has more than %d entries", MaxDocumentEntries)
 				}
 			}
 			if attrs += len(t.Attr); attrs > MaxAttributes {
-				return fmt.Errorf("document has more than %d attributes", MaxAttributes)
+				return root, fmt.Errorf("document has more than %d attributes", MaxAttributes)
 			}
 			// A prefix declared again is counted again, though gofeed keeps one binding per prefix: that over-counts, and
 			// only a document that repeats declarations on dozens of nested elements is refused for it.
@@ -439,21 +504,22 @@ func checkNesting(body []byte) error {
 				}
 			}
 			if n > MaxNamespaces {
-				return fmt.Errorf("document has more than %d namespace declarations in scope", MaxNamespaces)
+				return root, fmt.Errorf("document has more than %d namespace declarations in scope", MaxNamespaces)
 			}
 			scope = append(scope, n)
 		case xml.EndElement:
 			if len(scope) <= 1 {
-				return nil
+				return root, nil
 			}
 			scope = scope[:len(scope)-1]
 		}
 	}
 }
 
-// checkJSON walks the tokens of a JSON document once, building nothing, and refuses one with more than
-// MaxDocumentEntries values in its top-level "items" array (the key may repeat, and gofeed decodes every one) or more
-// than MaxElements values in any other array. Keys and the scalar fields of objects are not counted: they cost
+// checkJSON walks the tokens of a JSON document once, building nothing, and refuses one nested deeper than
+// MaxNesting (objects and arrays alike: a decoder walks both recursively), one with more than MaxDocumentEntries
+// values in its top-level "items" array (the key may repeat, and gofeed decodes every one) or one with more than
+// MaxElements values in any other array. Keys and the scalar fields of objects are not counted: they cost
 // nothing that the array values around them do not.
 func checkJSON(body []byte) error {
 	type frame struct {
@@ -498,6 +564,9 @@ func checkJSON(body []byte) error {
 			if err != nil {
 				return err
 			}
+			if len(stack) == MaxNesting {
+				return errTooDeep
+			}
 			if items && t == '[' {
 				entries = 0 // a repeated "items" key is a second array: the count restarts
 			}
@@ -520,7 +589,8 @@ func checkJSON(body []byte) error {
 }
 
 // xmlFilter drops the C0 control bytes XML does not allow (all below 0x20 but tab, LF and CR), as gofeed does before
-// its RSS and Atom parsers read a body.
+// any of its XML readers, type detection included, reads a body. gofeed 1.7 also drops U+FFFE and U+FFFF and replaces
+// invalid UTF-8; the scan does not, and a decoder stops on either, so such a document is refused, never read short.
 type xmlFilter struct{ r io.Reader }
 
 func (f xmlFilter) Read(p []byte) (int, error) {
@@ -539,12 +609,13 @@ func (f xmlFilter) Read(p []byte) (int, error) {
 	}
 }
 
-// convertItem turns one gofeed item into an Item. ok is false for an entry that
-// cannot be used: a nil entry, one with no title, link, guid, text, enclosure or
+// convertItem turns one gofeed item into an Item. orig is the parser's original feed, which the guid, link and author
+// are read from (keysAt). ok is false for an entry that
+// cannot be used: a nil entry, one with no original, one with no title, link, guid, text, enclosure or
 // image at all (every such entry would share one uid), or one whose conversion panics on
 // hostile input. One bad entry is dropped and counted, never fatal to the
 // fetch (design §4.8, parse-time behavior).
-func convertItem(i int, gi *gofeed.Item, siteURL, feedTitle string, opt ParseOptions, content func(string, ...string) (string, string), jsonItems []*gjson.Item) (it Item, ok, cut bool) {
+func convertItem(i int, gi *gofeed.Item, orig any, siteURL, feedTitle string, opt ParseOptions, content func(string, ...string) (string, string), jsonItems []*gjson.Item) (it Item, ok, cut bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			it, ok = Item{}, false
@@ -553,17 +624,23 @@ func convertItem(i int, gi *gofeed.Item, siteURL, feedTitle string, opt ParseOpt
 	if gi == nil {
 		return Item{}, false, false
 	}
+	k, found := keysAt(orig, i)
+	if !found {
+		return Item{}, false, false
+	}
 	it = Item{
-		GUID:    gi.GUID,
-		RawLink: strings.TrimSpace(gi.Link),
+		GUID:    k.guid,
+		RawLink: k.link,
 		Title:   itemTitle(gi.Title),
-		Author:  itemAuthor(gi),
+		Author:  k.author,
 	}
 	var bases []string
-	it.URL = sanitize.ResolveURL(origLink(gi), opt.FeedURL)
+	origURL := sanitize.ResolveURL(origLink(gi), opt.FeedURL)
+	it.URL = origURL
 	if it.URL == "" {
 		it.URL = sanitize.ResolveURL(it.RawLink, opt.FeedURL)
 	}
+	it.legacy = legacyState{src: k.legacy, origURL: origURL, feedURL: opt.FeedURL}
 	if it.URL != "" {
 		it.LinkHash = H(it.URL)
 		bases = []string{it.URL, siteURL, opt.FeedURL}
@@ -778,25 +855,6 @@ func firstTime(ts ...*time.Time) *time.Time {
 		}
 	}
 	return nil
-}
-
-func itemAuthor(gi *gofeed.Item) string {
-	if gi.Author != nil && strings.TrimSpace(gi.Author.Name) != "" {
-		return strings.TrimSpace(gi.Author.Name)
-	}
-	for _, a := range gi.Authors {
-		if a != nil && strings.TrimSpace(a.Name) != "" {
-			return strings.TrimSpace(a.Name)
-		}
-	}
-	if gi.DublinCoreExt != nil {
-		for _, c := range gi.DublinCoreExt.Creator {
-			if c = strings.TrimSpace(c); c != "" {
-				return c
-			}
-		}
-	}
-	return ""
 }
 
 // origLink returns feedburner:origLink, the real article URL behind a

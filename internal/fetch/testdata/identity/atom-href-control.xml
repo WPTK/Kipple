@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://atom-ctl.example.net/dir/">
+  <title>Atom hrefs padded with control whitespace</title>
+  <id>urn:atom-ctl</id>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <entry>
+    <title>Line feed and spaces before a relative href, no id</title>
+    <link href="&#10;  post/2"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+    <summary>Two.</summary>
+  </entry>
+  <entry>
+    <title>Tab before a relative href, no id</title>
+    <link href="&#9;post/3"/>
+    <updated>2026-09-20T09:00:00Z</updated>
+    <summary>Three.</summary>
+  </entry>
+  <entry>
+    <title>Carriage return before a relative href, no id</title>
+    <link href="&#13;post/4"/>
+    <updated>2026-09-20T08:00:00Z</updated>
+    <summary>Four.</summary>
+  </entry>
+  <entry>
+    <title>Line feed before an absolute href, no id</title>
+    <link href="&#10;https://atom-ctl.example.net/abs/5"/>
+    <updated>2026-09-20T07:00:00Z</updated>
+    <summary>Five.</summary>
+  </entry>
+</feed>

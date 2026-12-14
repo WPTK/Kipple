@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>RSS authors</title>
+    <link>https://authors.example.com/</link>
+    <description>Every author source an RSS item can have</description>
+    <managingEditor>editor@authors.example.com (Channel Editor)</managingEditor>
+    <dc:creator>Channel Creator</dc:creator>
+    <item>
+      <title>Email then name</title>
+      <link>https://authors.example.com/1</link>
+      <guid>a-1</guid>
+      <author>ann@authors.example.com (Ann Example)</author>
+    </item>
+    <item>
+      <title>Email only, with dc:creator</title>
+      <link>https://authors.example.com/2</link>
+      <guid>a-2</guid>
+      <author>bo@authors.example.com</author>
+      <dc:creator>Bo Creator</dc:creator>
+    </item>
+    <item>
+      <title>Two dc:author, the first empty</title>
+      <link>https://authors.example.com/3</link>
+      <guid>a-3</guid>
+      <dc:author></dc:author>
+      <dc:author>Cy Second</dc:author>
+    </item>
+    <item>
+      <title>Blank dc:author and itunes:author</title>
+      <link>https://authors.example.com/4</link>
+      <guid>a-4</guid>
+      <dc:author>   </dc:author>
+      <itunes:author>Di Tunes</itunes:author>
+    </item>
+    <item>
+      <title>dc:creator empty then Bob</title>
+      <link>https://authors.example.com/5</link>
+      <guid>a-5</guid>
+      <dc:creator></dc:creator>
+      <dc:creator>Bob</dc:creator>
+    </item>
+    <item>
+      <title>Two dc:creator</title>
+      <link>https://authors.example.com/6</link>
+      <guid>a-6</guid>
+      <dc:creator>Eve First</dc:creator>
+      <dc:creator>Fay Second</dc:creator>
+    </item>
+    <item>
+      <title>atom:author with only a uri, then a named one</title>
+      <link>https://authors.example.com/7</link>
+      <guid>a-7</guid>
+      <atom:author><atom:uri>https://authors.example.com/people/x</atom:uri></atom:author>
+      <atom:author><atom:name>Gus Named</atom:name></atom:author>
+    </item>
+    <item>
+      <title>itunes:author only</title>
+      <link>https://authors.example.com/8</link>
+      <guid>a-8</guid>
+      <itunes:author>Hal Tunes</itunes:author>
+    </item>
+    <item>
+      <title>Quoted name and address</title>
+      <link>https://authors.example.com/9</link>
+      <guid>a-9</guid>
+      <author>"Ida Quoted" &lt;ida@authors.example.com&gt;</author>
+    </item>
+    <item>
+      <title>No author of its own</title>
+      <link>https://authors.example.com/10</link>
+      <guid>a-10</guid>
+      <description>The channel has an editor and a creator; the item has neither.</description>
+    </item>
+  </channel>
+</rss>

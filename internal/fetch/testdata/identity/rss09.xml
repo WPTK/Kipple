@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://my.netscape.com/rdf/simple/0.9/">
+  <channel>
+    <title>RSS 0.9 feed</title>
+    <link>https://old.example.org/</link>
+    <description>An RSS 0.9 document</description>
+  </channel>
+  <item rdf:about="https://old.example.org/one">
+    <title>One</title>
+    <link>https://old.example.org/one</link>
+  </item>
+  <item>
+    <title>Two</title>
+    <link>https://old.example.org/two</link>
+  </item>
+</rdf:RDF>

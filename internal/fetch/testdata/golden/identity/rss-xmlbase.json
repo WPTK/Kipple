@@ -1,0 +1,52 @@
+{
+  "format": "rss",
+  "title": "RSS xml:base",
+  "site_url": "https://rss-base.example.com/",
+  "description": "Relative markup under xml:base",
+  "updated": null,
+  "ttl_minutes": 0,
+  "charset": "utf-8",
+  "notes": null,
+  "items": [
+    {
+      "uid": "g:66caee90159fd7cd11fc988ecb0a46e2",
+      "alt_uid": "g:34800b9ed120b4a0ad5d93a5a0224e29",
+      "guid": "rss-base-1",
+      "raw_link": "https://rss-base.example.com/posts/1",
+      "url": "https://rss-base.example.com/posts/1",
+      "link_hash": "6e80f0566fa38e8d911de840fab55afe",
+      "title": "Item base",
+      "author": "",
+      "content_html": "\u003cp\u003e\u003cimg src=\"https://rss-base.example.com/posts/pic.jpg\" alt=\"pic\"\u003e See \u003ca href=\"https://rss-base.example.com/more.html\" rel=\"nofollow\"\u003emore\u003c/a\u003e.\u003c/p\u003e",
+      "content_text": "See more.",
+      "image_url": "https://rss-base.example.com/posts/pic.jpg",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 2,
+      "content_hash": "0b77a9b725423c16eb8d22fcb3bb779d",
+      "text_hash": "ee3fe2a031c81a2a16109a5e1df400dc"
+    },
+    {
+      "uid": "g:e1100d29f7747ccf4b94ea1d6122940a",
+      "alt_uid": "g:484fa82e15f789496a20802b29cc4d2e",
+      "guid": "rss-base-2",
+      "raw_link": "https://rss-base.example.com/posts/2",
+      "url": "https://rss-base.example.com/posts/2",
+      "link_hash": "f298688f0d65b21afae17d617cf0baf4",
+      "title": "Channel base",
+      "author": "",
+      "content_html": "\u003cp\u003e\u003cimg src=\"https://rss-base.example.com/posts/img/two.jpg\"\u003e \u003ca href=\"https://rss-base.example.com/posts/two.html\" rel=\"nofollow\"\u003etwo\u003c/a\u003e\u003c/p\u003e",
+      "content_text": "two",
+      "image_url": "https://rss-base.example.com/posts/img/two.jpg",
+      "published": "2026-09-20T09:00:00Z",
+      "updated": null,
+      "enclosures": null,
+      "categories": null,
+      "word_count": 1,
+      "content_hash": "2585e4d4a793754aa3a2389890b2d95f",
+      "text_hash": "39d4449a806295d0b12bbd64df913c41"
+    }
+  ]
+}

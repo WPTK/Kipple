@@ -1,0 +1,94 @@
+{
+  "format": "atom",
+  "title": "Atom hrefs without xml:base",
+  "site_url": "https://atom-hrefs.example.net/",
+  "updated": "2026-09-20T10:00:00Z",
+  "items": [
+    {
+      "uid": "l:d968dcea9a8e11b97a86a3122cf4ff9c",
+      "raw_link": "https://Atom-Hrefs.example.net/Caf%C3%A9%20au%20lait",
+      "url": "https://Atom-Hrefs.example.net/Caf%C3%A9%20au%20lait",
+      "link_hash": "d968dcea9a8e11b97a86a3122cf4ff9c",
+      "title": "Uppercase scheme and a non-ASCII path, no id",
+      "content_html": "One.",
+      "content_text": "One.",
+      "published": "2026-09-20T10:00:00Z",
+      "updated": "2026-09-20T10:00:00Z",
+      "content_hash": "5ffd389af881e35b918b4943181ddcd7",
+      "text_hash": "eec1361902b492463f0ba5073cdb6d14"
+    },
+    {
+      "uid": "l:ba695c0091543b34b78b8c3b11d4ef9f",
+      "raw_link": "https://atom-hrefs.example.net/2%20%20",
+      "url": "https://atom-hrefs.example.net/2%20%20",
+      "link_hash": "ba695c0091543b34b78b8c3b11d4ef9f",
+      "title": "Href with spaces round it, no id",
+      "content_html": "Two.",
+      "content_text": "Two.",
+      "published": "2026-09-20T09:00:00Z",
+      "updated": "2026-09-20T09:00:00Z",
+      "content_hash": "7cd6938610af5d96d04a8ed0e2d955f7",
+      "text_hash": "be192fd0358d1ac55091f5d0e81ba369"
+    },
+    {
+      "uid": "l:2af9cba1b7af5da2417585e6702cdaf0",
+      "raw_link": "https://atom-hrefs.example.net/3",
+      "url": "https://atom-hrefs.example.net/3",
+      "link_hash": "2af9cba1b7af5da2417585e6702cdaf0",
+      "title": "Href on its own lines, no id",
+      "content_html": "Three.",
+      "content_text": "Three.",
+      "published": "2026-09-20T08:00:00Z",
+      "updated": "2026-09-20T08:00:00Z",
+      "content_hash": "5733d3681a7574d27795c4f7191808f8",
+      "text_hash": "911f496c010ec2ca713b0c63357c330b"
+    },
+    {
+      "uid": "l:dfe9cb13f1683ea0d5a86170f15b4b48",
+      "raw_link": "/posts/4",
+      "url": "https://atom-hrefs.example.net/posts/4",
+      "link_hash": "26b01918545168653db161abf5265396",
+      "title": "Relative href, no id",
+      "content_html": "Four.",
+      "content_text": "Four.",
+      "published": "2026-09-20T07:00:00Z",
+      "updated": "2026-09-20T07:00:00Z",
+      "content_hash": "540af60f465ea9eec6c6bb6424190107",
+      "text_hash": "e62d5e474f43b98c939ddcb71c75af8b"
+    },
+    {
+      "uid": "g:f356a4531142328805f9cc71ef297108",
+      "guid": "urn:Hrefs:5",
+      "raw_link": "https://atom-hrefs.example.net/5",
+      "url": "https://atom-hrefs.example.net/5",
+      "link_hash": "cc1fd8133a9e910edb557c3e41ee5f37",
+      "title": "Id with an uppercase scheme, no xml:base",
+      "content_html": "",
+      "content_text": "",
+      "published": "2026-09-20T06:00:00Z",
+      "updated": "2026-09-20T06:00:00Z",
+      "content_hash": "b10a9c2487dea929457162957b4ff50d",
+      "text_hash": "2748f0c547728c28d8133e638201e506"
+    },
+    {
+      "uid": "g:f3664f0030ae8401120bdc39923b2e77",
+      "guid": "https://atom-hrefs.example.net/media/Episode%206.mp3",
+      "url": "",
+      "title": "Episode 6.mp3",
+      "content_html": "",
+      "content_text": "",
+      "published": "2026-09-20T05:00:00Z",
+      "updated": "2026-09-20T05:00:00Z",
+      "enclosures": [
+        {
+          "url": "https://atom-hrefs.example.net/media/Episode%206.mp3",
+          "type": "audio/mpeg",
+          "length": "1234"
+        }
+      ],
+      "content_hash": "48456da709075c83089b486bbf4c4eab",
+      "text_hash": "c6381f118586923f14ce752b4f3fa28a"
+    }
+  ],
+  "charset": "utf-8"
+}

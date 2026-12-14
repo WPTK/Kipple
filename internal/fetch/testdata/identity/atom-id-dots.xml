@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom absolute ids</title>
+  <id>urn:atom-dots</id>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <entry xml:base="https://atom-dots.example.net/d/">
+    <title>Absolute id with dot segments, under a base</title>
+    <id>https://ids.atom-dots.example.org/a/../b</id>
+    <link href="one.html"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+    <summary>One.</summary>
+  </entry>
+  <entry xml:base="https://atom-dots.example.net/d/">
+    <title>Absolute id, under a base</title>
+    <id>https://ids.atom-dots.example.org/plain/2</id>
+    <link href="two.html"/>
+    <updated>2026-09-20T09:00:00Z</updated>
+    <summary>Two.</summary>
+  </entry>
+  <entry xml:base="https://atom-dots.example.net/d/">
+    <title>Tag id, under a base</title>
+    <id>tag:atom-dots.example.org,2026:3</id>
+    <link href="three.html"/>
+    <updated>2026-09-20T08:00:00Z</updated>
+    <summary>Three.</summary>
+  </entry>
+  <entry>
+    <title>Absolute id with dot segments, no base</title>
+    <id>https://ids.atom-dots.example.org/c/../d</id>
+    <link href="https://atom-dots.example.net/four.html"/>
+    <updated>2026-09-20T07:00:00Z</updated>
+    <summary>Four.</summary>
+  </entry>
+</feed>

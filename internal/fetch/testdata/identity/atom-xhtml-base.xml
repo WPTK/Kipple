@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://atom-xb.example.net/dir/">
+  <title>Atom XHTML content with its own xml:base</title>
+  <id>urn:atom-xb</id>
+  <updated>2026-09-20T10:00:00Z</updated>
+  <entry>
+    <title>Base on the wrapper div</title>
+    <id>urn:atom-xb:1</id>
+    <link href="one.html"/>
+    <updated>2026-09-20T10:00:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml" xml:base="sub/"><p>See <a href="x.html">x</a>.</p><p><img src="p.jpg" alt="p"/></p></div></content>
+  </entry>
+</feed>
