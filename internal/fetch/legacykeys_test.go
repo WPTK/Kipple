@@ -233,8 +233,9 @@ func TestLegacyKeys(t *testing.T) {
 			wants: []want{{uid: "l:" + H(six+enc(2)+sep+"U"), exact: true, tomb: true, checkFlags: true}}},
 		{name: "atom the same address with one and two spaces", body: legacyAtom("",
 			`<title>T</title><link href="`+six+pad(2)+`"/>`, `<title>U</title><link rel="related" href="`+six+pad(1)+`"/>`), none: true},
-		// A character Kipple marks entities with, written in the document: it is not read a second time.
-		{name: "atom document holding the entity mark", body: legacyAtom("", "<title>T\ufdd0</title><link href=\""+six+pad(2)+"\"/>"), none: true},
+		// A noncharacter in the document is a character like any other: it is read a second time.
+		{name: "atom document holding a noncharacter", body: legacyAtom("", "<title>T\ufdd0</title><link href=\""+six+pad(2)+"\"/>"),
+			wants: []want{{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: true, tomb: true, checkFlags: true}}},
 		{name: "link mode with an id", mode: DedupLink, body: legacyAtom("", `<title>T</title><id>urn:lk:6</id><link href="`+six+pad(2)+`"/>`),
 			wants: []want{{uid: "l:" + H(six+enc(2)), url: six + enc(2), exact: true, tomb: true, checkFlags: true}}},
 		{name: "repeated id", item: 0, body: legacyAtom("",

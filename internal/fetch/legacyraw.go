@@ -5,7 +5,6 @@ import (
 	"encoding/xml"
 	"net/url"
 	"strings"
-	"sync"
 
 	gatom "github.com/mmcdole/gofeed/atom"
 	grss "github.com/mmcdole/gofeed/rss"
@@ -40,55 +39,13 @@ const maxFactBytes = 4 << 20
 // xmlSpace is what gofeed 1.7 trims from a URI attribute (shared/xmlbase.go).
 const xmlSpace = " \t\r\n"
 
-// entityMark brackets the name of an HTML entity the second read meets (entityMarks): gofeed 1.7's decoder replaces
-// one with its character (xml.HTMLEntity) and 1.5's left it as written, and a link 1.8.1 stored was read the 1.5 way.
-// The marks are noncharacters; a document that holds one is not read a second time.
-const (
-	markOpen  = "﷐"
-	markClose = "﷑"
-)
-
-var entityMarks = sync.OnceValue(func() map[string]string {
-	m := make(map[string]string, len(xml.HTMLEntity))
-	for name := range xml.HTMLEntity {
-		m[name] = markOpen + name + markClose
-	}
-	return m
-})
-
-// unmark is s with each marked entity as gofeed 1.7 read it (html) or as 1.5 did.
-func unmark(s string, html bool) string {
-	if !strings.Contains(s, markOpen) {
-		return s
-	}
-	var b strings.Builder
-	for {
-		i := strings.Index(s, markOpen)
-		if i < 0 {
-			break
-		}
-		j := strings.Index(s[i:], markClose)
-		if j < 0 {
-			break
-		}
-		name := s[i+len(markOpen) : i+j]
-		b.WriteString(s[:i])
-		if html {
-			b.WriteString(xml.HTMLEntity[name])
-		} else {
-			b.WriteString("&" + name + ";")
-		}
-		s = s[i+j+len(markClose):]
-	}
-	b.WriteString(s)
-	return b.String()
-}
-
 // readLegacyFacts reads the document a second time for its legacy facts, only when one may matter: an Atom entry id
 // whose 1.5 form differs, in a document that names xml:base; a link whose 1.5 form 1.7 does not show (linksDiffer).
 // It runs after checkNesting, so the depth, the number of elements and the length of a tag are bounded, and reads
-// with a decoder set up as gofeed's. A read that stops before the root element closes gives no facts: an element it
-// did not reach could hold a link that makes another one's fact not hold.
+// with two decoders set up as gofeed 1.5's and 1.7's: they differ only in an HTML entity (&nbsp;), which 1.7 reads as
+// its character (xml.HTMLEntity) and 1.5 left as written, and a link 1.8.1 stored was read the 1.5 way. A read that
+// stops before the root element closes gives no facts: an element it did not reach could hold a link that makes
+// another one's fact not hold.
 func readLegacyFacts(body []byte, orig any) legacyFacts {
 	var atom, ids bool
 	switch f := orig.(type) {
@@ -100,7 +57,7 @@ func readLegacyFacts(body []byte, orig any) legacyFacts {
 		return legacyFacts{}
 	}
 	links := linksDiffer(body)
-	if (!ids && !links) || bytes.Contains(body, []byte(markOpen)) || bytes.Contains(body, []byte(markClose)) {
+	if !ids && !links {
 		return legacyFacts{}
 	}
 	r := factReader{atom: atom, ids: ids, links: links, budget: maxFactBytes}
@@ -204,7 +161,17 @@ type frame struct {
 	name           string   // local name, in lower case as gofeed compares it
 	base15, base17 *url.URL // the xml:base in scope inside it, as gofeed 1.5 and 1.7 read it
 	start          int64    // where its content starts in the input
-	hrefs          []string // a link element's href attributes, entities marked
+	hrefs15        []string // a link element's href attributes, as gofeed 1.5 read them
+	hrefs17        []string // the same, as 1.7 read them
+}
+
+// newFactDecoder is a decoder set up as gofeed's: entity is nil for 1.5, xml.HTMLEntity for 1.7.
+func newFactDecoder(src []byte, entity map[string]string) *xml.Decoder {
+	d := xml.NewDecoder(bytes.NewReader(src))
+	d.Strict = false
+	d.CharsetReader = refuseCharset
+	d.Entity = entity
+	return d
 }
 
 func (r *factReader) read(body []byte) legacyFacts {
@@ -215,10 +182,13 @@ func (r *factReader) read(body []byte) legacyFacts {
 		_, _ = b.ReadFrom(xmlFilter{bytes.NewReader(body)})
 		src = b.Bytes()
 	}
-	d := xml.NewDecoder(bytes.NewReader(src))
-	d.Strict = false
-	d.CharsetReader = refuseCharset
-	d.Entity = entityMarks()
+	// The two decoders read the same bytes and differ only in what an HTML entity gives, so their tokens are one for one.
+	// A document with no HTML entity reads the same in both: one decoder then does.
+	d := newFactDecoder(src, nil)
+	var d17 *xml.Decoder
+	if htmlEntity(src) {
+		d17 = newFactDecoder(src, xml.HTMLEntity)
+	}
 	if r.ids {
 		r.facts.idBase = map[string]bool{}
 	}
@@ -232,6 +202,18 @@ func (r *factReader) read(body []byte) legacyFacts {
 		if err != nil {
 			return legacyFacts{} // the root element never closed
 		}
+		attrs17 := attrsOf(tok)
+		if d17 != nil {
+			tok17, err := d17.Token()
+			if err != nil {
+				return legacyFacts{}
+			}
+			_, start := tok.(xml.StartElement)
+			_, start17 := tok17.(xml.StartElement)
+			if attrs17 = attrsOf(tok17); start != start17 || len(attrs17) != len(attrsOf(tok)) {
+				return legacyFacts{} // not one for one after all: nothing read here holds
+			}
+		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			f := frame{name: strings.ToLower(t.Name.Local), start: d.InputOffset()}
@@ -239,12 +221,13 @@ func (r *factReader) read(body []byte) legacyFacts {
 			if n := len(open); n > 0 {
 				parent15, parent17 = open[n-1].base15, open[n-1].base17
 			}
-			f.base15 = xmlBase(parent15, t.Attr, func(s string) string { return unmark(s, false) })
-			f.base17 = xmlBase(parent17, t.Attr, func(s string) string { return unmark(s, true) })
+			f.base15 = xmlBase(parent15, t.Attr)
+			f.base17 = xmlBase(parent17, attrs17)
 			if r.links && f.name == "link" {
-				for _, a := range t.Attr {
+				for i, a := range t.Attr {
 					if a.Name.Local == "href" {
-						f.hrefs = append(f.hrefs, a.Value)
+						f.hrefs15 = append(f.hrefs15, a.Value)
+						f.hrefs17 = append(f.hrefs17, attrs17[i].Value)
 					}
 				}
 			}
@@ -270,6 +253,14 @@ func (r *factReader) read(body []byte) legacyFacts {
 			}
 		}
 	}
+}
+
+// attrsOf is the attributes of a start element, nil for any other token.
+func attrsOf(tok xml.Token) []xml.Attr {
+	if t, ok := tok.(xml.StartElement); ok {
+		return t.Attr
+	}
+	return nil
 }
 
 // plainID reports whether gofeed 1.5 and 1.7 read an Atom id with these attributes as the text it holds: it has no
@@ -315,8 +306,8 @@ func (r *factReader) id(f frame, content []byte) {
 // as it could be any link, the document then has no link facts.
 func (r *factReader) link(f frame, content []byte) {
 	if r.atom {
-		for _, h := range f.hrefs {
-			r.add(newURI(f.base17, unmark(h, true)), strings.TrimSpace(oldURI(f.base15, unmark(h, false))))
+		for i := range f.hrefs15 {
+			r.add(newURI(f.base17, f.hrefs17[i]), strings.TrimSpace(oldURI(f.base15, f.hrefs15[i])))
 		}
 		return
 	}
@@ -327,12 +318,12 @@ func (r *factReader) link(f frame, content []byte) {
 		// 1.5 and 1.7 read plain text alike; 1.8.1 trimmed it.
 		r.add(resolveIfBase17(f.base17, string(text)), strings.TrimSpace(resolveIfBase15(f.base15, string(text))))
 	default:
-		for _, h := range f.hrefs {
-			v17 := newURI(f.base17, unmark(h, true))
+		for i := range f.hrefs15 {
+			v17 := newURI(f.base17, f.hrefs17[i])
 			if v17 != "" {
 				v17 = resolveIfBase17(f.base17, v17)
 			}
-			r.add(v17, strings.TrimSpace(resolveIfBase15(f.base15, oldURI(f.base15, unmark(h, false)))))
+			r.add(v17, strings.TrimSpace(resolveIfBase15(f.base15, oldURI(f.base15, f.hrefs15[i]))))
 		}
 	}
 }
@@ -356,18 +347,17 @@ func (r *factReader) add(v, old string) {
 }
 
 // xmlBase is the base in scope inside an element whose parent has parent in scope, as goxpp v2.0.0 (the pull parser
-// of gofeed 1.5 and 1.7, pushBase) makes it: the first xml:base attribute counts, its value as written (value gives
-// it as one gofeed version decoded it), and only when it is not empty and Go's URL parser reads it, resolved against
-// the parent's; otherwise the element keeps its parent's. A value with a tab or line feed at either end, or a space
-// before its scheme, does not parse.
-func xmlBase(parent *url.URL, attrs []xml.Attr, value func(string) string) *url.URL {
+// of gofeed 1.5 and 1.7, pushBase) makes it: the first xml:base attribute counts, its value as written (as one gofeed
+// version decoded it), and only when it is not empty and Go's URL parser reads it, resolved against the parent's;
+// otherwise the element keeps its parent's. A value with a tab or line feed at either end, or a space before its
+// scheme, does not parse.
+func xmlBase(parent *url.URL, attrs []xml.Attr) *url.URL {
 	for _, a := range attrs {
 		if a.Name.Local == "base" && a.Name.Space == xmlNS {
-			raw := value(a.Value)
-			if raw == "" {
+			if a.Value == "" {
 				return parent
 			}
-			u, err := url.Parse(raw)
+			u, err := url.Parse(a.Value)
 			if err != nil {
 				return parent
 			}

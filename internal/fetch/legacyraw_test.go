@@ -56,3 +56,40 @@ func parsedAtom(t *testing.T, body []byte) *gatom.Feed {
 	require.NoError(t, err)
 	return f
 }
+
+// Under xml:base 1.7 gives an Atom href resolved, so escaped: an href written with a character reference to a
+// noncharacter (F) and one written with its escapes and spaces after it (E) are one address. Both elements give that
+// address, with different stored forms, so neither entry gets a padded form: the address does not tell which had the
+// spaces. (Kipple once marked entities with these noncharacters, and F's element then gave no fact of its own.)
+func TestLegacyLinkNoncharacterReferenceUnderBase(t *testing.T) {
+	const esc = "https://lk.example.net/a%EF%B7%90nbsp%EF%B7%91b"
+	body := legacyAtom("https://lk.example.net/",
+		`<title>E</title><link href="`+esc+`  "/>`,
+		`<title>F</title><link href="https://lk.example.net/a&#xFDD0;nbsp&#xFDD1;b"/>`)
+	f, err := ParseFeed(body, ParseOptions{FeedURL: "https://lk.example.net/atom"})
+	require.NoError(t, err)
+	require.Len(t, f.Items, 2)
+	for i := range f.Items {
+		_, ok := legacyKey(f.Items[i], "l:"+H(esc+"%20%20"))
+		require.False(t, ok, "item %d: %+v", i, f.Items[i].LegacyKeys())
+	}
+}
+
+// A character reference to a character Kipple could use as a mark is a character like any other: an href that holds
+// one never held an entity, so it has no form 1.5 read differently.
+func TestLegacyLinkCharacterReferenceIsNoEntity(t *testing.T) {
+	for _, ref := range []string{`&#xFDD0;nbsp&#xFDD1;`, `&#64976;nbsp&#64977;`, `&#xfdd0;amp&#xfdd1;`} {
+		t.Run(ref, func(t *testing.T) {
+			body := legacyAtom("",
+				`<title>F</title><link href="https://lk.example.net/a`+ref+`b"/>`,
+				`<title>G</title><link href="https://lk.example.net/g  "/>`)
+			f, err := ParseFeed(body, ParseOptions{FeedURL: "https://lk.example.net/atom"})
+			require.NoError(t, err)
+			require.Len(t, f.Items, 2)
+			require.Empty(t, f.Items[0].LegacyKeys())
+			// The document is still read: G's spaces were there.
+			_, ok := legacyKey(f.Items[1], "l:"+H("https://lk.example.net/g%20%20"))
+			require.True(t, ok, "%+v", f.Items[1].LegacyKeys())
+		})
+	}
+}
