@@ -39,7 +39,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
         <code data-testid={`sync-${label.toLowerCase()}`} className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-sm break-words select-all">
           {breakable(value)}
         </code>
-        <Button aria-label={`Copy ${label.toLowerCase()}`} onClick={() => void copy()}>
+        <Button aria-label={`${copied ? "Copied" : "Copy"} ${label.toLowerCase()}`} onClick={() => void copy()}>
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>

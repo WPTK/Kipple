@@ -196,7 +196,7 @@ export function SettingField({ meta, presets }: { meta: SettingMeta; presets?: r
             )}
           </Field>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" aria-label={`Save ${meta.label}`} disabled={!changed || patch.isPending}>
+            <Button type="submit" aria-label={`${patch.isPending ? "Saving" : "Save"} ${meta.label}`} disabled={!changed || patch.isPending}>
               {patch.isPending ? "Saving" : "Save"}
             </Button>
             {changed ? (
