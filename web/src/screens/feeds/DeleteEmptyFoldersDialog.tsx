@@ -19,8 +19,9 @@ export function DeleteEmptyFoldersDialog({ onClose, onDeleted }: { onClose: () =
   const list = useQuery({ queryKey: emptyFoldersKey, queryFn: getEmptyFolders, gcTime: 0, staleTime: 0 });
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The first list fetched after the dialog opened, kept for as long as it is open. A list cached before (the Feeds
-  // screen reads the same query) is never taken: it can be older than the folders are. A refetch while the person reads
+  // The first list fetched after the dialog opened (or in flight when it opened: the mount joins a request the Feeds
+  // screen already sent), kept for as long as it is open. A list cached before (the Feeds screen reads the same query)
+  // is never taken: it can be older than the folders are. A refetch while the person reads
   // (anything that invalidates the folders) neither changes what is listed nor what is sent. What changed since is the
   // server's check inside the delete: those folders are kept and the toast says so.
   const [snapshot, setSnapshot] = useState<NonNullable<typeof list.data> | null>(null);
