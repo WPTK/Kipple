@@ -228,7 +228,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
     // The same gutter as the list's scroller below (ListPane reserves it), so the header and the rows share one usable width: with
     // classic scrollbars both lose the scrollbar's width, with overlay scrollbars both lose nothing. Hidden, so no bar is ever drawn here.
     <header
-      className={cn("pt-safe relative shrink-0 overflow-y-hidden border-b border-line bg-bg [scrollbar-gutter:stable]", wide ? "px-4" : "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]", compact ? "pb-1" : "pb-2")}
+      className={cn("pt-safe relative shrink-0 overflow-hidden border-b border-line bg-bg [scrollbar-gutter:stable]", wide ? "px-4" : "pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]", compact ? "pb-1" : "pb-2")}
       onClick={(e) => {
         // React bubbles clicks from portals (a menu sheet's backdrop, the Mark all dialog) through here: only a click
         // whose target is in the header's own DOM counts.
