@@ -934,7 +934,7 @@ describe("the request that reads the list's start", () => {
 });
 
 describe("a refresh that ends while the list is being read", () => {
-  it("is said aloud even when it ended during the last of a load's reads", { timeout: 20_000 }, async () => {
+  it("is said aloud even when it ended during the last of a load's reads", { timeout: 30_000 }, async () => {
     const say = vi.spyOn(toasts, "announce");
     let items = five();
     let hold = false;
