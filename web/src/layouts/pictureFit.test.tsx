@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import type { Card } from "@/api/types";
 import { card } from "@/test/mockApi";
 import { cards } from "./cards";
 import { Gazette } from "./gazette";
+import { NATURAL_MAX, useImageFailure } from "./parts";
 import type { GazettePlan, Slot } from "./gazettePlan";
 import { magazine } from "./magazine";
 import type { RowLayout, RowMenuActions } from "./types";
@@ -69,7 +70,9 @@ beforeEach(() => {
     observe(el: Element) {
       this.entry.els.push(el);
     }
-    unobserve() {}
+    unobserve(el: Element) {
+      this.entry.els = this.entry.els.filter((e) => e !== el);
+    }
     disconnect() {
       observers.delete(this.entry);
     }
@@ -352,14 +355,112 @@ describe("a picture under 160 px", () => {
 describe("the record of picture sizes", () => {
   it("stays bounded: the oldest address is forgotten and measured again", () => {
     widths = { 16: NARROW };
-    const view = render(<Rows layout={cards} rows={[item("16", "/bounded-0.jpg")]} />);
-    load(imgOf(view.container, "16"), 150, 100); // too small anywhere: dropped while its size is remembered
-    expect(imgOf(view.container, "16")).toBeNull();
-    for (let i = 1; i <= 500; i++) {
-      view.rerender(<Rows layout={cards} rows={[item("16", `/bounded-${i}.jpg`)]} />);
-      load(imgOf(view.container, "16"), 400, 300);
+    const first = render(<Rows layout={cards} rows={[item("16", "/bounded-0.jpg")]} />);
+    load(imgOf(first.container, "16"), 150, 100); // too small anywhere: dropped while its size is remembered
+    expect(imgOf(first.container, "16")).toBeNull();
+    first.unmount();
+    // Enough other addresses to push the first out, whatever the cap is.
+    const sizer = renderHook(({ src }) => useImageFailure(src), { initialProps: { src: "/bounded-1.jpg" } });
+    for (let i = 1; i <= NATURAL_MAX + 1; i++) {
+      sizer.rerender({ src: `/bounded-${i}.jpg` });
+      sizer.result.current.onLoad({ naturalWidth: 400, naturalHeight: 300 } as HTMLImageElement);
     }
-    view.rerender(<Rows layout={cards} rows={[item("16", "/bounded-0.jpg")]} />);
-    expect(imgOf(view.container, "16")).not.toBeNull(); // forgotten: drawn and loaded again
+    sizer.unmount();
+    const again = render(<Rows layout={cards} rows={[item("16", "/bounded-0.jpg")]} />);
+    expect(imgOf(again.container, "16")).not.toBeNull(); // forgotten: drawn and loaded again
+  }, 60_000);
+});
+
+describe("a frame that is not laid out", () => {
+  it("is pending, not drawn, while the picture's size is known (a hidden pane), and decides once it is shown", () => {
+    widths = { 17: NARROW };
+    const src = "/hidden-pane.jpg";
+    const first = render(<Rows layout={cards} rows={[item("17", src)]} />);
+    load(imgOf(first.container, "17"));
+    expect(imgOf(first.container, "17")).not.toBeNull();
+    first.unmount();
+    widths = { 18: 0 }; // display:none: measures 0 x 0
+    const view = render(<Rows layout={cards} rows={[item("18", src)]} />);
+    expect(imgOf(view.container, "18")).toBeNull();
+    widths = { 18: WIDE };
+    frameMoved();
+    expect(imgOf(view.container, "18")).toBeNull(); // 4.2 times: dropped
+    widths = { 18: NARROW };
+    frameMoved();
+    expect(imgOf(view.container, "18")).not.toBeNull();
+  });
+});
+
+describe("one observer for every row", () => {
+  it("watches all rows with one ResizeObserver and drops the window resize listener", () => {
+    const added = vi.spyOn(window, "addEventListener");
+    widths = { 19: NARROW, 20: NARROW, 21: NARROW };
+    const rows = ["19", "20", "21"].map((id) => item(id, `/shared-${id}.jpg`));
+    const view = render(<Rows layout={cards} rows={rows} />);
+    expect(observers.size).toBe(1);
+    expect(observers.values().next().value!.els).toHaveLength(3);
+    expect(added.mock.calls.filter(([type]) => type === "resize")).toHaveLength(0);
+    expect(ratioListeners.size).toBe(1);
+    added.mockRestore();
+    view.unmount();
+    expect(observers.size).toBe(0);
+    expect(ratioListeners.size).toBe(0);
+  });
+});
+
+describe("the probe is the drawn frame", () => {
+  // The innermost probe box carries the shape of the drawn frame, and the box around it the inset the frame is drawn in.
+  const tokens = (el: Element | null | undefined) => (el?.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+  const innermost = (root: ParentNode, id: string) => {
+    let el = root.querySelector(`[data-item-id="${id}"] [data-frame-probe]`) as Element;
+    while (el.firstElementChild) el = el.firstElementChild;
+    return el;
+  };
+  const layersOf = (probe: Element) => {
+    const out: Element[] = [];
+    for (let e: Element | null = probe; e && !e.hasAttribute("data-frame-probe"); e = e.parentElement) out.unshift(e);
+    return out;
+  };
+  const shape = (c: string[]) => c.filter((t) => /aspect|^w-|^size-|^self-|^h-/.test(t)).sort();
+
+  it.each([
+    ["Cards, grid", false],
+    ["Cards, swiping", true],
+  ])("%s: probe layers equal the frame's inset and the picture's shape", (_n, swipe) => {
+    widths = { 30: NARROW };
+    const view = render(<Rows layout={cards} rows={[item("30", "/probe-cards.jpg")]} swipe={{ 30: swipe }} />);
+    const img = imgOf(view.container, "30")!;
+    const [inset, box] = layersOf(innermost(view.container, "30"));
+    expect(tokens(inset)).toEqual(tokens(img.parentElement)); // the wrapper the picture is drawn in
+    expect(shape(tokens(box))).toEqual(shape(tokens(img)));
+    expect(shape(tokens(box)).some((t) => t.startsWith("aspect"))).toBe(true);
+  });
+
+  it("Editorial (narrow and wide are the same classes with their container-query variants): inset, flow and shape equal the drawn ones", () => {
+    widths = { 31: NARROW };
+    const view = render(<Rows layout={magazine} rows={[item("31", "/probe-editorial.jpg")]} />);
+    const img = imgOf(view.container, "31")!;
+    const [inset, flow, box] = layersOf(innermost(view.container, "31"));
+    const article = view.container.querySelector('[data-item-id="31"]')!;
+    expect(tokens(inset).every((t) => tokens(article).includes(t))).toBe(true);
+    expect(tokens(flow).every((t) => tokens(img.parentElement).includes(t))).toBe(true);
+    expect(shape(tokens(box))).toEqual(shape(tokens(img)));
+    expect(tokens(box).some((t) => t.startsWith("@[34rem]:aspect"))).toBe(true);
+  });
+
+  function lead(kind: "lead" | "co-lead"): GazettePlan {
+    return { complete: true, pages: [{ number: 1, kind: "front", type: null, blocks: [{ title: "L", columns: 1, slots: [{ kind, id: "34", column: 0, picture: true } as Slot] }] }] };
+  }
+  it.each([
+    ["photo", paper([{ id: "34", columns: 3 }])],
+    ["lead", lead("lead")],
+    ["co-lead", lead("co-lead")],
+  ])("Gazette %s: the probe's box has the drawn frame's shape", (_n, plan) => {
+    widths = { 34: NARROW };
+    const view = render(<Paper plan={plan} stories={[item("34", "/probe-gazette.jpg")]} />);
+    const img = imgOf(view.container, "34")!;
+    const [box] = layersOf(innermost(view.container, "34"));
+    expect(shape(tokens(box))).toEqual(shape(tokens(img.parentElement)));
+    expect(shape(tokens(box)).some((t) => t.startsWith("aspect"))).toBe(true);
   });
 });

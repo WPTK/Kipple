@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Star } from "lucide-react";
 import type { Card, Feed, Scope } from "@/api/types";
 import { closeRowMenu, openRowMenu, rowMenuFromFocus, rowMenuStore } from "@/gestures/rowMenu";
@@ -76,13 +77,16 @@ interface Frame extends Size {
 const FAILED_MAX = 500;
 const failedImages = new Set<string>();
 // The natural size of each picture that has loaded, kept across remounts like the failed ones: a fact about the picture
-// alone, so any row showing the address can work its fit out before it draws anything. Capped like the failed ones.
+// alone, so any row showing the address can work its fit out before it draws anything. Capped apart from the failed
+// ones, and much higher: an entry is two numbers, and one forgotten while its row is still mounted would draw that row's
+// dropped picture again until it loaded.
+export const NATURAL_MAX = 5000;
 const naturals = new Map<string, Size>();
 
-function remember<T>(map: Map<string, T>, src: string, value: T): void {
+function remember<T>(map: Map<string, T>, src: string, value: T, max: number): void {
   map.delete(src);
   map.set(src, value);
-  if (map.size > FAILED_MAX) map.delete(map.keys().next().value!);
+  if (map.size > max) map.delete(map.keys().next().value!);
 }
 function rememberFailed(src: string): void {
   failedImages.delete(src);
@@ -97,6 +101,67 @@ function frameOf(probe: HTMLElement, was: Frame | null): Frame {
   return was && was.w === now.w && was.h === now.h && was.dpr === now.dpr ? was : now;
 }
 
+// One ResizeObserver and one pixel-ratio watcher for every row that draws a FrameProbe. They hold callbacks for the
+// mounted rows and nothing else: a measurement or a verdict is each row's own. A change is applied before the browser
+// paints (flushSync: these run before paint), so a frame that changes size never paints once with the old fit.
+const frameWatchers = new Map<Element, () => void>();
+let frameObserver: ResizeObserver | undefined;
+// True while a row starts watching (inside its layout effect, where React cannot flush): an observer that answers at
+// once then has its change applied by the effect's own render, which also lands before paint.
+let starting = false;
+function watchFrame(el: Element, onChange: () => void): () => void {
+  if (typeof ResizeObserver === "undefined") return () => undefined;
+  frameObserver ??= new ResizeObserver((entries) => {
+    const run = () => {
+      for (const e of entries) frameWatchers.get(e.target)?.();
+    };
+    if (starting) run();
+    else flushSync(run);
+  });
+  frameWatchers.set(el, onChange);
+  starting = true;
+  try {
+    frameObserver.observe(el);
+  } finally {
+    starting = false;
+  }
+  return () => {
+    frameWatchers.delete(el);
+    frameObserver?.unobserve(el);
+    if (!frameWatchers.size) {
+      frameObserver?.disconnect();
+      frameObserver = undefined;
+    }
+  };
+}
+
+// Zooming or moving the window to a screen with another pixel ratio does not always fire a resize, so the ratio is
+// watched (a query for the ratio of now, asked again after each change).
+const ratioWatchers = new Set<() => void>();
+let ratioQuery: MediaQueryList | undefined;
+function onRatioChange(): void {
+  armRatio();
+  flushSync(() => {
+    for (const f of [...ratioWatchers]) f();
+  });
+}
+function armRatio(): void {
+  ratioQuery?.removeEventListener?.("change", onRatioChange);
+  ratioQuery = typeof window.matchMedia === "function" ? window.matchMedia(`(resolution: ${ratio()}dppx)`) : undefined;
+  ratioQuery?.addEventListener?.("change", onRatioChange);
+}
+function watchRatio(onChange: () => void): () => void {
+  ratioWatchers.add(onChange);
+  if (ratioWatchers.size === 1) armRatio();
+  return () => {
+    ratioWatchers.delete(onChange);
+    if (!ratioWatchers.size) {
+      ratioQuery?.removeEventListener?.("change", onRatioChange);
+      ratioQuery = undefined;
+    }
+  };
+}
+
 export function useImageFailure(src: string | null | undefined): ImageFailure {
   const [, bump] = useState(0);
   // The row's frame as last measured, with the pixel ratio of that moment (null until its FrameProbe is measured).
@@ -108,34 +173,25 @@ export function useImageFailure(src: string | null | undefined): ImageFailure {
     setProbeEl(el);
     if (!el) setFrame(null);
   });
-  const measuredDpr = frame?.dpr;
   // Measured before the first paint, then whenever the frame or the pixel ratio changes, for as long as the row is drawn.
   useLayoutEffect(() => {
     if (!probeEl) return;
     const measure = () => setFrame((f) => frameOf(probeEl, f));
     measure();
-    let watch: ResizeObserver | undefined;
-    if (typeof ResizeObserver !== "undefined") {
-      watch = new ResizeObserver(measure);
-      watch.observe(probeEl);
-    }
-    // Zooming or moving the window to a screen with another pixel ratio does not always fire a resize, so the ratio is
-    // watched too (a query for the ratio of now, asked again after each change).
-    window.addEventListener("resize", measure);
-    const query = typeof window.matchMedia === "function" ? window.matchMedia(`(resolution: ${measuredDpr ?? ratio()}dppx)`) : undefined;
-    query?.addEventListener?.("change", measure);
+    const stopFrame = watchFrame(probeEl, measure);
+    const stopRatio = watchRatio(measure);
     return () => {
-      watch?.disconnect();
-      window.removeEventListener("resize", measure);
-      query?.removeEventListener?.("change", measure);
+      stopFrame();
+      stopRatio();
     };
-  }, [probeEl, measuredDpr]);
+  }, [probeEl]);
   const natural = src ? naturals.get(src) : undefined;
   let fit: ImageFailure["look"]["fit"];
   if (!natural) fit = "cover"; // first sight: drawn, and worked out once it loads
   else if (Math.min(natural.w, natural.h) < PICTURE_MIN) fit = "failed"; // too small in any frame
   else if (!frame) fit = "pending";
-  else fit = frame.w && frame.h ? fitOf(natural.w, natural.h, frame.w, frame.h, frame.dpr) : "cover"; // a frame not laid out has no fit
+  else if (!frame.w || !frame.h) fit = "pending"; // a frame not laid out (a hidden pane) has no fit: nothing is drawn only to be dropped
+  else fit = fitOf(natural.w, natural.h, frame.w, frame.h, frame.dpr);
   return {
     failed: !!src && failedImages.has(src),
     tooSmall: fit === "failed",
@@ -147,7 +203,7 @@ export function useImageFailure(src: string | null | undefined): ImageFailure {
     onLoad: (img) => {
       if (!src || !img.naturalWidth || !img.naturalHeight) return;
       const had = naturals.get(src);
-      if (!had || had.w !== img.naturalWidth || had.h !== img.naturalHeight) remember(naturals, src, { w: img.naturalWidth, h: img.naturalHeight });
+      if (!had || had.w !== img.naturalWidth || had.h !== img.naturalHeight) remember(naturals, src, { w: img.naturalWidth, h: img.naturalHeight }, NATURAL_MAX);
       if (probeEl) setFrame((f) => frameOf(probeEl, f));
       bump((n) => n + 1);
     },
@@ -272,6 +328,10 @@ export function ListImage({ src, failure, className, frame, shaped }: { src: str
   }, [src, ready, gone]);
   // The place a loading picture holds is given back when its row leaves the page.
   useEffect(() => () => release.current(), [src]);
+  // ...and at once when the picture stops being drawn while it waits or loads (no load or error will come to give it back).
+  useEffect(() => {
+    if (gone) release.current();
+  }, [gone]);
   if (gone) return null;
   const fit: Fit = look && look.fit !== "failed" && look.fit !== "pending" ? look.fit : "cover";
   // A small picture is drawn at its natural size in device pixels (natural over the pixel ratio in CSS pixels), centred:

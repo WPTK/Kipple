@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { card } from "@/test/mockApi";
 import { compact } from "./compact";
@@ -206,13 +206,27 @@ describe("a lead picture's fit", () => {
       expect(img.style.paddingBlock).toBe("100px");
     });
 
-    it("does not settle a fit while the frame has no size, and works it out once it has one", () => {
+    it("draws nothing while the frame has no size (a hidden pane), and works the fit out once it has one", () => {
       vi.stubGlobal("devicePixelRatio", 1);
+      let moved: () => void = () => undefined;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(private cb: ResizeObserverCallback) {}
+          observe(el: Element) {
+            moved = () => this.cb([{ target: el } as ResizeObserverEntry], this as unknown as ResizeObserver);
+          }
+          unobserve() {}
+          disconnect() {}
+        },
+      );
       const { container } = render(<Pic src="/small-hidden.jpg" />);
       const img = container.querySelector("img")!;
+      const probe = container.querySelector(".probe")!;
       load(img, 300, 188, 0, 0);
-      expect(img).toHaveClass("object-cover");
-      load(img, 300, 188, 640, 360);
+      expect(container.querySelector("img")).toBeNull(); // known size, no frame: not drawn only to be dropped
+      for (const [k, v] of Object.entries({ clientWidth: 640, clientHeight: 360 })) Object.defineProperty(probe, k, { value: v, configurable: true });
+      act(() => moved()); // the pane is shown: the observer reports it
       expect(container.querySelector("img")).toHaveClass("object-scale-down");
     });
 
