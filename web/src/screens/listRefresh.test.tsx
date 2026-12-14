@@ -594,6 +594,14 @@ describe("arrivals while the reader is elsewhere", () => {
     await screen.findByText("Article number 9", undefined, { timeout: 5000 });
   });
 
+  it("keeps the scrollbar's gutter, so the list's width (the layouts' container) never depends on its height", async () => {
+    // jsdom lays nothing out, so the rule itself is what can be asserted: a picture dropped or restored changes the
+    // height, which with a classic scrollbar would move the width across a breakpoint and flip the picture again.
+    open(() => five());
+    await screen.findByText("Article number 1");
+    expect(list().className).toContain("[scrollbar-gutter:stable]");
+  });
+
   it("waits for the tab to be shown before looking, then looks once", async () => {
     let items = five();
     const { loads } = open(() => items);

@@ -1751,7 +1751,10 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
           // A page layout's scroll position moves only when something scrolls it (pageSeen.ts): the browser's scroll
           // anchoring would also move it when a story above the screen changes height.
           data-list-scroller
-          className={`@container h-full overflow-y-auto overscroll-y-contain${Page ? " [overflow-anchor:none]" : ""}`}
+          // The gutter is always reserved (classic scrollbars): the scroller is the layouts' @container, so its content
+          // width must not depend on its height. A picture dropped or restored changes the height, which would show or
+          // hide a scrollbar, move the width across a breakpoint and flip the picture again.
+          className={`@container h-full overflow-y-auto overscroll-y-contain [scrollbar-gutter:stable]${Page ? " [overflow-anchor:none]" : ""}`}
           tabIndex={-1}
           onKeyDownCapture={onRowKey}
           onFocus={onListFocus}
