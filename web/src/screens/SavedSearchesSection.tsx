@@ -185,7 +185,7 @@ export function SavedSearchesSection() {
   };
 
   return (
-    <>
+    <div className="flex flex-col gap-2">
       <p className="text-sm text-fg2">
         They are listed with their unread count in the sidebar, and on the Feeds screen on a phone. Drag the grip or use the arrows to reorder.
       </p>
@@ -287,6 +287,6 @@ export function SavedSearchesSection() {
           {failure ? <Notice tone="error">{failure}</Notice> : null}
         </Modal>
       ) : null}
-    </>
+    </div>
   );
 }

@@ -194,7 +194,7 @@ export function FiltersSection() {
   const feeds = boot.data?.feeds ?? [];
   const list = filters.data ?? [];
   return (
-    <>
+    <div className="flex flex-col gap-2">
       <p className="text-sm text-fg2">Filters run on every new article. Muted articles go to Muted, where you can restore them.</p>
       {filters.isPending ? <Skeleton rows={2} label="Loading filters" /> : null}
       {filters.isError ? (
@@ -219,6 +219,6 @@ export function FiltersSection() {
         </Button>
       </div>
       {deleting ? <DeleteFilterDialog filter={deleting} onClose={() => setDeleting(null)} /> : null}
-    </>
+    </div>
   );
 }
