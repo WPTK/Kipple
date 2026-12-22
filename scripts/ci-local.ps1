@@ -84,6 +84,7 @@ Step 'web' 'changelog fragments' { node scripts/changelog.mjs check; if ($LASTEX
 Step 'web' 'release tag rules (scripts/release-tags.test.sh)' { bash scripts/release-tags.test.sh }
 Step 'web' 'toolchain versions (scripts/toolchain.test.mjs)' { node --test scripts/toolchain.test.mjs }
 Step 'web' 'job time limits (scripts/workflow-timeouts.test.mjs)' { node --test scripts/workflow-timeouts.test.mjs }
+Step 'web' 'actions lockfile re-keying (scripts/relock-actions.test.mjs)' { node --test scripts/relock-actions.test.mjs }
 Step 'web' 'link checker tests (scripts/check-links.test.mjs)' { node --test scripts/check-links.test.mjs }
 Step 'web' 'weekly audit report (scripts/audit-report.test.mjs)' { node --test scripts/audit-report.test.mjs }
 Step 'web' 'weekly audit currency checks (scripts/settled-check.test.mjs)' { node --test scripts/settled-check.test.mjs }

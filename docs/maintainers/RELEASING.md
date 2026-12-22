@@ -264,8 +264,8 @@ gh extension install github/gh-actions-lock --pin v0.5.1
 node scripts/relock-actions.mjs
 ```
 
-`gh actions-lock` on its own rewrites every `uses:` line to a tag. The script runs it, puts the workflows back (full
-commit SHA and version comment stay) and keys the lockfile by those commits. The extension version is set in
+`gh actions-lock` on its own rewrites every `uses:` line to a tag. The script runs it on a scratch copy, so the
+workflows keep their full commit SHA and version comment, and keys the lockfile by the commits the tool resolved. The extension version is set in
 `zizmor.yml` (`--pin`); bump it there and here together, on purpose. zizmor itself is pinned in the same file
 (`version:`).
 
