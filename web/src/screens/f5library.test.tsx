@@ -604,6 +604,21 @@ describe("Auto-read (Settings > Library)", () => {
     expect(runs[1]).toEqual({ confirm: true, expect_total: 400 });
   });
 
+  it("says nothing would be marked while it is off, not that nothing is old enough", async () => {
+    base({ "POST /api/library/auto-read/preview": () => json({ ...PREVIEW, total: 0, feeds: [], global_days: 0 }) });
+    go("/settings/sync");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    const box = await screen.findByTestId("auto-read-preview");
+    expect(box).toHaveTextContent("Nothing would be marked while this is off.");
+    // With a number of days there is something to compare with, and nothing is that old.
+    const tryBox = screen.getByRole("spinbutton", { name: "Try a different number of days" });
+    await user.clear(tryBox);
+    await user.type(tryBox, "60");
+    await user.tab();
+    expect(await screen.findByText("Nothing is older than that.")).toBeInTheDocument();
+  });
+
   it("previews a what-if number of days without saving it", async () => {
     const { calls } = base({ "POST /api/library/auto-read/preview": () => json({ ...PREVIEW, total: 5, feeds: [] }) });
     go("/settings/sync");
@@ -748,6 +763,23 @@ describe("Auto-read per feed", () => {
     await user.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(body(calls.find((c) => c.method === "PATCH"))).toEqual({ auto_read_days: 60 });
+  });
+
+  it("says nothing would be marked for a feed that is off or follows Settings that are off", async () => {
+    base({
+      "GET /api/feeds/1": () => json(detail),
+      "POST /api/library/auto-read/preview": () => json({ ...PREVIEW, total: 0, feeds: [], global_days: 0 }),
+    });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: /Edit Example Feed/i }));
+    const sel = await screen.findByRole("combobox", { name: "Mark as read after" });
+    for (const [value, says] of [["", "Nothing would be marked while this is off."], ["0", "Nothing would be marked while this is off."], ["90", "Nothing is older than that."]] as const) {
+      await user.selectOptions(sel, value);
+      await user.click(screen.getByRole("button", { name: "Preview" }));
+      expect(await screen.findByTestId("auto-read-preview")).toHaveTextContent(says);
+    }
   });
 
   it("drops the old numbers when the threshold changes, since nothing counts again by itself", async () => {

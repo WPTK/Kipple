@@ -340,6 +340,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
             </Field>
             <AutoReadCatchUp
               feedId={feed.id}
+              limit={Number(f.autoRead === "" ? defaults.autoRead : f.autoRead)}
               days={f.autoRead !== fromDetail(q.data).autoRead && f.autoRead !== "" ? Number(f.autoRead) : undefined}
               blockedReason={f.autoRead === "" && q.data.auto_read_days != null ? "Save this change to preview it." : undefined}
               runBlocked={f.autoRead !== fromDetail(q.data).autoRead ? "Save the feed, then open it again to mark these now." : undefined}

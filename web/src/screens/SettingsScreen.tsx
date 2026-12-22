@@ -129,6 +129,7 @@ function AutoReadPanel({ days }: { days: number }) {
         <Modal open onOpenChange={setOpen} title="Mark old articles as read" footer={<Button onClick={() => setOpen(false)}>Close</Button>}>
           <AutoReadCatchUp
             autoPreview
+            limit={trial ?? days}
             days={trial}
             // A what-if number was never saved: marking with it would clear articles the saved setting keeps.
             runBlocked={trial !== undefined && trial !== days ? "That number is only a preview. Save it as the setting first, then mark." : undefined}
