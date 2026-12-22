@@ -101,7 +101,7 @@ function DeleteFilterDialog({ filter, onClose }: { filter: Filter; onClose: () =
       open
       onOpenChange={(o) => !o && !busy && onClose()}
       title={`Delete “${filter.name}”?`}
-      description="It stops running. Articles it already changed are not touched unless you choose so below."
+      description={`It stops running. Articles it already changed are not touched${n > 0 ? " unless you choose so below" : ""}.`}
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>

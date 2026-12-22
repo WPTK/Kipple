@@ -272,7 +272,7 @@ export function SavedSearchesSection() {
             }
           }}
           title={`Delete “${deleting.name}”?`}
-          description="It is removed from Favorites. Your articles are not touched."
+          description="It is removed from Saved searches. Your articles are not touched."
           footer={
             <>
               <Button onClick={() => setDeleting(null)} disabled={busy}>
