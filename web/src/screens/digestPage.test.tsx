@@ -9,7 +9,7 @@ import { applyCounts } from "@/api/events";
 import { keys } from "@/api/queries";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore, reduceEvent } from "@/api/events";
-import type { Bootstrap, Card, Feed } from "@/api/types";
+import type { Bootstrap, Card, Feed, ItemDetail } from "@/api/types";
 import { devicePrefsStore, resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
 import { resetUndo, undoLast } from "@/lib/undo";
 import * as toasts from "@/shell/toasts";
@@ -19,7 +19,7 @@ import { fingerOnly } from "@/test/media";
 import { clearListMemory, resetScrollReadForTests } from "./ListPane";
 import { clearDigestPlaces, FIRST_SECTIONS, STEP_SECTIONS } from "./digestSource";
 import { AWAY_MS } from "@/lib/away";
-import { rememberListTop } from "@/lib/listPlace";
+import { listPlace, rememberListTop } from "@/lib/listPlace";
 import { updatePrefs } from "@/lib/prefs";
 
 // The Digest as the list screen draws it: a section for each folder, loaded on its own, opened out in place.
@@ -659,31 +659,97 @@ describe("Digest page memory", () => {
     expect(headings(second.container)).toEqual(["Alpha"]);
   });
 
-  it("looks for a remembered place among a bounded number of sections, not every one", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
-    const boot = library([3]);
-    // Twenty-two sections of twenty-five articles; the remembered article is in none of them.
-    const many = Array.from({ length: 22 }, (_, i) => ({ id: String(10 + i), name: "S" + i, position: i, is_default: i === 0, unread: 25 }));
-    const feeds = many.map((f, i) => ({ ...boot.feeds![0]!, id: String(20 + i), folder_id: f.id, title: "F" + i, unread: 25 }));
-    const big = { ...boot, folders: many, feeds };
-    rememberListTop("unread", "99999");
-    // Nothing reaches the end of the page: only the place search asks for more sections.
-    vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
-    const { calls } = mockFetch({
-      "GET /api/bootstrap": () => json(big),
-      "GET /api/items": (u) => {
-        const n = Number(u.searchParams.get("folder")) - 10;
-        if (!(n >= 0)) return json(pageOf([]));
-        const items = Array.from({ length: 20 }, (_, k) => card(1, { id: String(1000 * (n + 1) + k), feed_id: String(20 + n), title: "s" + n + "-" + k }));
-        return json(pageOf(items, "c20", "500"));
-      },
-      "GET /api/settings": () => json({ settings: [], values: {} }),
+  describe("looking for a remembered place", () => {
+    /** Twenty-two folders of three articles each (ids 1000 * (n + 1) + k, in the feed 20 + n). */
+    const many = (over: Partial<Card> = {}) => {
+      const folders = Array.from({ length: 22 }, (_, i) => ({ id: String(10 + i), name: "S" + i, position: i, is_default: i === 0, unread: 3 }));
+      const feeds = folders.map((f, i) => ({ ...bootstrap.feeds![0]!, id: String(20 + i), folder_id: f.id, title: "F" + i, unread: 3 }));
+      return { ...bootstrap, folders, feeds, counts: { unread: 66, starred: 0 }, ...over };
+    };
+    /** The sections asked for, and the reads of the one remembered article (`found`: null answers 404). */
+    function open(path: string, found: Partial<ItemDetail> | null, extra: Parameters<typeof mockFetch>[0] = {}, id = "99999") {
+      rememberListTop(path.slice(3), id);
+      // Nothing reaches the end of the page: only the place search asks for more sections.
+      vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
+      const { calls } = mockFetch({
+        "GET /api/bootstrap": () => json(many()),
+        "GET /api/items": (u) => {
+          const n = Number(u.searchParams.get("folder")) - 10;
+          if (!(n >= 0)) return json(pageOf([]));
+          const items = Array.from({ length: 3 }, (_, k) => card(1, { id: String(1000 * (n + 1) + k), feed_id: String(20 + n), title: "s" + n + "-" + k }));
+          return json(pageOf(items, null, "500"));
+        },
+        "GET /api/items/99999": () => (found ? json(detail(1, { id: "99999", ...found })) : json({ error: "gone" }, 404)),
+        "GET /api/settings": () => json({ settings: [], values: {} }),
+        ...extra,
+      });
+      go(path);
+      return calls;
+    }
+    const read = (calls: { method: string; url: URL }[]) => calls.filter((c) => c.url.pathname === "/api/items/99999").length;
+    const asked = (calls: { method: string; url: URL }[]) => new Set(itemCalls(calls).map((c) => c.url.searchParams.get("folder"))).size;
+
+    it("loads no more sections when the remembered article was read since", async () => {
+      const calls = open("/l/unread", { feed_id: "27", read: true });
+      await waitFor(() => expect(listPlace("unread")).toBeNull());
+      expect(read(calls)).toBeGreaterThan(0);
+      expect(asked(calls)).toBe(FIRST_SECTIONS);
     });
-    go("/l/unread");
-    await waitFor(() => expect(itemCalls(calls).length).toBeGreaterThanOrEqual(6));
-    await vi.advanceTimersByTimeAsync(400);
-    const asked = new Set(itemCalls(calls).map((c) => c.url.searchParams.get("folder")));
-    expect(asked.size).toBeLessThanOrEqual(14);
+
+    it("loads no more sections when the remembered article is gone", async () => {
+      const calls = open("/l/unread", null);
+      await waitFor(() => expect(listPlace("unread")).toBeNull());
+      expect(read(calls)).toBeGreaterThan(0);
+      expect(asked(calls)).toBe(FIRST_SECTIONS);
+    });
+
+    it("stops at the step that holds the section of an unread article that its section does not show", async () => {
+      const calls = open("/l/unread", { feed_id: "28", read: false });
+      await waitFor(() => expect(listPlace("unread")).toBeNull());
+      expect(read(calls)).toBeGreaterThan(0);
+      expect(asked(calls)).toBe(FIRST_SECTIONS + STEP_SECTIONS);
+    });
+
+    it("finds an unread article in a later section and loads no section past the step that holds it", async () => {
+      const scrolled = vi.fn();
+      Element.prototype.scrollIntoView = scrolled;
+      const calls = open("/l/unread", null, { "GET /api/items/8001": () => json(detail(1, { id: "8001", feed_id: "27", read: false })) }, "8001");
+      await waitFor(() => expect(scrolled).toHaveBeenCalled());
+      expect((scrolled.mock.contexts[0] as HTMLElement).dataset.itemId).toBe("8001");
+      expect(asked(calls)).toBe(FIRST_SECTIONS + STEP_SECTIONS);
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+
+    it("keeps the place and loads no more sections when the article cannot be read now (offline, a server error)", async () => {
+      const calls = open("/l/unread", null, { "GET /api/items/99999": () => json({ error: "down" }, 500) });
+      await waitFor(() => expect(read(calls)).toBeGreaterThan(1), { timeout: 5000 });
+      await act(async () => {});
+      expect(listPlace("unread")).toBe("99999");
+      expect(asked(calls)).toBe(FIRST_SECTIONS);
+    });
+
+    it("loads sections up to the read article in All, where a read article still shows", async () => {
+      const calls = open("/l/all", { feed_id: "28", read: true });
+      await waitFor(() => expect(listPlace("all")).toBeNull());
+      expect(read(calls)).toBeGreaterThan(0);
+      expect(asked(calls)).toBe(FIRST_SECTIONS + STEP_SECTIONS);
+    });
+
+    it("loads no more sections for an article of a feed that no section lists (an archive feed)", async () => {
+      const archive = { ...bootstrap.feeds![0]!, id: "90", folder_id: "10", title: "Archive", unread: 1, is_archive: true };
+      const boot = many();
+      const calls = open("/l/unread", { feed_id: "90", read: false }, { "GET /api/bootstrap": () => json({ ...boot, feeds: [...boot.feeds!, archive] }) });
+      await waitFor(() => expect(listPlace("unread")).toBeNull());
+      expect(read(calls)).toBeGreaterThan(0);
+      expect(asked(calls)).toBe(FIRST_SECTIONS);
+    });
+
+    it("does not read the article in Reading time, which has every section at once", async () => {
+      updateDevicePrefs({ digestSections: "length" });
+      const calls = open("/l/unread", { feed_id: "27", read: true });
+      await waitFor(() => expect(listPlace("unread")).toBeNull());
+      expect(read(calls)).toBe(0);
+    });
   });
 });
 
