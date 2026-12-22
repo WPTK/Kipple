@@ -231,6 +231,38 @@ describe("the list header on a phone held sideways (#420)", () => {
     expect(document.documentElement).not.toHaveAttribute("data-short");
   });
 
+  it("keeps the selected Show pill in view when the phone is turned and back", async () => {
+    // Pills of 100 px in a strip of 350: the last one, Muted, starts past its right edge.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const nav = this.closest('nav[aria-label="Show"]');
+      const i = nav && this !== nav ? [...nav.children].indexOf(this) : -1;
+      const left = i < 0 ? 0 : i * 100 - nav!.scrollLeft;
+      const width = i < 0 ? 350 : 100;
+      return { x: left, y: 0, top: 0, bottom: 44, left, right: left + width, width, height: 44, toJSON() {} } as DOMRect;
+    });
+    try {
+      go("/l/muted");
+      const over = () => within(showPills()).getByRole("link", { current: "page" }).getBoundingClientRect().right - showPills().getBoundingClientRect().right;
+      await waitFor(() => expect(within(showPills()).getByRole("link", { current: "page" })).toHaveTextContent("Muted"));
+      expect(over()).toBeLessThanOrEqual(0);
+      const upright = showPills();
+      rotateTo(SHORT_QUERY);
+      expect(showPills()).not.toBe(upright);
+      expect(over()).toBeLessThanOrEqual(0);
+      rotateTo();
+      expect(over()).toBeLessThanOrEqual(0);
+      // Scrolled by hand to look at the others: the strip that the next turn makes starts afresh.
+      showPills().scrollLeft = 0;
+      showPills().dispatchEvent(new Event("scroll"));
+      expect(over()).toBeGreaterThan(0);
+      rotateTo(SHORT_QUERY);
+      rotateTo();
+      expect(over()).toBeLessThanOrEqual(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("does not shorten the sidebar layout of a wide window that is short", async () => {
     media(WIDE_QUERY, SHORT_QUERY);
     go("/l/unread");

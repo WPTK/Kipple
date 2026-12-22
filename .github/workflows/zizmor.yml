@@ -53,7 +53,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh extension install github/gh-actions-lock --pin v0.5.1
-          gh actions-lock --verify --no-interactive
+          gh actions-lock --verify --no-interactive || {
+            echo "::error::If actions.lock does not match the workflows, run 'node scripts/relock-actions.mjs' and commit it. Do not run 'gh actions-lock' by itself: it replaces the commit pins in the workflows with tags."
+            exit 1
+          }
 
   # Binary, not tools/go.mod: that module shares one go.yaml.in/yaml/v4 version across the Go linters, and actionlint
   # does not build against the one they need. shellcheck comes preinstalled on the runner and actionlint uses it.

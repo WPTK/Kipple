@@ -472,6 +472,55 @@ describe("Add feed", () => {
     expect(posts[1]).toEqual({ url: "nas.lan/feed", allow_private_net: true });
   });
 
+  it("drops the own-network option when the address changes to another site, and keeps it for another page of the same one", async () => {
+    const posts: Record<string, unknown>[] = [];
+    base({
+      "POST /api/feeds": (_u, init) => {
+        const b = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        posts.push(b);
+        return String(b.url).startsWith("nas.example") ? json({ error: "private_address", message: "That address is on a private network." }, 400) : json({ error: "not_found", message: "No feed there." }, 400);
+      },
+    });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    const dlg = await screen.findByRole("dialog", { name: "Add feed" });
+    const address = within(dlg).getByLabelText("Feed or website address");
+    const option = () => within(dlg).queryByRole("checkbox", { name: /Allow addresses on my own network/ });
+    const add = async () => {
+      const n = posts.length;
+      await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
+      await waitFor(() => expect(posts).toHaveLength(n + 1));
+      await within(dlg).findByRole("alert");
+    };
+    await user.type(address, "http://192.168.1.5/feed");
+    await user.click(option()!);
+    await user.type(address, ".xml");
+    expect(option()).toBeChecked();
+    await add();
+    expect(posts[0]).toEqual({ url: "http://192.168.1.5/feed.xml", allow_private_net: true });
+    await user.clear(address);
+    await user.type(address, "https://example.com/feed");
+    expect(option()).toBeNull();
+    await add();
+    expect(posts[1]).toEqual({ url: "https://example.com/feed" });
+    // An address still being typed does not lose the tick of the site it ends up on.
+    await user.clear(address);
+    await user.type(address, "http://192.168.1.5:99999/feed");
+    expect(option()).toBeNull();
+    await user.clear(address);
+    await user.type(address, "http://192.168.1.5:8080/feed");
+    expect(option()).toBeChecked();
+    // Offered after a refusal, for that address only.
+    await user.clear(address);
+    await user.type(address, "nas.example/feed");
+    await add();
+    expect(option()).not.toBeChecked();
+    await user.clear(address);
+    await user.type(address, "https://example.com/feed");
+    expect(option()).toBeNull();
+  });
+
   it("explains each kind of failed add in plain words", () => {
     const err = (code: string, message?: string) => new ApiError(422, code, message ? { error: code, message } : { error: code });
     expect(addError(err("timeout"))).toBe("The site took too long to answer. Try again later.");
