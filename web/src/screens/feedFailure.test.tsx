@@ -287,8 +287,9 @@ describe("a feed that was never fetched", () => {
   it("does not offer Refresh now when a length limit emptied All", async () => {
     const m = goEmpty("/l/all?feed=1&len=short", []);
     await waitFor(() => expect(m.calls.some((c) => c.url.pathname === "/api/items")).toBe(true));
-    await screen.findByText("No articles yet");
+    await screen.findByText("No articles of this length");
     expect(screen.queryByRole("button", { name: "Refresh now" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Show any length" })).toHaveAttribute("href", "/l/all?feed=1");
   });
 
   it("keeps All caught up for a feed whose articles are all read", async () => {
