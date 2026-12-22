@@ -668,7 +668,7 @@ describe("Digest page memory", () => {
     };
     /** The sections asked for, and the reads of the one remembered article (`found`: null answers 404). */
     function open(path: string, found: Partial<ItemDetail> | null, extra: Parameters<typeof mockFetch>[0] = {}, id = "99999") {
-      rememberListTop("unread", id);
+      rememberListTop(path.slice(3), id);
       // Nothing reaches the end of the page: only the place search asks for more sections.
       vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
       const { calls } = mockFetch({
@@ -686,26 +686,27 @@ describe("Digest page memory", () => {
       go(path);
       return calls;
     }
+    const read = (calls: { method: string; url: URL }[]) => calls.filter((c) => c.url.pathname === "/api/items/99999").length;
     const asked = (calls: { method: string; url: URL }[]) => new Set(itemCalls(calls).map((c) => c.url.searchParams.get("folder"))).size;
 
     it("loads no more sections when the remembered article was read since", async () => {
       const calls = open("/l/unread", { feed_id: "27", read: true });
       await waitFor(() => expect(listPlace("unread")).toBeNull());
-      await new Promise((r) => setTimeout(r, 200));
+      expect(read(calls)).toBeGreaterThan(0);
       expect(asked(calls)).toBe(FIRST_SECTIONS);
     });
 
     it("loads no more sections when the remembered article is gone", async () => {
       const calls = open("/l/unread", null);
       await waitFor(() => expect(listPlace("unread")).toBeNull());
-      await new Promise((r) => setTimeout(r, 200));
+      expect(read(calls)).toBeGreaterThan(0);
       expect(asked(calls)).toBe(FIRST_SECTIONS);
     });
 
     it("stops at the step that holds the section of an unread article that its section does not show", async () => {
       const calls = open("/l/unread", { feed_id: "28", read: false });
       await waitFor(() => expect(listPlace("unread")).toBeNull());
-      await new Promise((r) => setTimeout(r, 200));
+      expect(read(calls)).toBeGreaterThan(0);
       expect(asked(calls)).toBe(FIRST_SECTIONS + STEP_SECTIONS);
     });
 
@@ -719,11 +720,35 @@ describe("Digest page memory", () => {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
     });
 
+    it("keeps the place and loads no more sections when the article cannot be read now (offline, a server error)", async () => {
+      const calls = open("/l/unread", null, { "GET /api/items/99999": () => json({ error: "down" }, 500) });
+      await waitFor(() => expect(read(calls)).toBeGreaterThan(1), { timeout: 5000 });
+      await act(async () => {});
+      expect(listPlace("unread")).toBe("99999");
+      expect(asked(calls)).toBe(FIRST_SECTIONS);
+    });
+
+    it("loads sections up to the read article in All, where a read article still shows", async () => {
+      const calls = open("/l/all", { feed_id: "28", read: true });
+      await waitFor(() => expect(listPlace("all")).toBeNull());
+      expect(read(calls)).toBeGreaterThan(0);
+      expect(asked(calls)).toBe(FIRST_SECTIONS + STEP_SECTIONS);
+    });
+
+    it("loads no more sections for an article of a feed that no section lists (an archive feed)", async () => {
+      const archive = { ...bootstrap.feeds![0]!, id: "90", folder_id: "10", title: "Archive", unread: 1, is_archive: true };
+      const boot = many();
+      const calls = open("/l/unread", { feed_id: "90", read: false }, { "GET /api/bootstrap": () => json({ ...boot, feeds: [...boot.feeds!, archive] }) });
+      await waitFor(() => expect(listPlace("unread")).toBeNull());
+      expect(read(calls)).toBeGreaterThan(0);
+      expect(asked(calls)).toBe(FIRST_SECTIONS);
+    });
+
     it("does not read the article in Reading time, which has every section at once", async () => {
       updateDevicePrefs({ digestSections: "length" });
       const calls = open("/l/unread", { feed_id: "27", read: true });
       await waitFor(() => expect(listPlace("unread")).toBeNull());
-      expect(calls.some((c) => c.url.pathname === "/api/items/99999")).toBe(false);
+      expect(read(calls)).toBe(0);
     });
   });
 });
