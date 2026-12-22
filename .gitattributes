@@ -19,7 +19,9 @@ web/uat/flows.json merge=union
 # Source archives (the GitHub "Source code" downloads, git archive) carry what is needed to build and run Kipple.
 # Tests, CI, tooling and maintainer notes stay in the repository only. The Dockerfile copies cmd/, internal/,
 # starter/, web/, go.mod, go.sum, CHANGELOG.md, LICENSE and THIRD_PARTY_NOTICES.md; none of that is listed here.
-/.github export-ignore
+# The composite actions stay in: a workflow that calls one as `$/.github/actions/...` gets it from the source archive.
+/.github/* export-ignore
+/.github/actions -export-ignore
 /.claude export-ignore
 /CLAUDE.md export-ignore
 /CONTRIBUTING.md export-ignore

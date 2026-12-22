@@ -1,5 +1,8 @@
 // node --test scripts/relock-actions.test.mjs
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { rekey } from './relock-actions.mjs';
 
@@ -64,4 +67,19 @@ test('rekeying an already keyed lockfile changes nothing', () => {
 
 test('a lockfile without its sections is refused', () => {
   assert.throws(() => rekey('version: 1\n'), /no workflows/);
+});
+
+// The runner fetches a `$/` action from the repository's source archive, so an `export-ignore` over it breaks every job
+// that calls it, at "Set up job", with nothing else to see.
+test('every action a workflow calls as $/ is in the source archive', () => {
+  const dir = '.github/workflows';
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  const called = fs
+    .readdirSync(path.join(root, dir))
+    .filter((f) => f.endsWith('.yml'))
+    .flatMap((f) => [...fs.readFileSync(path.join(root, dir, f), 'utf8').matchAll(/^\s*(?:- )?uses: \$\/(\S+)/gm)].map((m) => m[1]));
+  assert.ok(called.length > 0, 'no workflow calls a $/ action');
+  const tar = execFileSync('git', ['archive', '--format=tar', 'HEAD'], { cwd: root, maxBuffer: 1 << 30 });
+  const names = new Set(execFileSync('tar', ['-tf', '-'], { input: tar, encoding: 'utf8', maxBuffer: 1 << 26 }).split(/\r?\n/));
+  for (const c of new Set(called)) assert.ok(names.has(`${c}/action.yml`), `${c}/action.yml is left out of the source archive (.gitattributes)`);
 });
