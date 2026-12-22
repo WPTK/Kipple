@@ -4,10 +4,11 @@ import { invalidateFeeds, refreshFeed, useHealth } from "@/api/admin";
 import { failed } from "@/api/client";
 import { lazyScreen } from "@/lib/lazyScreen";
 import type { Feed } from "@/api/types";
-import { failureReason, retryLabel } from "@/lib/feedStatus";
+import { canFetch, failureReason, nextFetchAt, retryLabel } from "@/lib/feedStatus";
 import { whenLabel } from "@/lib/format";
+import { refreshMessage } from "@/lib/refreshResult";
 import { Button } from "@/ui/button";
-import { announce, toast } from "@/shell/toasts";
+import { toast } from "@/shell/toasts";
 
 const FeedEditor = lazyScreen(() => import("./feeds/FeedEditor").then((m) => ({ default: m.FeedEditor })));
 
@@ -15,7 +16,7 @@ const FeedEditor = lazyScreen(() => import("./feeds/FeedEditor").then((m) => ({ 
 export function useFeedTimes(id: string) {
   const h = useHealth();
   const f = h.data?.feeds.find((x) => x.id === id);
-  return { lastSuccess: f?.last_success_at, retry: f?.enabled === false ? "" : retryLabel(f?.next_fetch_at), failures: f?.consecutive_failures ?? 0 };
+  return { lastSuccess: f?.last_success_at, retry: f?.enabled ? retryLabel(nextFetchAt(f)) : "", failures: f?.consecutive_failures ?? 0 };
 }
 
 /** "Last worked 3 hours ago. Trying again in 1 hour." The part that is not known yet is left out. */
@@ -49,9 +50,8 @@ export function RepairButtons({ feedId, title, canTry = true, onEdit }: { feedId
       const r = await refreshFeed(feedId);
       invalidateFeeds(qc);
       void qc.invalidateQueries({ queryKey: ["items"] });
-      if (r.pending) announce("Still fetching. Check again in a moment.");
-      else if (r.error || r.outcome === "error") toast(`${title} still can't be fetched: ${failureReason({ last_error: r.error, last_error_class: r.error_class }).toLowerCase()}.`, "error");
-      else toast(r.new_items ? `${title} works again: ${r.new_items} new article${r.new_items === 1 ? "" : "s"}.` : `${title} works again.`);
+      const said = refreshMessage(title, r, { repair: true });
+      toast(said.text, said.error ? "error" : undefined);
     } catch (e) {
       toast(failed("try that", e), "error");
     } finally {
@@ -78,7 +78,7 @@ export function FeedRepair({ feed }: { feed: Feed }) {
   return (
     <div data-testid="feed-repair" className="flex flex-col items-center gap-3">
       <FeedFacts id={feed.id} />
-      <RepairButtons feedId={feed.id} title={feed.title} canTry={feed.status !== "dead" && feed.status !== "disabled"} onEdit={() => setEditing(true)} />
+      <RepairButtons feedId={feed.id} title={feed.title} canTry={canFetch(feed)} onEdit={() => setEditing(true)} />
       {editing ? (
         <Suspense fallback={null}>
           <FeedEditor feed={feed} focusAddress onClose={() => setEditing(false)} />

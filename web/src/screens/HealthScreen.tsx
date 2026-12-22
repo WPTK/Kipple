@@ -16,7 +16,8 @@ import {
 import { ApiError, api, failed } from "@/api/client";
 import { invalidateLists, keys, useBootstrap } from "@/api/queries";
 import type { Feed } from "@/api/types";
-import { STATUS_RANK, failureReason, statusInfo } from "@/lib/feedStatus";
+import { STATUS_RANK, canFetch, failureReason, nextFetchAt, statusInfo, waitLine } from "@/lib/feedStatus";
+import { heldFeeds, newAddressFetch, refreshState } from "@/lib/refreshResult";
 import { groupState, toggleGroup, toggleIn } from "@/lib/selection";
 import { bytesLabel, fullDate, whenLabel } from "@/lib/format";
 import { useWide } from "@/lib/useMedia";
@@ -62,7 +63,7 @@ export function healthSort(feeds: HealthFeed[], key: SortKey, dir: 1 | -1): Heal
   const val = (f: HealthFeed): number | string => {
     if (key === "status") return STATUS_RANK[f.status] ?? 9;
     if (key === "title") return f.title.toLowerCase();
-    return f[key] ?? 0;
+    return (key === "next_fetch_at" ? nextFetchAt(f) : f[key]) ?? 0;
   };
   return [...feeds].sort((a, b) => {
     const x = val(a);
@@ -195,22 +196,7 @@ function Actions({ f, feed, actions, revealKey, onLog }: { f: HealthFeed; feed: 
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="end" sideOffset={4} popoverWidth="min-w-56">
-              {f.enabled ? (
-                <DropdownMenu.Item
-                  onSelect={() =>
-                    void run(
-                      async () => {
-                        const r = await refreshFeed(f.id);
-                        if (r.error) throw new Error(`${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`);
-                      },
-                      `Refreshed ${f.title}`,
-                      "refresh the feed",
-                    )
-                  }
-                >
-                  Refresh now
-                </DropdownMenu.Item>
-              ) : null}
+              {canFetch(f) ? <DropdownMenu.Item onSelect={() => actions.refresh(f)}>Refresh now</DropdownMenu.Item> : null}
               {own}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
@@ -220,15 +206,14 @@ function Actions({ f, feed, actions, revealKey, onLog }: { f: HealthFeed; feed: 
   }
   return (
     <span ref={slot} className="contents">
-      {/* Refresh now is only for a feed that is switched on: the server answers 409 for a paused one. */}
-      <FeedRowMenu feed={feed} actions={actions} from={`health-${f.id}`} refresh={f.enabled} extra={own} triggerLabel={`Actions for ${f.title}`} />
+      <FeedRowMenu feed={feed} actions={actions} from={`health-${f.id}`} extra={own} triggerLabel={`Actions for ${f.title}`} />
     </span>
   );
 }
 
-/** Whether a feed has a redirect notice or an error to show under its row (what RedirectNotice and ErrorLine draw). */
+/** Whether a feed has something to show under its row: why it waits, a redirect notice or an error (what RedirectNotice and ErrorLine draw). */
 function hasRowDetail(f: HealthFeed): boolean {
-  return Boolean(f.last_error) || Boolean(f.redirect_pending && f.redirect_to) || f.notices.length > 0;
+  return f.status === "throttled" || Boolean(f.last_error) || Boolean(f.redirect_pending && f.redirect_to) || f.notices.length > 0;
 }
 
 /** The one-tap fix for a permanent redirect. */
@@ -247,9 +232,9 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
   const update = async () => {
     setBusy(true);
     try {
-      await patchFeed(f.id, { url: f.redirect_to });
+      const saved = await patchFeed(f.id, { url: f.redirect_to });
       invalidateFeeds(qc);
-      toast("Feed address updated. Kipple is fetching it now.");
+      toast(`Feed address updated. ${newAddressFetch(saved)}`);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
       const msg = e instanceof ApiError && typeof e.body?.message === "string" ? e.body.message : "";
@@ -307,22 +292,23 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
 /**
  * Why a feed fails, in words, and the two ways to repair it; when it last worked and when Kipple tries again are the
  * row's own columns. The server's own text is behind Details, because it is for a person who has to look the cause up.
- * A feed that works again keeps its earlier error greyed (design 4.6), without the buttons.
+ * A feed that does not fail now keeps its earlier error greyed (design 4.6), without the buttons, whatever else its
+ * status says. A gone feed fails until its address is changed.
  */
 function ErrorLine({ f, onEdit }: { f: HealthFeed; onEdit: () => void }) {
   if (!f.last_error) return null;
-  const resolved = f.status === "ok" || f.status === "silent";
+  const resolved = f.consecutive_failures === 0 && f.status !== "dead";
   const reason = failureReason(f);
   return (
     <div className="mt-1 flex flex-col gap-2 text-xs font-normal">
       {resolved ? (
         <p className="break-words text-fg2">
-          Earlier error {whenLabel(f.last_error_at)}: {reason}.
+          Earlier error {whenLabel(f.last_error_at).toLowerCase()}: {reason}.
         </p>
       ) : (
         <>
           <p className="break-words text-danger">{reason}.</p>
-          <RepairButtons feedId={f.id} title={f.title} canTry={f.enabled} onEdit={onEdit} />
+          <RepairButtons feedId={f.id} title={f.title} canTry={canFetch(f)} onEdit={onEdit} />
         </>
       )}
       <Disclosure label="Details">
@@ -412,7 +398,7 @@ export function HealthScreen() {
   const selectedFeeds: Feed[] = useMemo(() => (boot.data?.feeds ?? []).filter((f) => shownSel.has(f.id)), [boot.data?.feeds, shownSel]);
   const notDrawn = selectedFeeds.filter((f) => !reveal.shown(f.id)).length;
   // Retry now fetches the selected feeds that are not paused, one at a time (a paused feed is resumed, not retried),
-  // and says how many still fail, are still fetching, or were skipped for being paused. One toast at the end, not one
+  // and says how many still fail, are still fetching, have a site that asked for a wait, or were skipped for being paused. One toast at the end, not one
   // per feed.
   const [retry, setRetry] = useState<{ done: number; total: number } | null>(null);
   const retrying = retry !== null;
@@ -437,14 +423,16 @@ export function HealthScreen() {
     let done = 0;
     let stillFailing = 0;
     let stillFetching = 0;
+    let held = 0;
     let unreached: unknown = null;
     try {
       for (const f of list) {
         if (run.signal.aborted) break;
         try {
-          const r = await refreshFeed(f.id);
-          if (r.pending) stillFetching++;
-          else if (r.error) stillFailing++;
+          const state = refreshState(await refreshFeed(f.id));
+          if (state === "pending") stillFetching++;
+          else if (state === "failed") stillFailing++;
+          else if (state === "held") held++;
         } catch (e) {
           // A feed's own failure comes back as an outcome. An error instead (the request never reached Kipple, the
           // session expired, Kipple is busy or down) says nothing about the feed: end the run, do not blame the rest.
@@ -467,10 +455,12 @@ export function HealthScreen() {
     setRetry(null);
     setStopping(false);
     const n = list.length;
+    const tried = done - held;
     const text = [
         unreached ? failed(`retry the other ${n - done} feed${n - done === 1 ? "" : "s"}`, unreached) : "",
         run.signal.aborted && done < n ? "Stopped." : "",
-        done === n ? `Retried ${n} feed${n === 1 ? "" : "s"}.` : `Retried ${done} of ${n} feeds.`,
+        done < n ? `Retried ${tried} of ${n} feeds.` : tried > 0 ? `Retried ${tried} feed${tried === 1 ? "" : "s"}.` : "",
+        heldFeeds(held),
         stillFailing > 0 ? `${stillFailing} still can't be fetched.` : "",
         stillFetching > 0 ? `${stillFetching} still fetching.` : "",
         pausedTicked > 0 ? `${pausedTicked} paused feed${pausedTicked === 1 ? "" : "s"} skipped.` : "",
@@ -642,7 +632,7 @@ export function HealthScreen() {
                         {f.consecutive_failures > 0 ? <span className="block text-xs text-fg2">{f.consecutive_failures} failed in a row</span> : null}
                       </td>
                       <td className="px-3 py-2">{whenLabel(f.last_success_at)}</td>
-                      <td className="px-3 py-2">{f.enabled ? whenLabel(f.next_fetch_at) : "Paused"}</td>
+                      <td className="px-3 py-2">{f.enabled ? whenLabel(nextFetchAt(f)) : "Paused"}</td>
                       <td className="px-3 py-1">
                         <Actions f={f} feed={feedsById.get(f.id)} actions={menuActions} revealKey={f.id} onLog={() => setLog(f)} />
                       </td>
@@ -654,6 +644,7 @@ export function HealthScreen() {
                           <span className="sr-only">{f.title}</span>
                         </th>
                         <td colSpan={5} className="px-3 pb-2">
+                          {f.status === "throttled" ? <p className="mt-1 text-xs text-fg2">{waitLine(f.host_throttled_until)}</p> : null}
                           <RedirectNotice f={f} onDelete={() => askDelete(f.id)} />
                           <ErrorLine f={f} onEdit={() => setEdit({ id: f.id, address: true })} />
                         </td>
@@ -685,12 +676,12 @@ export function HealthScreen() {
                       </div>
                       <Actions f={f} feed={feedsById.get(f.id)} actions={menuActions} revealKey={f.id} onLog={() => setLog(f)} />
                     </div>
-                    <p className="mt-1 text-xs text-fg2">{statusInfo(f.status).hint}</p>
+                    <p className="mt-1 text-xs text-fg2">{f.status === "throttled" ? waitLine(f.host_throttled_until) : statusInfo(f.status).hint}</p>
                     <dl className="mt-2 grid grid-cols-2 gap-x-3 text-xs">
                       <dt className="text-fg2">Last success</dt>
                       <dd>{whenLabel(f.last_success_at)}</dd>
                       <dt className="text-fg2">Next fetch</dt>
-                      <dd>{f.enabled ? whenLabel(f.next_fetch_at) : "Paused"}</dd>
+                      <dd>{f.enabled ? whenLabel(nextFetchAt(f)) : "Paused"}</dd>
                     </dl>
                     <RedirectNotice f={f} onDelete={() => askDelete(f.id)} />
                     <ErrorLine f={f} onEdit={() => setEdit({ id: f.id, address: true })} />

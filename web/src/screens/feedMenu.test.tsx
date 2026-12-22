@@ -511,8 +511,8 @@ describe("FeedRowMenu props other screens build on (frozen contract)", () => {
     expect(shown).not.toHaveAttribute("aria-hidden");
   });
 
-  it("leaves Refresh now out for refresh={false} and keeps it otherwise", async () => {
-    rows({ refresh: false });
+  it.each(["disabled", "dead"])("leaves Refresh now out of the menu of a feed that is switched off (%s), and keeps it otherwise", async (status) => {
+    rows({ feed: { ...(library().feeds[0] as Bootstrap["feeds"][number]), status } });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "More actions for Alpha" }));
     await screen.findByRole("menu");

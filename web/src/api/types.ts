@@ -302,7 +302,7 @@ interface FetchDoneEvent {
 export type ServerEvent =
   | { type: "run.start"; data: { run_id: RunId; kind: string; total: number; filter_id?: string } }
   | { type: "run.progress"; data: { run_id: RunId; done: number; total: number; new_items: number; errors: number; changed?: number } }
-  | { type: "run.done"; data: { run_id: RunId; new_items: number; errors: number; kind?: string; filter_id?: string; changed?: number; scanned?: number; error?: string } }
+  | { type: "run.done"; data: { run_id: RunId; new_items: number; errors: number; skipped?: number; kind?: string; filter_id?: string; changed?: number; scanned?: number; error?: string } }
   | { type: "fetch.done"; data: FetchDoneEvent }
   | { type: "items.state"; data: ItemsStateEvent }
   | { type: "fulltext.ready"; data: { ids: string[]; source: string } }
