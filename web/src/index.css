@@ -589,8 +589,12 @@ a.sr-only-live:focus {
   background: var(--kp-selection);
   border-inline-start: 4px solid var(--kp-accent);
   padding-inline-start: 0.6em;
-  margin-inline-start: -0.6em;
+  margin-inline-start: calc(-0.6em - 4px); /* the text stays where it was */
 }
+/* A run of text beside other blocks, or between line breaks, has no box to frame: its words are marked, and the bar sits at
+   the first of them. */
+.article-body .kp-speaking[data-kp-run] { padding-inline-start: 0; margin-inline-start: -4px; }
+.article-body .kp-speaking[data-kp-run]:not([data-kp-run="first"]) { border-inline-start: 0; margin-inline-start: 0; }
 
 /* Reduce motion: follows the OS unless the in-app setting says On (always) or Off (never). */
 @media (prefers-reduced-motion: reduce) {

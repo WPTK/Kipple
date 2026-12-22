@@ -58,7 +58,8 @@ Status is what the code does today. Anything not verified on a real device is li
 
 ## Read aloud
 
-- [x] Web Speech API with paragraph chunking (long paragraphs split by sentence), the current paragraph highlighted, play, pause, stop, previous and next paragraph, speed 0.8x to 1.5x and a device voice picker. Hidden when the browser has no speech synthesis or "Listen to articles" is off.
+- [x] Web Speech API: every text of the article in order, whatever its tags, in paragraphs (long ones are spoken in pieces cut at sentence ends, of any script; the counter and the previous and next buttons go by paragraph), the current paragraph highlighted, play, pause, stop, speed 0.8x to 1.5x and a device voice picker. A text in another language than the chosen voice is given to a voice of that language when the device has one. Code, tables (their captions are read), videos, audio players and closed sections are left out: a line on the page and the live region say so, and also when nothing can be read. Hidden when the browser has no speech synthesis or "Listen to articles" is off.
+- [x] While it reads, the controls stay at the edge of the article's window, above the text and clear of the other bars; focus and links scrolled into view keep clear of them. The page follows the voice until the reader scrolls, and again when they are back at the words or press a control.
 - [x] The Listen bar says reading stops if the screen locks or the app closes; Settings > Accessibility names the iOS path to better voices (Settings, Accessibility, Spoken Content, Voices). Pause is best effort (resume restarts the current paragraph if the engine ignored it) and there is no word highlighting; neither of those two is stated in the app.
 
 ## Search, saved searches, auto-read, image cache (step F5)

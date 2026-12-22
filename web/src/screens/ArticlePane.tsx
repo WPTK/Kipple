@@ -504,7 +504,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               </Button>
             </p>
           ) : null}
-          {a.trimmed || textless ? null : <ListenBar bodyRef={bodyRef} articleId={id} body={html} />}
+          {a.trimmed || textless ? null : <ListenBar bodyRef={bodyRef} articleId={id} body={html} scroller={scrollerEl} pane={pane} />}
           {a.trimmed ? (
             <EmptyState title="This article was removed" why="Kipple keeps only the newest articles for this feed. Open the original to read it." action={originalButton} />
           ) : textless ? (

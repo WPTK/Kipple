@@ -255,9 +255,10 @@ export function footnoteTarget(root: ParentNode, href: string): HTMLElement | nu
   return null;
 }
 
-/** Scroll `target` to the top of the article container, inside it (never the page). */
+/** Scroll `target` to the top of the article container, inside it (never the page), clear of a bar over its top edge. */
 function scrollWithin(scroller: HTMLElement, target: HTMLElement, smooth: boolean): void {
-  const top = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 12;
+  const bar = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
+  const top = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - bar - 12;
   scroller.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
   if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
   focusFromScript(target, { preventScroll: true });
@@ -355,7 +356,8 @@ export function watchScrollRegions(root: HTMLElement): () => void {
   return () => ro.disconnect();
 }
 
-const LINE_BREAKERS = new Set(["ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "BR", "CAPTION", "DD", "DETAILS", "DIV", "DL", "DT", "FIGCAPTION", "FIGURE", "FOOTER", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HR", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION", "SUMMARY", "TABLE", "UL"]);
+/** The elements that begin and end a line. */
+export const LINE_BREAKERS: ReadonlySet<string> = new Set(["ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "BR", "CAPTION", "DD", "DETAILS", "DIV", "DL", "DT", "FIGCAPTION", "FIGURE", "FOOTER", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HGROUP", "HR", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION", "SUMMARY", "TABLE", "UL"]);
 
 const NOT_ALONE_MEDIA = new Set(["IMG", "VIDEO", "SVG", "PICTURE", "IFRAME"]);
 
