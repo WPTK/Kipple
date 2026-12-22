@@ -271,5 +271,6 @@ workflows keep their full commit SHA and version comment, and keys the lockfile 
 
 Workflows call this repository's own composite actions as `$/.github/actions/...`, not `./...`. The extension then
 locks the actions those composites use under each workflow that calls them, and the runner refuses a job without those
-pins. A `./` call to a composite is not followed. `release.yml` keeps `./.github/workflows/ci.yml` for the reusable
+pins. A `./` call to a composite is not followed. The runner reads a `$/` action from the source archive, so
+`.gitattributes` keeps `.github/actions` in it (`scripts/relock-actions.test.mjs` checks this). `release.yml` keeps `./.github/workflows/ci.yml` for the reusable
 workflow: the lockfile does not pin `jobs.<id>.uses`, and the actions `ci.yml` uses are locked under `ci.yml`.
