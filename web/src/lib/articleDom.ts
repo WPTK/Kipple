@@ -77,7 +77,6 @@ export function enhanceEmbeds(root: ParentNode): void {
     b.type = "button";
     b.className = "kp-embed-play";
     b.setAttribute("aria-label", `Play ${providerName(fig.dataset.provider)} video`);
-    b.textContent = "Play";
     fig.prepend(b);
   }
 }

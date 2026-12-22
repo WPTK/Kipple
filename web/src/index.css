@@ -470,6 +470,9 @@ a.sr-only-live:focus {
 .article-body pre, .article-body code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
 .article-body pre { background: var(--kp-surface); padding: 0.75em 1em; border-radius: 0.5rem; overflow-x: auto; }
 .article-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+/* A block in that scrolling box, so it is as wide as the column and starts at its edge; as a table's own part it would be
+   centred over the full width of the cells, out of sight above a wide table. */
+.article-body caption { display: block; text-align: start; padding-block-end: 0.35em; }
 /* Code and tables that run past the column scroll sideways. A shadow at an edge says there is more there (the shadow
    is drawn only while the content is scrolled away from that edge); both take keyboard focus (articleDom.ts). */
 .article-body :is(pre, table) {
@@ -688,21 +691,22 @@ a.sr-only-live:focus {
 
 .swipe-back-area { touch-action: pan-y pinch-zoom; }
 
+/* The player's place is a 16:9 frame of its own, with or without a preview picture in it, and the link is under it. */
 .article-body figure.kp-embed {
-  position: relative;
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   border-radius: 0.5rem;
   background: var(--kp-surface);
   border: 1px solid var(--kp-border);
 }
 .article-body figure.kp-embed > img { display: block; width: 100%; max-height: none; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 0; }
-.article-body figure.kp-embed:not(:has(> img)):not([data-loaded="1"]) { padding-block: 0.75rem; text-align: center; }
+.article-body figure.kp-embed > :is(img, .kp-embed-play) { grid-area: 1 / 1; }
 .article-body figure.kp-embed > a { display: block; padding: 0.5rem 0.75rem; font-size: 0.875em; }
 .article-body .kp-embed-frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; }
 .article-body .kp-embed-play {
-  position: absolute;
-  inset: 0 0 auto 0;
+  position: relative;
+  z-index: 1;
   aspect-ratio: 16 / 9;
   display: grid;
   place-items: center;
@@ -711,7 +715,6 @@ a.sr-only-live:focus {
   border: 0;
   background: transparent;
   color: var(--kp-bg);
-  font-size: 0; /* label is the aria-label; the glyph is drawn below */
   cursor: pointer;
 }
 .article-body .kp-embed-play::before {
@@ -723,7 +726,6 @@ a.sr-only-live:focus {
   background: var(--kp-text);
   opacity: 0.85;
 }
-.article-body .kp-embed-play { z-index: 1; }
 .article-body .kp-embed-play::after {
   content: "";
   position: absolute;
