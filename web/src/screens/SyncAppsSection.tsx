@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { generateApiPassword, useSettings } from "@/api/admin";
 import { useBootstrap } from "@/api/queries";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { announce, toast } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Field, Modal, Notice, inputCls } from "@/ui/kit";
@@ -52,7 +53,7 @@ function AppPasswordDialog({ hasPassword, onClose }: { hasPassword: boolean; onC
   const [cur, setCur] = useState("");
   const [pw, setPw] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([cur]);
   const [copied, setCopied] = useState(false);
   const generate = async () => {
     setBusy(true);

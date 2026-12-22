@@ -9,6 +9,7 @@ import { DND_ROW_CLASS, arrayMove, insertBefore, useRowDnd, type DragSource } fr
 import { SEARCH_ORDER_LABELS } from "@/lib/searchPrefs";
 import { cn } from "@/lib/cn";
 import { visibleFeeds } from "@/lib/visibleFeeds";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { announce } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Field, Modal, Notice, Skeleton, inputCls } from "@/ui/kit";
@@ -49,7 +50,7 @@ function EditDialog({ search, onClose }: { search: SavedSearch; onClose: () => v
   const [q, setQ] = useState(search.q);
   const [scope, setScope] = useState(scopeValue(search.scope));
   const [order, setOrder] = useState<string>(search.order ?? "rank");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([name, q, scope, order]);
   const [busy, setBusy] = useState(false);
   const feeds = visibleFeeds(boot.data?.feeds);
   const tree = useFolderTree();

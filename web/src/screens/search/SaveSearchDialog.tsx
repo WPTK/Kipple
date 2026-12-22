@@ -4,6 +4,7 @@ import { ApiError, failed } from "@/api/client";
 import { createSavedSearch, invalidateSavedSearches, patchSavedSearch, savedSearchesKey } from "@/api/savedSearches";
 import type { SavedSearch } from "@/api/types";
 import { useWide } from "@/lib/useMedia";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { announce } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Modal, Notice, inputCls } from "@/ui/kit";
@@ -61,7 +62,7 @@ export function SaveSearchDialog({
   const id = useId();
   const trimmed = q.trim();
   const [name, setName] = useState(existing?.name ?? defaultSearchName(trimmed));
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([name]);
   const [busy, setBusy] = useState(false);
   const orderLabel = order === "rank" ? "relevance" : order === "oldest" ? "oldest first" : "newest first";
 

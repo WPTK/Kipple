@@ -15,6 +15,7 @@ import { useSetupActions } from "@/setup/actions";
 import { MIN_PASSWORD_LEN } from "@/setup/api";
 import { ResetSection, RestoreRow } from "./ResetSection";
 import { focusFromScript } from "@/lib/lastInput";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { SettingAnchor } from "./settingsIndex/anchor";
 
 /** Message for a failed account or backup call. */
@@ -49,7 +50,7 @@ function ChangePasswordDialog({ hasPassword, onDone, onClose }: { hasPassword: b
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([cur, next]);
   const tooShort = next.length > 0 && next.length < MIN_PASSWORD_LEN;
   const ok = (cur || !hasPassword) && next.length >= MIN_PASSWORD_LEN && next.length <= 256;
   const submit = async () => {
@@ -94,7 +95,7 @@ function ChangePasswordDialog({ hasPassword, onDone, onClose }: { hasPassword: b
 function RemovePasswordDialog({ email, onDone, onClose }: { email: string; onDone: () => void; onClose: () => void }) {
   const [cur, setCur] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([cur]);
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -139,7 +140,7 @@ function BackupDialog({ ready, onClose }: { ready: BackupInfo | null; onClose: (
   const [info, setInfo] = useState(ready);
   const [cur, setCur] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([cur]);
   // Cancel, Escape or leaving the page stops the polling (the server finishes the build on its own).
   const ctrl = useRef<AbortController | null>(null);
   useEffect(() => {
