@@ -521,7 +521,7 @@ export function SourceTimeMeta({ item, feed, dot, end }: { item: Card; feed: Fee
       {oneFeed ? null : (
         <>
           <FeedIcon src={feed?.icon} title={item.source} />
-          <span className="truncate">{item.source}</span>
+          <span dir="auto" className="truncate">{item.source}</span>
           <span aria-hidden="true">·</span>
         </>
       )}

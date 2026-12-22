@@ -227,7 +227,7 @@ function Behavior({ data, empty, busiest = true }: { data: StatsSummary; empty: 
       value: (
         // The clamp clips, so it sits on an inner span: the link's own tap area (hit-pad) must reach past the text.
         <Link to={articleTo(l.item_id, { view: "all" })} className="hit-pad block text-link">
-          <span className="line-clamp-2 underline underline-offset-2">{l.title}</span>
+          <span dir="auto" className="line-clamp-2 underline underline-offset-2">{l.title}</span>
         </Link>
       ),
       sub: `${l.feed_title}, ${durationLabel(l.seconds)}, ${shortDate(l.date)}`,

@@ -509,7 +509,11 @@ a.sr-only-live:focus {
 
 /* ---------- List rows ---------- */
 
+/* The clamp cuts at the padding's edge, not the line's: letters reach past a tight line (the tails of g, y and p, an
+   accent on a capital), so they get room on both sides, taken back by the margin. */
 .clamp-title {
+  padding-block: 0.15em;
+  margin-block: -0.15em;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;

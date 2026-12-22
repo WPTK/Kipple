@@ -45,7 +45,7 @@ function EditorialRow({ item, feed, selected, to, onOpen, onToggleStar, actions,
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*2)]">
           <SourceTimeMeta item={item} feed={feed} dot={<UnreadDot unread={unread} />} end={<RowActions item={item} onToggleStar={onToggleStar} actions={actions} swipe={swipe} />} />
-          <h3 className={cn("clamp-title text-xl leading-tight", titleTone(unread))}>
+          <h3 dir="auto" className={cn("clamp-title text-xl leading-tight", titleTone(unread))}>
             <Link
               tabIndex={tabIndex}
               to={to}
@@ -56,7 +56,7 @@ function EditorialRow({ item, feed, selected, to, onOpen, onToggleStar, actions,
               <Hl text={item.title || "Untitled"} field="title" feedId={item.feed_id} />
             </Link>
           </h3>
-          {item.excerpt ? <p className="clamp-snippet text-base leading-normal text-fg2"><Hl text={item.excerpt} field="content" feedId={item.feed_id} /></p> : null}
+          {item.excerpt ? <p dir="auto" className="clamp-snippet text-base leading-normal text-fg2"><Hl text={item.excerpt} field="content" feedId={item.feed_id} /></p> : null}
         </div>
       </div>
       {item.image && !failure.failed ? <FrameProbe failure={failure} layers={[EDITORIAL_INSET, EDITORIAL_FLOW, EDITORIAL_PICTURE]} /> : null}

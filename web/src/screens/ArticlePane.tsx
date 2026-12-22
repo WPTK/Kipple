@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { focusFromScript } from "@/lib/lastInput";
 import { browserOnlineStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
@@ -88,7 +88,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   const canNext = canPage && (!!nextId || list.more);
   // The footer names the next article; with none loaded yet its Next loads the next page.
   const nextCard = nextId ? list.cards.find((c) => c.id === nextId) : undefined;
-  const nextLabel = !nextId ? "Next: more articles" : `Next: ${nextCard ? nextCard.title || "Untitled" : "the next article"}`;
+  // Its title keeps its own direction in the English line around it.
+  const nextLabel = <>Next: {!nextId ? "more articles" : nextCard ? <bdi>{nextCard.title || "Untitled"}</bdi> : "the next article"}</>;
 
   // Mark read on open, once per article (design 7.1: POST /open, never a stat elsewhere).
   const opened = useRef<string | null>(null);
@@ -533,7 +534,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
 }
 
 /** The end of an article: where it sits in its list and the next one by name, so a long read ends without a scroll back to the toolbar. */
-function ArticleEnd(p: { at: number; of: number; more: boolean; canNext: boolean; label: string; end: string; onNext: () => void }) {
+function ArticleEnd(p: { at: number; of: number; more: boolean; canNext: boolean; label: ReactNode; end: string; onNext: () => void }) {
   return (
     <footer data-testid="article-end" className="kp-ui mx-auto mt-10 max-w-[min(var(--kp-col),100%)] border-t border-line pt-4 text-sm text-fg2">
       <p>{p.more ? `Article ${p.at} of ${p.of} so far` : `Article ${p.at} of ${p.of}`}</p>

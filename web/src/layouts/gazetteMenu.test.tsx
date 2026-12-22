@@ -36,6 +36,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+it("a story's headline, summary and source each take the direction of their own text", () => {
+  draw();
+  const texts = story(1);
+  expect(within(texts).getByRole("heading")).toHaveAttribute("dir", "auto");
+  expect(texts.querySelectorAll('p[dir="auto"], span[dir="auto"]').length).toBeGreaterThanOrEqual(2);
+});
+
 describe("a Gazette story's menu", () => {
   it("opens from the More button with the row actions except mark above and below", async () => {
     vi.useRealTimers();

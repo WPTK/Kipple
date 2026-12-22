@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { card } from "@/test/mockApi";
+import { cards } from "./cards";
 import { compact } from "./compact";
+import { DigestRow } from "./digest";
 import { headlines } from "./headlines";
 import { inbox } from "./inbox";
 import { magazine } from "./magazine";
@@ -47,6 +49,30 @@ describe("selected, hovered and focused rows differ", () => {
     expect(rowState(true)).toContain("bg-selection");
     expect(rowState(true)).toContain("shadow-[inset_3px_0_0");
     expect(rowState(false)).toBe("hover:bg-surface");
+  });
+});
+
+describe("the direction of a row's text", () => {
+  const he = { title: "\u05db\u05d5\u05ea\u05e8\u05ea.", excerpt: "\u05ea\u05e7\u05e6\u05d9\u05e8.", source: "\u05d0\u05ea\u05e8!" };
+
+  it.each([magazine, cards, compact, inbox, headlines, results])("$label takes title, summary and source each from its own text", (layout) => {
+    const row = draw(layout, he);
+    expect(row.querySelector("h3")).toHaveAttribute("dir", "auto");
+    expect(within(row).getByText(he.source)).toHaveAttribute("dir", "auto");
+    const summary = within(row).queryByText(he.excerpt);
+    if (layout !== compact && layout !== headlines) expect(summary).toHaveAttribute("dir", "auto");
+    // The line the dot, the time and the buttons are on keeps the page's direction.
+    expect(row.querySelector("time")!.closest("[dir]")).toBeNull();
+  });
+
+  it("Digest does too", () => {
+    render(
+      <MemoryRouter>
+        <DigestRow item={{ ...card(1), ...he }} to="/i/1" onOpen={vi.fn()} images={false} selected={false} tabStop />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("heading")).toHaveAttribute("dir", "auto");
+    expect(screen.getByText(he.source)).toHaveAttribute("dir", "auto");
   });
 });
 
