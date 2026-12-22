@@ -250,3 +250,26 @@ The README shows four badges: CI, release, license and the image. Two more check
 - **OpenSSF Scorecard.** `.github/workflows/scorecard.yml` needs no secret. It publishes after its first run on main
   (Actions > Scorecard > Run workflow to trigger it by hand); until then the badge says "invalid repo path". It then
   reruns weekly and on branch protection changes.
+
+### Actions lockfile
+
+`.github/workflows/actions.lock` pins every action the workflows use, and the actions those call, to a commit. The
+`zizmor` workflow runs `gh actions-lock --verify --no-interactive` and fails with "Not pinned" or "Unused lockfile
+entry" when a workflow's `uses:` lines and the lockfile disagree. That is the first thing to check on a pull request
+that bumps or adds an action. GitHub's documentation says Dependabot regenerates the matching lockfile entry in the same
+pull request; if one arrives with the check failing, regenerate it on the branch and push:
+
+```
+gh extension install github/gh-actions-lock --pin v0.5.1
+node scripts/relock-actions.mjs
+```
+
+`gh actions-lock` on its own rewrites every `uses:` line to a tag. The script runs it, puts the workflows back (full
+commit SHA and version comment stay) and keys the lockfile by those commits. The extension version is set in
+`zizmor.yml` (`--pin`); bump it there and here together, on purpose. zizmor itself is pinned in the same file
+(`version:`).
+
+Workflows call this repository's own composite actions as `$/.github/actions/...`, not `./...`. The extension then
+locks the actions those composites use under each workflow that calls them, and the runner refuses a job without those
+pins. A `./` call to a composite is not followed. `release.yml` keeps `./.github/workflows/ci.yml` for the reusable
+workflow: the lockfile does not pin `jobs.<id>.uses`, and the actions `ci.yml` uses are locked under `ci.yml`.
