@@ -174,44 +174,41 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   const noFeeds = boot.data?.feeds.length === 0;
   const showOrder = (wide || roomy) && !noFeeds;
   const counted = unreadHere !== null && (scope.view === "unread" || !!scope.after);
-  // The strip of pills scrolls sideways where they do not all fit, and Muted is always the last one: the current pill is
-  // brought into view when it changes and again when the strip changes width (turning the phone, a larger text size) if it
-  // was in view before, so a reader who scrolled the strip by hand to look at the others is not snapped back.
+  // The strip of pills scrolls sideways where they do not all fit, and Muted is always the last one. The current pill is
+  // brought into view when it changes, and kept there when the strip or the number of pills changes (turning the phone, a
+  // larger text size), unless the reader scrolled it out of view by hand to look at the others.
   const pillsRef = useRef<HTMLElement>(null);
+  const leftPill = useRef<string | undefined>(undefined); // the pill the reader scrolled away from
   const activeId = pillList.find((p) => p.active)?.id;
   useLayoutEffect(() => {
     const nav = pillsRef.current;
     const cur = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!nav || !cur) return;
-    // 4 px of room for the focus ring, which is what the strip pads by.
-    const clipped = () => {
+    if (!nav || !cur) {
+      leftPill.current = undefined;
+      return;
+    }
+    const keep = () => {
+      if (leftPill.current === activeId) return;
+      leftPill.current = undefined;
       const n = nav.getBoundingClientRect();
       const c = cur.getBoundingClientRect();
-      return c.right > n.right - 4 || c.left < n.left + 4;
-    };
-    const show = () => {
-      const n = nav.getBoundingClientRect();
-      const c = cur.getBoundingClientRect();
+      // 4 px of room for the focus ring, which is what the strip pads by.
       if (c.right > n.right - 4) nav.scrollLeft += c.right - n.right + 4;
       else if (c.left < n.left + 4) nav.scrollLeft -= n.left + 4 - c.left;
     };
-    show();
-    let held = !clipped();
     const onScroll = () => {
-      held = !clipped();
+      const n = nav.getBoundingClientRect();
+      const c = cur.getBoundingClientRect();
+      leftPill.current = c.right > n.right || c.left < n.left ? activeId : undefined;
     };
+    keep();
     nav.addEventListener("scroll", onScroll, { passive: true });
-    if (typeof ResizeObserver === "undefined") return () => nav.removeEventListener("scroll", onScroll);
-    // A resize that clips the current pill re-shows it only if the reader had not scrolled it away.
-    const ro = new ResizeObserver(() => {
-      if (held) show();
-      held = !clipped();
-    });
-    ro.observe(nav);
-    ro.observe(cur);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(keep);
+    ro?.observe(nav);
+    ro?.observe(cur);
     return () => {
       nav.removeEventListener("scroll", onScroll);
-      ro.disconnect();
+      ro?.disconnect();
     };
   }, [activeId, pillList.length, asSelect]);
   const pills = asSelect ? (
