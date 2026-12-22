@@ -807,30 +807,32 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     if (i >= 0) virtualizer.scrollToIndex(i, { align: "auto" });
   }, [activeId, rowIndexOf, virtualizer, setFocusId]);
 
-  // Infinite scroll: fetch the next page when the tail comes into view. A page layout has no virtual rows: a marker
-  // after its last page says when the end is within reach (and stays in reach while the first page is being planned).
-  const [nearEnd, setNearEnd] = useState(false);
-  const endObserver = useRef<IntersectionObserver | null>(null);
-  const endRef = useCallback((el: HTMLDivElement | null) => {
-    endObserver.current?.disconnect();
-    endObserver.current = null;
-    if (!el) return setNearEnd(false);
-    endObserver.current = new IntersectionObserver(([e]) => setNearEnd(!!e?.isIntersecting), {
+  // Infinite scroll: fetch the next page when the tail comes into view.
+  // After a failed page the auto-fetch stops (offline would retry every render); the inline Retry row resumes it.
+  // Not while the list itself is being refetched (an on-mount refetch of an invalidated list): fetchNextPage would
+  // cancel it and append a page to the stale rows, leaving both the stale rows and a restored offset in place.
+  const mayAsk = src.more && !src.fetching && !src.loadMoreFailed;
+  const srcRef = useLatestRef(src);
+  // A page layout has no virtual rows: a marker after its last page says when the end is within reach. It is watched
+  // only while more can be asked for, and anew each time the list has changed, so an answer is always about the page as
+  // it is: one kept from when the page was shorter would load it all.
+  const [pageEnd, setPageEnd] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!pageEnd || !mayAsk) return;
+    // One delivery can hold several looks, oldest first, when the page was busy: the newest one counts.
+    const watch = new IntersectionObserver((looks) => looks.at(-1)?.isIntersecting && askForMore(srcRef.current), {
       root: parentRef.current,
       rootMargin: "0px 0px 1500px 0px",
     });
-    endObserver.current.observe(el);
-  }, []);
+    watch.observe(pageEnd);
+    return () => watch.disconnect();
+  }, [pageEnd, mayAsk, src.cards, srcRef]);
   const virtualItems = virtualizer.getVirtualItems();
   // The last row the window and its overscan reach (not the tab-stop row rangeExtractor adds, which can be far below).
   const lastIndex = windowReach(virtualizer.range, rows.length);
   useEffect(() => {
-    // After a failed page the auto-fetch stops (offline would retry every render); the inline Retry row resumes it.
-    // Not while the list itself is being refetched (an on-mount refetch of an invalidated list): fetchNextPage would
-    // cancel it and append a page to the stale rows, leaving both the stale rows and a restored offset in place.
-    const nearTail = Page ? nearEnd : rows.length > 0 && lastIndex >= rows.length - 10;
-    if (src.more && !src.fetching && !src.loadMoreFailed && nearTail) askForMore(src);
-  }, [lastIndex, rows.length, src, Page, nearEnd]);
+    if (!Page && mayAsk && rows.length > 0 && lastIndex >= rows.length - 10) askForMore(src);
+  }, [lastIndex, rows.length, src, Page, mayAsk]);
 
   // The selection is committed to memory before the route changes: on a phone the list unmounts in the
   // same render, before any effect would have saved it, and "back" must land on this row.
@@ -1129,7 +1131,6 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   }, [key]);
 
   // Read through refs so a cache patch (a mark-read) does not change `range`, and with it every row's menu actions.
-  const srcRef = useLatestRef(src);
   const hiddenRef = useLatestRef(hidden);
   const range = useCallback(
     (item: Card, side: "above" | "below") => {
@@ -1577,7 +1578,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
           <div data-page-box="" className={listColumn(layout)}>
             <Page items={src.cards} scope={scope} more={src.more} width={width} selectedId={selected} tabStopId={shown(focusId, src.cards)} onOpen={openItem} actions={menuActions} digest={digestView} />
           </div>
-          <div ref={endRef} aria-hidden="true" className="h-px" />
+          <div ref={setPageEnd} aria-hidden="true" className="h-px" />
           {src.loadingMore ? (
             <p className="py-3 text-center text-sm text-fg2" role="status">
               Loading more
