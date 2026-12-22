@@ -8,11 +8,20 @@ All notable changes to Kipple are documented here. The format follows
 
 Changes not yet in a release are one file each in [`changes/`](changes/); they are folded into this file when a release is cut.
 
-## [2.0.1-rc.1] - 2026-12-22
+## [2.0.1] - 2026-12-22
 
-### Changed
+### Fixed
 
-- Test build of 2.0.1, made to prove the release workflow with its actions locked. The fixes are listed under 2.0.1. (#1031)
+- Add feed: Allow addresses on my own network is switched off when you change the address to another site.
+- Digest: opening the page on a phone loads the first six sections, never all of them at once. (#1047)
+- Add feed: the message about an address goes away when you edit the address. (#1028)
+- Lists: a shortened article summary ends in an ellipsis. (#1028)
+- Search: a search you save shows Saved and Edit saved search at once. (#1028)
+- Lists: on a narrow screen the selected Show tab is always in view. (#1028)
+- Digest: reopening the page after its top article was read loads no extra sections. (#1029)
+- Screen readers: a list that fills or returns to the newest articles after a refresh you asked for says List updated. (#1034)
+- Dialogs: the buttons keep the same room below as above. (#1046)
+- Gazette: coming back to the list no longer loads more articles before you scroll. (#1047)
 
 ## [2.0.0] - 2026-12-14
 
@@ -1516,8 +1525,8 @@ Phase 1: fetch, store and Reader API.
 - One-file status page at `/_status` with login, feed health, refresh and live events.
 - Multi-stage Docker image and CI.
 
-[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.1-rc.1...HEAD
-[2.0.1-rc.1]: https://github.com/WPTK/Kipple/compare/v2.0.0...v2.0.1-rc.1
+[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/WPTK/Kipple/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/WPTK/Kipple/compare/v1.8.1...v2.0.0
 [1.8.1]: https://github.com/WPTK/Kipple/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/WPTK/Kipple/compare/v1.7.0...v1.8.0
