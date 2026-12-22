@@ -328,7 +328,7 @@ describe("Save this search", () => {
     const user = userEvent.setup();
     await screen.findByText("Article number 1");
     await user.click(screen.getByRole("button", { name: "Edit saved search" }));
-    const dlg = await screen.findByRole("dialog", { name: "Save this search" });
+    const dlg = await screen.findByRole("dialog", { name: "Edit saved search" });
     await user.click(within(dlg).getByRole("button", { name: "Save as new" }));
     await waitFor(() => expect(new URLSearchParams(window.location.search).get("ss")).toBe("s9"));
   });
@@ -339,10 +339,30 @@ describe("Save this search", () => {
     const user = userEvent.setup();
     await screen.findByText("Article number 1");
     await user.click(screen.getByRole("button", { name: "Edit saved search" }));
-    const dlg = await screen.findByRole("dialog", { name: "Save this search" });
-    await user.click(within(dlg).getByRole("button", { name: /^Update/ }));
+    const dlg = await screen.findByRole("dialog", { name: "Edit saved search" });
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(body(calls.find((c) => c.method === "PATCH"))).toMatchObject({ q: "cats", scope: { feed_id: "1" }, order: "date" });
+  });
+
+  it("opened by Edit it is an edit: its own title, nothing about a new search, and Enter updates that search", async () => {
+    const { calls } = base({
+      "PATCH /api/saved-searches/s2": () => json({ ...SAVED[1], name: "Cats again" }),
+      "POST /api/saved-searches": () => json({ error: "already_saved" }, 409),
+    });
+    go("/search?q=cats&feed=1&order=date&ss=s2");
+    const user = userEvent.setup();
+    await screen.findByText("Article number 1");
+    await user.click(screen.getByRole("button", { name: "Edit saved search" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(dlg).toHaveAccessibleName("Edit saved search");
+    expect(dlg).not.toHaveTextContent(/It appears/);
+    const name = within(dlg).getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Cats again{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.filter((c) => c.method === "POST" && c.url.pathname === "/api/saved-searches")).toHaveLength(0);
+    expect(body(calls.find((c) => c.method === "PATCH"))).toMatchObject({ name: "Cats again", q: "cats" });
   });
 });
 

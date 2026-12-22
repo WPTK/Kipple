@@ -21,12 +21,6 @@ export function savedSearchError(e: unknown): string {
   return failed("save the search", e);
 }
 
-/** The first `max` characters of `s` counted as code points (as the server counts), never half an emoji; `…` when cut. */
-function cutCodePoints(s: string, max: number): string {
-  const cps = Array.from(s);
-  return cps.length > max ? `${cps.slice(0, max).join("")}…` : s;
-}
-
 /** The suggested name for a new saved search: the query, cut to the server's 60 characters on a code point. */
 export function defaultSearchName(q: string): string {
   return Array.from(q).slice(0, 60).join("");
@@ -34,7 +28,7 @@ export function defaultSearchName(q: string): string {
 
 /**
  * "Save this search": a name, the current text, scope and order. When the search on screen came from a saved one
- * (`existing`), the dialog also offers to update it instead of adding another.
+ * (`existing`), the dialog edits that one (its Save, and Enter, update it) and also offers to add another.
  */
 export function SaveSearchDialog({
   open,
@@ -81,7 +75,7 @@ export function SaveSearchDialog({
       qc.setQueryData<SavedSearch[]>(savedSearchesKey, (l) => (l && !l.some((x) => x.id === saved.id) ? [...l, saved] : l));
       invalidateSavedSearches(qc);
       announce(update ? `Saved search ${nm} updated` : `Saved search ${nm} added`);
-      // Closed first: the screen then has the saved entry only once the dialog is gone, so its footer never shows "Update" for a render.
+      // Closed first: the screen then has the saved entry only once the dialog is gone, so it never turns into an edit for a render.
       onOpenChange(false);
       onSaved?.(saved);
     } catch (e) {
@@ -95,20 +89,20 @@ export function SaveSearchDialog({
     <Modal
       open={open}
       onOpenChange={(o) => !busy && onOpenChange(o)}
-      title="Save this search"
-      description={wide ? "It appears in the sidebar with its unread count." : "It appears under Feeds with its unread count."}
+      title={existing ? "Edit saved search" : "Save this search"}
+      description={existing ? undefined : wide ? "It appears in the sidebar with its unread count." : "It appears under Feeds with its unread count."}
       footer={
         <>
           <Button onClick={() => onOpenChange(false)} disabled={busy}>
             Cancel
           </Button>
           {existing ? (
-            <Button onClick={() => void save(true)} disabled={busy}>
-              Update {cutCodePoints(existing.name, 24)}
+            <Button onClick={() => void save(false)} disabled={busy}>
+              Save as new
             </Button>
           ) : null}
-          <Button variant="solid" onClick={() => void save(false)} disabled={busy}>
-            {existing ? "Save as new" : "Save"}
+          <Button variant="solid" onClick={() => void save(!!existing)} disabled={busy}>
+            Save
           </Button>
         </>
       }
@@ -117,7 +111,7 @@ export function SaveSearchDialog({
         className="flex flex-col gap-1"
         onSubmit={(e) => {
           e.preventDefault();
-          void save(false);
+          void save(!!existing);
         }}
       >
         <label htmlFor={id} className="text-sm font-semibold">
