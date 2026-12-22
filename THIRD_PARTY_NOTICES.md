@@ -15,22 +15,22 @@ Charter is not bundled; it is used only when the operating system provides it.
 | @fontsource-variable/castoro | 5.3.2 | OFL-1.1 | Copyright 2020 The Castoro Project Authors (https://github.com/TiroTypeworks/Castoro) Castoro-Italic[wght].ttf: Copyright 2020 The Castoro Project Authors (https://github.com/TiroTypeworks/Castoro) |
 | @fontsource-variable/gelasio | 5.3.1 | OFL-1.1 | Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio) Gelasio-Italic[wght].ttf: Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio) |
 | @fontsource-variable/host-grotesk | 5.3.1 | OFL-1.1 | Copyright 2023 The Host Grotesk Project Authors (https://github.com/Element-Type/HostGrotesk) HostGrotesk-Italic[wght].ttf: Copyright 2023 The Host Grotesk Project Authors (https://github.com/Element-Type/HostGrotesk) |
-| @fontsource-variable/inter | 5.3.0 | OFL-1.1 | Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) |
+| @fontsource-variable/inter | 5.3.2 | OFL-1.1 | Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) |
 | @fontsource-variable/inter-tight | 5.3.1 | OFL-1.1 | Copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight) InterTight-Italic[wght].ttf: Copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight) |
-| @fontsource-variable/jetbrains-mono | 5.3.0 | OFL-1.1 | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) |
-| @fontsource-variable/literata | 5.3.0 | OFL-1.1 | Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata) Literata-Italic[opsz,wght].ttf: Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata) |
-| @fontsource-variable/manrope | 5.3.0 | OFL-1.1 | Copyright 2019 The Manrope Project Authors (https://github.com/sharanda/manrope) |
+| @fontsource-variable/jetbrains-mono | 5.3.1 | OFL-1.1 | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) |
+| @fontsource-variable/literata | 5.3.1 | OFL-1.1 | Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata) Literata-Italic[opsz,wght].ttf: Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata) |
+| @fontsource-variable/manrope | 5.3.2 | OFL-1.1 | Copyright 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope) |
 | @fontsource-variable/open-sans | 5.3.1 | OFL-1.1 | Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans) OpenSans-Italic[wdth,wght].ttf: Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans) |
-| @fontsource-variable/source-sans-3 | 5.3.1 | OFL-1.1 | Google Inc. |
-| @fontsource-variable/source-serif-4 | 5.3.1 | OFL-1.1 | Google Inc. |
+| @fontsource-variable/source-sans-3 | 5.3.2 | OFL-1.1 | Google Inc. |
+| @fontsource-variable/source-serif-4 | 5.3.2 | OFL-1.1 | Google Inc. |
 | @fontsource-variable/unbounded | 5.3.1 | OFL-1.1 | Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded) |
-| @fontsource-variable/vollkorn | 5.3.0 | OFL-1.1 | Copyright 2018 The Vollkorn Project Authors (https://github.com/FAlthausen/Vollkorn-Typeface) Vollkorn-Italic[wght].ttf: Copyright 2018 The Vollkorn Project Authors (https://github.com/FAlthausen/Vollkorn-Typeface) |
-| @fontsource/arvo | 5.3.0 | OFL-1.1 | Copyright 2010 Anton Koovit. Arvo-Italic.ttf: Copyright 2010 Anton Koovit, Yassin Baggar. Arvo-Bold.ttf: Copyright (c) 2010 by Anton Koovit. Arvo-BoldItalic.ttf: Copyright 2010 Anton Koovit, Yassin Baggar. |
-| @fontsource/atkinson-hyperlegible-next | 5.3.0 | OFL-1.1 | Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) AtkinsonHyperlegibleNext-Italic[wght].ttf: Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) |
-| @fontsource/gentium-book-plus | 5.3.0 | OFL-1.1 | Copyright (c) 2003-2022 SIL International GentiumBookPlus-Italic.ttf: Copyright (c) 2003-2022 SIL International GentiumBookPlus-Bold.ttf: Copyright (c) 2003-2022 SIL International GentiumBookPlus-BoldItalic.ttf: Copyright (c) 2003-2022 SIL International |
+| @fontsource-variable/vollkorn | 5.3.1 | OFL-1.1 | Copyright 2018 The Vollkorn Project Authors (https://github.com/FAlthausen/Vollkorn-Typeface) Vollkorn-Italic[wght].ttf: Copyright 2018 The Vollkorn Project Authors (https://github.com/FAlthausen/Vollkorn-Typeface) |
+| @fontsource/arvo | 5.3.1 | OFL-1.1 | Copyright 2010 Anton Koovit. Arvo-Italic.ttf: Copyright 2010 Anton Koovit, Yassin Baggar. Arvo-Bold.ttf: Copyright (c) 2010 by Anton Koovit. Arvo-BoldItalic.ttf: Copyright 2010 Anton Koovit, Yassin Baggar. |
+| @fontsource/atkinson-hyperlegible-next | 5.3.1 | OFL-1.1 | Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) AtkinsonHyperlegibleNext-Italic[wght].ttf: Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) |
+| @fontsource/gentium-book-plus | 5.3.1 | OFL-1.1 | Copyright (c) 2003-2022 SIL International GentiumBookPlus-Italic.ttf: Copyright (c) 2003-2022 SIL International GentiumBookPlus-Bold.ttf: Copyright (c) 2003-2022 SIL International GentiumBookPlus-BoldItalic.ttf: Copyright (c) 2003-2022 SIL International |
 | @fontsource/neuton | 5.3.1 | OFL-1.1 | Copyright 2010 The Neuton Project Authors (http://www.21326.info/), with Reserved Font Name "Neuton". Neuton-Light.ttf: Copyright 2010 The Neuton Project Authors (http://www.21326.info/), with Reserved Font Name "Neuton". Neuton-Regular.ttf: Copyright 2010 The Neuton Project Authors (http://www.21326.info/), with Reserved Font Name "Neuton". Neuton-Italic.ttf: Copyright 2010 The Neuton Project Authors (http://www.21326.info/), with Reserved Font Name "Neuton". Neuton-Bold.ttf: Copyright 2010 The Neuton Project Authors (http://www.21326.info/), with Reserved Font Name "Neuton". Neuton-ExtraBold.ttf: Copyright 2010 The Neuton Project Authors (http://www.21326.info/), with Reserved Font Name "Neuton". |
 | @fontsource/news-cycle | 5.3.1 | OFL-1.1 | Copyright (c) 2010-2011, Nathan Willis (nwillis@glyphography.com), with Reserved Font Name "News Cycle." NewsCycle-Bold.ttf: Copyright (c) 2010-2011, Nathan Willis (nwillis@glyphography.com), with Reserved Font Name "News Cycle." |
-| @fontsource/source-code-pro | 5.3.1 | OFL-1.1 | Google Inc. |
+| @fontsource/source-code-pro | 5.3.2 | OFL-1.1 | Google Inc. |
 | @fontsource/spectral | 5.3.1 | OFL-1.1 | Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-ExtraLightItalic.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-Light.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-LightItalic.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-Regular.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-Italic.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-Medium.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-MediumItalic.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-SemiBold.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-SemiBoldItalic.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-Bold.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-BoldItalic.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-ExtraBold.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) Spectral-ExtraBoldItalic.ttf: Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral) |
 
 Reserved Font Names, where declared in the copyright lines of the OFL text below, apply to the
@@ -229,8 +229,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | @remix-run/route-pattern | 0.22.1 | MIT |
 | @tanstack/query-core | 5.108.7 | MIT |
 | @tanstack/react-query | 5.108.7 | MIT |
-| @tanstack/react-virtual | 3.14.32 | MIT |
-| @tanstack/virtual-core | 3.19.17 | MIT |
+| @tanstack/react-virtual | 3.14.34 | MIT |
+| @tanstack/virtual-core | 3.20.0 | MIT |
 | @types/trusted-types | 2.0.7 | MIT |
 | class-variance-authority | 0.7.1 | Apache-2.0 |
 | clsx | 2.1.1 | MIT |
@@ -341,8 +341,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - **@remix-run/route-pattern** 0.22.1: Copyright (c) 2025 Shopify Inc.
 - **@tanstack/query-core** 5.108.7: Copyright (c) 2021-present Tanner Linsley
 - **@tanstack/react-query** 5.108.7: Copyright (c) 2021-present Tanner Linsley
-- **@tanstack/react-virtual** 3.14.32: Copyright (c) 2021-present Tanner Linsley
-- **@tanstack/virtual-core** 3.19.17: Copyright (c) 2021-present Tanner Linsley
+- **@tanstack/react-virtual** 3.14.34: Copyright (c) 2021-present Tanner Linsley
+- **@tanstack/virtual-core** 3.20.0: Copyright (c) 2021-present Tanner Linsley
 - **class-variance-authority** 0.7.1: Copyright 2022 Joe Bell
 - **cookie-es** 3.1.1: Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com>; Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>; Copyright (c) 2015 Nathan Friedly <nathan@nfriedly.com> (http://nfriedly.com/)
 - **detect-node-es** 1.1.0: Copyright (c) 2017 Ilya Kantor
