@@ -27,8 +27,8 @@ export const isVersion = (v) => VERSION.test(v);
 const REPO = 'https://github.com/WPTK/Kipple';
 
 // Files that show the image tag to pull as an example. The release commit used to edit these by hand; `release` now
-// rewrites them and `check` fails when one names another version than the newest CHANGELOG section. A file with
-// `required` must contain at least one tag (an empty match would make the check pass by seeing nothing).
+// rewrites them and `check` fails when one names another version than the newest stable CHANGELOG section (a test build
+// is not what a new user should pull: exampleVersion). A file with `required` must contain at least one tag (an empty match would make the check pass by seeing nothing).
 export const EXAMPLE_FILES = [
   { path: 'docker-compose.pull.example.yml', required: true },
   { path: 'docs/deploy.md', required: false },
@@ -43,6 +43,12 @@ export function topVersion(changelog) {
   return m[1];
 }
 
+/** The version the example files name: the newest stable one, or the newest of all while there is no stable release. */
+export function exampleVersion(changelog) {
+  const top = topVersion(changelog);
+  return [...changelog.matchAll(/^## \[([^\]]+)\]/gm)].map((m) => m[1]).find((v) => isVersion(v) && !v.includes('-')) ?? top;
+}
+
 /** text with every example image tag set to version. */
 export function pinExamples(text, version) {
   return text.replace(IMAGE_TAG, `$1${version}`);
@@ -53,7 +59,7 @@ export function checkExamples(text, version, { path, required }) {
   const found = [...text.matchAll(IMAGE_TAG)].map((m) => m[2]);
   const problems = found
     .filter((v) => v !== version)
-    .map((v) => `${path}: example image tag is ${v}, the newest CHANGELOG version is ${version} (node scripts/changelog.mjs release rewrites it)`);
+    .map((v) => `${path}: example image tag is ${v}, the newest stable CHANGELOG version is ${version} (node scripts/changelog.mjs release rewrites it)`);
   if (required && !found.length) problems.push(`${path}: no example image tag (ghcr.io/wptk/kipple:<version>) found`);
   return problems;
 }
@@ -198,7 +204,7 @@ function main(argv) {
     const { errors } = readFragments(dir);
     const changelog = readFileSync(changelogPath, 'utf8');
     errors.push(...checkUnreleased(changelog));
-    const version = topVersion(changelog);
+    const version = exampleVersion(changelog);
     for (const f of EXAMPLE_FILES) errors.push(...checkExamples(readFileSync(join(root, f.path), 'utf8'), version, f));
     if (errors.length) {
       console.error(errors.map((e) => `changelog: ${e}`).join('\n'));
@@ -230,15 +236,16 @@ function main(argv) {
       return 0;
     }
     writeFileSync(changelogPath, next);
+    const example = exampleVersion(next);
     for (const f of EXAMPLE_FILES) {
       const path = join(root, f.path);
       const text = readFileSync(path, 'utf8');
-      const pinned = pinExamples(text, version);
+      const pinned = pinExamples(text, example);
       if (pinned !== text) writeFileSync(path, pinned);
     }
     for (const f of fragments) unlinkSync(join(dir, f.file));
     if (existsSync(introPath)) unlinkSync(introPath);
-    console.log(`CHANGELOG.md: ${fragments.length} entries folded into ${version}; fragments deleted; example image tags set to ${version}. Review the diff, then commit.`);
+    console.log(`CHANGELOG.md: ${fragments.length} entries folded into ${version}; fragments deleted; example image tags set to ${example}. Review the diff, then commit.`);
     return 0;
   }
   if (cmd === 'top') {
