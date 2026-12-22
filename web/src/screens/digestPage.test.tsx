@@ -1308,18 +1308,25 @@ describe("articles that arrive while the Digest is open (#966)", () => {
   });
 
   describe("the end of the page, as the browser reports it", () => {
-    /** The page with STEP_SECTIONS more than it opens with, and the callback its end marker's observer was given. */
-    const open = (item?: (n: number) => Promise<void> | undefined) => {
-      const ends: ((e: { isIntersecting: boolean }[]) => void)[] = [];
+    type Look = { isIntersecting: boolean };
+    /**
+     * The page with STEP_SECTIONS more than it opens with, and an observer that works as the browser's does: a first
+     * look soon after it starts (`inReach`), later ones when `report` says, none once it is disconnected.
+     */
+    const open = (inReach: () => boolean, item?: (n: number) => Promise<void> | undefined) => {
+      const live = new Set<(looks: Look[]) => void>();
       vi.stubGlobal(
         "IntersectionObserver",
         class {
-          constructor(cb: (e: { isIntersecting: boolean }[]) => void) {
-            ends.push(cb);
+          constructor(private cb: (looks: Look[]) => void) {}
+          observe() {
+            live.add(this.cb);
+            setTimeout(() => live.has(this.cb) && act(() => this.cb([{ isIntersecting: inReach() }])), 0);
           }
-          observe() {}
           unobserve() {}
-          disconnect() {}
+          disconnect() {
+            live.delete(this.cb);
+          }
           takeRecords() {
             return [];
           }
@@ -1339,36 +1346,44 @@ describe("articles that arrive while the Digest is open (#966)", () => {
         },
       });
       go("/l/unread");
-      return { report: (...looks: boolean[]) => act(() => ends.forEach((cb) => cb(looks.map((isIntersecting) => ({ isIntersecting }))))), asked: () => itemCalls(calls).length };
+      return { report: (...looks: boolean[]) => act(() => live.forEach((cb) => cb(looks.map((isIntersecting) => ({ isIntersecting }))))), asked: () => itemCalls(calls).length };
     };
+    const lastOfFirst = `${NAMES[FIRST_SECTIONS - 1]} story 1`;
 
     it("goes by the newest of several looks: one that has left the reach loads nothing more", async () => {
-      const { report, asked } = open();
-      await screen.findByText(`${NAMES[FIRST_SECTIONS - 1]} story 1`);
+      const { report, asked } = open(() => false);
+      await screen.findByText(lastOfFirst);
+      await wait(100);
       report(true, false);
       await wait(500);
       expect(asked()).toBe(FIRST_SECTIONS);
     });
 
     it("goes by the newest of several looks: one that has come into reach loads the next sections", async () => {
-      const { report, asked } = open();
-      await screen.findByText(`${NAMES[FIRST_SECTIONS - 1]} story 1`);
+      const { report, asked } = open(() => false);
+      await screen.findByText(lastOfFirst);
+      await wait(100);
       report(false, true);
       await waitFor(() => expect(asked()).toBe(FIRST_SECTIONS + STEP_SECTIONS));
     });
 
-    it("loads nothing more when the last section to arrive has pushed the end out of reach, before the browser says so", async () => {
+    it("loads nothing more when the end was in reach only while the sections were on their way", async () => {
       let release: () => void = () => undefined;
       const held = new Promise<void>((r) => (release = r));
-      const { report, asked } = open((n) => (n === FIRST_SECTIONS - 1 ? held : undefined));
+      // In reach until the last of the first sections is drawn, which pushes the end down.
+      const { asked } = open(() => !screen.queryByText(lastOfFirst), (n) => (n === FIRST_SECTIONS - 1 ? held : undefined));
       await screen.findByText("Alpha story 1");
-      report(true);
-      const end = document.querySelector<HTMLElement>("[data-page-end]")!;
-      end.getBoundingClientRect = () => new DOMRect(0, 5000, 390, 1);
+      await wait(100);
       release();
-      await screen.findByText(`${NAMES[FIRST_SECTIONS - 1]} story 1`);
+      await screen.findByText(lastOfFirst);
       await wait(500);
       expect(asked()).toBe(FIRST_SECTIONS);
+    });
+
+    it("goes on by itself while the end stays in reach after a batch", async () => {
+      const { asked } = open(() => true);
+      await waitFor(() => expect(asked()).toBe(FIRST_SECTIONS + STEP_SECTIONS));
+      await screen.findByText(`${NAMES[FIRST_SECTIONS + STEP_SECTIONS - 1]} story 1`);
     });
   });
 
