@@ -177,9 +177,9 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   // The strip of pills scrolls sideways where they do not all fit, and Muted is always the last one. The current pill is
   // brought into view when it changes, and kept there when the strip or the number of pills changes (turning the phone, a
   // larger text size), unless the reader scrolled it out of view by hand to look at the others. `compact` moves the strip
-  // to another row, which makes a new one, scrolled to its start.
+  // to another row, which makes a new one, scrolled to its start: what was scrolled by hand was the old one.
   const pillsRef = useRef<HTMLElement>(null);
-  const leftPill = useRef<string | undefined>(undefined); // the pill the reader scrolled away from
+  const leftPill = useRef<{ nav: HTMLElement; id?: string } | undefined>(undefined); // the pill the reader scrolled away from
   const activeId = pillList.find((p) => p.active)?.id;
   useLayoutEffect(() => {
     const nav = pillsRef.current;
@@ -189,7 +189,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
       return;
     }
     const keep = () => {
-      if (leftPill.current === activeId) return;
+      if (leftPill.current?.nav === nav && leftPill.current.id === activeId) return;
       leftPill.current = undefined;
       const n = nav.getBoundingClientRect();
       const c = cur.getBoundingClientRect();
@@ -200,7 +200,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
     const onScroll = () => {
       const n = nav.getBoundingClientRect();
       const c = cur.getBoundingClientRect();
-      leftPill.current = c.right > n.right || c.left < n.left ? activeId : undefined;
+      leftPill.current = c.right > n.right || c.left < n.left ? { nav, id: activeId } : undefined;
     };
     keep();
     nav.addEventListener("scroll", onScroll, { passive: true });

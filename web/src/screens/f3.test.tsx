@@ -504,6 +504,13 @@ describe("Add feed", () => {
     expect(option()).toBeNull();
     await add();
     expect(posts[1]).toEqual({ url: "https://example.com/feed" });
+    // An address still being typed does not lose the tick of the site it ends up on.
+    await user.clear(address);
+    await user.type(address, "http://192.168.1.5:99999/feed");
+    expect(option()).toBeNull();
+    await user.clear(address);
+    await user.type(address, "http://192.168.1.5:8080/feed");
+    expect(option()).toBeChecked();
     // Offered after a refusal, for that address only.
     await user.clear(address);
     await user.type(address, "nas.example/feed");

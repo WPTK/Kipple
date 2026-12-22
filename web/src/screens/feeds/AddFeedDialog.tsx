@@ -80,14 +80,16 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Offered as soon as the address looks like one on the reader's own network, or once the server refused one; sent only when turned on.
-  // Both are about the site in the address field: an address on another site starts again without them.
-  const [refusedPrivate, setRefusedPrivate] = useState(false);
-  const [privateNet, setPrivateNet] = useState(false);
+  // Both hold for one site, the one in the address field at the time: with another address there, neither counts.
+  const [refusedFor, setRefusedFor] = useState("");
+  const [allowedFor, setAllowedFor] = useState("");
   // Options opens on request. A title can only be typed inside it, so while the title is too long it is open, and a click to
   // close it is ignored: the reason Add is off is never behind a closed section, and shortening the title later does not fold
   // the section away under the focused field.
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const privateOffered = refusedPrivate || looksPrivate(url);
+  const site = hostOf(url);
+  const privateOffered = looksPrivate(url) || (!!site && refusedFor === site);
+  const privateNet = !!site && allowedFor === site;
   // The server counts characters (code points), so an emoji is one, not the two UTF-16 units maxLength would count.
   const titleChars = [...title.trim()].length;
   const titleTooLong = titleChars > MAX_TITLE_CHARS;
@@ -118,7 +120,7 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
       }
     } catch (e) {
       setError(addError(e));
-      if (e instanceof ApiError && e.code === "private_address") setRefusedPrivate(true);
+      if (e instanceof ApiError && e.code === "private_address") setRefusedFor(site);
       // Focus goes back where the keyboard was (the busy button let it go): the address field, whose error it is, or the
       // feed that was picked.
       focusFromScript(address.current ?? choices.current?.querySelector<HTMLInputElement>("input:checked"));
@@ -231,10 +233,6 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
                 value={url}
                 readOnly={busy}
                 onChange={(e) => {
-                  if (hostOf(e.target.value) !== hostOf(url)) {
-                    setRefusedPrivate(false);
-                    setPrivateNet(false);
-                  }
                   setUrl(e.target.value);
                   setError(null); // the message is about the address that was sent
                 }}
@@ -252,7 +250,7 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
               label="Allow addresses on my own network"
               help="This address looks like one on your own network, which Kipple fetches only if you allow it for this feed. Tick it only for a feed you trust."
               checked={privateNet}
-              onChange={setPrivateNet}
+              onChange={(on) => setAllowedFor(on ? site : "")}
             />
           ) : null}
           <Disclosure label="Options" open={optionsOpen} onOpenChange={(o) => setOptionsOpen(o || titleTooLong)} tone={titleTooLong ? "warn" : undefined}>

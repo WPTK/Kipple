@@ -251,6 +251,13 @@ describe("the list header on a phone held sideways (#420)", () => {
       expect(over()).toBeLessThanOrEqual(0);
       rotateTo();
       expect(over()).toBeLessThanOrEqual(0);
+      // Scrolled by hand to look at the others: the strip that the next turn makes starts afresh.
+      showPills().scrollLeft = 0;
+      showPills().dispatchEvent(new Event("scroll"));
+      expect(over()).toBeGreaterThan(0);
+      rotateTo(SHORT_QUERY);
+      rotateTo();
+      expect(over()).toBeLessThanOrEqual(0);
     } finally {
       vi.restoreAllMocks();
     }
