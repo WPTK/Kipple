@@ -39,8 +39,19 @@ import { Icon } from "@/ui/Icon";
 const FeedEditor = lazyScreen(() => import("./feeds/FeedEditor").then((m) => ({ default: m.FeedEditor })));
 
 
-/** The tick box's hit area in the table: 44 px on a touch screen. */
-const TABLE_TICK = "hit-row flex items-center justify-center";
+/**
+ * A tick box in the table, level with a row's first line of text. Its hit area (44 px on a touch screen) reaches over the
+ * padding around it, so it takes no room from the other columns and the table is as wide with it as without.
+ */
+function TableTick({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
+  return (
+    <div className="flex h-5 items-center justify-center">
+      <label className="hit-row relative -mx-3 flex shrink-0 items-center justify-center">
+        <CheckboxBox aria-label={label} checked={checked} onChange={onChange} />
+      </label>
+    </div>
+  );
+}
 
 type SortKey = "status" | "title" | "last_success_at" | "next_fetch_at";
 type Filter = "all" | "attention" | "redirects" | "off";
@@ -597,13 +608,11 @@ export function HealthScreen() {
                     {/* The column is always there, at a fixed width, so the titles do not move when Select is turned on. With
                         Select off it holds no checkboxes, so its header is an empty cell, not a "Select" header over nothing. */}
                     {selecting ? (
-                      <th scope="col" className="w-9 pr-1">
-                        <label className={TABLE_TICK}>
-                          <CheckboxBox aria-label="Select all feeds" checked={allShownSelected} onChange={() => setSel(toggleGroup(shownIds, sel))} />
-                        </label>
+                      <th scope="col" className="w-9 min-w-9">
+                        <TableTick label="Select all feeds" checked={allShownSelected} onChange={() => setSel(toggleGroup(shownIds, sel))} />
                       </th>
                     ) : (
-                      <td className="w-9 pr-1" />
+                      <td className="w-9 min-w-9" />
                     )}
                     {th("title")}
                     {th("status")}
@@ -619,18 +628,12 @@ export function HealthScreen() {
                 {drawn.map((f) => (
                   <tbody key={f.id} className="border-b border-line">
                     <tr className="align-top">
-                      <td className="w-9 pt-0.5 pr-1">
-                        {/* The slot is there with Select off too, so the column keeps its width when it is turned on. */}
-                        {selecting ? (
-                          <label className={TABLE_TICK}>
-                            <CheckboxBox aria-label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} />
-                          </label>
-                        ) : (
-                          <span aria-hidden="true" className={TABLE_TICK} />
-                        )}
+                      <td className="py-2">
+                        {selecting ? <TableTick label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} /> : null}
                       </td>
                       <th scope="row" className="max-w-[24rem] px-3 py-2 text-left font-medium">
-                        <span className="block truncate">{f.title}</span>
+                        {/* The name wraps: a line that cannot break keeps this column as wide as the name, and pushes the last one off the page. */}
+                        <span className="line-clamp-2 [overflow-wrap:anywhere]">{f.title}</span>
                         <span className="block text-xs font-normal text-fg2 [overflow-wrap:anywhere]">{f.url}</span>
                       </th>
                       <td className="px-3 py-2">

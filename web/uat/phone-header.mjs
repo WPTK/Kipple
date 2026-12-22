@@ -23,7 +23,8 @@
 //       Stats (off) through its Settings link the chevron lands on the screen its label names, and the system Back (uat-labels: ignore)
 //       does not return to the group;
 //   H1  at 375 and 320 wide Feed health's title is shown whole, in Select mode and out of it, at the usual text size and at Largest, with room in
-//       Search feeds to read a word; and at 956x440 and 912x420 every table sort button, row checkbox and Select all is at least 44 x 44 px;
+//       Search feeds to read a word; and at 956x440, 912x420 and 900x420, with a long feed title, every table sort button, row checkbox and
+//       Select all is at least 44 x 44 px, and the table does not scroll sideways, with Large targets too;
 //   R1  the Stats ranges are Week, Month, Year, Monthly and All, each on one line, each on one line at 375 wide, and a select with the same five under 360;
 //   D1  (desktop) the list header has five controls or fewer besides its title, no Refresh button and no Settings link; the actions menu has (uat-labels: ignore)
 //       Refresh all feeds. (uat-labels: ignore)
@@ -32,7 +33,7 @@
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 31, { serviceWorkers: "block" });
+const t = await start(import.meta.url, 32, { serviceWorkers: "block" });
 // What every seed has (web/scripts/seed.mjs, web/scripts/fixture-feeds.mjs): a feed and the folder it sits in.
 const SEED_FEED = "Go Blog";
 const SEED_FOLDER = "Dev seed";
@@ -415,7 +416,16 @@ await t.eachViewport(async (page, vp) => {
       check(!m.cut && !m.sideways, `${tag} H1 largest ${w}`, `at Largest and ${w} wide Feed health is shown whole`, `at Largest and ${w} wide Feed health is cut off or the page scrolls sideways`);
       await t.shot(page, `${tag}-health-largest-${w}`);
     }
-    for (const [width, height] of [[956, 440], [912, 420]]) {
+    // The widest the table gets: a title longer than its column, and times of the usual length.
+    const isHealth = (u) => u.pathname === "/api/health/feeds";
+    await page.route(isHealth, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      const now = Math.floor(Date.now() / 1000);
+      body.feeds = body.feeds.map((f, i) => ({ ...f, title: i === 0 ? `${f.title}, a title that is far too long for the table's column of names` : f.title, last_success_at: now - 23 * 60, next_fetch_at: now + 37 * 60 }));
+      await route.fulfill({ response: res, json: body });
+    });
+    for (const [width, height] of [[956, 440], [912, 420], [900, 420]]) {
       await page.setViewportSize({ width, height });
       await open("/health");
       const under = (els) => els.map((e) => (e.closest("label") ?? e).getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`);
@@ -426,10 +436,39 @@ await t.eachViewport(async (page, vp) => {
       await page.getByRole("button", { name: "Select", exact: true }).click();
       const boxes = page.locator("table").getByRole("checkbox");
       await boxes.first().waitFor();
-      const thin = await boxes.evaluateAll(under);
+      // By what a tap lands on, 21 px from the middle each way: a label can be large enough and lie under the next cell.
+      const thin = await boxes.evaluateAll((els) =>
+        els.flatMap((e) => {
+          e.scrollIntoView({ block: "center" });
+          const r = e.getBoundingClientRect();
+          const missed = [[-21, 0], [21, 0], [0, -21], [0, 21]].filter(([x, y]) => {
+            const at = document.elementFromPoint(r.left + r.width / 2 + x, r.top + r.height / 2 + y);
+            return at !== e && at?.closest("label")?.control !== e;
+          });
+          return missed.length ? [`${e.getAttribute("aria-label")} at ${missed.join(" and ")}`] : [];
+        }),
+      );
       check(thin.length === 0, `${tag} H1 tick ${width}`, `all ${await boxes.count()} checkboxes have a hit area of at least 44 x 44 px`, `checkboxes with a hit area under 44 px: ${thin.join(", ")}`);
+      const apart = await boxes.last().evaluate((e) => {
+        const box = e.getBoundingClientRect();
+        const name = e.closest("tr").querySelector("th > span");
+        const line = name.getBoundingClientRect().top + parseFloat(getComputedStyle(name).lineHeight) / 2;
+        return Math.round(Math.abs(box.top + box.height / 2 - line));
+      });
+      check(apart <= 1, `${tag} H1 tick level ${width}`, "a row's checkbox is level with the first line of the feed's name", `a row's checkbox is ${apart} px off the first line of the feed's name`);
       check((await left()) === before, `${tag} H1 tick still ${width}`, "the names stay where they are when Select is turned on", `the names moved from ${before} to ${await left()} px`);
+      const list = page.locator("main [data-reveal-root]");
+      for (const selecting of [true, false]) {
+        if (!selecting) await page.getByRole("button", { name: "Done", exact: true }).click();
+        for (const [name, large] of [["the usual targets", false], ["Large targets", true]]) {
+          await page.evaluate((on) => (on ? document.documentElement.setAttribute("data-targets", "large") : document.documentElement.removeAttribute("data-targets")), large);
+          await laidOut();
+          const past = await list.evaluate((e) => e.scrollWidth - e.clientWidth);
+          check(past <= 0, `${tag} H1 sideways ${width} ${name} ${selecting ? "select" : "list"}`, `with ${name} the table fits the page`, `with ${name} the page scrolls ${past} px sideways`);
+        }
+      }
     }
+    await page.unroute(isHealth);
   });
 
   await step(`${tag} R1`, async () => {
