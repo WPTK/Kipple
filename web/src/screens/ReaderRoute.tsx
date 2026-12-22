@@ -176,7 +176,8 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   const counted = unreadHere !== null && (scope.view === "unread" || !!scope.after);
   // The strip of pills scrolls sideways where they do not all fit, and Muted is always the last one. The current pill is
   // brought into view when it changes, and kept there when the strip or the number of pills changes (turning the phone, a
-  // larger text size), unless the reader scrolled it out of view by hand to look at the others.
+  // larger text size), unless the reader scrolled it out of view by hand to look at the others. `compact` moves the strip
+  // to another row, which makes a new one, scrolled to its start.
   const pillsRef = useRef<HTMLElement>(null);
   const leftPill = useRef<string | undefined>(undefined); // the pill the reader scrolled away from
   const activeId = pillList.find((p) => p.active)?.id;
@@ -210,7 +211,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
       nav.removeEventListener("scroll", onScroll);
       ro?.disconnect();
     };
-  }, [activeId, pillList.length, asSelect]);
+  }, [activeId, pillList.length, asSelect, compact]);
   const pills = asSelect ? (
     <select
       aria-label="Show"

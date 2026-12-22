@@ -80,6 +80,7 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Offered as soon as the address looks like one on the reader's own network, or once the server refused one; sent only when turned on.
+  // Both are about the site in the address field: an address on another site starts again without them.
   const [refusedPrivate, setRefusedPrivate] = useState(false);
   const [privateNet, setPrivateNet] = useState(false);
   // Options opens on request. A title can only be typed inside it, so while the title is too long it is open, and a click to
@@ -230,6 +231,10 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
                 value={url}
                 readOnly={busy}
                 onChange={(e) => {
+                  if (hostOf(e.target.value) !== hostOf(url)) {
+                    setRefusedPrivate(false);
+                    setPrivateNet(false);
+                  }
                   setUrl(e.target.value);
                   setError(null); // the message is about the address that was sent
                 }}

@@ -724,8 +724,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // until it turns up (at most PLACE_SEARCH_MAX articles); a list without it any more starts at the top and forgets it.
   // The Digest does not count: when its loaded sections do not hold the article, it asks the server for that one article
   // and loads sections only as far as the one listing its feed; an article read since (Unread) or gone loads none. A read
-  // that fails for another reason (offline, a server error) keeps the place and loads nothing, so the next visit looks
-  // again.
+  // that fails for another reason (offline, a server error) loads nothing and ends the search for this visit; the device
+  // keeps the place, so the next page load looks again.
   const out = src.pending || src.fetching || !!src.digest?.sections.some((s) => s.state === "loading" && s.error == null);
   const seeking = digestOn && src.more && !out && place.id && !digestSrc.loadedCards.some((i) => i.id === place.id) ? place.id : undefined;
   const sought = useItem(seeking);
@@ -760,7 +760,10 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       }
     }
     if (out || (seeking && sought.isPending)) return;
-    if (sought.isError && !(sought.error instanceof ApiError && sought.error.status === 404)) return;
+    if (sought.isError && !(sought.error instanceof ApiError && sought.error.status === 404)) {
+      place.id = null;
+      return;
+    }
     const a = sought.data;
     const goOn = digestOn ? !!a && !(unreadView && a.read) && digestSrc.sectionAhead(a.feed_id) : src.cards.length < PLACE_SEARCH_MAX;
     if (src.more && !src.loadMoreFailed && goOn) askForMore(src);
@@ -815,10 +818,11 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const srcRef = useLatestRef(src);
   // A page layout has no virtual rows: a marker after its last page says when the end is within reach. It is watched
   // only while more can be asked for, and anew each time the list has changed, so an answer is always about the page as
-  // it is: one kept from when the page was shorter would load it all.
+  // it is: one kept from when the page was shorter would load it all. Nor before the list's width is known: the Gazette
+  // draws no story until then, and the end of an empty page is always within reach.
   const [pageEnd, setPageEnd] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!pageEnd || !mayAsk) return;
+    if (!pageEnd || !mayAsk || unmeasured) return;
     // One delivery can hold several looks, oldest first, when the page was busy: the newest one counts.
     const watch = new IntersectionObserver((looks) => looks.at(-1)?.isIntersecting && askForMore(srcRef.current), {
       root: parentRef.current,
@@ -826,7 +830,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     });
     watch.observe(pageEnd);
     return () => watch.disconnect();
-  }, [pageEnd, mayAsk, src.cards, srcRef]);
+  }, [pageEnd, mayAsk, unmeasured, src.cards, srcRef]);
   const virtualItems = virtualizer.getVirtualItems();
   // The last row the window and its overscan reach (not the tab-stop row rangeExtractor adds, which can be far below).
   const lastIndex = windowReach(virtualizer.range, rows.length);

@@ -728,6 +728,21 @@ describe("Digest page memory", () => {
       expect(asked(calls)).toBe(FIRST_SECTIONS);
     });
 
+    it("still brings in new articles by itself when the remembered article cannot be read now", async () => {
+      let arrived = false;
+      const items = (u: URL) => {
+        const n = Number(u.searchParams.get("folder")) - 10;
+        if (!(n >= 0)) return json(pageOf([]));
+        return json(pageOf(Array.from({ length: 3 }, (_, k) => card(1, { id: arrived && n === 0 && k === 0 ? "88888" : String(1000 * (n + 1) + k), feed_id: String(20 + n), title: arrived && n === 0 && k === 0 ? "Just in" : "s" + n + "-" + k })), null, "500"));
+      };
+      const calls = open("/l/unread", null, { "GET /api/items": items, "GET /api/items/99999": () => json({ error: "down" }, 500) });
+      await waitFor(() => expect(read(calls)).toBeGreaterThan(1), { timeout: 5000 });
+      await screen.findByText("s0-0");
+      arrived = true;
+      act(() => void liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: "20", run_ids: [], outcome: "ok", new_items: 1, new_item_ids: ["88888"], trigger: "scheduled" } })));
+      await screen.findByText("Just in", undefined, { timeout: 6000 });
+    }, 15_000);
+
     it("loads sections up to the read article in All, where a read article still shows", async () => {
       const calls = open("/l/all", { feed_id: "28", read: true });
       await waitFor(() => expect(listPlace("all")).toBeNull());

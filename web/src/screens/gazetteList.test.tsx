@@ -764,3 +764,48 @@ describe("the Gazette on a touch screen", () => {
     }
   });
 });
+
+it("asks for no more articles before its stories are drawn, when an empty page puts the end in reach", async () => {
+  // As in a browser: the list's width is known a moment after the page is made, and the first look at the end sees the
+  // page as it is by then. Its end is in reach only while no story is drawn.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe(target: Element) {
+        setTimeout(() => act(() => this.cb([{ target, contentRect: target.getBoundingClientRect() } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver)), 60);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  let looks = 0;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      live = true;
+      constructor(private cb: (looks: { isIntersecting: boolean }[]) => void) {}
+      observe() {
+        setTimeout(() => {
+          if (!this.live) return;
+          looks += 1;
+          act(() => this.cb([{ isIntersecting: !document.querySelector("article[data-item-id]") }]));
+        }, 0);
+      }
+      unobserve() {}
+      disconnect() {
+        this.live = false;
+      }
+      takeRecords() {
+        return [];
+      }
+    },
+  );
+  // One page holds all the front page needs, so nothing else asks for a second.
+  const { calls } = routes((u) => pageOf(many(u.searchParams.has("cursor") ? LEAD_WINDOW + 1 : 1, LEAD_WINDOW), "c1"));
+  const { container } = go("/l/unread");
+  await waitFor(() => expect(storyIds(container).length).toBeGreaterThan(0));
+  await act(() => new Promise((r) => setTimeout(r, 150)));
+  expect(looks).toBeGreaterThan(0);
+  expect(itemCalls(calls).filter((c) => c.url.searchParams.has("cursor"))).toHaveLength(0);
+});
