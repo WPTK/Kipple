@@ -13,7 +13,7 @@
 //   K7  A radio card (New filter, the scope choices) is one hit area, 44 px tall (56 px with Large targets), the 20 px radio beside
 //       its first line, and a tap in its padding picks it (the cards with fields under them are measured in wizard.mjs);
 //   K5  Add feed with an address on a private network: the refusal points at "tick" and the option it offers is a checkbox,
-//       unticked (nothing is added);
+//       unticked (nothing is added), and the dialog leaves its buttons as much room below as above;
 //   K4  Settings > Appearance & Reading: Larger buttons stays a switch (it applies the moment it is flipped), and flipping it (uat-labels: ignore)
 //       sends nothing to the server (it is a device setting) and is put back;
 //   K8  Settings > Appearance & Reading: Layout is seven radio cards in one column (none wraps beside another or runs past (uat-labels: ignore)
@@ -163,6 +163,12 @@ await t.eachViewport(async (page, vp) => {
     await dlg.getByText(/tick "Allow addresses on my own network"/).waitFor({ timeout: 15000 });
     check(!(await opt.isChecked()) && (await dlg.getByRole("switch").count()) === 0, `${tag} K5`, "the private-network option is an unticked checkbox", "the private-network option is not an unticked checkbox");
     check(/tick "Allow addresses on my own network"/.test(await dlg.innerText()), `${tag} K5 words`, "the refusal says to tick it", "the refusal does not say to tick it");
+    const room = await dlg.getByRole("button", { name: "Cancel" }).evaluate((b) => {
+      const row = b.parentElement.getBoundingClientRect();
+      const at = b.getBoundingClientRect();
+      return { above: at.top - row.top, below: row.bottom - at.bottom };
+    });
+    check(room.below >= 12 && room.below >= room.above - 1.5, `${tag} K5 room`, "the buttons have room below them", `${room.below} px below the buttons, ${room.above} px above them`);
     await t.shot(page, `${tag}-K5-add-feed`);
     await page.keyboard.press("Escape");
     await dlg.waitFor({ state: "detached", timeout: 5000 });

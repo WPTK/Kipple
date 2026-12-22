@@ -114,7 +114,7 @@ export function Modal({
             {/* With no description, the title needs its own room above the first field. */}
             <div className={cn("flex flex-col gap-4", !description && "mt-3")}>{children}</div>
           </div>
-          {footer ? <div className="pb-safe flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">{footer}</div> : null}
+          {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div> : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
