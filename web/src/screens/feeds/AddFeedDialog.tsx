@@ -45,7 +45,7 @@ export function addError(e: unknown): string {
 }
 
 /** The host of what was typed, with or without a scheme ("example.com/feed" is "example.com"); "" when it has none. */
-export function hostOf(typed: string): string {
+function hostOf(typed: string): string {
   const t = typed.trim();
   try {
     return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`).hostname;
