@@ -336,7 +336,7 @@ function StorageFigures() {
   const rows: [string, string][] = [
     ["Database", bytesLabel(d.db.db_bytes + (d.db.wal_bytes ?? 0))],
     ["Backups kept on the server", bytesLabel(d.db.backup_bytes)],
-    ...(typeof d.db.imgcache_bytes === "number" ? ([["Image cache", bytesLabel(d.db.imgcache_bytes)]] as [string, string][]) : []),
+    ...(typeof d.db.imgcache_bytes === "number" ? ([["Image cache with its index", bytesLabel(d.db.imgcache_bytes)]] as [string, string][]) : []),
     ["Unread articles", d.unread_total.toLocaleString()],
   ];
   return (

@@ -84,6 +84,7 @@ export function ImageCachePanel({ watch }: { watch: string }) {
             >
               <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
             </div>
+            <p className="mt-1 text-xs text-fg2">The images alone. Storage used, in Account &amp; Devices, also counts the index kept with them.</p>
           </div>
           <Disclosure label="Details">
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">

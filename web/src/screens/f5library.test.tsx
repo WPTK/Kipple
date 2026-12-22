@@ -833,6 +833,7 @@ describe("Image cache (Settings)", () => {
     const card = await screen.findByTestId("imgcache-card");
     expect(within(card).getByText("256.0 MB")).toBeInTheDocument();
     expect(within(card).getByText(/of 1\.00 GB used/)).toBeInTheDocument();
+    expect(card).toHaveTextContent("The images alone. Storage used, in Account & Devices, also counts the index kept with them.");
     expect(within(card).getByRole("progressbar", { name: "Image cache used" })).toHaveAttribute("aria-valuenow", String(256 * 1024 ** 2));
     await userEvent.setup().click(within(card).getByRole("button", { name: "Details" }));
     expect(within(card).getByText("4,321")).toBeInTheDocument();
