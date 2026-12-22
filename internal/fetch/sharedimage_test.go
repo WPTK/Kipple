@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -119,15 +118,20 @@ func TestRepeatedEntryIsNotThreeHolders(t *testing.T) {
 	require.Equal(t, "https://a.com/own.jpg", feed.Items[0].ImageURL)
 }
 
-// A document of many distinct unsized images, in the same order in several items, must cost one pass, not one pass
-// per image: choosing among shared images is bounded by imagesPerItem.
+// Choosing among shared images looks at imagesPerItem of them, however many the items carry in the same order: a
+// picture of an item's own behind more shared ones than that is never reached.
 func TestSharedImagePickIsBounded(t *testing.T) {
-	var b strings.Builder
-	for i := 0; i < 30000; i++ {
-		fmt.Fprintf(&b, `<img src="/i%d.jpg">`, i)
+	item := func(shared int, own string) string {
+		var b strings.Builder
+		for i := range shared {
+			fmt.Fprintf(&b, `<img src="/i%d.jpg">`, i)
+		}
+		return b.String() + `<img src="/` + own + `.jpg">`
 	}
-	start := time.Now()
-	got := leadImages(t, rssWith("", b.String(), b.String(), b.String()))
-	require.Equal(t, []string{"", "", ""}, got)
-	require.Less(t, time.Since(start), 10*time.Second)
+	pick := func(shared int) []string {
+		return leadImages(t, rssWith("", item(shared, "a"), item(shared, "b"), item(shared, "c")))
+	}
+	require.Equal(t, []string{"https://a.com/a.jpg", "https://a.com/b.jpg", "https://a.com/c.jpg"}, pick(imagesPerItem-1))
+	require.Equal(t, []string{"", "", ""}, pick(imagesPerItem))
+	require.Equal(t, []string{"", "", ""}, pick(1000))
 }
