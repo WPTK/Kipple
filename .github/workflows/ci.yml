@@ -286,10 +286,9 @@ jobs:
         run: npm ci --ignore-scripts
       - if: needs.changes.outputs.code != 'false'
         run: npm run lint
-      # Unused files, exports and dependencies (web/knip.json). Advisory until it has run clean for a while.
-      - name: knip (advisory)
+      # Unused files, exports and dependencies (web/knip.json). Required: it runs clean.
+      - name: knip
         if: needs.changes.outputs.code != 'false'
-        continue-on-error: true
         run: npm run knip
       # Runs the whole suite (a failing test fails the step) and prints a coverage summary; no threshold gate (SQA plan).
       - if: needs.changes.outputs.code != 'false'

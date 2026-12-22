@@ -10,7 +10,7 @@ import { ApiError, SESSION_EXPIRED, errorMessage } from "@/api/client";
 import { offlineStore } from "@/lib/offlineState";
 import { feedsInFolder } from "@/lib/folderTree";
 import { listTo } from "@/lib/routes";
-import { applyRead, changeError, scopeKey, useBootstrap } from "@/api/queries";
+import { applyRead, changeError, scopeKey, useBootstrap, useItem } from "@/api/queries";
 import { clearPending, liveStore, pendingFor } from "@/api/events";
 import { CANT_REFRESH_OFFLINE, useRefreshAll, useRefreshing } from "@/api/refresh";
 import type { Card, Feed, Scope } from "@/api/types";
@@ -104,8 +104,6 @@ export async function markScrolledPast(qc: QueryClient, passed: Card[], sent: Se
 const OVERSCAN = 8;
 /** How far down a list a remembered place is looked for after a reload, in articles. */
 const PLACE_SEARCH_MAX = 1000;
-/** The same for the Digest, which loads up to a page of every section it asks for: about ten sections. */
-const PLACE_SEARCH_DIGEST_MAX = 200;
 
 /** How long the one-time "Press and hold" caption of a page layout stays up. */
 const PAGE_TIP_MS = 6000;
@@ -724,6 +722,13 @@ export function ListPane({ scope, activeId, onControls }: Props) {
 
   // Back to the remembered place after a reload: once its article is loaded, scroll it to the top. Pages are fetched
   // until it turns up (at most PLACE_SEARCH_MAX articles); a list without it any more starts at the top and forgets it.
+  // The Digest does not count: when its loaded sections do not hold the article, it asks the server for that one article
+  // and loads sections only as far as the one listing its feed; an article read since (Unread) or gone loads none. A read
+  // that fails for another reason (offline, a server error) keeps the place and loads nothing, so the next visit looks
+  // again.
+  const out = src.pending || src.fetching || !!src.digest?.sections.some((s) => s.state === "loading" && s.error == null);
+  const seeking = digestOn && src.more && !out && place.id && !digestSrc.loadedCards.some((i) => i.id === place.id) ? place.id : undefined;
+  const sought = useItem(seeking);
   useLayoutEffect(() => {
     const id = place.id;
     const el = parentRef.current;
@@ -754,10 +759,11 @@ export function ListPane({ scope, activeId, onControls }: Props) {
         return;
       }
     }
-    if (src.pending || src.fetching) return;
-    // The Digest asks for sections, not pages: it looks through a few, never every one.
-    const searched = digestOn ? digestSrc.loadedCards.length : src.cards.length;
-    if (src.more && !src.loadMoreFailed && searched < (digestOn ? PLACE_SEARCH_DIGEST_MAX : PLACE_SEARCH_MAX)) askForMore(src);
+    if (out || (seeking && sought.isPending)) return;
+    if (sought.isError && !(sought.error instanceof ApiError && sought.error.status === 404)) return;
+    const a = sought.data;
+    const goOn = digestOn ? !!a && !(unreadView && a.read) && digestSrc.sectionAhead(a.feed_id) : src.cards.length < PLACE_SEARCH_MAX;
+    if (src.more && !src.loadMoreFailed && goOn) askForMore(src);
     else {
       place.id = null;
       rememberListTop(key, null);

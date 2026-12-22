@@ -11,7 +11,7 @@ import { PATH_SEP } from "@/lib/folderTree";
 import { DeleteEmptyFoldersDialog } from "./DeleteEmptyFoldersDialog";
 
 /** The most the server accepts for an OPML upload (maxOPMLBody in internal/api/opml.go). */
-export const OPML_MAX_BYTES = 8 << 20;
+const OPML_MAX_BYTES = 8 << 20;
 
 export function opmlError(e: unknown): string {
   if (e instanceof ApiError) {
@@ -30,7 +30,7 @@ export function opmlError(e: unknown): string {
  * type), so the picker accepts everything and the file is checked here instead: by extension, else by
  * whether it opens like XML. Returns an error message, or null when it looks like OPML.
  */
-export async function opmlFileProblem(file: File): Promise<string | null> {
+async function opmlFileProblem(file: File): Promise<string | null> {
   // The server takes at most 8 MiB (internal/api/opml.go): say so now rather than after a long upload.
   if (file.size > OPML_MAX_BYTES) return "That file is too large to import (the limit is 8 MB). Check that it is the OPML export and not something else.";
   if (/\.(opml|xml)$/i.test(file.name)) return null;
@@ -48,9 +48,9 @@ export async function opmlFileProblem(file: File): Promise<string | null> {
  * A file with more feeds than this brings thousands of articles into Unread at once (a feed's first fetch is 5 to 50), so
  * the form offers the 7-day setting. The article count is not known before the fetch; the feeds in the file stand for it.
  */
-export const FRESH_MIN_FEEDS = 20;
+const FRESH_MIN_FEEDS = 20;
 /** The days "Start fresh" fills in. The field itself stays empty until the person presses it. */
-export const FRESH_DAYS = 7;
+const FRESH_DAYS = 7;
 
 const isSpace = (c: string | undefined): boolean => c === " " || c === "\t" || c === "\n" || c === "\r";
 
@@ -130,7 +130,7 @@ export function countOpmlFeeds(text: string): number {
 }
 
 /** "<url>: kipple:allow_insecure_tls" from the import report: the address, and what was not applied, in plain words. */
-export function attrNote(s: string): { url: string; note: string } {
+function attrNote(s: string): { url: string; note: string } {
   const at = s.lastIndexOf(": ");
   const url = at >= 0 ? s.slice(0, at) : s;
   const attr = at >= 0 ? s.slice(at + 2) : "";

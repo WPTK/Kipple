@@ -88,7 +88,7 @@ export function SetupFlow({ options }: { options: SetupOptions }) {
  */
 let autoSignedInAt = 0;
 /** How soon after a sign-in that "signed out again" means the cookie was not kept, rather than the session ending. */
-export const COOKIE_LOOP_MS = 60_000;
+const COOKIE_LOOP_MS = 60_000;
 /** For tests. */
 export function resetOpenSignInGuard(): void {
   autoSignedInAt = 0;

@@ -350,6 +350,8 @@ export interface DigestSource extends ListSource {
   loadedCards: Card[];
   /** Ask for the next sections; resolves once they are in, with the articles shown then and whether sections are still left. Rejects when a section could not be loaded and the page grew by nothing. */
   loadMore: () => Promise<{ cards: Card[]; more: boolean }>;
+  /** The section that lists this feed is on the page and has not been asked for yet. */
+  sectionAhead: (feedId: string) => boolean;
 }
 
 const EMPTY_CARDS: Card[] = [];
@@ -627,5 +629,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
     },
     digest,
     loadedCards: allCards,
+    // `askedFor` is always a prefix of `defs`; a feed in no section gives -1, so false.
+    sectionAhead: (feedId) => !!plan && plan.defs.findIndex((d) => d.feedIds.includes(feedId)) >= plan.askedFor.size,
   };
 }

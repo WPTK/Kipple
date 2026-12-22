@@ -119,7 +119,7 @@ export function savedAddressMessage(
 }
 
 /** The preset numbers, plus the feed's own stored value when it is not one of them, in ascending order. */
-export function withCustom(presets: readonly number[], custom: string): number[] {
+function withCustom(presets: readonly number[], custom: string): number[] {
   const n = Number(custom);
   return custom && !presets.includes(n) ? [...presets, n].sort((x, y) => x - y) : [...presets];
 }
