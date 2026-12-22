@@ -723,8 +723,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // Back to the remembered place after a reload: once its article is loaded, scroll it to the top. Pages are fetched
   // until it turns up (at most PLACE_SEARCH_MAX articles); a list without it any more starts at the top and forgets it.
   // The Digest does not count: when its loaded sections do not hold the article, it asks the server for that one article
-  // and loads sections only as far as the one listing its feed; an article read since (Unread) or gone loads none. A read that fails for another reason (offline, a server error) keeps the
-  // place and loads nothing, so the next visit looks again.
+  // and loads sections only as far as the one listing its feed; an article read since (Unread) or gone loads none. A read
+  // that fails for another reason (offline, a server error) keeps the place and loads nothing, so the next visit looks
+  // again.
   const out = src.pending || src.fetching || !!src.digest?.sections.some((s) => s.state === "loading" && s.error == null);
   const seeking = digestOn && src.more && !out && place.id && !digestSrc.loadedCards.some((i) => i.id === place.id) ? place.id : undefined;
   const sought = useItem(seeking);
