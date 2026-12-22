@@ -7,7 +7,8 @@
 // For each width (desktop 1280x800, phone 375x812) and each layout (Editorial, Cards, Compact, Inbox, Headlines,
 // Gazette, Digest), the list is drawn at Dense, Snug, Standard, Relaxed and Airy and the distance from one story's top
 // to the next one's (in the same column) is read:
-//   D1  the distance is larger at every step than at the step before.
+//   D1  the distance is larger at every step than at the step before;
+//   D2  in the Aa panel the five steps stand on one row, for lists and reading together and for each of the two.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start, waitForFrames } from "./common.mjs";
 
@@ -49,6 +50,17 @@ await t.eachViewport(async (page, vp) => {
       await t.shot(page, `${tag}-density-${layout}`);
     });
   }
+  await step(`${tag} D2`, async () => {
+    await page.getByRole("button", { name: "Reading appearance" }).first().click();
+    const panel = page.getByRole("dialog", { name: "Reading appearance" });
+    await panel.getByRole("button", { name: "Adjust separately" }).click();
+    await panel.getByRole("group", { name: "Lists" }).waitFor();
+    for (const name of [/^Spacing/, "Lists", "Reading"]) {
+      const rows = await panel.getByRole("group", { name, exact: true }).locator("label").evaluateAll((ls) => ls.map((l) => Math.round(l.getBoundingClientRect().top)));
+      check(rows.length === 5 && new Set(rows).size === 1, `${tag} D2 ${name}`, "the five steps stand on one row", `tops: ${rows.join(", ")}`);
+    }
+    await t.shot(page, `${tag}-spacing-panel`);
+  });
 });
 
 await t.finish("density");
