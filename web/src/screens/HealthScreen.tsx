@@ -17,6 +17,7 @@ import { ApiError, api, failed } from "@/api/client";
 import { invalidateLists, keys, useBootstrap } from "@/api/queries";
 import type { Feed } from "@/api/types";
 import { STATUS_RANK, canFetch, failureReason, nextFetchAt, statusInfo, waitLine } from "@/lib/feedStatus";
+import { fetchNotes } from "@/lib/fetchNote";
 import { heldFeeds, newAddressFetch, refreshState } from "@/lib/refreshResult";
 import { groupState, toggleGroup, toggleIn } from "@/lib/selection";
 import { bytesLabel, fullDate, whenLabel } from "@/lib/format";
@@ -136,7 +137,11 @@ function LogDialog({ feed, onClose }: { feed: HealthFeed; onClose: () => void })
                 .join(" · ")}
             </p>
             {r.error ? <p className="mt-1 break-words text-danger">{r.error}</p> : null}
-            {r.note ? <p className="mt-1 break-words text-fg2">{r.note}</p> : null}
+            {fetchNotes(r.note, r.started_at).map((n) => (
+              <p key={n} className="mt-1 break-words text-fg2">
+                {n}
+              </p>
+            ))}
             {r.first_item_id && r.last_item_id && r.new_items > 0 ? (
               <Button className="mt-2" onClick={() => void markRead(r.id)}>
                 Mark this fetch read
