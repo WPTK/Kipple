@@ -631,8 +631,9 @@ export function HealthScreen() {
                       <td className="py-2">
                         {selecting ? <TableTick label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} /> : null}
                       </td>
-                      <th scope="row" className="max-w-[24rem] px-3 py-2 text-left font-medium">
-                        {/* The name wraps: a line that cannot break keeps this column as wide as the name, and pushes the last one off the page. */}
+                      <th scope="row" className="min-w-[7rem] max-w-[24rem] px-3 py-2 text-left font-medium">
+                        {/* The name wraps: a line that cannot break keeps this column as wide as the name, and pushes the last one off the page.
+                            The times wrap too, and this column has a least width, so that large text does not squeeze the name to a few letters. */}
                         <span className="line-clamp-2 [overflow-wrap:anywhere]">{f.title}</span>
                         <span className="block text-xs font-normal text-fg2 [overflow-wrap:anywhere]">{f.url}</span>
                       </th>
@@ -640,8 +641,8 @@ export function HealthScreen() {
                         <StatusChip status={f.status} />
                         {f.consecutive_failures > 0 ? <span className="block text-xs text-fg2">{f.consecutive_failures} failed in a row</span> : null}
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap">{whenLabel(f.last_success_at)}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{f.enabled ? whenLabel(f.next_fetch_at) : "Paused"}</td>
+                      <td className="px-3 py-2">{whenLabel(f.last_success_at)}</td>
+                      <td className="px-3 py-2">{f.enabled ? whenLabel(f.next_fetch_at) : "Paused"}</td>
                       <td className="px-3 py-1">
                         <Actions f={f} feed={feedsById.get(f.id)} actions={menuActions} revealKey={f.id} onLog={() => setLog(f)} />
                       </td>

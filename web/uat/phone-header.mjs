@@ -24,7 +24,7 @@
 //       does not return to the group;
 //   H1  at 375 and 320 wide Feed health's title is shown whole, in Select mode and out of it, at the usual text size and at Largest, with room in
 //       Search feeds to read a word; and at 956x440, 912x420 and 900x420, with a long feed title, every table sort button, row checkbox and
-//       Select all is at least 44 x 44 px, and the table does not scroll sideways, with Large targets too;
+//       Select all is at least 44 x 44 px, and the table does not scroll sideways and shows short feed names whole, at Largest and with Large targets too;
 //   R1  the Stats ranges are Week, Month, Year, Monthly and All, each on one line, each on one line at 375 wide, and a select with the same five under 360;
 //   D1  (desktop) the list header has five controls or fewer besides its title, no Refresh button and no Settings link; the actions menu has (uat-labels: ignore)
 //       Refresh all feeds. (uat-labels: ignore)
@@ -416,13 +416,13 @@ await t.eachViewport(async (page, vp) => {
       check(!m.cut && !m.sideways, `${tag} H1 largest ${w}`, `at Largest and ${w} wide Feed health is shown whole`, `at Largest and ${w} wide Feed health is cut off or the page scrolls sideways`);
       await t.shot(page, `${tag}-health-largest-${w}`);
     }
-    // The widest the table gets: a title longer than its column, and times of the usual length.
+    // The widest the table gets: a title longer than its column, one of the usual length, and times of the usual length.
     const isHealth = (u) => u.pathname === "/api/health/feeds";
     await page.route(isHealth, async (route) => {
       const res = await route.fetch();
       const body = await res.json();
       const now = Math.floor(Date.now() / 1000);
-      body.feeds = body.feeds.map((f, i) => ({ ...f, title: i === 0 ? `${f.title}, a title that is far too long for the table's column of names` : f.title, last_success_at: now - 23 * 60, next_fetch_at: now + 37 * 60 }));
+      body.feeds = body.feeds.map((f, i) => ({ ...f, title: i === 0 ? `${f.title}, a title that is far too long for the table's column of names` : i === 1 ? "The Morning Ledger" : f.title, last_success_at: now - 23 * 60, next_fetch_at: now + 37 * 60 }));
       await route.fulfill({ response: res, json: body });
     });
     for (const [width, height] of [[956, 440], [912, 420], [900, 420]]) {
@@ -460,12 +460,32 @@ await t.eachViewport(async (page, vp) => {
       const list = page.locator("main [data-reveal-root]");
       for (const selecting of [true, false]) {
         if (!selecting) await page.getByRole("button", { name: "Done", exact: true }).click();
-        for (const [name, large] of [["the usual targets", false], ["Large targets", true]]) {
-          await page.evaluate((on) => (on ? document.documentElement.setAttribute("data-targets", "large") : document.documentElement.removeAttribute("data-targets")), large);
+        for (const [name, large, scale] of [["the usual targets", false, 1], ["Large targets", true, 1], ["Largest text", false, 1.5], ["Largest text and Large targets", true, 1.5]]) {
+          await page.evaluate(([on, by]) => {
+            const root = document.documentElement;
+            if (on) root.setAttribute("data-targets", "large");
+            else root.removeAttribute("data-targets");
+            if (by === 1) root.style.removeProperty("--kp-scale");
+            else root.style.setProperty("--kp-scale", String(by));
+          }, [large, scale]);
           await laidOut();
+          const id = `${width} ${name} ${selecting ? "select" : "list"}`;
           const past = await list.evaluate((e) => e.scrollWidth - e.clientWidth);
-          check(past <= 0, `${tag} H1 sideways ${width} ${name} ${selecting ? "select" : "list"}`, `with ${name} the table fits the page`, `with ${name} the page scrolls ${past} px sideways`);
+          check(past <= 0, `${tag} H1 sideways ${id}`, `with ${name} the table fits the page`, `with ${name} the page scrolls ${past} px sideways`);
+          // A short name is read whole, and none of its words is broken: with breaking off, a word wider than the column sticks out.
+          const lost = await page.locator("tbody > tr:first-child > th > span:first-child").evaluateAll((els) =>
+            els.filter((e) => {
+              if (e.textContent.length > 20) return false;
+              const cut = e.scrollHeight > e.clientHeight + 1;
+              e.style.overflowWrap = "normal";
+              const broken = e.scrollWidth > e.clientWidth;
+              e.style.overflowWrap = "";
+              return cut || broken;
+            }).map((e) => e.textContent),
+          );
+          check(lost.length === 0, `${tag} H1 names ${id}`, `with ${name} the short feed names are shown whole`, `with ${name} these feed names are cut or broken inside a word: ${lost.join(", ")}`);
         }
+        await page.evaluate(() => document.documentElement.style.removeProperty("--kp-scale"));
       }
     }
     await page.unroute(isHealth);
