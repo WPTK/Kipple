@@ -63,7 +63,7 @@ const LAST_CARD_BEFORE_NOTE = "@2xl:[&>:nth-last-child(2):nth-child(even)]:col-s
  * the first card across both and a last card that would stand alone across both too (the card before the note, when
  * there is a note about little data).
  */
-export function WrappedCards({ m }: { m: WrappedModel }) {
+function WrappedCards({ m }: { m: WrappedModel }) {
   const low = isLowData(m);
   const topMax = Math.max(1, ...m.topSources.map((s) => s.items));
   return (
@@ -139,7 +139,7 @@ export function WrappedCards({ m }: { m: WrappedModel }) {
 }
 
 /** The share card drawn as SVG from the same instruction list the PNG uses: what you see is what is shared. */
-export function CardPreview({ m, o }: { m: WrappedModel; o: WrappedOptions }) {
+function CardPreview({ m, o }: { m: WrappedModel; o: WrappedOptions }) {
   const ops = useMemo(() => buildWrappedCard(m, o), [m, o]);
   return (
     <svg
@@ -306,7 +306,7 @@ function ShareBody({ m, onOpenChange }: { m: WrappedModel; onOpenChange: (o: boo
   );
 }
 
-export function WrappedShareDialog({ m, open, onOpenChange }: { m: WrappedModel; open: boolean; onOpenChange: (o: boolean) => void }) {
+function WrappedShareDialog({ m, open, onOpenChange }: { m: WrappedModel; open: boolean; onOpenChange: (o: boolean) => void }) {
   return open ? <ShareBody m={m} onOpenChange={onOpenChange} /> : null;
 }
 

@@ -83,7 +83,7 @@ export const GROUP_LABELS: Record<GroupBy, string> = { day: "Day", week: "Week",
 export type ListView = "unread" | "all";
 export const LIST_VIEWS: readonly ListView[] = ["unread", "all"];
 export const LIST_VIEW_LABELS: Record<ListView, string> = { unread: "Unread", all: "All" };
-export const DEFAULT_LIST_VIEW: ListView = "unread";
+const DEFAULT_LIST_VIEW: ListView = "unread";
 
 /**
  * What one feed or folder list sets for itself on this device (server key `client.list_overrides`). A field left out is
@@ -296,7 +296,7 @@ export function parseDevicePrefs(raw: string | null): DevicePrefs {
 }
 
 /** A v1 cache, whose overrides were a layout id per feed or folder: each becomes `{layout}`. */
-export function parseLegacyDevicePrefs(raw: string | null): DevicePrefs {
+function parseLegacyDevicePrefs(raw: string | null): DevicePrefs {
   try {
     const v = JSON.parse(raw ?? "null") as { overrides?: Record<string, unknown> } | null;
     if (v && typeof v === "object" && v.overrides && typeof v.overrides === "object") {
@@ -490,7 +490,7 @@ export function resolveOrder(p: DevicePrefs, ctx: LayoutContext): OrderPref {
 }
 
 /** Whether a layout shows its list in the order the reader set (every layout but the Gazette and the Digest). */
-export const followsOrder = (layout: LayoutId): boolean => layout !== "gazette" && layout !== "digest";
+const followsOrder = (layout: LayoutId): boolean => layout !== "gazette" && layout !== "digest";
 
 /** Why Order is greyed in a layout that sets its own order, else null. One line, shown by the layout menu and the header's Oldest first button. */
 export const orderLockReason = (layout: LayoutId): string | null => (followsOrder(layout) ? null : `The ${LAYOUT_LABELS[layout]} is always newest first.`);
@@ -502,7 +502,7 @@ export function groupLockReason(layout: LayoutId, searching: boolean): string | 
 }
 
 /** The layouts the Pictures setting changes: the Inbox's thumbnails and the Digest's images. */
-export const hasPictureSetting = (layout: LayoutId): boolean => layout === "inbox" || layout === "digest";
+const hasPictureSetting = (layout: LayoutId): boolean => layout === "inbox" || layout === "digest";
 
 /** Why Pictures is greyed: the layout has no pictures to hide, or always shows its own, or a search lists rows without them. Else null. */
 export function picturesLockReason(layout: LayoutId, searching: boolean): string | null {

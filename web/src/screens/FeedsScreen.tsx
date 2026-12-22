@@ -73,7 +73,7 @@ type FolderDialog =
   | { kind: "delete"; folder: Folder };
 
 /** The message for a folder change the server refused. */
-export function folderError(e: unknown): string {
+function folderError(e: unknown): string {
   const code = e instanceof ApiError ? e.code : undefined;
   if (code === "folder_exists") return "A folder with that name is already there.";
   if (code === "folder_too_deep") return `Folders nest at most ${MAX_FOLDER_DEPTH} levels deep.`;
@@ -83,7 +83,7 @@ export function folderError(e: unknown): string {
 }
 
 /** What deleting a folder takes with it: its subfolders (deleted) and the feeds of the whole subtree (moved). */
-export function deleteFolderText(tree: FolderTree, folder: string, feeds: readonly Pick<Feed, "folder_id">[]): string {
+function deleteFolderText(tree: FolderTree, folder: string, feeds: readonly Pick<Feed, "folder_id">[]): string {
   const inside = subtreeOf(tree, folder);
   const subfolders = inside.size - 1;
   const n = feeds.filter((f) => inside.has(f.folder_id)).length;

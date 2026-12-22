@@ -40,7 +40,7 @@ import { Checkbox, Chip, Field, FieldError, Modal, Notice, RadioCard, inputCls }
 import { FolderSelect } from "@/ui/FolderSelect";
 import { Icon } from "@/ui/Icon";
 
-export const PREVIEW_DEBOUNCE_MS = 600;
+const PREVIEW_DEBOUNCE_MS = 600;
 
 /** What saving a rule from "Mute similar..." did to that article, as one sentence of the save toast. */
 const SOURCE_NOTE: Record<SourceResult, string> = {
@@ -76,7 +76,7 @@ const byteCount = (s: string): number => new TextEncoder().encode(s).length;
 const plain = (t: string): string => t.toLowerCase().replace(/[’ʼ]/g, "'");
 
 /** Why a term cannot be added, or null. The server checks again; this saves a round trip. */
-export function termProblem(term: string, d: Pick<FilterDraft, "kind" | "terms">): string | null {
+function termProblem(term: string, d: Pick<FilterDraft, "kind" | "terms">): string | null {
   if (d.kind === "regex") {
     if (byteCount(term) > LIMITS.regexBytes) return `A pattern can be at most ${LIMITS.regexBytes} bytes.`;
     if (d.terms.length >= LIMITS.regexPatterns) return `A filter can have at most ${LIMITS.regexPatterns} patterns.`;
@@ -105,7 +105,7 @@ const verbFor: Record<FilterDraft["action"], string> = {
 };
 
 /** The live count: "12 articles would be muted". */
-export function previewSummary(p: Preview, action: FilterDraft["action"]): string {
+function previewSummary(p: Preview, action: FilterDraft["action"]): string {
   const n = p.matches;
   if (n === 0) return action === "highlight" ? "No stored articles match." : "No stored articles would change.";
   return `${n.toLocaleString()} article${n === 1 ? "" : "s"} ${action === "highlight" ? (n === 1 ? "matches" : "match") : verbFor[action]}${p.truncated ? " or more" : ""}`;
@@ -114,7 +114,7 @@ export function previewSummary(p: Preview, action: FilterDraft["action"]): strin
 type PreviewState = { status: "idle" | "loading" | "error"; data?: Preview; issue?: Issue };
 
 /** POST /api/filters/preview, 600 ms after the last change to the rule; a newer edit cancels the older request. */
-export function usePreview(d: FilterDraft, id: string | undefined, includeRead: boolean): PreviewState {
+function usePreview(d: FilterDraft, id: string | undefined, includeRead: boolean): PreviewState {
   const [res, setRes] = useState<{ key: string; data?: Preview; issue?: Issue; failed?: boolean } | null>(null);
   const key = JSON.stringify([bodyOf(d), includeRead, id ?? null]);
   const ready = d.terms.length > 0 && d.fields.length > 0 && (d.scope === "global" || (d.scope === "folder" ? !!d.folder_id : !!d.feed_id));
