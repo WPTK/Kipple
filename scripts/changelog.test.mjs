@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   readFragments, renderSections, checkUnreleased, release, notes, parseReleaseArgs, localDate, POINTER,
-  isVersion, topVersion, pinExamples, checkExamples,
+  isVersion, topVersion, exampleVersion, pinExamples, checkExamples,
 } from './changelog.mjs';
 
 function dirWith(files) {
@@ -184,9 +184,19 @@ test('checkExamples flags a stale tag and a required file with none', () => {
   assert.deepEqual(checkExamples(DOC('0.3.0'), '0.3.0', file), []);
   const stale = checkExamples(DOC('0.2.0'), '0.3.0', file);
   assert.equal(stale.length, 3);
-  assert.match(stale[0], /docker-compose\.pull\.example\.yml: example image tag is 0\.2\.0, the newest CHANGELOG version is 0\.3\.0/);
+  assert.match(stale[0], /docker-compose\.pull\.example\.yml: example image tag is 0\.2\.0, the newest stable CHANGELOG version is 0\.3\.0/);
   assert.match(checkExamples('nothing here', '0.3.0', file)[0], /no example image tag/);
   assert.deepEqual(checkExamples('nothing here', '0.3.0', { path: 'docs/deploy.md', required: false }), []);
+});
+
+// cmd/kipple/docs_sync_test.go refuses a prerelease in a user doc, so a test build must leave the example alone.
+test('exampleVersion is the newest stable version: a prerelease never becomes the example', () => {
+  const stable = release(CHANGELOG, { version: '1.0.0', date: '2026-10-01', fragments: [{ id: 'a', kind: 'fixed', text: 'A fix.' }] });
+  assert.equal(exampleVersion(stable), '1.0.0');
+  const rc = release(stable, { version: '1.0.1-rc.1', date: '2026-10-02', fragments: [{ id: 'b', kind: 'changed', text: 'A test build.' }] });
+  assert.equal(topVersion(rc), '1.0.1-rc.1');
+  assert.equal(exampleVersion(rc), '1.0.0');
+  assert.equal(exampleVersion(CHANGELOG), topVersion(CHANGELOG)); // no stable release yet
 });
 
 test('release then check: the example files end up consistent with the new top version', () => {
