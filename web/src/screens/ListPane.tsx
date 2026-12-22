@@ -110,6 +110,8 @@ const PAGE_TIP_MS = 6000;
 
 /** How long a row marked read on purpose stays in the Unread list (the undo toast lasts far longer). */
 const LEAVE_MS = 1500;
+/** How far below the window (px) the end of a page layout asks for more. */
+const END_REACH = 1500;
 
 // Moved to their own files; re-exported so importers of the list keep one entry point.
 export { emptyCopy, endCopy } from "./listCopy";
@@ -811,16 +813,25 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // after its last page says when the end is within reach (and stays in reach while the first page is being planned).
   const [nearEnd, setNearEnd] = useState(false);
   const endObserver = useRef<IntersectionObserver | null>(null);
+  const endMark = useRef<HTMLDivElement | null>(null);
   const endRef = useCallback((el: HTMLDivElement | null) => {
     endObserver.current?.disconnect();
     endObserver.current = null;
+    endMark.current = el;
     if (!el) return setNearEnd(false);
-    endObserver.current = new IntersectionObserver(([e]) => setNearEnd(!!e?.isIntersecting), {
+    // One delivery can hold several looks, oldest first, when the page was busy: the newest is where the marker is.
+    endObserver.current = new IntersectionObserver((looks) => setNearEnd(!!looks.at(-1)?.isIntersecting), {
       root: parentRef.current,
-      rootMargin: "0px 0px 1500px 0px",
+      rootMargin: `0px 0px ${END_REACH}px 0px`,
     });
     endObserver.current.observe(el);
   }, []);
+  // Where the marker is now: rows that have just arrived may have pushed it out of reach before the browser's next look.
+  const endInReach = () => {
+    const end = endMark.current;
+    const win = parentRef.current;
+    return !!end && !!win && end.getBoundingClientRect().top <= win.getBoundingClientRect().bottom + END_REACH;
+  };
   const virtualItems = virtualizer.getVirtualItems();
   // The last row the window and its overscan reach (not the tab-stop row rangeExtractor adds, which can be far below).
   const lastIndex = windowReach(virtualizer.range, rows.length);
@@ -829,7 +840,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     // Not while the list itself is being refetched (an on-mount refetch of an invalidated list): fetchNextPage would
     // cancel it and append a page to the stale rows, leaving both the stale rows and a restored offset in place.
     const nearTail = Page ? nearEnd : rows.length > 0 && lastIndex >= rows.length - 10;
-    if (src.more && !src.fetching && !src.loadMoreFailed && nearTail) askForMore(src);
+    if (src.more && !src.fetching && !src.loadMoreFailed && nearTail && (!Page || endInReach())) askForMore(src);
   }, [lastIndex, rows.length, src, Page, nearEnd]);
 
   // The selection is committed to memory before the route changes: on a phone the list unmounts in the
@@ -1577,7 +1588,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
           <div data-page-box="" className={listColumn(layout)}>
             <Page items={src.cards} scope={scope} more={src.more} width={width} selectedId={selected} tabStopId={shown(focusId, src.cards)} onOpen={openItem} actions={menuActions} digest={digestView} />
           </div>
-          <div ref={endRef} aria-hidden="true" className="h-px" />
+          <div ref={endRef} data-page-end="" aria-hidden="true" className="h-px" />
           {src.loadingMore ? (
             <p className="py-3 text-center text-sm text-fg2" role="status">
               Loading more
