@@ -477,8 +477,12 @@ func (s *Server) refreshFeed(w http.ResponseWriter, r *http.Request) {
 	case rep.Err != nil:
 		s.serverError(w, "refresh feed", rep.Err)
 	default:
+		var until any // unix seconds for a skipped fetch, under the name the health list uses
+		if !rep.HostUntil.IsZero() {
+			until = rep.HostUntil.Unix()
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"outcome": rep.Outcome, "new_items": rep.NewItems,
-			"error_class": nilIfEmpty(rep.ErrClass), "error": nilIfEmpty(rep.ErrMsg)})
+			"error_class": nilIfEmpty(rep.ErrClass), "error": nilIfEmpty(rep.ErrMsg), "host_throttled_until": until})
 	}
 }
 

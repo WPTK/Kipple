@@ -86,7 +86,7 @@ func (s *Scheduler) exec(f *flight) (out result) {
 		cctx, cancel := s.commitCtx()
 		defer cancel()
 		note := fmt.Sprintf("skipped: host retry-after until %s", f.snap.HostUntil.UTC().Format(time.RFC3339))
-		out.outcome = fetch.OutcomeSkipped
+		out.outcome, out.hostUntil = fetch.OutcomeSkipped, f.snap.HostUntil
 		if err := s.db.CommitSkip(cctx, f.snap, note); err != nil {
 			s.log.Error("sched: write skip row", "feed", f.snap.ID, "err", err)
 			out.errMsg = err.Error()

@@ -218,7 +218,7 @@ func TestRefreshFeed(t *testing.T) {
 	h.sched.reply = sched.Reply{Outcome: "ok", NewItems: 4}
 	code, body, _ := h.api(c, "POST", path, "")
 	require.Equal(t, 200, code, body)
-	require.Equal(t, map[string]any{"outcome": "ok", "new_items": float64(4), "error_class": nil, "error": nil}, body)
+	require.Equal(t, map[string]any{"outcome": "ok", "new_items": float64(4), "error_class": nil, "error": nil, "host_throttled_until": nil}, body)
 	code, _, _ = h.api(c, "POST", path+"?full=1", "")
 	require.Equal(t, 200, code)
 	code, _, _ = h.api(c, "POST", path+"?full=0", "")
@@ -227,7 +227,14 @@ func TestRefreshFeed(t *testing.T) {
 
 	h.sched.reply = sched.Reply{Outcome: "error", ErrClass: "timeout", ErrMsg: "slow"}
 	_, body, _ = h.api(c, "POST", path, "")
-	require.Equal(t, map[string]any{"outcome": "error", "new_items": float64(0), "error_class": "timeout", "error": "slow"}, body)
+	require.Equal(t, map[string]any{"outcome": "error", "new_items": float64(0), "error_class": "timeout", "error": "slow", "host_throttled_until": nil}, body)
+
+	// a skipped fetch says until when the site's wait lasts, as the health list does
+	until := h.clk.Now().Add(2 * time.Hour)
+	h.sched.reply = sched.Reply{Outcome: "skipped", HostUntil: until}
+	code, body, _ = h.api(c, "POST", path, "")
+	require.Equal(t, 200, code, body)
+	require.Equal(t, map[string]any{"outcome": "skipped", "new_items": float64(0), "error_class": nil, "error": nil, "host_throttled_until": float64(until.Unix())}, body)
 
 	// gone or disabled feeds must be re-enabled first
 	h.sched.reply = sched.Reply{Err: sched.ErrDisabled}

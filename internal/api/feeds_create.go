@@ -294,6 +294,9 @@ func discoveryError(err error) (code, msg string) {
 	case fetch.ClassTimeout:
 		return "timeout", "The site took too long to answer. Try again later."
 	case fetch.ClassDNS:
+		if !fetch.NoSuchHost(err) {
+			return "unreachable", "Kipple could not look up that address just now. Try again in a few minutes."
+		}
 		return "unreachable", "Kipple could not find that site: its name does not resolve. Check the spelling of the address."
 	case fetch.ClassTLS:
 		return "unreachable", "Kipple could not make a secure connection to that site (" + detail + ")."
