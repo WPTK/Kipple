@@ -192,9 +192,9 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
       leftPill.current = undefined;
       const n = nav.getBoundingClientRect();
       const c = cur.getBoundingClientRect();
-      // 4 px of room for the focus ring, which is what the strip pads by.
-      if (c.right > n.right - 4) nav.scrollLeft += c.right - n.right + 4;
-      else if (c.left < n.left + 4) nav.scrollLeft -= n.left + 4 - c.left;
+      // 4 px of room for the focus ring, which is what the strip pads by. Whole pixels, rounded up: WebKit drops a fraction.
+      if (c.right > n.right - 4) nav.scrollLeft += Math.ceil(c.right - n.right + 4);
+      else if (c.left < n.left + 4) nav.scrollLeft -= Math.ceil(n.left + 4 - c.left);
     };
     const onScroll = () => {
       const n = nav.getBoundingClientRect();

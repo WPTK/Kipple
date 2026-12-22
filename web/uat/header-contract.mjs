@@ -19,7 +19,7 @@
 // A disposable feed points at an address that never resolves, so nothing is fetched. A run that stopped half-way is cleaned up by
 // the next one. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
-import { deadFeed, start } from "./common.mjs";
+import { deadFeed, start, waitForPageStill } from "./common.mjs";
 
 const t = await start(import.meta.url, 24);
 const { check, step } = t;
@@ -187,7 +187,7 @@ await t.eachViewport(async (page, vp) => {
         await open(path);
         const cur = page.getByRole("navigation", { name: "Show" }).locator('[aria-current="page"]');
         await cur.waitFor({ timeout: 8000 });
-        await page.waitForTimeout(300);
+        await waitForPageStill(page);
         const m = await cur.evaluate((a) => {
           const n = a.closest("nav").getBoundingClientRect();
           const c = a.getBoundingClientRect();
@@ -204,7 +204,7 @@ await t.eachViewport(async (page, vp) => {
         });
       const size = async (w, h) => {
         await page.setViewportSize({ width: w, height: h });
-        await page.waitForTimeout(300);
+        await waitForPageStill(page);
       };
       await size(375, 812);
       await open("/l/muted");
@@ -221,7 +221,7 @@ await t.eachViewport(async (page, vp) => {
       await nav.evaluate((n) => n.scrollTo({ left: 0 }));
       await page.goBack();
       await nav.locator('[aria-current="page"]', { hasText: "Muted" }).waitFor({ timeout: 8000 });
-      await page.waitForTimeout(300);
+      await waitForPageStill(page);
       const back = await strip();
       check(back.over <= 0, `${tag} C8 again`, "a tab scrolled away from is brought into view the next time it is opened", `the selected tab sticks out ${back.over} px when it is opened again`);
     });
