@@ -217,7 +217,10 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
           <Field label="Feed or website address" error={error}>
             {/* type="text": the browser's URL check would refuse example.com, which Kipple accepts. */}
             {(a) => (
-              <input {...a} ref={address} type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="https://example.com/feed.xml" value={url} readOnly={busy} onChange={(e) => setUrl(e.target.value)} className={inputCls} />
+              <input {...a} ref={address} type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus placeholder="https://example.com/feed.xml" value={url} readOnly={busy} onChange={(e) => {
+                  setUrl(e.target.value);
+                  setError(null);
+                }} className={inputCls} />
             )}
           </Field>
           {busy ? (

@@ -5,7 +5,7 @@
 //   npm run uat:states -- --url http://127.0.0.1:7091 --screenshots <dir> --browser webkit --headed
 //
 // For each width (desktop 1280x800, phone 375x812) it signs in with a fresh browser and:
-//   Q1  saves a search, then saves the same search again under another name: the second is refused with a plain
+//   Q1  saves a search (it then shows Edit saved search), then saves the same search again under another name: the second is refused with a plain
 //       message in the dialog and the list of saved searches still has one;
 //   U1  opens the list address of a feed that was deleted, of one nobody has and of a malformed id: each says the feed is not found,
 //       with a way back to Unread and not an empty list;
@@ -44,6 +44,15 @@ await t.eachViewport(async (page, vp) => {
     };
     let dialog = await saveAs(`UAT first ${tag}`);
     check(await dialog.waitFor({ state: "detached", timeout: 10000 }).then(() => true, () => false), `${tag} Q1 first`, "the first save closes the dialog", "the dialog stayed open");
+    check(
+      await page.getByRole("button", { name: "Edit saved search" }).waitFor({ timeout: 10000 }).then(() => true, () => false), // uat-labels: ignore, the Edit saved search button, a different control
+      `${tag} Q1 marked`,
+      "the saved search shows Edit saved search at once",
+      "the button still offers Save this search",
+    );
+    // Typing the same search again, without the saved entry, offers Save this search again and the server refuses it.
+    await page.goto("/search?q=the", { waitUntil: "load" });
+    await save.waitFor({ timeout: 15000 });
     dialog = await saveAs(`UAT second ${tag}`);
     const refusal = dialog.getByText(/already saved/i);
     check(await refusal.waitFor({ timeout: 10000 }).then(() => true, () => false), `${tag} Q1 refused`, "the duplicate is refused in the dialog", `no refusal in "${await textOf(dialog)}"`);

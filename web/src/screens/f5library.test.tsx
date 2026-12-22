@@ -284,6 +284,41 @@ describe("Save this search", () => {
     expect(body(posts[1])).toEqual({ name: "Cats", q: "cats", scope: { feed_id: "1" }, order: "oldest" });
   });
 
+  it("marks the search saved once it is saved, and moves to the new entry after Save as new", async () => {
+    const list = [...SAVED];
+    const made: SavedSearch = { id: "s9", name: "Dogs", q: "dogs", order: "date" };
+    base({
+      "GET /api/saved-searches": (u) => json({ saved_searches: u.searchParams.get("counts") === "0" ? list : withCounts(list) }),
+      "POST /api/saved-searches": () => {
+        list.push(made);
+        return json({ ...made, unread: 0, unread_capped: false }, 201);
+      },
+    });
+    go("/search?q=dogs&order=date");
+    const user = userEvent.setup();
+    await screen.findByText("Article number 1");
+    await user.click(screen.getByRole("button", { name: "Save this search" }));
+    const dlg = await screen.findByRole("dialog", { name: "Save this search" });
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("button", { name: "Edit saved search" })).toBeInTheDocument();
+    expect(screen.getByTestId("result-count")).toHaveTextContent("Saved");
+    const p = new URLSearchParams(window.location.search);
+    expect(p.get("ss")).toBe("s9");
+    expect(p.get("q")).toBe("dogs");
+  });
+
+  it("moves to the new entry when Save as new is used on a saved search", async () => {
+    const made: SavedSearch = { id: "s9", name: "Cats too", q: "cats", scope: { feed_id: "1" }, order: "date" };
+    base({ "POST /api/saved-searches": () => json({ ...made, unread: 0, unread_capped: false }, 201) });
+    go("/search?q=cats&feed=1&order=date&ss=s2");
+    const user = userEvent.setup();
+    await screen.findByText("Article number 1");
+    await user.click(screen.getByRole("button", { name: "Edit saved search" }));
+    const dlg = await screen.findByRole("dialog", { name: "Save this search" });
+    await user.click(within(dlg).getByRole("button", { name: "Save as new" }));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("ss")).toBe("s9"));
+  });
+
   it("updates the saved search that was run instead of adding another", async () => {
     const { calls } = base({ "PATCH /api/saved-searches/s2": () => json({ ...SAVED[1], name: "Cats again" }) });
     go("/search?q=cats&feed=1&order=date&ss=s2");

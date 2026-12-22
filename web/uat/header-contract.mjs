@@ -11,6 +11,7 @@
 //   C3  (phone) at text size 1.5 the Show tabs sit on one row or scroll sideways, never two rows;
 //   C5  (phone) the controls drop to their own row at text size 1.5 and come back at 1, with the page open;
 //   C6  (phone) the focus ring of a Show tab has room inside the tabs box;
+//   C8  (phone) on the Muted list, in the library and on one feed, at 375 and 320 px, the selected Show tab is inside the tabs box;
 //   C7  (phone, 568x320, text 1.5) nothing in the title row runs past its edge;
 //   C4  an empty feed says "this feed", never "these feeds", and Starred, when nothing is starred, is the shared empty block.
 // A disposable feed points at an address that never resolves, so nothing is fetched. A run that stopped half-way is cleaned up by
@@ -18,7 +19,7 @@
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { deadFeed, start } from "./common.mjs";
 
-const t = await start(import.meta.url, 21);
+const t = await start(import.meta.url, 22);
 const { check, step } = t;
 
 const NAME = "A long name for a feed on two lines";
@@ -151,6 +152,24 @@ await t.eachViewport(async (page, vp) => {
         return { room: a.getBoundingClientRect().top - nav.getBoundingClientRect().top, ring, style: cs.outlineStyle };
       });
       check(m.room >= m.ring - 0.5, `${tag} C6 ring`, `the focus ring has room inside the tabs box (${m.room} px for ${m.ring} px)`, `the tabs box leaves ${m.room} px above a tab for a ${m.ring} px ring`);
+    });
+
+    // The Muted tab is the last one and the tabs scroll sideways: the selected tab is brought into view.
+    await step(`${tag} C8`, async () => {
+      for (const [w, h, path] of [[375, 812, "/l/muted"], [320, 568, "/l/muted"], [375, 812, `/l/muted?feed=${feed.id}`]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await open(path);
+        const cur = page.getByRole("navigation", { name: "Show" }).locator('[aria-current="page"]');
+        await cur.waitFor({ timeout: 8000 });
+        await page.waitForTimeout(300);
+        const m = await cur.evaluate((a) => {
+          const n = a.closest("nav").getBoundingClientRect();
+          const c = a.getBoundingClientRect();
+          return { label: a.textContent, left: Math.round((c.left - n.left) * 10) / 10, right: Math.round((n.right - c.right) * 10) / 10 };
+        });
+        check(m.left >= 3.5 && m.right >= 3.5, `${tag} C8 ${w} ${path}`, `the selected tab ${m.label} is inside the tabs box (${m.left} px left, ${m.right} px right)`, `the selected tab ${m.label} sticks out: ${m.left} px from the left edge, ${m.right} px from the right`);
+        await t.shot(page, `${tag}-muted-tab-${w}${path.includes("feed") ? "-feed" : ""}`);
+      }
     });
 
     // A short phone has the Show select, the feed switch and the controls on the title row: nothing runs past the edge at text size 1.5.

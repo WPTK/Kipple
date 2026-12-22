@@ -429,6 +429,7 @@ func TestCardShape(t *testing.T) {
 	require.True(t, strings.HasPrefix(ex, "spaced out word word"), ex)
 	require.LessOrEqual(t, len([]rune(ex)), 280)
 	require.Len(t, []rune(ex), 280)
+	require.True(t, strings.HasSuffix(ex, "…"), ex)
 	require.NotContains(t, lc, "snippet")
 
 	require.Nil(t, cards["Short"]["reading_minutes"], "under 100 words")
