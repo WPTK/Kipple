@@ -19,7 +19,7 @@
 // It opens articles on the seed's account and marks the ones that were unread unread again afterwards. It only runs
 // against a loopback address with the seed's credentials unless --allow-remote is given. Exit code: 0 clean,
 // 1 findings, 2 setup error. First time on a machine: `npx playwright install chromium` (webkit, firefox for --browser).
-import { start, waitForAnimationsDone, waitForStillFor } from "./common.mjs";
+import { emulate, start, waitForAnimationsDone, waitForStillFor } from "./common.mjs";
 
 const t = await start(import.meta.url, 21);
 const { check, step } = t;
@@ -53,7 +53,7 @@ await t.eachViewport(async (page, vp) => {
   try {
     await step(`${tag} A1`, async () => {
       // Its own browser with the service worker blocked: WebKit's request routing does not see what the worker sends.
-      const ctx = await page.context().browser().newContext({ baseURL: t.origin, viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile, serviceWorkers: "block" });
+      const ctx = await page.context().browser().newContext({ baseURL: t.origin, ...emulate(vp, t.opt.browser), serviceWorkers: "block" });
       // The refresh request is held on a promise this step releases once it has looked at the refresh line (and in finally).
       let release;
       const held = new Promise((r) => (release = r));
@@ -92,7 +92,7 @@ await t.eachViewport(async (page, vp) => {
       check(glued.length === 0, `${tag} A2`, "no switch name carries On or Off", `switch names: ${glued.join("; ")}`);
     });
     await step(`${tag} A3`, async () => {
-      const ctx = await page.context().browser().newContext({ baseURL: t.origin, viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
+      const ctx = await page.context().browser().newContext({ baseURL: t.origin, ...emulate(vp, t.opt.browser) });
       try {
         const p = await ctx.newPage();
         await p.goto("/", { waitUntil: "load" });

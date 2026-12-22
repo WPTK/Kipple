@@ -153,6 +153,11 @@ export const VIEWPORTS = [
   { id: "desktop", width: 1280, height: 800, mobile: false },
   { id: "phone", width: 375, height: 812, mobile: true },
 ];
+/**
+ * The context options of a width in an engine: its size, touch, and mobile emulation except in Firefox. There Playwright
+ * sends a mouse click without its pointer events, so a menu, which opens on pointerdown, would stay closed.
+ */
+export const emulate = (vp, engine) => ({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile && engine !== "firefox", hasTouch: vp.mobile });
 /** Starts Select mode on the Feeds screen: it is an entry of the Feed actions menu. */
 export async function startSelect(page) {
   await page.getByRole("button", { name: "Feed actions", exact: true }).click();
@@ -449,7 +454,7 @@ export async function start(metaUrl, helpLines, options = {}) {
    * the server still accepts it) and why, or null; and `probeError` when the server could not be asked.
    */
   const attempt = async (body, vp) => {
-    const context = await browser.newContext({ baseURL: origin, viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile, serviceWorkers: options.serviceWorkers ?? "allow", ...(options.timezoneId ? { timezoneId: options.timezoneId } : {}) });
+    const context = await browser.newContext({ baseURL: origin, ...emulate(vp, opt.browser), serviceWorkers: options.serviceWorkers ?? "allow", ...(options.timezoneId ? { timezoneId: options.timezoneId } : {}) });
     const mark = findings.length;
     let session = null;
     try {
