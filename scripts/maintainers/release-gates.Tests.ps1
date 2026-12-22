@@ -33,6 +33,57 @@ Describe 'Get-GatePlan' {
   }
 }
 
+Describe 'tool check' {
+  It 'maps each tool to the steps that need it' {
+    $t = Get-GateTool -Plan (Get-GatePlan)
+    $t['npm'] | Should -Be @('web')
+    $t['pwsh'] | Should -Be @('fuzz')
+    $t['node'] | Should -Be @('web', 'changelog', 'node', 'starter')
+    $t['go'] | Should -Be @('go', 'fuzz')
+  }
+  It 'asks only for the tools of the chosen steps' {
+    (Get-GateTool -Plan (Get-GatePlan -Only changelog)).Keys | Should -Be @('git', 'node')
+  }
+  It 'names the missing tool, its steps and a fix in one message' {
+    Mock Get-Command { if ($Name -eq 'node') { $null } else { [pscustomobject]@{ Name = $Name } } }
+    $msg = try { Assert-GateTool -Plan (Get-GatePlan -Only web, changelog) } catch { $_.Exception.Message }
+    $msg | Should -Match 'node is not on PATH \(needed by: web, changelog\)'
+    $msg | Should -Match 'Likely fix'
+    $msg | Should -Not -Match 'npm is not'
+  }
+  It 'passes when every tool is there' {
+    Mock Get-Command { [pscustomobject]@{ Name = $Name } }
+    { Assert-GateTool -Plan (Get-GatePlan) } | Should -Not -Throw
+  }
+  It 'stops before the fetch and the worktree, also with -WhatIf' {
+    Mock Get-Command { $null }
+    Mock Invoke-Native {}
+    Mock New-DetachedWorktree {}
+    { Invoke-ReleaseGate -Only web -WhatIf } | Should -Throw '*not on PATH*'
+    Should -Invoke Invoke-Native -Times 0
+    Should -Invoke New-DetachedWorktree -Times 0
+  }
+  It 'exits 2 from a shell with no node on PATH' {
+    # A folder that holds only a stand-in for git, so no real node can sit beside it.
+    $bin = Join-Path $TestDrive 'bin'
+    $null = New-Item -ItemType Directory -Path $bin
+    if ($IsWindows) {
+      Set-Content -LiteralPath (Join-Path $bin 'git.cmd') -Value '@exit /b 0'
+    } else {
+      $stub = Join-Path $bin 'git'
+      Set-Content -LiteralPath $stub -Value "#!/bin/sh`nexit 0"
+      & chmod +x $stub
+    }
+    $oldPath = $env:PATH
+    try {
+      $env:PATH = $bin
+      $out = & $script:pwshExe -NoProfile -NonInteractive -File $script:script -Only changelog -WhatIf 2>&1
+    } finally { $env:PATH = $oldPath }
+    $LASTEXITCODE | Should -Be 2
+    ($out -join ' ') | Should -Match 'node is not on PATH'
+  }
+}
+
 Describe 'Get-GateOutcome' {
   It 'calls a package that failed in the full run and passed alone FLAKY' {
     $o = Get-GateOutcome -Packages @('pkg/a') -AlonePassed @{ 'pkg/a' = $true }
@@ -137,12 +188,35 @@ Describe 'Invoke-ReleaseGate cleanup' {
     Mock Resolve-CommitSha { 'a' * 40 }
     Mock New-DetachedWorktree {}
     Mock Remove-Item {}
+    Mock New-Item {}
   }
   It 'removes the worktree even when a step throws' {
     Mock Invoke-GateStep { throw 'boom' }
     Mock Remove-DetachedWorktree { $true }
     { Invoke-ReleaseGate -Ref ('a' * 40) -Only changelog } | Should -Throw
     Should -Invoke Remove-DetachedWorktree -Times 1
+  }
+  It 'removes the logs when every step passed' {
+    Mock Invoke-GateStep { [pscustomobject]@{ Step = 'x'; Status = 'PASS'; Seconds = 0; Note = '' } }
+    Mock Remove-DetachedWorktree { $true }
+    $null = Invoke-ReleaseGate -Ref ('a' * 40) -Only changelog
+    Should -Invoke Remove-Item -Times 1
+  }
+  It 'keeps the logs and prints their path when a step is FAIL or FLAKY' {
+    foreach ($status in 'FAIL', 'FLAKY') {
+      Mock Invoke-GateStep { [pscustomobject]@{ Step = 'x'; Status = $status; Seconds = 0; Note = '' } }
+      Mock Remove-DetachedWorktree { $true }
+      $null = Invoke-ReleaseGate -Ref ('a' * 40) -Only changelog
+    }
+    Should -Invoke Remove-Item -Times 0
+    Should -Invoke Write-KippleInfo -Times 2 -ParameterFilter { $Message -match '^Logs kept at .*-logs$' }
+  }
+  It 'keeps the logs when the run stops on an error' {
+    Mock Invoke-GateStep { throw 'boom' }
+    Mock Remove-DetachedWorktree { $true }
+    { Invoke-ReleaseGate -Ref ('a' * 40) -Only changelog } | Should -Throw
+    Should -Invoke Remove-Item -Times 0
+    Should -Invoke Write-KippleInfo -ParameterFilter { $Message -match 'stopped on an error. Logs kept at' }
   }
   It 'keeps the logs and says so when the worktree cannot be removed' {
     Mock Invoke-GateStep { [pscustomobject]@{ Step = 'x'; Status = 'PASS'; Seconds = 0; Note = '' } }
@@ -169,14 +243,17 @@ Describe 'Invoke-ReleaseGate with a real worktree' {
     Mock Write-KippleInfo {}
     Mock Get-RepoRoot { $script:repo }
   }
-  It 'removes the worktree and its logs after a step fails in the middle, and the exit code is 1' {
+  It 'removes the worktree, keeps the logs after a step fails in the middle, and the exit code is 1' {
     $out = @(Invoke-ReleaseGate -Ref $script:sha -Only changelog)
     $out[-1] | Should -Be 1
     $rows = @($out | Where-Object { $_ -isnot [int] })
     $rows.Count | Should -Be 1 -Because ($out | ForEach-Object { $_.GetType().Name } | Out-String)
     $rows[0].Status | Should -Be 'FAIL'
-    $left = Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter "kipple-gates-$($script:sha.Substring(0, 12))-*" -ErrorAction SilentlyContinue
-    @($left).Count | Should -Be 0
+    $left = @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter "kipple-gates-$($script:sha.Substring(0, 12))-*" -ErrorAction SilentlyContinue)
+    $left.Count | Should -Be 1
+    $left[0].Name | Should -BeLike '*-logs'
+    Get-ChildItem -LiteralPath $left[0].FullName -Filter 'changelog.log' | Should -Not -BeNullOrEmpty
+    Microsoft.PowerShell.Management\Remove-Item -LiteralPath $left[0].FullName -Recurse -Force
     (Invoke-Native -FilePath git -Arguments '-C', $script:repo, 'worktree', 'list' -Step 'list').Output.Count | Should -Be 1
   }
   It 'keeps the worktree when asked to, and reports where' {

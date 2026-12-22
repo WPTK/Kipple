@@ -18,8 +18,13 @@
   is a real FAIL. Every step takes a heavy-step lock and refuses to start while another heavy step, in this or
   another run of this script, holds it. No -race: this machine has no C compiler.
 
+  Before anything else it checks that every tool the chosen steps need is on PATH (git and go for go and fuzz,
+  node and npm for web, node for changelog, node and starter, pwsh for fuzz). A missing tool stops the run with
+  exit code 2 and one message that names the tool, the steps that need it and how to fix it; -WhatIf does the same.
+
   What it can change: it adds a detached git worktree and a logs folder under the temp directory and removes
-  both at the end (-KeepWorktree keeps them). It never touches your working tree, the network (beyond
+  the worktree at the end. The logs folder is removed only when every step passed; when a step is FAIL or FLAKY,
+  or the run stops on an error, it stays and its path is printed with the result table. -KeepWorktree keeps both. It never touches your working tree, the network (beyond
   `git fetch origin` when -Ref is not given, and npm ci), or any remote state.
 .PARAMETER Ref
   Full 40-character commit sha to test. Default: the tip of origin/main after a fetch. The sha under test is
@@ -29,7 +34,7 @@
 .PARAMETER Only
   Run only the named steps. Mainly for testing this script.
 .PARAMETER KeepWorktree
-  Leave the worktree and logs in place, to look at a failure.
+  Leave the worktree and logs in place, to look at a failure (the logs stay anyway when a step did not pass).
 .EXAMPLE
   pwsh scripts/maintainers/release-gates.ps1
 .EXAMPLE
@@ -38,7 +43,7 @@
   pwsh scripts/maintainers/release-gates.ps1 -WhatIf    # prints the commit and the plan, changes nothing
 .NOTES
   Exit codes: 0 every step passed (FLAKY counts as a pass but is flagged), 1 a step failed,
-  2 usage or environment error (bad ref, tool missing).
+  2 usage or environment error (bad ref, a tool missing from PATH).
   If this breaks: it depends on `go test` printing lines that start with "FAIL <package>" and "--- FAIL: <test>"
   (Get-GoFailure in scripts/maintainers/lib/Kipple.Tools.ps1), on `npm ci` and `npm test` in web/, on
   `node scripts/changelog.mjs check` and on scripts/fuzz.ps1. Change the step list in Get-GatePlan.
@@ -75,6 +80,44 @@ function Get-GatePlan {
   $selected = $all | Where-Object { $Only.Count -eq 0 -or $Only -contains $_.Key }
   if ($SkipFuzz) { $selected = $selected | Where-Object { $_.Key -ne 'fuzz' } }
   return @($selected)
+}
+
+function Get-GateTool {
+  <#
+  .SYNOPSIS
+    The command-line tools a step needs on PATH, as a hashtable of tool name to the step keys that need it.
+  #>
+  [CmdletBinding()]
+  [OutputType([hashtable])]
+  param([Parameter(Mandatory)][object[]]$Plan)
+  $needs = @{
+    go = 'git', 'go'; fuzz = 'git', 'go', 'pwsh'; web = 'git', 'node', 'npm'
+    changelog = 'git', 'node'; node = 'git', 'node'; starter = 'git', 'node'
+  }
+  $tools = [ordered]@{}
+  foreach ($key in ($Plan.Key | Select-Object -Unique)) {
+    foreach ($t in $needs[$key]) {
+      if (-not $tools.Contains($t)) { $tools[$t] = [System.Collections.Generic.List[string]]::new() }
+      $tools[$t].Add($key)
+    }
+  }
+  return $tools
+}
+
+function Assert-GateTool {
+  <#
+  .SYNOPSIS
+    Throws one message naming every tool the plan needs that is not on PATH, with the steps that need it.
+  #>
+  [CmdletBinding()]
+  param([Parameter(Mandatory)][object[]]$Plan)
+  $tools = Get-GateTool -Plan $Plan
+  $missing = @($tools.Keys | Where-Object { -not (Get-Command -Name $_ -CommandType Application -ErrorAction SilentlyContinue) })
+  if (-not $missing.Count) { return }
+  $lines = foreach ($t in $missing) {
+    "$t is not on PATH (needed by: $($tools[$t] -join ', ')). Likely fix: install $t, or start this script from a shell whose PATH includes it."
+  }
+  throw ($lines -join [Environment]::NewLine)
 }
 
 function Get-GateOutcome {
@@ -252,6 +295,8 @@ function Invoke-ReleaseGate {
   #>
   [CmdletBinding(SupportsShouldProcess)]
   param([string]$Ref, [switch]$SkipFuzz, [string[]]$Only = @(), [switch]$KeepWorktree)
+  $plan = Get-GatePlan -Only $Only -SkipFuzz:$SkipFuzz
+  Assert-GateTool -Plan $plan   # before the fetch and the worktree: a missing tool must not leave anything behind
   $repo = Get-RepoRoot -Path $PSScriptRoot
   if ($Ref) {
     $sha = Resolve-CommitSha -Ref $Ref -RepoRoot $repo
@@ -265,7 +310,6 @@ function Invoke-ReleaseGate {
   $work = Join-Path ([IO.Path]::GetTempPath()) "kipple-gates-$unique"
   $logs = Join-Path ([IO.Path]::GetTempPath()) "kipple-gates-$unique-logs"
   $npmCache = Join-Path ([IO.Path]::GetTempPath()) 'kipple-npm-cache'   # the shared npm cache gives EPERM on the dev machine
-  $plan = Get-GatePlan -Only $Only -SkipFuzz:$SkipFuzz
 
   Write-KippleInfo "Commit under test: $sha"
   Write-KippleInfo 'Plan:'
@@ -276,6 +320,7 @@ function Invoke-ReleaseGate {
   }
 
   $rows = [System.Collections.Generic.List[object]]::new()
+  $completed = $false
   try {
     $null = New-Item -ItemType Directory -Force -Path $logs
     New-DetachedWorktree -RepoRoot $repo -Path $work -Sha $sha
@@ -288,12 +333,16 @@ function Invoke-ReleaseGate {
       if ($s.Key -eq 'web') { $gateArgs.NpmCache = $npmCache }
       $rows.Add((Invoke-GateStep -Name $s.Name -Gate $gate -GateArgs $gateArgs))
     }
+    $completed = $true
   } finally {
+    # The logs are the only record of a failure, so they go only when the run finished and every step passed.
+    $allPassed = $completed -and -not @($rows | Where-Object { $_.Status -ne 'PASS' }).Count
     # Whatever is on disk is cleaned up, also a half-created worktree (git worktree add can fail part way).
     if ($KeepWorktree) {
       if (Test-Path -LiteralPath $work) { Write-KippleInfo "Kept: $work and $logs" }
     } elseif (Remove-DetachedWorktree -RepoRoot $repo -Path $work) {
-      Remove-Item -LiteralPath $logs -Recurse -Force -ErrorAction SilentlyContinue
+      if ($allPassed) { Remove-Item -LiteralPath $logs -Recurse -Force -ErrorAction SilentlyContinue }
+      elseif (-not $completed) { Write-KippleInfo "The run stopped on an error. Logs kept at $logs" }
     } else {
       Write-KippleInfo "The worktree stays at $work and the logs at $logs (see the warning above)."
     }
@@ -301,6 +350,7 @@ function Invoke-ReleaseGate {
 
   Write-KippleInfo "`n=== release gates for $sha"
   Write-KippleInfo (($rows | Format-Table Step, Status, Seconds, Note -AutoSize -Wrap | Out-String).TrimEnd())
+  if (-not $allPassed -and -not $KeepWorktree) { Write-KippleInfo "Logs kept at $logs" }
   $rows
   $failed = @($rows | Where-Object { $_.Status -eq 'FAIL' })
   if ($failed.Count) { Write-KippleInfo "$($failed.Count) step(s) failed"; return 1 }

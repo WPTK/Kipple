@@ -53,8 +53,6 @@ import { UseDeviceZone } from "./UseDeviceZone";
 
 const activityTitle = (data: StatsSummary) => (activityBars(data.daily ?? [], data.week_start).unit === "week" ? "Weekly activity" : "Daily activity");
 
-export { DailyChart, Heatmap, MonthlyChart } from "./StatsCharts";
-
 /** Under this width, counted in text-size-1 pixels (so 1.5x text on a 375 px phone is 250), the Range is a select and the tiles stack. */
 const NARROW_TEXT_PX = 360;
 
@@ -108,7 +106,7 @@ function Stat({
 
 type Tile = "items" | "time" | "days";
 
-export function SummaryStrip({ data, compare = false }: { data: StatsSummary; compare?: boolean }) {
+function SummaryStrip({ data, compare = false }: { data: StatsSummary; compare?: boolean }) {
   return (
     <Section title="Summary">
       <SummaryTiles data={data} compare={compare} streaks />
@@ -135,7 +133,7 @@ function StreakTiles({ data }: { data: StatsSummary }) {
  * The three summary tiles of `data`, each comparable on a tap, then (with `streaks`) the streaks, and what counts as a
  * read. With `feed`, the earlier period is that feed's too.
  */
-export function SummaryTiles({ data, compare = false, feed, streaks = false }: { data: StatsSummary; compare?: boolean; feed?: string; streaks?: boolean }) {
+function SummaryTiles({ data, compare = false, feed, streaks = false }: { data: StatsSummary; compare?: boolean; feed?: string; streaks?: boolean }) {
   const t = data.totals;
   const legacy = t?.legacy_opens ?? 0;
   const noteId = useId();
@@ -214,7 +212,7 @@ export function SummaryTiles({ data, compare = false, feed, streaks = false }: {
  * Label and value pairs; the longest read is a row that opens the article. `busiest` adds the busiest day and hour,
  * which the screen's heatmap already answers and leaves out.
  */
-export function Behavior({ data, empty, busiest = true }: { data: StatsSummary; empty: boolean; busiest?: boolean }) {
+function Behavior({ data, empty, busiest = true }: { data: StatsSummary; empty: boolean; busiest?: boolean }) {
   const b = data.behavior;
   if (empty || !b) return <Empty />;
   const amount = (x: { active_seconds: number; opens: number }) => (x.active_seconds > 0 ? durationLabel(x.active_seconds) : plural(x.opens, "article"));
@@ -285,7 +283,7 @@ function SourceRowItem({ r, by, amount, share, onOpen }: { r: SourceRow; by: "fe
   );
 }
 
-export function Sources({ data, onOpen }: { data: StatsSummary; onOpen?: (r: SourceRow) => void }) {
+function Sources({ data, onOpen }: { data: StatsSummary; onOpen?: (r: SourceRow) => void }) {
   const [metric, setMetric] = useState<SourceMetric>("items");
   const [by, setBy] = useState<"feeds" | "folders">("feeds");
   const [all, setAll] = useState(false);
@@ -340,7 +338,7 @@ export function Sources({ data, onOpen }: { data: StatsSummary; onOpen?: (r: Sou
 }
 
 /** Feeds with no article opened yet, once they are a few days old. */
-export function NeverOpened({ data }: { data: StatsSummary }) {
+function NeverOpened({ data }: { data: StatsSummary }) {
   const today = data.range?.to ?? todayString();
   const list = (data.never_opened ?? []).filter((f) => daysBetween(f.subscribed_on, today) >= NEVER_OPENED_AFTER_DAYS);
   if (list.length === 0) return null;
@@ -371,7 +369,7 @@ const RANGE_WORDS: Record<ScreenRange, string> = {
 };
 
 /** One feed's numbers over the screen's range, in a sheet opened from its row under Sources. */
-export function FeedSheet({ feed, range, onClose }: { feed: SourceRow | null; range: ScreenRange; onClose: () => void }) {
+function FeedSheet({ feed, range, onClose }: { feed: SourceRow | null; range: ScreenRange; onClose: () => void }) {
   if (!feed) return null;
   return (
     <Modal

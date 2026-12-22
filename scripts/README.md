@@ -18,7 +18,7 @@ bad input). PowerShell itself exits `1` when it rejects a parameter before the s
 
 | Script | What it does | Can change | Dry run |
 |---|---|---|---|
-| `release-gates.ps1` | Runs the release test gates one at a time on a detached worktree of an exact commit | A temp worktree and logs folder, removed at the end. Nothing in your checkout, nothing remote | `-WhatIf` |
+| `release-gates.ps1` | Runs the release test gates one at a time on a detached worktree of an exact commit | A temp worktree, removed at the end, and a logs folder, removed only when every step passed. Nothing in your checkout, nothing remote | `-WhatIf` |
 | `release-publish.ps1` | Verifies the image and SBOM signatures of a pushed tag, then creates the GitHub Release | One new GitHub Release (the only change); a temp folder | `-WhatIf` (verifies, prints the create command) |
 | `branch-cleanup.ps1` | Deletes branches and agent worktrees whose pull request is merged | Local branches and worktrees; with `-IncludeRemote` also branches on origin. Asks for a typed yes | `-WhatIf` (prints the plan only) |
 | `pr-ready.ps1` | Prints READY or BLOCKED because ... for a PR; with `-Merge` squash-merges a READY one and verifies | Read-only, except `-Merge` merges that one PR (never deletes the branch) | `-WhatIf` with `-Merge` prints the merge command |
@@ -30,7 +30,9 @@ bad input). PowerShell itself exits `1` when it rejects a parameter before the s
 Prints the full sha it tests, runs `go test` twice, fuzz, the web tests, the changelog check, the Node script tests and the starter-feed liveness check (`check-starter-feeds.mjs`, needs network),
 and prints a pass/fail table. A Go package that fails in the full run but passes alone is shown as FLAKY (both
 results are in the table) and does not fail the run. Every step refuses to start while another heavy step holds the
-lock.
+lock. Before anything else it checks that the tools the chosen steps need are on PATH (git and go; node and npm for
+web; node for the Node steps; pwsh for fuzz) and stops with exit 2 naming the missing one. When a step is FAIL or
+FLAKY, or the run stops on an error, the logs folder stays and its path is printed with the table.
 
 If this breaks: it parses `go test` output (`FAIL <package>` and `--- FAIL: <test>` lines, `Get-GoFailure` in the
 library), runs `npm ci` and `npm test` in `web/`, `node scripts/changelog.mjs check` and `scripts/fuzz.ps1`. The step
