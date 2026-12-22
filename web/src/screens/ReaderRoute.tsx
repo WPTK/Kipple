@@ -175,26 +175,44 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   const showOrder = (wide || roomy) && !noFeeds;
   const counted = unreadHere !== null && (scope.view === "unread" || !!scope.after);
   // The strip of pills scrolls sideways where they do not all fit, and Muted is always the last one: the current pill is
-  // kept in view, also when the strip changes width (turning the phone, a larger text size, the feed arrows arriving).
+  // brought into view when it changes and again when the strip changes width (turning the phone, a larger text size) if it
+  // was in view before, so a reader who scrolled the strip by hand to look at the others is not snapped back.
   const pillsRef = useRef<HTMLElement>(null);
   const activeId = pillList.find((p) => p.active)?.id;
   useLayoutEffect(() => {
     const nav = pillsRef.current;
     const cur = nav?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!nav || !cur) return;
+    // 4 px of room for the focus ring, which is what the strip pads by.
+    const clipped = () => {
+      const n = nav.getBoundingClientRect();
+      const c = cur.getBoundingClientRect();
+      return c.right > n.right - 4 || c.left < n.left + 4;
+    };
     const show = () => {
       const n = nav.getBoundingClientRect();
       const c = cur.getBoundingClientRect();
-      // 4 px of room for the focus ring, which is what the strip pads by.
       if (c.right > n.right - 4) nav.scrollLeft += c.right - n.right + 4;
       else if (c.left < n.left + 4) nav.scrollLeft -= n.left + 4 - c.left;
     };
     show();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(show);
+    let held = !clipped();
+    const onScroll = () => {
+      held = !clipped();
+    };
+    nav.addEventListener("scroll", onScroll, { passive: true });
+    if (typeof ResizeObserver === "undefined") return () => nav.removeEventListener("scroll", onScroll);
+    // A resize that clips the current pill re-shows it only if the reader had not scrolled it away.
+    const ro = new ResizeObserver(() => {
+      if (held) show();
+      held = !clipped();
+    });
     ro.observe(nav);
     ro.observe(cur);
-    return () => ro.disconnect();
+    return () => {
+      nav.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+    };
   }, [activeId, pillList.length, asSelect]);
   const pills = asSelect ? (
     <select

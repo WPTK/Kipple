@@ -307,6 +307,20 @@ describe("Save this search", () => {
     expect(p.get("q")).toBe("dogs");
   });
 
+  it("refuses a search the cache already holds, in the dialog, and does not mark it saved", async () => {
+    base({
+      "POST /api/saved-searches": () => json({ error: "already_saved", message: "this search is already saved as Cats" }, 409),
+    });
+    go("/search?q=cats&feed=1&order=date");
+    const user = userEvent.setup();
+    await screen.findByText("Article number 1");
+    await user.click(screen.getByRole("button", { name: "Save this search" }));
+    const dlg = await screen.findByRole("dialog", { name: "Save this search" });
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("This search is already saved as Cats.");
+    expect(new URLSearchParams(window.location.search).get("ss")).toBeNull();
+  });
+
   it("moves to the new entry when Save as new is used on a saved search", async () => {
     const made: SavedSearch = { id: "s9", name: "Cats too", q: "cats", scope: { feed_id: "1" }, order: "date" };
     base({ "POST /api/saved-searches": () => json({ ...made, unread: 0, unread_capped: false }, 201) });

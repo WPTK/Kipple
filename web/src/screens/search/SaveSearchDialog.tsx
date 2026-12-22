@@ -79,9 +79,10 @@ export function SaveSearchDialog({
       // The screen knows a saved search by id, so the new entry is in the list before the refetch answers.
       qc.setQueryData<SavedSearch[]>(savedSearchesKey, (l) => (l && !l.some((x) => x.id === saved.id) ? [...l, saved] : l));
       invalidateSavedSearches(qc);
-      onSaved?.(saved);
       announce(update ? `Saved search ${nm} updated` : `Saved search ${nm} added`);
+      // Closed first: the screen then has the saved entry only once the dialog is gone, so its footer never shows "Update" for a render.
       onOpenChange(false);
+      onSaved?.(saved);
     } catch (e) {
       setError(savedSearchError(e));
     } finally {

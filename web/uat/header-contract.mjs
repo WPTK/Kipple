@@ -11,6 +11,7 @@
 //   C3  (phone) at text size 1.5 the Show tabs sit on one row or scroll sideways, never two rows;
 //   C5  (phone) the controls drop to their own row at text size 1.5 and come back at 1, with the page open;
 //   C6  (phone) the focus ring of a Show tab has room inside the tabs box;
+//   C9  (phone, 320 px) a two-word feed name is shown whole, wrapping onto two lines beside the four controls, never cut;
 //   C8  (phone) on the Muted list, in the library and on one feed, at 375 and 320 px, the selected Show tab is inside the tabs box;
 //   C7  (phone, 568x320, text 1.5) nothing in the title row runs past its edge;
 //   C4  an empty feed says "this feed", never "these feeds", and Starred, when nothing is starred, is the shared empty block.
@@ -19,7 +20,7 @@
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { deadFeed, start } from "./common.mjs";
 
-const t = await start(import.meta.url, 22);
+const t = await start(import.meta.url, 23);
 const { check, step } = t;
 
 const NAME = "A long name for a feed on two lines";
@@ -75,6 +76,30 @@ await t.eachViewport(async (page, vp) => {
       await page.request.patch(`/api/feeds/${feed.id}`, { data: { custom_title: was }, headers: t.WRITE });
     }
   });
+
+  if (vp.mobile) {
+    await step(`${tag} C9`, async () => {
+      const TWO = "Morning Brief";
+      const was = (await (await page.request.get(`/api/feeds/${feed.id}`, { headers: { Accept: "application/json" } })).json()).custom_title ?? null;
+      try {
+        const r = await page.request.patch(`/api/feeds/${feed.id}`, { data: { custom_title: TWO }, headers: t.WRITE });
+        if (!r.ok()) return t.fail(`${tag} C9 setup`, `the feed was not renamed: ${r.status()}`);
+        await page.setViewportSize({ width: 320, height: 568 });
+        await open(`/l/unread?feed=${feed.id}`);
+        const heading = page.getByRole("heading", { name: TWO, exact: true });
+        await heading.waitFor({ timeout: 15000 });
+        const m = await heading.evaluate((h1) => {
+          const span = h1.querySelector("span.line-clamp-2") ?? h1;
+          return { cut: span.scrollHeight > span.clientHeight + 1, text: span.textContent, width: Math.round(h1.getBoundingClientRect().width), sideways: document.scrollingElement.scrollWidth > innerWidth };
+        });
+        check(!m.cut && m.text === TWO, `${tag} C9 whole`, `the two-word name is shown whole (${m.width} px wide)`, `the name is cut: ${m.text}`);
+        check(!m.sideways, `${tag} C9 fit`, "the page does not scroll sideways", "the page scrolls sideways");
+        await t.shot(page, `${tag}-two-word-name-320`);
+      } finally {
+        await page.request.patch(`/api/feeds/${feed.id}`, { data: { custom_title: was }, headers: t.WRITE });
+      }
+    });
+  }
 
   if (vp.mobile) {
     await step(`${tag} C3`, async () => {
