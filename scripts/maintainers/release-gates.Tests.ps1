@@ -64,10 +64,19 @@ Describe 'tool check' {
     Should -Invoke New-DetachedWorktree -Times 0
   }
   It 'exits 2 from a shell with no node on PATH' {
-    $git = Split-Path (Get-Command git -CommandType Application | Select-Object -First 1).Source
+    # A folder that holds only a stand-in for git, so no real node can sit beside it.
+    $bin = Join-Path $TestDrive 'bin'
+    $null = New-Item -ItemType Directory -Path $bin
+    if ($IsWindows) {
+      Set-Content -LiteralPath (Join-Path $bin 'git.cmd') -Value '@exit /b 0'
+    } else {
+      $stub = Join-Path $bin 'git'
+      Set-Content -LiteralPath $stub -Value "#!/bin/sh`nexit 0"
+      & chmod +x $stub
+    }
     $oldPath = $env:PATH
     try {
-      $env:PATH = $git
+      $env:PATH = $bin
       $out = & $script:pwshExe -NoProfile -NonInteractive -File $script:script -Only changelog -WhatIf 2>&1
     } finally { $env:PATH = $oldPath }
     $LASTEXITCODE | Should -Be 2
