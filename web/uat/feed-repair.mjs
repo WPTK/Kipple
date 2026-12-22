@@ -12,14 +12,18 @@
 //       with its value; Save is "Save" and off until something changes; the off switch is "Pause this feed"; (uat-labels: ignore, the Edit feed dialog's Save)
 //   R4  Delete feed: the confirmation says how many articles go and that it can't be undone, and the button names it;
 //   R5  Add feed: Title and Folder sit under Options; an address on the reader's own network shows its checkbox as it is
-//       typed; while Kipple looks, the line says so and the address is read-only.
-// It adds one feed that fails (a small server of its own on 127.0.0.1, answering 500) and removes it afterwards; every
+//       typed; while Kipple looks, the line says so and the address is read-only;
+//   R6  Feed health: a feed whose site asked for a wait (429) says until when, its next fetch is not sooner, and
+//       Refresh now says it was not fetched.
+// It adds one feed that fails (a small server of its own on 127.0.0.1, answering 500) and, for R6, one on 127.0.0.2 (the
+// wait holds every feed of its host, so not the seed's), and removes them afterwards; every
 // dialog is closed with Escape and the Add feed submit is answered by the browser itself. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
+import { createServer } from "node:http";
 import { expect } from "@playwright/test";
 import { addFailingFeed, start } from "./common.mjs";
 
-const t = await start(import.meta.url, 21);
+const t = await start(import.meta.url, 24);
 const { check, step } = t;
 
 const TITLE = "UAT repair failing";
@@ -163,6 +167,44 @@ async function viewport(page, vp, failingId) {
   });
 
   check(writes.length === 0, `${tag} writes`, "the screens wrote nothing to the server", `the screens wrote: ${writes.join(", ")}`);
+
+  await step(`${tag} R6`, async () => {
+    const name = "UAT repair waiting";
+    let wait = false;
+    const server = createServer((req, res) => {
+      if (wait) return res.writeHead(429, { "Retry-After": "7200" }).end();
+      res.writeHead(200, { "Content-Type": "application/rss+xml" }).end(`<?xml version="1.0"?><rss version="2.0"><channel><title>x</title><link>http://127.0.0.2/</link><description>t</description><item><title>One</title><link>http://127.0.0.2${req.url}</link><guid>${req.url}</guid></item></channel></rss>`);
+    });
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.2", resolve));
+    const ids = [];
+    try {
+      const add = async (path, title) => {
+        const r = await page.request.post("/api/feeds", { headers: t.WRITE, data: { url: `http://127.0.0.2:${server.address().port}/${path}`, title, allow_private_net: true } });
+        ids.push((await r.json()).feed.id);
+      };
+      await add("asked", "UAT repair asked to wait");
+      await add("waits", name);
+      wait = true;
+      // full=1 reaches the site even while a wait from an earlier width or run still holds it.
+      await page.request.post(`/api/feeds/${ids[0]}/refresh?full=1`, { headers: t.WRITE });
+      await page.goto("/health", { waitUntil: "load" });
+      await page.getByRole("searchbox", { name: "Search feeds" }).fill(name);
+      await page.getByText("Showing 1 of", { exact: false }).waitFor({ state: "attached", timeout: 15000 });
+      const list = page.locator("main");
+      const text = await t.textOf(list, 2000);
+      check(/The site asked Kipple to wait until .*\d/.test(text), `${tag} R6 why`, "the feed says why it waits and until when", `the feed does not say until when it waits: "${text}"`);
+      check(/in 2 hours/.test(text), `${tag} R6 next`, "its next fetch is at the end of the wait", `its next fetch is not at the end of the wait: "${text}"`);
+      await t.shot(page, `${tag}-health-waiting`);
+      await page.getByRole("button", { name: `Actions for ${name}` }).click();
+      await page.getByRole("menuitem", { name: "Refresh now" }).click();
+      const said = page.getByText(`${name} was not fetched. The site asked Kipple to wait until`, { exact: false }).first();
+      check(await said.waitFor({ state: "attached", timeout: 10000 }).then(() => true, () => false), `${tag} R6 refresh`, "Refresh now says the feed was not fetched", "Refresh now does not say the feed was not fetched");
+    } finally {
+      for (const id of ids) await page.request.delete(`/api/feeds/${id}`, { headers: t.WRITE }).catch(() => {});
+      server.close();
+      server.closeAllConnections();
+    }
+  });
 }
 
 await t.finish("feed-repair");
