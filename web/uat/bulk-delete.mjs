@@ -35,7 +35,7 @@ await t.eachViewport(async (page, vp) => {
   const select = async (folder) => {
     await page.goto("/feeds", { waitUntil: "load" });
     await startSelect(page);
-    await page.getByRole("main").getByRole("checkbox", { name: `Select all feeds in ${folder}` }).check();
+    await page.getByRole("main").getByRole("checkbox", { name: `Select all feeds in ${folder}` }).check(); // uat-labels: ignore
   };
 
   await step(`${tag} D1`, async () => {
