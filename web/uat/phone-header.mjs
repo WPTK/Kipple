@@ -22,7 +22,8 @@
 //   B2  from the Settings list into a group the chevron goes back to the list with focus on the row just left; from (uat-labels: ignore)
 //       Stats (off) through its Settings link the chevron lands on the screen its label names, and the system Back (uat-labels: ignore)
 //       does not return to the group;
-//   H1  at 375 and 320 wide Feed health's title is shown whole, in Select mode and out of it, and at 956x440 every table sort button is at least 44 x 44 px;
+//   H1  at 375 and 320 wide Feed health's title is shown whole, in Select mode and out of it, at the usual text size and at Largest, with room in
+//       Search feeds to read a word; and at 956x440 and 912x420 every table sort button, row checkbox and Select all is at least 44 x 44 px;
 //   R1  the Stats ranges are Week, Month, Year, Monthly and All, each on one line, each on one line at 375 wide, and a select with the same five under 360;
 //   D1  (desktop) the list header has five controls or fewer besides its title, no Refresh button and no Settings link; the actions menu has (uat-labels: ignore)
 //       Refresh all feeds. (uat-labels: ignore)
@@ -31,7 +32,7 @@
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 30, { serviceWorkers: "block" });
+const t = await start(import.meta.url, 31, { serviceWorkers: "block" });
 // What every seed has (web/scripts/seed.mjs, web/scripts/fixture-feeds.mjs): a feed and the folder it sits in.
 const SEED_FEED = "Go Blog";
 const SEED_FOLDER = "Dev seed";
@@ -359,7 +360,7 @@ await t.eachViewport(async (page, vp) => {
   });
 
   await step(`${tag} H1`, async () => {
-    // #997: Feed health's title is whole at 375 px, in and out of Select mode; at 320 px the header buttons are icons and the heading fits in the window (at least 120 px). A table's sort buttons are 44 px targets.
+    // #997: Feed health's title is whole at 375 px, in and out of Select mode; at 320 px the header buttons are icons and the heading is whole inside the window. A table's sort buttons and checkboxes are 44 px targets.
     for (const w of [375, 320]) {
       await page.setViewportSize({ width: w, height: 667 });
       for (const selecting of [false, true]) {
@@ -368,7 +369,8 @@ await t.eachViewport(async (page, vp) => {
         const heading = page.getByRole("heading", { level: 1, name: "Feed health" });
         const h1 = await heading.evaluate((e) => {
           const r = e.getBoundingClientRect();
-          return { cut: e.scrollWidth > e.clientWidth, w: Math.round(r.width), left: Math.round(r.left), right: Math.round(r.right), sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+          const wide = (x) => x.scrollWidth > x.clientWidth;
+          return { cut: wide(e) || [...e.querySelectorAll("*")].some((x) => x.clientHeight > 0 && (wide(x) || x.scrollHeight > x.clientHeight + 1)), w: Math.round(r.width), left: Math.round(r.left), right: Math.round(r.right), sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth };
         });
         const mode = selecting ? "in Select mode" : "outside Select mode";
         const id = `${tag} H1 title ${w} ${selecting ? "select" : "list"}`;
@@ -383,16 +385,51 @@ await t.eachViewport(async (page, vp) => {
           const found = await buttons.count();
           check(found === wanted, `${id} buttons`, `the ${wanted} header button(s) were found by name ${mode} at ${w} wide`, `${found} button(s) found by name ${mode} at ${w} wide, wanted ${wanted}`);
           const words = await buttons.locator("span").evaluateAll((els) => els.filter((e) => e.textContent.trim() && getComputedStyle(e).display !== "none").map((e) => e.textContent.trim()));
-          const ok = words.length === 0 && h1.left >= 0 && h1.right <= w && !h1.sideways && h1.w >= 120;
-          check(ok, id, `${mode} at ${w} wide both buttons are icons, the heading is inside the window and has ${h1.w} px`, `${mode} at ${w} wide: visible words "${words.join(", ")}", heading ${h1.left} to ${h1.right} (${h1.w} px), sideways scroll ${h1.sideways}`);
+          const ok = words.length === 0 && h1.left >= 0 && h1.right <= w && !h1.sideways && !h1.cut;
+          check(ok, id, `${mode} at ${w} wide both buttons are icons, the heading is whole inside the window (${h1.w} px)`, `${mode} at ${w} wide: visible words "${words.join(", ")}", heading ${h1.left} to ${h1.right} (${h1.w} px), cut ${h1.cut}, sideways scroll ${h1.sideways}`);
         }
         if (w === 375 && selecting) await t.shot(page, `${tag}-health-select`);
       }
     }
-    await page.setViewportSize({ width: 956, height: 440 });
-    await open("/health");
-    const small = await page.locator("thead button").evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`));
-    check(small.length === 0, `${tag} H1 sort`, "every sort button is at least 44 x 44 px", `sort buttons under 44 px: ${small.join(", ")}`);
+    // At the largest text size the title is whole on at most two lines, and what is typed in Search feeds can be read.
+    for (const w of [375, 320]) {
+      await page.setViewportSize({ width: w, height: 667 });
+      await open("/health");
+      await page.evaluate(() => document.documentElement.style.setProperty("--kp-scale", "1.5"));
+      await laidOut();
+      const m = await page.evaluate(() => {
+        const field = document.querySelector("main input[type=search]");
+        const s = getComputedStyle(field);
+        const pen = document.createElement("canvas").getContext("2d");
+        pen.font = s.font;
+        const h1 = document.querySelector("main h1");
+        const over = (x) => x.scrollWidth > x.clientWidth;
+        return {
+          room: Math.round(field.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)),
+          word: Math.round(pen.measureText("engineering").width),
+          cut: over(h1) || [...h1.querySelectorAll("*")].some((x) => x.clientHeight > 0 && (over(x) || x.scrollHeight > x.clientHeight + 1)),
+          sideways: over(document.documentElement),
+        };
+      });
+      check(m.room >= m.word, `${tag} H1 search ${w}`, `at Largest and ${w} wide Search feeds has ${m.room} px for a word of ${m.word} px`, `at Largest and ${w} wide Search feeds has ${m.room} px, a word needs ${m.word} px`);
+      check(!m.cut && !m.sideways, `${tag} H1 largest ${w}`, `at Largest and ${w} wide Feed health is shown whole`, `at Largest and ${w} wide Feed health is cut off or the page scrolls sideways`);
+      await t.shot(page, `${tag}-health-largest-${w}`);
+    }
+    for (const [width, height] of [[956, 440], [912, 420]]) {
+      await page.setViewportSize({ width, height });
+      await open("/health");
+      const under = (els) => els.map((e) => (e.closest("label") ?? e).getBoundingClientRect()).filter((r) => r.width < 44 || r.height < 44).map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`);
+      const left = () => page.locator("tbody th").first().evaluate((e) => Math.round(e.getBoundingClientRect().left));
+      const small = await page.locator("thead button").evaluateAll(under);
+      check(small.length === 0, `${tag} H1 sort ${width}`, "every sort button is at least 44 x 44 px", `sort buttons under 44 px: ${small.join(", ")}`);
+      const before = await left();
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      const boxes = page.locator("table").getByRole("checkbox");
+      await boxes.first().waitFor();
+      const thin = await boxes.evaluateAll(under);
+      check(thin.length === 0, `${tag} H1 tick ${width}`, `all ${await boxes.count()} checkboxes have a hit area of at least 44 x 44 px`, `checkboxes with a hit area under 44 px: ${thin.join(", ")}`);
+      check((await left()) === before, `${tag} H1 tick still ${width}`, "the names stay where they are when Select is turned on", `the names moved from ${before} to ${await left()} px`);
+    }
   });
 
   await step(`${tag} R1`, async () => {

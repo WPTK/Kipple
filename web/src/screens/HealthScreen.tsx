@@ -24,6 +24,7 @@ import { BackButton } from "@/ui/BackButton";
 import { Button } from "@/ui/button";
 import { CheckboxBox, Disclosure, Modal, Notice, Skeleton, inputCls } from "@/ui/kit";
 import { EmptyState } from "@/ui/EmptyState";
+import { TitleRow } from "@/ui/TitleRow";
 import { cn } from "@/lib/cn";
 import { announce, toast } from "@/shell/toasts";
 import { RevealMore, useReveal } from "@/lib/reveal";
@@ -37,6 +38,9 @@ import { Icon } from "@/ui/Icon";
 
 const FeedEditor = lazyScreen(() => import("./feeds/FeedEditor").then((m) => ({ default: m.FeedEditor })));
 
+
+/** The tick box's hit area in the table: 44 px on a touch screen. */
+const TABLE_TICK = "hit-row flex items-center justify-center";
 
 type SortKey = "status" | "title" | "last_success_at" | "next_fetch_at";
 type Filter = "all" | "attention" | "redirects" | "off";
@@ -494,11 +498,7 @@ export function HealthScreen() {
   return (
     <div className="ui-font flex h-full min-h-0 flex-col">
       <header className="pt-safe shrink-0 border-b border-line px-4 pb-2">
-        <div className="flex items-center gap-1 pt-2">
-          {!wide ? <BackButton to="/feeds" ariaLabel="Back to Feeds" /> : null}
-          <h1 className="min-w-0 flex-1 truncate text-xl font-bold" tabIndex={-1} data-route-heading>
-            Feed health
-          </h1>
+        <TitleRow title="Feed health" leading={wide ? undefined : <BackButton to="/feeds" ariaLabel="Back to Feeds" />}>
           <Button
             variant="ghost"
             aria-label="Update list"
@@ -516,7 +516,7 @@ export function HealthScreen() {
               <span className={selecting ? "hidden min-[380px]:inline" : "hidden min-[560px]:inline"}>{selecting ? "Done" : "Select"}</span>
             </Button>
           )}
-        </div>
+        </TitleRow>
       </header>
       <div data-reveal-root="" className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {h.isPending ? <Skeleton rows={5} label="Loading feed health" /> : null}
@@ -547,14 +547,15 @@ export function HealthScreen() {
               />
             ) : (
               <>
-            <div className="mb-2 flex items-center gap-2">
+            {/* The field takes the whole row, and the sort controls the next, where it would be left under 8rem (a large text size, a narrow phone). */}
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               <input
                 type="search"
                 aria-label="Search feeds"
                 placeholder="Search feeds"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                className={cn(inputCls, "min-w-0 flex-1")}
+                className={cn(inputCls, "min-w-0 flex-[1_1_8rem]")}
                 autoComplete="off"
               />
               {!wide ? (
@@ -596,11 +597,13 @@ export function HealthScreen() {
                     {/* The column is always there, at a fixed width, so the titles do not move when Select is turned on. With
                         Select off it holds no checkboxes, so its header is an empty cell, not a "Select" header over nothing. */}
                     {selecting ? (
-                      <th scope="col" className="w-9 py-2 pr-1">
-                        <CheckboxBox aria-label="Select all feeds" checked={allShownSelected} onChange={() => setSel(toggleGroup(shownIds, sel))} />
+                      <th scope="col" className="w-9 pr-1">
+                        <label className={TABLE_TICK}>
+                          <CheckboxBox aria-label="Select all feeds" checked={allShownSelected} onChange={() => setSel(toggleGroup(shownIds, sel))} />
+                        </label>
                       </th>
                     ) : (
-                      <td className="w-9 py-2 pr-1" />
+                      <td className="w-9 pr-1" />
                     )}
                     {th("title")}
                     {th("status")}
@@ -616,10 +619,15 @@ export function HealthScreen() {
                 {drawn.map((f) => (
                   <tbody key={f.id} className="border-b border-line">
                     <tr className="align-top">
-                      <td className="w-9 py-2 pr-1">
+                      <td className="w-9 pt-0.5 pr-1">
+                        {/* The slot is there with Select off too, so the column keeps its width when it is turned on. */}
                         {selecting ? (
-                          <CheckboxBox aria-label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} />
-                        ) : null}
+                          <label className={TABLE_TICK}>
+                            <CheckboxBox aria-label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} />
+                          </label>
+                        ) : (
+                          <span aria-hidden="true" className={TABLE_TICK} />
+                        )}
                       </td>
                       <th scope="row" className="max-w-[24rem] px-3 py-2 text-left font-medium">
                         <span className="block truncate">{f.title}</span>
