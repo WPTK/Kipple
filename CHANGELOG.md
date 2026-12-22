@@ -8,6 +8,12 @@ All notable changes to Kipple are documented here. The format follows
 
 Changes not yet in a release are one file each in [`changes/`](changes/); they are folded into this file when a release is cut.
 
+## [2.0.1-rc.1] - 2026-12-22
+
+### Changed
+
+- Test build of 2.0.1, made to prove the release workflow with its actions locked. The fixes are listed under 2.0.1. (#1031)
+
 ## [2.0.0] - 2026-12-14
 
 Kipple 2.0.0 takes its settings from the app and the command line instead of environment variables, and reads feeds with a newer parser.
@@ -1510,7 +1516,8 @@ Phase 1: fetch, store and Reader API.
 - One-file status page at `/_status` with login, feed health, refresh and live events.
 - Multi-stage Docker image and CI.
 
-[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.1-rc.1...HEAD
+[2.0.1-rc.1]: https://github.com/WPTK/Kipple/compare/v2.0.0...v2.0.1-rc.1
 [2.0.0]: https://github.com/WPTK/Kipple/compare/v1.8.1...v2.0.0
 [1.8.1]: https://github.com/WPTK/Kipple/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/WPTK/Kipple/compare/v1.7.0...v1.8.0
