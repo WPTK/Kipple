@@ -351,6 +351,8 @@ builds them unless the owner reopens one.
   counted; see Phone fixes (1.8.1, #965 to #971). Refresh is the pull on the list and the first item of the
   actions menu at every width; there is no Settings icon in the header (the sidebar and the tab bar lead there). Rejected: one "View" sheet holding every list control, which adds a tap to each of them and waits on the
   bottom-sheet menus.
+- **A list title takes up to two lines** before the controls move to a row of their own (#639). At 320 px the four 44 px
+  controls leave it 104 px, so a two-word feed name wraps onto two lines. It is not cut (#1028; the header contract, C9, checks it at 320 px).
 - **One way back**: a chevron before the title of any screen inside another (a Settings group, Feed health, Your year).
   It is the `BackButton` in `web/src/ui`. Rejected: a text link or breadcrumb ("Stats > Your year"), which is a second
   pattern next to the chevron the Settings groups already had.

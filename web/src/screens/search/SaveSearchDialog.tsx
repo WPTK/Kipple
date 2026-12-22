@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, failed } from "@/api/client";
-import { createSavedSearch, invalidateSavedSearches, patchSavedSearch } from "@/api/savedSearches";
+import { createSavedSearch, invalidateSavedSearches, patchSavedSearch, savedSearchesKey } from "@/api/savedSearches";
 import type { SavedSearch } from "@/api/types";
 import { useWide } from "@/lib/useMedia";
 import { announce } from "@/shell/toasts";
@@ -43,6 +43,7 @@ export function SaveSearchDialog({
   order,
   scopeLabel,
   existing,
+  onSaved,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -52,6 +53,8 @@ export function SaveSearchDialog({
   /** "the whole library", a feed's title and so on, for the summary line. */
   scopeLabel: string;
   existing?: SavedSearch;
+  /** The saved entry the search on screen now is, after a save or an update. */
+  onSaved?: (saved: SavedSearch) => void;
 }) {
   const qc = useQueryClient();
   const wide = useWide();
@@ -69,11 +72,17 @@ export function SaveSearchDialog({
     setError(null);
     try {
       // A patch clears a scope with null; a create just leaves it out (the whole library).
-      if (update && existing) await patchSavedSearch(existing.id, { name: nm, q: trimmed, scope: scope ?? null, order });
-      else await createSavedSearch({ name: nm, q: trimmed, ...(scope ? { scope } : {}), order });
+      const saved =
+        update && existing
+          ? await patchSavedSearch(existing.id, { name: nm, q: trimmed, scope: scope ?? null, order })
+          : await createSavedSearch({ name: nm, q: trimmed, ...(scope ? { scope } : {}), order });
+      // The screen knows a saved search by id, so the new entry is in the list before the refetch answers.
+      qc.setQueryData<SavedSearch[]>(savedSearchesKey, (l) => (l && !l.some((x) => x.id === saved.id) ? [...l, saved] : l));
       invalidateSavedSearches(qc);
       announce(update ? `Saved search ${nm} updated` : `Saved search ${nm} added`);
+      // Closed first: the screen then has the saved entry only once the dialog is gone, so its footer never shows "Update" for a render.
       onOpenChange(false);
+      onSaved?.(saved);
     } catch (e) {
       setError(savedSearchError(e));
     } finally {

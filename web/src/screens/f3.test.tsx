@@ -439,6 +439,8 @@ describe("Add feed", () => {
     await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
     expect(await within(dlg).findByRole("alert")).toHaveTextContent("the page does not link to a feed");
     await user.clear(within(dlg).getByLabelText("Feed or website address"));
+    expect(within(dlg).queryByRole("alert")).toBeNull();
+    expect(within(dlg).getByLabelText("Feed or website address")).not.toHaveAttribute("aria-invalid", "true");
     await user.type(within(dlg).getByLabelText("Feed or website address"), "https://dup.test");
     await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
     await screen.findByRole("dialog", { name: "You already have this feed" });

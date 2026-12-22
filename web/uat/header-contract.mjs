@@ -11,14 +11,17 @@
 //   C3  (phone) at text size 1.5 the Show tabs sit on one row or scroll sideways, never two rows;
 //   C5  (phone) the controls drop to their own row at text size 1.5 and come back at 1, with the page open;
 //   C6  (phone) the focus ring of a Show tab has room inside the tabs box;
+//   C9  (phone, 320 px) a two-word feed name is shown whole, wrapping onto two lines beside the four controls, never cut;
+//   C8  (phone) on the Muted list, in the library and on one feed, at 375 and 320 px, the selected Show tab is inside the tabs box, and
+//       stays in it when the screen gets narrower, unless the reader scrolled the tabs away from it;
 //   C7  (phone, 568x320, text 1.5) nothing in the title row runs past its edge;
 //   C4  an empty feed says "this feed", never "these feeds", and Starred, when nothing is starred, is the shared empty block.
 // A disposable feed points at an address that never resolves, so nothing is fetched. A run that stopped half-way is cleaned up by
 // the next one. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
-import { deadFeed, start } from "./common.mjs";
+import { deadFeed, start, waitForPageStill } from "./common.mjs";
 
-const t = await start(import.meta.url, 21);
+const t = await start(import.meta.url, 24);
 const { check, step } = t;
 
 const NAME = "A long name for a feed on two lines";
@@ -74,6 +77,30 @@ await t.eachViewport(async (page, vp) => {
       await page.request.patch(`/api/feeds/${feed.id}`, { data: { custom_title: was }, headers: t.WRITE });
     }
   });
+
+  if (vp.mobile) {
+    await step(`${tag} C9`, async () => {
+      const TWO = "Morning Brief";
+      const was = (await (await page.request.get(`/api/feeds/${feed.id}`, { headers: { Accept: "application/json" } })).json()).custom_title ?? null;
+      try {
+        const r = await page.request.patch(`/api/feeds/${feed.id}`, { data: { custom_title: TWO }, headers: t.WRITE });
+        if (!r.ok()) return t.fail(`${tag} C9 setup`, `the feed was not renamed: ${r.status()}`);
+        await page.setViewportSize({ width: 320, height: 568 });
+        await open(`/l/unread?feed=${feed.id}`);
+        const heading = page.getByRole("heading", { name: TWO, exact: true });
+        await heading.waitFor({ timeout: 15000 });
+        const m = await heading.evaluate((h1) => {
+          const span = h1.querySelector("span.line-clamp-2") ?? h1;
+          return { cut: span.scrollHeight > span.clientHeight + 1, text: span.textContent, width: Math.round(h1.getBoundingClientRect().width), sideways: document.scrollingElement.scrollWidth > innerWidth };
+        });
+        check(!m.cut && m.text === TWO, `${tag} C9 whole`, `the two-word name is shown whole (${m.width} px wide)`, `the name is cut: ${m.text}`);
+        check(!m.sideways, `${tag} C9 fit`, "the page does not scroll sideways", "the page scrolls sideways");
+        await t.shot(page, `${tag}-two-word-name-320`);
+      } finally {
+        await page.request.patch(`/api/feeds/${feed.id}`, { data: { custom_title: was }, headers: t.WRITE });
+      }
+    });
+  }
 
   if (vp.mobile) {
     await step(`${tag} C3`, async () => {
@@ -151,6 +178,52 @@ await t.eachViewport(async (page, vp) => {
         return { room: a.getBoundingClientRect().top - nav.getBoundingClientRect().top, ring, style: cs.outlineStyle };
       });
       check(m.room >= m.ring - 0.5, `${tag} C6 ring`, `the focus ring has room inside the tabs box (${m.room} px for ${m.ring} px)`, `the tabs box leaves ${m.room} px above a tab for a ${m.ring} px ring`);
+    });
+
+    // The Muted tab is the last one and the tabs scroll sideways: the selected tab is brought into view.
+    await step(`${tag} C8`, async () => {
+      for (const [w, h, path] of [[375, 812, "/l/muted"], [320, 568, "/l/muted"], [375, 812, `/l/muted?feed=${feed.id}`]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await open(path);
+        const cur = page.getByRole("navigation", { name: "Show" }).locator('[aria-current="page"]');
+        await cur.waitFor({ timeout: 8000 });
+        await waitForPageStill(page);
+        const m = await cur.evaluate((a) => {
+          const n = a.closest("nav").getBoundingClientRect();
+          const c = a.getBoundingClientRect();
+          return { label: a.textContent, left: Math.round((c.left - n.left) * 10) / 10, right: Math.round((n.right - c.right) * 10) / 10 };
+        });
+        check(m.left >= 3.5 && m.right >= 3.5, `${tag} C8 ${w} ${path}`, `the selected tab ${m.label} is inside the tabs box (${m.left} px left, ${m.right} px right)`, `the selected tab ${m.label} sticks out: ${m.left} px from the left edge, ${m.right} px from the right`);
+        await t.shot(page, `${tag}-muted-tab-${w}${path.includes("feed") ? "-feed" : ""}`);
+      }
+      const nav = page.getByRole("navigation", { name: "Show" });
+      const strip = () =>
+        nav.evaluate((n) => {
+          const c = n.querySelector('[aria-current="page"]').getBoundingClientRect();
+          return { left: Math.round(n.scrollLeft), over: Math.round((c.right - n.getBoundingClientRect().right) * 10) / 10 };
+        });
+      const size = async (w, h) => {
+        await page.setViewportSize({ width: w, height: h });
+        await waitForPageStill(page);
+      };
+      await size(375, 812);
+      await open("/l/muted");
+      await nav.waitFor({ timeout: 8000 });
+      await size(320, 812);
+      const kept = await strip();
+      check(kept.over <= 0, `${tag} C8 narrower`, "the selected tab stays in view when the screen gets narrower", `the selected tab sticks out ${kept.over} px after the screen got narrower`);
+      await nav.evaluate((n) => n.scrollTo({ left: 0 }));
+      await size(300, 812);
+      const away = await strip();
+      check(away.left === 0, `${tag} C8 by hand`, "tabs scrolled by hand stay where they are when the screen gets narrower", `the tabs moved to ${away.left} px after they were scrolled by hand`);
+      await nav.getByRole("link", { name: /^Unread/ }).click();
+      await nav.locator('[aria-current="page"]', { hasText: "Unread" }).waitFor({ timeout: 8000 });
+      await nav.evaluate((n) => n.scrollTo({ left: 0 }));
+      await page.goBack();
+      await nav.locator('[aria-current="page"]', { hasText: "Muted" }).waitFor({ timeout: 8000 });
+      await waitForPageStill(page);
+      const back = await strip();
+      check(back.over <= 0, `${tag} C8 again`, "a tab scrolled away from is brought into view the next time it is opened", `the selected tab sticks out ${back.over} px when it is opened again`);
     });
 
     // A short phone has the Show select, the feed switch and the controls on the title row: nothing runs past the edge at text size 1.5.

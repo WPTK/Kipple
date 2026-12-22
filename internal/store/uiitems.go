@@ -87,11 +87,11 @@ func readingMinutes(words int64) *int64 {
 	return &m
 }
 
-// excerpt collapses whitespace and cuts to ExcerptChars runes.
+// excerpt collapses whitespace and cuts to ExcerptChars runes, the last being "…" when the text was cut.
 func excerpt(text string) string {
 	s := strings.Join(strings.Fields(text), " ")
 	if r := []rune(s); len(r) > ExcerptChars {
-		s = string(r[:ExcerptChars])
+		s = strings.TrimRight(string(r[:ExcerptChars-1]), " ") + "…"
 	}
 	return s
 }

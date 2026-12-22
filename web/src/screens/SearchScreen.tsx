@@ -391,6 +391,13 @@ export function SearchScreen() {
           order={order}
           scopeLabel={scopeLabel}
           existing={existing}
+          onSaved={(saved) => {
+            // Only while this screen shows the query that was saved; a save that ends after the reader left does nothing.
+            if (!shellRef.current || (latest.current.get("q") ?? "") !== q) return;
+            const next = new URLSearchParams(latest.current);
+            next.set("ss", saved.id);
+            setSp(next, { replace: true });
+          }}
         />
       ) : null}
     </div>

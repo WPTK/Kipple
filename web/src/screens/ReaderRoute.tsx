@@ -174,6 +174,43 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   const noFeeds = boot.data?.feeds.length === 0;
   const showOrder = (wide || roomy) && !noFeeds;
   const counted = unreadHere !== null && (scope.view === "unread" || !!scope.after);
+  // The strip of pills scrolls sideways where they do not all fit, and Muted is always the last one. The current pill is
+  // brought into view when it changes, and kept there when the strip or the number of pills changes (turning the phone, a
+  // larger text size), unless the reader scrolled it out of view by hand to look at the others.
+  const pillsRef = useRef<HTMLElement>(null);
+  const leftPill = useRef<string | undefined>(undefined); // the pill the reader scrolled away from
+  const activeId = pillList.find((p) => p.active)?.id;
+  useLayoutEffect(() => {
+    const nav = pillsRef.current;
+    const cur = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !cur) {
+      leftPill.current = undefined;
+      return;
+    }
+    const keep = () => {
+      if (leftPill.current === activeId) return;
+      leftPill.current = undefined;
+      const n = nav.getBoundingClientRect();
+      const c = cur.getBoundingClientRect();
+      // 4 px of room for the focus ring, which is what the strip pads by. Whole pixels, rounded up: WebKit drops a fraction.
+      if (c.right > n.right - 4) nav.scrollLeft += Math.ceil(c.right - n.right + 4);
+      else if (c.left < n.left + 4) nav.scrollLeft -= Math.ceil(n.left + 4 - c.left);
+    };
+    const onScroll = () => {
+      const n = nav.getBoundingClientRect();
+      const c = cur.getBoundingClientRect();
+      leftPill.current = c.right > n.right || c.left < n.left ? activeId : undefined;
+    };
+    keep();
+    nav.addEventListener("scroll", onScroll, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(keep);
+    ro?.observe(nav);
+    ro?.observe(cur);
+    return () => {
+      nav.removeEventListener("scroll", onScroll);
+      ro?.disconnect();
+    };
+  }, [activeId, pillList.length, asSelect]);
   const pills = asSelect ? (
     <select
       aria-label="Show"
@@ -188,7 +225,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
       ))}
     </select>
   ) : (
-    <nav aria-label="Show" className={cn("flex gap-1", compact ? "shrink-0" : "-m-1 min-w-0 overflow-x-auto p-1")}>
+    <nav ref={pillsRef} aria-label="Show" className={cn("flex gap-1", compact ? "shrink-0" : "-m-1 min-w-0 overflow-x-auto p-1")}>
       {pillList.map((p) => {
         const active = p.active;
         return (
@@ -237,10 +274,9 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
       }}
     >
       {/* The header is held to the list column (`LIST_COLUMN`) in every layout, so on a tablet the controls sit over the list, not
-          at the far edge of the screen. The title keeps at least 6.5rem and truncates
-          beyond that, so at normal text size on a phone the header is one row in every list; only where the pane is
-          too narrow for 6.5rem and the controls together (a narrow list pane, a large text size) do the controls drop to
-          a line of their own, and wrap again where even that line is too narrow. */}
+          at the far edge of the screen. The title wraps to two lines and keeps at least
+          6.5rem; where two lines are still not enough (a narrow list pane, a large text size) the controls drop to a
+          line of their own, and wrap again where even that line is too narrow (#639). */}
       <div className={LIST_COLUMN}>
         <TitleRow
           title={title}
