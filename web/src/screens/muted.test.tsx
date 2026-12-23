@@ -6,7 +6,7 @@ import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
-import { handleServerEvent, initialLive, liveStore } from "@/api/events";
+import { handleServerEvent, initialLive, liveStore, resetCountsGuard } from "@/api/events";
 import { emptyDraft, type Filter } from "@/api/filters";
 import { keys } from "@/api/queries";
 import type { Bootstrap, Card, ItemsPage } from "@/api/types";
@@ -174,17 +174,32 @@ describe("the Muted list", () => {
   });
 
   it("Restore un-mutes the article with the read state it had before, takes its row out and lowers the count", async () => {
-    const { calls } = routes();
+    resetCountsGuard();
+    let left = 2;
+    const seen: (number | undefined)[] = [];
+    const { calls } = routes({
+      "GET /api/bootstrap": () => json(withMuted(left)),
+      // The server's count comes over the live connection before its answer to the request.
+      "POST /api/items/unmute": () => {
+        left = 1;
+        handleServerEvent(qc, { type: "counts", data: { unread_total: 4, muted: 1, feeds: { "1": 4 } } });
+        return json({ changed: ["1001"], made_unread: ["1001"] });
+      },
+    });
     wide();
     go("/l/muted");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Restore Muted article 1" }));
+    const restore = await screen.findByRole("button", { name: "Restore Muted article 1" });
+    const stop = qc.getQueryCache().subscribe(() => seen.push(qc.getQueryData<Bootstrap>(keys.bootstrap)?.counts.muted));
+    await user.click(restore);
     await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/items/unmute")).toBe(true));
     expect(body(calls.find((c) => c.url.pathname === "/api/items/unmute") as never)).toEqual({ ids: ["1001"] });
     expect(calls.some((c) => c.url.pathname === "/api/items/mark-read")).toBe(false);
     await waitFor(() => expect(screen.queryByText("Muted article 1")).toBeNull());
     expect(screen.getByText("Muted article 2")).toBeInTheDocument();
     expect(qc.getQueryData<Bootstrap>(keys.bootstrap)?.counts.muted).toBe(1);
+    stop();
+    expect(new Set(seen)).toEqual(new Set([2, 1])); // never under the true count
     expect(screen.getByTestId("live-region")).toHaveTextContent("Restored. It is unread again.");
     // No undo is offered: putting it back under its rule is not something the client can do.
     expect(screen.getByTestId("undo-region")).not.toHaveTextContent("Undo");

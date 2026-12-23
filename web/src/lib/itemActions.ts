@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { applyRead, applyStar, bumpMuted, dropFromLists, invalidateLists, keys, undoKept, patchItems } from "@/api/queries";
+import { applyRead, applyStar, dropFromLists, invalidateLists, keys, undoKept, patchItems } from "@/api/queries";
 import { api, failed } from "@/api/client";
 import { markAllRead, markRange, type RangeParams } from "@/api/bulk";
 import type { BulkMarkResponse, Card, ItemsPage, MarkReadResponse, Scope } from "@/api/types";
@@ -361,7 +361,8 @@ export function itemActions(qc: QueryClient) {
     // Back in All and search (and, the unread ones, in Unread) the next time those are shown.
     invalidateLists(qc, (k) => !k.startsWith("muted"));
     if (unread.length) notifyUnread(unread);
-    bumpMuted(qc, -changed.length);
+    // Asked for, not reckoned: the server's own `counts` event may have come before this answer.
+    void qc.invalidateQueries({ queryKey: keys.bootstrap });
     announce(restoredMessage(changed.length, unread.length));
     return true;
   }
