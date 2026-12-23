@@ -1,4 +1,4 @@
-import { memo, useCallback, type ComponentType, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, type ComponentType, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLatestRef } from "@/lib/useLatestRef";
 import { focusFromScript, lastInputWas } from "@/lib/lastInput";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -213,6 +213,9 @@ function columnsFor(width: number): number {
 
 /** Ask for the next page of the list. One that fails says so itself (the list's "Couldn't load more", a Digest section's own retry), so the rejection is not reported twice. */
 const askForMore = (src: ListSource): void => void src.loadMore().catch(() => undefined);
+
+/** What it holds shows only when the wait it stands for has run long. */
+const OnceSlow = ({ children }: { children: ReactNode }) => (useSkeletonGate(true) === "skeleton" ? children : null);
 
 export function ListPane({ scope, activeId, onControls }: Props) {
   const key = scopeKey(scope);
@@ -1315,17 +1318,19 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       </Button>
     </div>
   ) : null;
+  // Whether the length picked is why the list is empty is not known before the feed has been looked at.
+  const lookingAtFeed = !!scope.length && feedEmpty === undefined;
+  const skeleton = (
+    <Skeleton
+      label="Loading"
+      rows={layout.grid ? 6 : 7}
+      row={layout.Skeleton}
+      className={layout.grid ? "grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3 p-3" : undefined}
+    />
+  );
   const body = (() => {
     if (skeletonPhase === "blank") return null;
-    if (skeletonPhase === "skeleton")
-      return (
-        <Skeleton
-          label="Loading"
-          rows={layout.grid ? 6 : 7}
-          row={layout.Skeleton}
-          className={layout.grid ? "grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3 p-3" : undefined}
-        />
-      );
+    if (skeletonPhase === "skeleton") return skeleton;
     // Only a failed first load replaces the list; a failed later page keeps it (and the scroll position).
     if (src.error != null && !src.hasData) {
       const error = src.error;
@@ -1351,8 +1356,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
           <FirstRun onAdd={() => setFirstAdd(true)} onImport={() => navigate("/feeds", { state: { open: "import" } })} />
         );
       }
-      // Whether the length picked is why the list is empty is not known before the feed has been looked at.
-      if (scope.length && feedEmpty === undefined) return null;
+      if (lookingAtFeed) return <OnceSlow>{skeleton}</OnceSlow>;
       const failing = scope.feed ? feedById.get(scope.feed) : undefined;
       const c = emptyCopy(
         scope,
@@ -1564,7 +1568,7 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
           ref={parentRef}
           data-testid="list-scroll"
           data-layout={layout.id}
-          aria-busy={src.pending || src.loadingMore}
+          aria-busy={src.pending || src.loadingMore || lookingAtFeed}
           // The scroll position moves only when something here scrolls it. The virtualizer makes up for a row above the
           // screen that changes height, and a page layout for a story that does (pageSeen.ts): the browser's scroll
           // anchoring would make up for it a second time, and pass for a scroll of the reader's.

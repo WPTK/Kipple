@@ -338,7 +338,7 @@ describe("a feed that was never fetched", () => {
   it.each(["all", "unread"])("says nothing of the length on %s before it knows whether the feed has any article", async (view) => {
     let look!: () => void;
     const looked = new Promise<void>((r) => (look = r));
-    mockFetch({
+    const mock = mockFetch({
       "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [fresh], counts: { unread: 0, starred: 0 } }),
       "GET /api/items": async (url) => {
         if (!url.searchParams.has("max_minutes")) await looked;
@@ -347,10 +347,44 @@ describe("a feed that was never fetched", () => {
     });
     window.history.replaceState({ idx: 0 }, "", `/l/${view}?feed=1&len=short`);
     render(<App client={makeQueryClient({ retry: false })} />);
-    await waitFor(() => expect(screen.getByTestId("list-scroll")).toHaveAttribute("aria-busy", "false"));
+    // A slow look is a list still loading, not a blank one that says it is done.
+    await waitFor(() => expect(mock.calls.filter((c) => c.url.pathname === "/api/items" && !c.url.searchParams.has("max_minutes"))).toHaveLength(1));
+    const list = within(screen.getByTestId("list-scroll"));
+    expect(list.queryByText("Loading")).toBeNull();
+    expect(await list.findByText("Loading")).toBeInTheDocument();
+    expect(screen.getByTestId("list-scroll")).toHaveAttribute("aria-busy", "true");
     expect(screen.queryByText("No articles of this length")).toBeNull();
     look();
     expect(await screen.findByText("No articles yet")).toBeInTheDocument();
+    expect(screen.getByTestId("list-scroll")).toHaveAttribute("aria-busy", "false");
+  });
+
+  it("keeps Refresh now, and the keyboard's place on it, while the feed is looked at once more", async () => {
+    let asOf = "1000";
+    const gate: { hold?: Promise<void> } = {};
+    const m = mockFetch({
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [fresh], counts: { unread: 0, starred: 0 } }),
+      "GET /api/items": async (url) => {
+        if (url.searchParams.get("view") === "muted") await gate.hold;
+        return json(pageOf([], null, asOf));
+      },
+    });
+    window.history.replaceState({ idx: 0 }, "", "/l/all?feed=1");
+    const client = makeQueryClient({ retry: false });
+    render(<App client={client} />);
+    const button = await screen.findByRole("button", { name: "Refresh now" });
+    button.focus();
+    const looks = () => m.calls.filter((c) => c.url.searchParams.get("view") === "muted").length;
+    const before = looks();
+    asOf = "1001";
+    let look!: () => void;
+    gate.hold = new Promise<void>((r) => (look = r));
+    await act(() => client.invalidateQueries({ queryKey: ["items"] }));
+    await waitFor(() => expect(looks()).toBeGreaterThan(before));
+    expect(screen.getByText("No articles yet")).toBeInTheDocument();
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveFocus();
+    look();
   });
 
   it("blames the length when the look at the feed fails", async () => {

@@ -123,6 +123,37 @@ describe("Next on the last loaded article", () => {
   });
 });
 
+describe("on a phone, an article that cannot be shown", () => {
+  it.each([
+    ["is gone", () => json({ error: { code: "not_found", message: "gone" } }, 404), "Article not found"],
+    ["fails to load", () => json({ error: { code: "internal", message: "down" } }, 500), "Couldn't open this article"],
+  ])("%s: Next and Previous stay, so the reader can go on", async (_what, answer, heading) => {
+    media();
+    routes({ "GET /api/items/1002": answer });
+    go("/i/1001?from=unread");
+    await screen.findByTestId("article-body");
+    const user = userEvent.setup();
+    const next = () => screen.getByRole("button", { name: "Next article" });
+    await user.click(next());
+    expect(next()).toBeInTheDocument(); // while it loads too: the bar does not flash away between two articles
+    await screen.findByRole("heading", { level: 1, name: heading });
+    await user.click(next());
+    await screen.findByRole("heading", { level: 1, name: "Article number 3" });
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await screen.findByRole("heading", { level: 1, name: heading });
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await screen.findByRole("heading", { level: 1, name: "Article number 1" });
+  });
+
+  it("opened by its address alone has no list to go on in, and no bar of buttons that do nothing", async () => {
+    media();
+    routes({ "GET /api/items/1002": () => json({ error: { code: "not_found", message: "gone" } }, 404) });
+    go("/i/1002");
+    await screen.findByRole("heading", { level: 1, name: "Article not found" });
+    expect(screen.queryByRole("toolbar", { name: "Article actions" })).toBeNull();
+  });
+});
+
 describe("the end of an article (#650)", () => {
   it("names the next article and the position, and Next goes there", async () => {
     media();

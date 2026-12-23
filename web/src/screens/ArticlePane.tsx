@@ -339,7 +339,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
 
   const ftOn = !!a && showsWebPage(a.fulltext);
   // The toolbar is the pane's, not the article's: beside the list it stays mounted while the next article loads or
-  // fails, so the button that was pressed keeps focus, and Next still works from an article that could not open.
+  // fails, so the button that was pressed keeps focus. On a phone too it is there meanwhile, and Next still works from an
+  // article that is gone or could not open.
   const toolbar = (top: boolean) => (
     <Toolbar
       top={top}
@@ -436,6 +437,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
             </div>
           </div>
         )}
+        {/* With no article and no list to go on in, none of its buttons would do anything. */}
+        {!pane && (paging || !failed) && toolbar(false)}
       </div>
     );
   }
