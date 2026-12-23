@@ -16,6 +16,8 @@
 //   R6  Feed health: a feed whose site was busy (429) says until when Kipple waits, its next fetch is not sooner, and
 //       Refresh now says it was not fetched. Try now keeps the focus while it fetches, and feeds deleted in bulk
 //       elsewhere leave the open page.
+//   R7  A paused feed with no articles says it is paused and offers no Refresh now. Feed health: once the failing feed's
+//       site answers again, Try now repairs it and its row's menu button takes the focus.
 // It adds one feed that fails (a small server of its own on 127.0.0.1, answering 500) and, for R6, one on 127.0.0.2 (the
 // wait holds every feed of its host, so not the seed's), and removes them afterwards; every
 // dialog is closed with Escape and the Add feed submit is answered by the browser itself. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
@@ -24,20 +26,20 @@ import { createServer } from "node:http";
 import { expect } from "@playwright/test";
 import { addFailingFeed, start, waitForFrames } from "./common.mjs";
 
-const t = await start(import.meta.url, 25, { serviceWorkers: "block" }); // the service worker would send what page.route answers or holds back
+const t = await start(import.meta.url, 27, { serviceWorkers: "block" }); // the service worker would send what page.route answers or holds back
 const { check, step } = t;
 
 const TITLE = "UAT repair failing";
 await t.eachViewport(async (page, vp) => {
   const failing = await addFailingFeed(t, page, TITLE);
   try {
-    await viewport(page, vp, failing.id);
+    await viewport(page, vp, failing);
   } finally {
     await failing.stop();
   }
 });
 
-async function viewport(page, vp, failingId) {
+async function viewport(page, vp, { id: failingId, mend }) {
   const tag = vp.id;
   const writes = [];
   page.on("request", (r) => {
@@ -229,6 +231,39 @@ async function viewport(page, vp, failingId) {
       server.close();
       server.closeAllConnections();
     }
+  });
+
+  await step(`${tag} R7`, async () => {
+    const server = createServer((_req, res) => res.writeHead(200, { "Content-Type": "application/rss+xml" }).end('<?xml version="1.0"?><rss version="2.0"><channel><title>x</title><link>http://127.0.0.1/</link><description>t</description></channel></rss>'));
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    let id;
+    try {
+      const add = await page.request.post("/api/feeds", { headers: t.WRITE, data: { url: `http://127.0.0.1:${server.address().port}/empty`, title: "UAT repair empty", allow_private_net: true } });
+      id = (await add.json()).feed.id;
+      await page.request.patch(`/api/feeds/${id}`, { headers: t.WRITE, data: { enabled: false } });
+      for (const path of ["/l", "/l/all"]) {
+        await page.goto(`${path}?feed=${id}`, { waitUntil: "load" });
+        const why = page.getByText("This feed is paused. Resume it in Feed health to fetch its articles.");
+        check(await why.waitFor({ timeout: 15000 }).then(() => true, () => false), `${tag} R7 paused ${path}`, "a paused feed's empty list says it is paused", "a paused feed's empty list does not say it is paused");
+        check((await page.getByRole("button", { name: "Refresh now" }).count()) === 0, `${tag} R7 refresh ${path}`, "no Refresh now, which the server refuses", "Refresh now is offered for a paused feed");
+      }
+      await t.shot(page, `${tag}-paused-empty`);
+    } finally {
+      if (id) await page.request.delete(`/api/feeds/${id}`, { headers: t.WRITE }).catch(() => {});
+      server.close();
+      server.closeAllConnections();
+    }
+
+    mend();
+    await page.goto("/health", { waitUntil: "load" });
+    const tryNow = page.getByRole("button", { name: `Try now, ${TITLE}` });
+    await tryNow.waitFor({ timeout: 15000 });
+    await tryNow.focus();
+    await page.keyboard.press("Enter");
+    await tryNow.waitFor({ state: "detached", timeout: 20000 });
+    const at = await page.evaluate(() => globalThis.document.activeElement?.getAttribute("aria-label") ?? globalThis.document.activeElement?.tagName);
+    check(at === `Actions for ${TITLE}`, `${tag} R7 focus`, "the repaired feed's menu button takes the focus", `the focus is on "${at}" once the feed is repaired`);
+    await t.shot(page, `${tag}-repaired-focus`);
   });
 }
 

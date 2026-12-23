@@ -169,8 +169,9 @@ export const deadFeed = (n) => `http://uat-feed-${n}.invalid/feed.xml`;
 
 /**
  * Adds a feed that fails: a small server of the flow's own on 127.0.0.1 answers the feed, then a 500, and refreshes are
- * asked for until the library records a failed fetch. Returns `{ id, stop }`: `id` is the feed's id (null if it was not
- * added) and `stop()` removes the feed and closes the server; call it on every exit path. `t` is what `start` returned.
+ * asked for until the library records a failed fetch. Returns `{ id, mend, stop }`: `id` is the feed's id (null if it was
+ * not added), `mend()` has the server answer the feed again, and `stop()` removes the feed and closes the server; call it
+ * on every exit path. `t` is what `start` returned.
  */
 export async function addFailingFeed(t, page, title) {
   let broken = false;
@@ -185,10 +186,13 @@ export async function addFailingFeed(t, page, title) {
     if (id) await page.request.delete(`/api/feeds/${id}`, { headers: t.WRITE }).catch(() => {});
     server.close();
   };
+  const mend = () => {
+    broken = false;
+  };
   try {
     const url = `http://127.0.0.1:${server.address().port}/feed.xml`;
     const add = await page.request.post("/api/feeds", { headers: t.WRITE, data: { url, title, allow_private_net: true } });
-    if (!add.ok()) return { id: null, stop };
+    if (!add.ok()) return { id: null, mend, stop };
     id = (await add.json()).feed?.id ?? null;
     broken = true;
     for (let i = 0; id && i < 3; i++) {
@@ -200,7 +204,7 @@ export async function addFailingFeed(t, page, title) {
     await stop();
     throw e;
   }
-  return { id, stop };
+  return { id, mend, stop };
 }
 
 /**
