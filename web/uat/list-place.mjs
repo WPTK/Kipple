@@ -4,7 +4,8 @@
 //   node uat/list-place.mjs            in another (from web/)
 //   node uat/list-place.mjs --url http://127.0.0.1:7091 --screenshots <dir> --browser webkit --headed
 //
-// The flow serves twelve feeds of fourteen stories each on a loopback port and puts each in a folder of its own inside
+// The flow serves twelve feeds of fourteen stories each on a loopback port (one story in five has a picture that does not
+// load, so the page gets shorter under the list) and puts each in a folder of its own inside
 // "UAT list place": more than one page of articles, more than the Gazette plans at once, and more than the six sections
 // the Digest opens with. For each width (desktop 1280x800, phone 375x812), in All of that folder, in every layout:
 //   L1  scrolled to just before the end of what the list opened with, then reloaded: the article at the top is where it
@@ -17,7 +18,14 @@
 //       in view;
 //   L6  left at its top and reloaded, the list asks for no more than it did when it first opened;
 //   L7  the Digest: Sections changed to Feeds and back to Folders, the list left alone: the article stays where it was,
-//       and a reload finds it there too.
+//       and a reload finds it there too;
+//   L8  scrolled to the very end and reloaded: the article at the top is where it was;
+//   L9  Unread: an article opened, Next pressed three times, then Back or Esc and a reload: the first article on screen
+//       still to be read is where it was (cut off by the top or not), and the list asks for no more than it took to get there;
+//   L10 Unread: the same article reloaded while it is open, then Back or Esc: no more than the next part is asked for,
+//       and the list is not at its top;
+//   L11 a phone held sideways, Cards and the Gazette, in All (WebKit's own scrolling shows in a long list): at places down
+//       the list, to Feeds and back three times in a row, then reloaded: the article is where it was each time.
 // After each of these nothing around the list has scrolled: the header and the tab bar are where they belong.
 // Turning the device is rotate.mjs.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
@@ -25,7 +33,7 @@
 import { createServer } from "node:http";
 import { poll, start, waitForFrames, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 26);
+const t = await start(import.meta.url, 40);
 const { check, step } = t;
 
 const PARENT = "UAT list place";
@@ -40,7 +48,7 @@ const server = createServer((req, res) => {
   if (!n) return void res.writeHead(404).end();
   // Titles and texts of different lengths, so the rows have different heights.
   const item = (i) =>
-    `<item><title>Place ${n}-${i} ${"a title that goes on ".repeat((n + i) % 5)}</title><link>http://127.0.0.1/${n}/${i}</link><guid isPermaLink="false">uat-place-${n}-${i}</guid><pubDate>${new Date(Date.now() - (i * FEEDS + n) * 1200_000).toUTCString()}</pubDate><description>${"Some words of the story. ".repeat(1 + ((n * i) % 9))}</description></item>`;
+    `<item><title>Place ${n}-${i} ${"a title that goes on ".repeat((n + i) % 5)}</title><link>http://127.0.0.1/${n}/${i}</link><guid isPermaLink="false">uat-place-${n}-${i}</guid><pubDate>${new Date(Date.now() - (i * FEEDS + n) * 1200_000).toUTCString()}</pubDate><description>${"Some words of the story. ".repeat(1 + ((n * i) % 9))}${(n + i) % 5 ? "" : `&lt;img src="${base}/gone/${n}-${i}.png" width="1200" height="800"/&gt;`}</description></item>`;
   res
     .writeHead(200, { "Content-Type": "application/rss+xml; charset=utf-8" })
     .end(`<?xml version="1.0"?><rss version="2.0"><channel><title>UAT feed place ${n}</title><link>http://127.0.0.1/</link><description>t</description>${Array.from({ length: STORIES }, (_, i) => item(i + 1)).join("")}</channel></rss>`);
@@ -102,11 +110,23 @@ const yOf = (page, id) =>
     const a = el.querySelector(`[data-item-id="${CSS.escape(want)}"]`);
     return a ? Math.round(a.getBoundingClientRect().top - el.getBoundingClientRect().top) : null;
   }, id);
-/** The list has articles and has stopped moving and loading. */
+/** The list has articles, has stopped moving and loading, and waits for no picture on screen. */
 const ready = async (page) => {
   await scroller(page).locator("[data-item-id]").first().waitFor({ timeout: 15000 });
   await waitForFrames(page);
-  await page.waitForFunction(() => document.querySelector('[data-testid="list-scroll"]')?.getAttribute("aria-busy") !== "true", null, { timeout: 15000 });
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('[data-testid="list-scroll"]');
+      if (!el || el.getAttribute("aria-busy") === "true") return false;
+      const list = el.getBoundingClientRect();
+      return [...el.querySelectorAll("img")].every((i) => {
+        const r = i.getBoundingClientRect();
+        return (i.hasAttribute("src") && i.complete) || r.bottom < list.top || r.top > list.bottom;
+      });
+    },
+    null,
+    { timeout: 15000 },
+  );
   return waitForStillFor(page, 400, () => look(page), { label: "the list to stop moving and loading" });
 };
 /** Scrolls the list to `px` as a reader would, a wheel event before each step, and lets the place be recorded (at most 400 ms later). */
@@ -137,6 +157,25 @@ await t.eachViewport(async (page, vp) => {
   });
   if (!folder) return;
   const list = `/l/all?folder=${folder}`;
+  /** Every article of the folder, unread again. */
+  const allUnread = async () => {
+    const ids = [];
+    let cursor = null;
+    do {
+      const q = new URLSearchParams({ view: "all", folder, limit: "100", ...(cursor ? { cursor } : {}) });
+      const body = await (await page.request.get(`/api/items?${q}`, { headers: { Accept: "application/json" } })).json();
+      ids.push(...body.items.map((i) => i.id));
+      cursor = body.next_cursor;
+    } while (cursor);
+    await page.request.post("/api/items/mark-read", { headers: t.WRITE, data: { ids, read: false } });
+  };
+  /** To another screen and back. */
+  const away = async (where) => {
+    await page.locator(`a[href="${where}"]`).first().click();
+    await scroller(page).waitFor({ state: "detached", timeout: 15000 });
+    await page.goBack();
+    await ready(page);
+  };
 
   for (const layout of LAYOUTS) {
     const tag = `${vp.id} ${layout}`;
@@ -193,14 +232,16 @@ await t.eachViewport(async (page, vp) => {
     await step(`${tag} L3`, async () => {
       if (!place) return;
       for (const [where, what] of [["/feeds", "Feeds"], ["/settings", "Settings"]]) {
-        await page.locator(`a[href="${where}"]`).first().click();
-        await scroller(page).waitFor({ state: "detached", timeout: 15000 });
-        await page.goBack();
-        await ready(page);
+        await away(where);
         await held(`L3 ${what}`, `back from ${what}`, place.id, place.y);
       }
     });
 
+    /** Opens an article of the list. Not with the mouse: Playwright may scroll the list to where it wants to press. */
+    const open = async (id) => {
+      await scroller(page).locator(`[data-item-id="${id}"] a`).first().dispatchEvent("click");
+      await page.getByTestId("article-body").waitFor({ timeout: 15000 });
+    };
     /** Back to the list from an article: Esc beside it, Back on a phone. */
     const close = async () => {
       if (vp.mobile) await page.goBack();
@@ -220,8 +261,7 @@ await t.eachViewport(async (page, vp) => {
       });
       if (!pick) return t.fail(`${tag} L4 setup`, "no article is whole in the middle of the list");
       const y = await yOf(page, pick);
-      await scroller(page).locator(`[data-item-id="${pick}"] a`).first().click();
-      await page.getByTestId("article-body").waitFor({ timeout: 15000 });
+      await open(pick);
       if (!vp.mobile) await ready(page);
       await close();
       await held("L4", "an article opened and closed", pick, y);
@@ -231,19 +271,21 @@ await t.eachViewport(async (page, vp) => {
       }
     });
 
-    await step(`${tag} L5`, async () => {
-      if (!place) return;
-      await readerScroll(page, 0);
-      await scroller(page).locator("[data-item-id] a").first().click();
-      await page.getByTestId("article-body").waitFor({ timeout: 15000 });
+    const readOn = async (times) => {
       const next = page.getByRole("button", { name: "Next article", exact: true }).first();
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < times; i++) {
         const was = await page.title();
         await next.click();
         // The address changes before the article does; every article has a title of its own.
         await page.waitForFunction((t) => document.title !== t && !document.title.startsWith("Loading article"), was, { timeout: 15000 });
         await page.getByTestId("article-body").waitFor({ timeout: 15000 });
       }
+    };
+    await step(`${tag} L5`, async () => {
+      if (!place) return;
+      await readerScroll(page, 0);
+      await open((await look(page)).id);
+      await readOn(9);
       const id = decodeURIComponent(new URL(page.url()).pathname.split("/").pop());
       await close();
       const [y, h, room] = await scroller(page).evaluate((el, want) => {
@@ -253,6 +295,60 @@ await t.eachViewport(async (page, vp) => {
       check(y !== null && y >= -CLOSE && (y + h <= room + CLOSE || h > room), `${tag} L5`, "back from the article Next reached, it is whole in view", `article ${id} is at ${y} px, ${h} px tall, in a list ${room} px tall`);
       await framed("L5", "back from the article Next reached", await look(page));
       await t.shot(page, `${vp.id}-${layout}-L5`);
+    });
+
+    await step(`${tag} L8`, async () => {
+      if (!place) return;
+      const end = await readerScroll(page, 1e6);
+      await reload();
+      await held("L8", "reloaded at the end", end.id, end.y);
+    });
+
+    await step(`${tag} L9`, async () => {
+      if (!place) return;
+      await allUnread();
+      await page.goto("/feeds", { waitUntil: "load" });
+      asked = 0;
+      await page.goto(`/l/unread?folder=${folder}`, { waitUntil: "load" });
+      await ready(page);
+      await readerScroll(page, 1500);
+      /** The articles on screen, from the top; one cut off by the top comes after those whose top shows. */
+      const onScreen = () =>
+        scroller(page).evaluate((el) => {
+          const v = el.getBoundingClientRect();
+          const all = [...el.querySelectorAll("[data-item-id]")].map((a) => ({ id: a.dataset.itemId, r: a.getBoundingClientRect() })).filter(({ r }) => r.bottom > v.top + 1 && r.top < v.bottom - 1);
+          return all.map(({ id, r }) => ({ id, y: Math.round(r.top - v.top) })).sort((a, b) => Number(a.y < -1) - Number(b.y < -1) || a.y - b.y);
+        });
+      const shown = await onScreen();
+      await open(shown[0].id);
+      await readOn(3);
+      await close();
+      const unread = [];
+      for (const a of await onScreen()) if (!(await (await page.request.get(`/api/items/${a.id}`, { headers: { Accept: "application/json" } })).json()).read) unread.push(a);
+      let cost = asked;
+      asked = 0;
+      await reload();
+      // Rows go by the first one, a page by the first whose top shows.
+      const now = await onScreen();
+      const kept = [unread[0], unread.at(-1)].filter((a) => a && now.some((b) => b.id === a.id && Math.abs(b.y - a.y) <= CLOSE));
+      check(!unread.length || kept.length > 0, `${tag} L9`, "Unread, reloaded after reading on with Next: the first article still to be read is where it was", `still to be read were ${JSON.stringify(unread)}, now on screen ${JSON.stringify(now)}`);
+      const back = await look(page);
+      check(asked <= cost && back.scrollTop > 8, `${tag} L9 asked`, "Unread, reloaded after reading on with Next: the list is not at its top and loads no more than it took to get there", `it asked ${asked} times, and ${cost} on the way there; the list is at ${back.scrollTop} px`);
+
+      const at = (await onScreen())[0];
+      asked = 0;
+      await open(at.id);
+      await readOn(2);
+      cost += asked;
+      asked = 0;
+      await page.reload({ waitUntil: "load" });
+      await page.getByTestId("article-body").waitFor({ timeout: 15000 });
+      if (!vp.mobile) await ready(page);
+      await close();
+      const after = await look(page);
+      // Three articles fewer above its end: the list may be near enough to it to ask for the next part, as in any scroll.
+      const ahead = layout === "digest" ? 4 : 1;
+      check(asked <= cost + ahead && after.scrollTop > 8, `${tag} L10`, "Unread, the article reloaded, then closed: the list is not at its top and loads no more than it took to get there, and the next part", `it asked ${asked} times, and ${cost} on the way there; the list is at ${after.scrollTop} px`);
     });
   }
 
@@ -283,6 +379,30 @@ await t.eachViewport(async (page, vp) => {
       }
     }
   });
+
+  if (vp.mobile)
+    await step(`${vp.id} L11`, async () => {
+      const upright = page.viewportSize();
+      await page.setViewportSize({ width: 874, height: 402 });
+      for (const layout of ["cards", "gazette"]) {
+        await patch({ "client.layout": layout });
+        await page.goto("/l/all", { waitUntil: "load" });
+        await ready(page);
+        await readerScroll(page, 1e6);
+        for (const px of [1300, 2876, 5000, 11153]) {
+          const at = await readerScroll(page, px);
+          for (const how of ["back", "back again", "back a third time", "reloaded"]) {
+            if (how === "reloaded") {
+              await page.reload({ waitUntil: "load" });
+              await ready(page);
+            } else await away("/feeds");
+            const y = await yOf(page, at.id);
+            check(y !== null && Math.abs(y - at.y) <= CLOSE, `${vp.id} L11 ${layout} ${px} ${how}`, `sideways, ${how}: the article is where it was`, `article ${at.id} was ${at.y} px from the top, now ${y === null ? "not drawn" : `${y} px`}; the list is at ${(await look(page)).scrollTop}, and was at ${at.scrollTop}`);
+          }
+        }
+      }
+      await page.setViewportSize(upright);
+    });
   await patch({ "client.layout": null, "client.digest_sections": null });
 });
 

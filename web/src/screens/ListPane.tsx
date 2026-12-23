@@ -2,7 +2,7 @@ import { memo, useCallback, type ComponentType, useEffect, useLayoutEffect, useM
 import { useLatestRef } from "@/lib/useLatestRef";
 import { focusFromScript, lastInputWas } from "@/lib/lastInput";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { elementScroll, useVirtualizer } from "@tanstack/react-virtual";
 import { remeasureMounted } from "@/lib/remeasure";
 import { Link, useNavigate } from "react-router";
 import { RefreshCw, X } from "lucide-react";
@@ -58,7 +58,7 @@ import { useItemsSource, type ListSource } from "./listSource";
 import { useDigestSource } from "./digestSource";
 import { useNewArrivals } from "./useNewArrivals";
 import { usePlace } from "./usePlace";
-import { firstLook, keepStill, keptStory, lookAgain, measurePage, readerScrolling, SCROLLING_MS, storyInView, type PageLook, type ReaderInput } from "./pageSeen";
+import { firstLook, keepStill, keptStory, lookAgain, measurePage, pulledUp, readerScrolling, SCROLLING_MS, storyInView, type PageLook, type ReaderInput } from "./pageSeen";
 import { Icon } from "@/ui/Icon";
 import { TOUCH_QUERY } from "@/ui/menu";
 import { mediaMatches, useFingerOnly } from "@/lib/useMedia";
@@ -288,14 +288,28 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const saved = memory.get(key);
   const { selectedId, setSelectedId, selected, setFocusId, shown, focusId, tabStopId, rangeExtractor } = useListSelection(activeId, saved?.selectedId, items, rows);
 
-  // The list's measured width and root font size, for layouts whose rows change shape with width (Editorial).
-  const sizeCtx = useRef({ width: 0, rem: 16 });
-  sizeCtx.current.width = width;
   const noteBoxRef = useRef<HTMLDivElement>(null);
   const [noteH, setNoteH] = useState(0);
   const savedSizes = saved?.sizes;
+  // A different layout has different row heights: drop the sizes measured for the old one.
+  // The same goes for a width that moves a row across a breakpoint or changes its image height: re-measure per
+  // 48 px of width rather than per pixel, so dragging the list wider does not thrash the cache.
+  const widthBucket = Math.round(width / 48);
+  // The root font size changes with the text-size preference, so it is re-read (and rows re-measured) then too.
+  const textSize = prefs.textSize;
+  const sizeSig = `${layout.id}|${cols}|${widthBucket}|${textSize}`;
+  // What the heights the virtualizer holds were measured for: the ones restored from the last visit, at first.
+  const measuredSig = useRef(savedSizes?.sig);
+  const unmeasured = width === 0;
+  // The width and root font size the heights are guessed for, for layouts whose rows change shape with them. They change
+  // only with what the heights are measured for: the virtualizer works its guesses out again whenever the rows change
+  // (an article marked read), and a guess that came out differently then would move everything under it.
+  const sizeCtx = useRef(savedSizes?.ctx ?? { width: 0, rem: 16 });
+  if (!unmeasured && measuredSig.current !== sizeSig) sizeCtx.current.width = width;
   // The same function until the rows change: a new one makes the virtualizer rebuild every row's measurement.
   const getItemKey = useCallback((i: number) => rows[i]?.key ?? i, [rows]);
+  /** The list has scrolled itself and nothing on screen has moved (usePlace's noteOwnScroll). */
+  const scrolledItself = useRef<(el: HTMLElement) => void>(() => {});
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: Page ? 0 : rows.length,
@@ -322,18 +336,13 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       return row && !Page ? Math.max(0, row.start - (p?.y ?? 0)) : 0;
     },
     initialMeasurementsCache: savedSizes?.items,
+    // Making up for a row above the screen that changed height is not a scroll of the reader's.
+    scrollToFn: (offset, options, v) => {
+      elementScroll(offset, options, v);
+      if (options.adjustments && v.scrollElement) scrolledItself.current(v.scrollElement);
+    },
   });
 
-  // A different layout has different row heights: drop the sizes measured for the old one.
-  // The same goes for a width that moves a row across a breakpoint or changes its image height: re-measure per
-  // 48 px of width rather than per pixel, so dragging the list wider does not thrash the cache.
-  const widthBucket = Math.round(width / 48);
-  // The root font size changes with the text-size preference, so it is re-read (and rows re-measured) then too.
-  const textSize = prefs.textSize;
-  const sizeSig = `${layout.id}|${cols}|${widthBucket}|${textSize}`;
-  // What the heights the virtualizer holds were measured for: the ones restored from the last visit, at first.
-  const measuredSig = useRef(savedSizes?.sig);
-  const unmeasured = width === 0;
   const rowsRef = useLatestRef(rows);
   // Before the list is put on its place, which goes by these heights.
   useLayoutEffect(() => {
@@ -355,7 +364,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   useEffect(
     () => () => {
       const sig = measuredSig.current;
-      memoryFor(key).sizes = sig ? { sig, items: virtualizer.takeSnapshot() } : undefined;
+      memoryFor(key).sizes = sig ? { sig, ctx: { ...sizeCtx.current }, items: virtualizer.takeSnapshot() } : undefined;
     },
     [key, virtualizer],
   );
@@ -379,7 +388,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     rowIndexOf,
     src,
     digest: digestOn ? digestSrc : undefined,
-    unread: unreadView,
+    lists: (a) => (unreadView ? !a.read : scope.view === "starred" && !scope.q ? a.starred : true),
     shape: Page ? `${layout.id}|${width}|${textSize}` : `${sizeSig}|${group}|${noteH}`,
     arrangement: digestOn ? digestSrc.arrangement : "",
     width,
@@ -389,6 +398,17 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       else if (atRest) noteSeen();
     },
   });
+
+  // A row above the screen that changes height moves nothing on it, whichever way the reader is going: the virtualizer
+  // alone leaves that to the browser's scroll anchoring on the way up, which is off here. A row cut off by the top keeps
+  // its top where it is, except the first time it is measured: its guessed height was above the screen then.
+  useLayoutEffect(() => {
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, _delta, v) => {
+      const top = v.scrollOffset ?? 0;
+      return row.end <= top || (row.start < top && !v.takeSnapshot().some((r) => r.key === row.key));
+    };
+    scrolledItself.current = place.noteOwnScroll;
+  }, [virtualizer, place]);
 
   // Remember the selection for the way back.
   useEffect(() => {
@@ -436,7 +456,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
    */
   const lookAtStories = useCallback((el: HTMLElement) => {
     const was = pageLook.current;
-    place.looked();
+    const still = place.looked();
     if (!was) return void (pageLook.current = firstLook(measurePage(el)));
     // The stories the look before had in view, and the one an amount is owed for, are measured wherever they are now.
     const keep = new Set(was.inView.keys());
@@ -448,19 +468,22 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       pageOwed.current = 0;
       pageOwedFor.current = undefined;
     }
-    const by = contentRef.current?.style.transform ? 0 : keepStill(was, m, pageOwed.current);
+    // A list at its end that got shorter has been moved up by the browser: that scroll is not the reader's.
+    if (pulledUp(was, m)) place.noteOwnScroll(el);
+    const by = contentRef.current?.style.transform ? 0 : keepStill(was, m, pageOwed.current, still);
     if (Math.abs(by) < 1 || readerScrolling(pageScrolling.current)) {
       pageOwed.current = by;
       // The first story an amount was owed for is the one that counts, whichever story the later looks keep still.
       if (!by) pageOwedFor.current = undefined;
-      else pageOwedFor.current ??= keptStory(was);
+      else pageOwedFor.current ??= keptStory(was, still);
       pageLook.current = lookAgain(was, m, passed);
       return;
     }
     const before = m.scrollTop;
     el.scrollTop = before + by;
     place.noteOwnScroll(el);
-    place.capture();
+    // The article the list is at is back where it was, unless the reader has moved it since the page did.
+    if (still === undefined || pageOwed.current) place.capture();
     pageOwed.current = 0;
     pageOwedFor.current = undefined;
     m = measurePage(el, keep);
@@ -1509,14 +1532,15 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
           data-testid="list-scroll"
           data-layout={layout.id}
           aria-busy={src.pending || src.loadingMore}
-          // A page layout's scroll position moves only when something scrolls it (pageSeen.ts): the browser's scroll
-          // anchoring would also move it when a story above the screen changes height.
+          // The scroll position moves only when something here scrolls it. The virtualizer makes up for a row above the
+          // screen that changes height, and a page layout for a story that does (pageSeen.ts): the browser's scroll
+          // anchoring would make up for it a second time, and pass for a scroll of the reader's.
           data-list-scroller
           // The gutter is always reserved (classic scrollbars): the scroller is the layouts' @container, so its content
           // width must not depend on its height. A picture dropped or restored changes the height, which would show or
           // hide a scrollbar, move the width across a breakpoint and flip the picture again.
           // Positioned, so what a layout places absolutely (its hidden headings) scrolls in it, not in the app's frame.
-          className={`relative @container h-full overflow-y-auto overscroll-y-contain [scrollbar-gutter:stable]${Page ? " [overflow-anchor:none]" : ""}`}
+          className="relative @container h-full overflow-y-auto overscroll-y-contain [overflow-anchor:none] [scrollbar-gutter:stable]"
           tabIndex={-1}
           onKeyDownCapture={onRowKey}
           onFocus={onListFocus}

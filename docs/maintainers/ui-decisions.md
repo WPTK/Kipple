@@ -681,6 +681,10 @@ Newest rule wins over the earlier sections it names.
   drawn anew (a reload, the way back, a turned phone, another text size, layout or cut of the Digest's sections) is held at
   that place until it has come to rest there; the reader's own input ends that at once. While it is held, nothing is
   marked read and more is loaded only as far as the place needs.
+- **After a page load the place is an article the new list still has.** Unread drops what was read, so the device keeps
+  the first article from the top still to be read; Starred keeps one that is still starred.
+- **Only the app and the reader scroll the list.** The browser's scroll anchoring is off in every layout, and the list
+  makes up for what changes height above the screen itself.
 - **An open article holds the list's place,** however long the absence, in a living tab and after a reload alike. The
   title bar's count and one press on the title reach the newest.
 - **A list that was not on screen while the page was hidden for 5 minutes or more,** and that no open article covers,

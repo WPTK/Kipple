@@ -140,12 +140,17 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   const linkTarget = resolveLinkTarget(dp.linkTarget);
   const html = useMemo(() => (content === undefined ? "" : sanitizeArticleHtml(content, linkTarget)), [content, linkTarget]);
 
-  const go = (target: string | undefined) => {
+  const go = (target: string | undefined, from = order) => {
     if (!target) return;
     // A toast for this article (marked read from its row menu beside it) would name no article once the next one is open.
     retireUndoToastFor([id]);
     // Prev/next replaces the history entry so back is always one step to the list.
-    if (!pane) rememberListPlace(scope, target); // a list beside the article follows it itself
+    // A list beside the article follows it itself.
+    if (!pane) {
+      const read = new Set(list.cards.filter((c) => c.read).map((c) => c.id));
+      const after = scope.view === "unread" ? from.slice(from.indexOf(target) + 1).find((i) => i !== id && !read.has(i)) : undefined;
+      rememberListPlace(scope, target, after);
+    }
     navigate(articleTo(target, scope), { replace: true, state: { via: "nav" } });
   };
   const next = () => {
@@ -153,16 +158,17 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     if (canPage && list.more) {
       // A Gazette lays out whole chunks only, so a page that brings no new story asks again while there is more.
       const known = new Set(order);
+      let all = order;
       const more = async (): Promise<string | undefined> => {
         const r = await list.fetchMore();
-        const all = r.ids;
+        all = r.ids;
         // An article that left the list goes on to the first one the new page brought.
         const n = all.includes(id) ? all[all.indexOf(id) + 1] : all.find((x) => !known.has(x));
         return n ?? (r.more ? more() : undefined);
       };
       // The end is said aloud, not in a toast: the switched-off Next and the footer already show it.
       void more().then(
-        (n) => (n ? go(n) : announce(endCopy(scope))),
+        (n) => (n ? go(n, all) : announce(endCopy(scope))),
         (e) => toast(failedToast("load more articles", e), "error"),
       );
       return;

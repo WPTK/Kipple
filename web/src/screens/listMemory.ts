@@ -3,7 +3,7 @@ import type { Scope } from "@/api/types";
 import { scopeKey } from "@/api/queries";
 import { onBecameUnread } from "@/lib/itemActions";
 import type { Anchor } from "./usePlace";
-import { awayReturnAt, coveredList, newPageLoad, returnedToList } from "@/lib/listPlace";
+import { awayReturnAt, coveredList, listPlace, newPageLoad, rememberListTop, returnedToList } from "@/lib/listPlace";
 
 // Scroll and selection memory per list, so "back" lands where you were
 // (design 3.4: one restore path). Module scope: survives route changes.
@@ -14,8 +14,8 @@ interface ListMemory {
    * arrivals, a resync, mark-all), and it starts at its top. */
   asOf?: string;
   /** Row heights measured on the last visit, and what they were measured for (layout, columns, width bucket, text
-   * size), so the rows come back in place in the first frame. */
-  sizes?: { sig: string; items: VirtualItem[] };
+   * size), so the rows come back in place in the first frame. `ctx`: what the heights of the others were guessed for. */
+  sizes?: { sig: string; ctx: { width: number; rem: number }; items: VirtualItem[] };
   selectedId?: string;
   /** Rows swiped or marked away in Unread, so leaving the list and coming back keeps them gone. */
   hidden: ReadonlySet<string>;
@@ -66,11 +66,18 @@ onBecameUnread((ids) => {
   for (const m of memory.values()) if (ids.some((id) => m.hidden.has(id))) m.hidden = new Set([...m.hidden].filter((x) => !ids.includes(x)));
 });
 
-/** The article reached by Next or Previous is where the list should be when the reader goes back to it. */
-export function rememberListPlace(scope: Scope, id: string): void {
-  const m = memoryFor(scopeKey(scope));
+/**
+ * The article reached by Next or Previous is where the list should be when the reader goes back to it. `after`: the next
+ * one still to be read, when opening `id` takes it out of the list (Unread): a page loaded from here on finds that one,
+ * so the device keeps it, at the same spot, if `id` was the one it kept.
+ */
+export function rememberListPlace(scope: Scope, id: string, after?: string): void {
+  const key = scopeKey(scope);
+  const m = memoryFor(key);
   m.selectedId = id;
   m.place = { id, fit: "center" };
+  const kept = after ? listPlace(key) : null;
+  if (after && kept?.id === id) rememberListTop(key, { id: after, y: kept.y });
 }
 
 /** Forget remembered scroll and selection, as a new page load does (tests). */

@@ -4,7 +4,7 @@ import { ApiError } from "@/api/client";
 import { useItem } from "@/api/queries";
 import type { Card } from "@/api/types";
 import { nearestY } from "@/layouts/rowKeys";
-import { heldArticle, listPlace, rememberListTop, showingPlaceList, type ListPlace } from "@/lib/listPlace";
+import { heldArticle, listPlace, rememberListTop, showingPlaceList } from "@/lib/listPlace";
 import { useLatestRef } from "@/lib/useLatestRef";
 import type { DigestSource } from "./digestSource";
 import { memory, memoryFor, placeState } from "./listMemory";
@@ -53,10 +53,10 @@ const NOT_MOVES = /^(Control|Meta|Alt|Shift|Escape|F\d+)$/;
 const tidy = (y: number) => Math.round(y * 10) / 10;
 
 const articlesOf = (row: VRow | undefined): Card[] => (row?.kind === "item" ? [row.item] : row?.kind === "group" ? row.items : []);
-/** The row's own article, or, for a day header, the one under it. */
-function articleAt(rows: readonly VRow[], from: number): { index: number; card: Card } | null {
-  for (let index = Math.max(0, from); index < rows.length; index++) {
-    const card = articlesOf(rows[index])[0];
+/** The row's own article, or, for a day header, the one under it: the first that `counts`, going down (`step` -1: up). */
+function articleAt(rows: readonly VRow[], from: number, counts: (c: Card) => boolean = () => true, step = 1): { index: number; card: Card } | null {
+  for (let index = Math.max(0, from); index >= 0 && index < rows.length; index += step) {
+    const card = articlesOf(rows[index]).find(counts);
     if (card) return { index, card };
   }
   return null;
@@ -71,15 +71,18 @@ function wantedY({ y, fit }: Anchor, now: number, h: number, room: number): numb
 }
 
 /** The place a list opens at. */
-function openingPlace(key: string, placeable: boolean, activeId: string | undefined): Hold | null {
+function openingPlace({ key, placeable, activeId, lists }: Args): Hold | null {
   const m = memory.get(key);
   if (m) return m.place && { ...m.place, asOf: m.asOf, seek: true };
   // The first list a page load shows (a reload, the app reopened, Back from an article opened by a reload) goes back to
   // the place the device holds (lib/listPlace); a list opened later in the visit starts at its top. Not a search: its
-  // results are not a place to come back to. With an article open beside the list, that article is brought to the top.
+  // results are not a place to come back to. With an article open beside the list, that article is brought to the top;
+  // where being open takes it out of the list (Unread), only when the device holds no place, and it is not searched for.
   if (!placeable || placeState.restored) return null;
-  const place = activeId ? { id: activeId, y: 0 } : listPlace(key);
-  return place && { ...place, seek: true };
+  const drops = !!activeId && !lists({ read: true, starred: true });
+  const kept = !activeId || drops ? listPlace(key) : null;
+  if (kept) return { ...kept, seek: true };
+  return activeId ? { id: activeId, y: 0, seek: !drops } : null;
 }
 
 interface Args {
@@ -96,8 +99,8 @@ interface Args {
   src: ListSource;
   /** The source again, when it is the Digest's. */
   digest: DigestSource | undefined;
-  /** The Unread list, which no longer lists an article once it is read. */
-  unread: boolean;
+  /** Whether the list still has an article when it is loaded again: Unread not one that is read, Starred only a starred one. */
+  lists: (a: { read: boolean; starred: boolean }) => boolean;
   /** What the articles' places on the screen depend on: another shape draws the list anew. */
   shape: string;
   /** Which articles are where in the list depends on this too (the Digest's sections). */
@@ -123,8 +126,8 @@ interface Box {
   frame: number;
   /** The reader has moved a page layout since the last look at its stories. */
   moved: boolean;
-  /** The place waiting to be written to the device. */
-  unsaved: ListPlace | null | undefined;
+  /** The place has yet to be written to the device. */
+  unsaved: boolean;
   /** The shape and arrangement the list is drawn in. */
   shape: string;
   arrangement: string;
@@ -132,17 +135,17 @@ interface Box {
   active: string | undefined;
 }
 
-function openBox(key: string, placeable: boolean, activeId: string | undefined): Box {
-  const opening = openingPlace(key, placeable, activeId);
+function openBox(args: Args): Box {
+  const opening = openingPlace(args);
   // A list that opens with an article and a place is on its way there already.
-  const active = opening ? activeId : undefined;
-  return { hold: opening, opening, own: null, laidOut: -1, frame: 0, moved: false, unsaved: undefined, shape: "", arrangement: "", active };
+  const active = opening ? args.activeId : undefined;
+  return { hold: opening, opening, own: null, laidOut: -1, frame: 0, moved: false, unsaved: false, shape: "", arrangement: "", active };
 }
 
 export function usePlace(args: Args) {
   const { key, placeable, activeId, scrollerRef, paged, virtualizer, src, digest, shape, arrangement, width } = args;
   const boxRef = useRef<Box>(null as unknown as Box);
-  if (boxRef.current === null) boxRef.current = openBox(key, placeable, activeId);
+  if (boxRef.current === null) boxRef.current = openBox(args);
   const latestRef = useLatestRef(args);
 
   useEffect(() => {
@@ -179,8 +182,9 @@ export function usePlace(args: Args) {
     [scrollerRef, latestRef],
   );
 
-  /** The article at the top of the list now; null when the list is at its top. */
-  const topNow = useCallback((): (ListPlace & { index: number }) | null => {
+  /** The article at the top of the list now, or the first from there down that `counts` (above it, when none does); null
+   * when the list is at its top. */
+  const topNow = useCallback((counts?: (c: Card) => boolean): (Anchor & { y: number }) | null => {
     const el = scrollerRef.current;
     const a = latestRef.current;
     if (!el || el.scrollTop < 8) return null;
@@ -189,32 +193,66 @@ export function usePlace(args: Args) {
       // get. A row scrolled to within a pixel of the top is gone, as the reader sees it: a row's start can be
       // fractional where the browser rounds the scroll position.
       const offset = a.virtualizer.scrollOffset ?? el.scrollTop;
-      const top = articleAt(a.rows, a.virtualizer.getVirtualItemForOffset(offset + 1)?.index ?? a.rows.length);
+      const from = a.virtualizer.getVirtualItemForOffset(offset + 1)?.index ?? a.rows.length;
+      const top = articleAt(a.rows, from, counts) ?? articleAt(a.rows, from, counts, -1);
       const row = top && a.virtualizer.measurementsCache[top.index];
       return row ? { id: top.card.id, y: row.start - offset, index: top.index } : null;
     }
     // The story a page keeps still when it changes under the reader, so the two never pull at the list in turn.
     const look = firstLook(measurePage(el));
-    const id = keptStory(look);
-    const story = id === undefined ? undefined : look.inView.get(id);
-    return id !== undefined && story ? { id, y: story.top, index: a.src.cards.findIndex((c) => c.id === id) } : null;
-  }, [scrollerRef, latestRef]);
+    const { cards } = a.src;
+    const inView = counts ? new Map([...look.inView].filter(([id]) => cards.some((c) => c.id === id && counts(c)))) : look.inView;
+    const id = keptStory({ ...look, inView });
+    const story = id === undefined ? undefined : inView.get(id);
+    if (id !== undefined && story) return { id, y: story.top, index: cards.findIndex((c) => c.id === id) };
+    if (!counts) return null;
+    // None on screen: the next one on the page, or the last one before.
+    const last = cards.findLastIndex((c) => look.inView.has(c.id));
+    for (const c of [...cards.slice(last + 1), ...cards.slice(0, last + 1).reverse()]) {
+      const at = counts(c) && find(c.id);
+      if (at) return { id: c.id, y: at.y, index: at.index };
+    }
+    return null;
+  }, [scrollerRef, latestRef, find]);
 
-  /** Write what is waiting to the device. */
+  /** The list is laid out for the width it has: if not, its rows have already moved. */
+  const laidOut = useCallback(() => scrollerRef.current?.clientWidth === boxRef.current.laidOut, [scrollerRef]);
+
+  /**
+   * Write the place to the device, if it has changed or the article there has left the list. What the device keeps is
+   * for the next page load, whose list is a new one: an article Unread no longer has then (read, or opened and about to
+   * be) is no place to come back to. The first one from the top that it still has is kept instead, where it is now.
+   */
   const save = useCallback(() => {
-    if (boxRef.current.unsaved !== undefined && placeable) rememberListTop(key, boxRef.current.unsaved);
-    boxRef.current.unsaved = undefined;
-  }, [key, placeable]);
+    if (!placeable) return;
+    const { src: list, lists, activeId: open } = latestRef.current;
+    const m = memory.get(key);
+    const stays = (c: Card) => lists({ read: c.read || c.id === open || c.id === m?.selectedId, starred: c.starred });
+    const goes = (id: string | null | undefined) => list.cards.some((c) => c.id === id && !stays(c));
+    const lost = goes(heldArticle(key));
+    if (!boxRef.current.unsaved && !lost) return;
+    let place = m?.place ?? null;
+    if (goes(place?.id)) {
+      if (!boxRef.current.hold && scrollerRef.current?.isConnected && laidOut()) place = topNow(stays);
+      // Nothing is where it will be yet: what the device holds will do, or the next article in the list.
+      else if (!lost) return;
+      else {
+        const next = list.cards.slice(list.cards.findIndex((c) => c.id === place?.id)).find(stays);
+        place = next ? { id: next.id, y: 0 } : null;
+      }
+    }
+    boxRef.current.unsaved = false;
+    rememberListTop(key, place && { id: place.id, y: tidy(place.y ?? 0) });
+  }, [key, placeable, latestRef, scrollerRef, laidOut, topNow]);
 
   /** The reader is where the list is now. Not at a width the rows were not laid out for: they have already moved. */
   const capture = useCallback(() => {
     const el = scrollerRef.current;
     boxRef.current.moved = false;
-    if (!el?.isConnected || boxRef.current.hold || el.clientWidth !== boxRef.current.laidOut) return;
-    const top = topNow();
-    memoryFor(key).place = top;
-    boxRef.current.unsaved = top && { id: top.id, y: tidy(top.y) };
-  }, [scrollerRef, key, topNow]);
+    if (!el?.isConnected || boxRef.current.hold || !laidOut()) return;
+    memoryFor(key).place = topNow();
+    boxRef.current.unsaved = true;
+  }, [scrollerRef, key, topNow, laidOut]);
 
   const isOwnScroll = useCallback((el: HTMLElement) => el.scrollTop === boxRef.current.own?.top, []);
   const noteOwnScroll = useCallback((el: HTMLElement) => void (boxRef.current.own = { top: el.scrollTop, height: el.scrollHeight }), []);
@@ -238,7 +276,7 @@ export function usePlace(args: Args) {
   const forget = useCallback(() => {
     boxRef.current.hold = null;
     boxRef.current.moved = false;
-    boxRef.current.unsaved = undefined;
+    boxRef.current.unsaved = false;
     memoryFor(key).place = null;
     if (placeable) rememberListTop(key, null);
   }, [key, placeable]);
@@ -267,7 +305,7 @@ export function usePlace(args: Args) {
       // the place, so the next page load looks again.
       if (sought.isError && !(sought.error instanceof ApiError && sought.error.status === 404)) return void (boxRef.current.hold = null);
       const a = sought.data;
-      if (a && !(args.unread && a.read) && digest.sectionAhead(a.feed_id)) return void src.loadMore().catch(() => undefined);
+      if (a && args.lists(a) && digest.sectionAhead(a.feed_id)) return void src.loadMore().catch(() => undefined);
     }
     const next = standIn(h);
     if (next && next !== h.id && find(next)) {
@@ -335,13 +373,9 @@ export function usePlace(args: Args) {
     }
     boxRef.current.hold = null;
     memoryFor(key).place = { id: h.id, y: h.fit ? y : h.y, index: at.index };
+    boxRef.current.unsaved = true;
     args.onHeld(el, true);
-    // An article opened or closed beside the list, or one that stands in for another, can leave the list with another
-    // article at its top than the device holds.
-    const kept = heldArticle(key);
-    if (!placeable || h.id === kept) return;
-    const top = topNow();
-    if ((top?.id ?? null) !== kept) rememberListTop(key, top && { id: top.id, y: tidy(top.y) });
+    save();
   };
 
   const hold = useCallback(
@@ -368,15 +402,18 @@ export function usePlace(args: Args) {
   }, [shapeNow, arrangement, width, scrollerRef, key, hold]);
 
   // The article open beside the list is in view, and so is the one just closed, which has the focus then. One opened from
-  // the list stays where it was pressed, in the narrower list and in the wide one again.
+  // the list stays where it was pressed, in the narrower list and in the wide one again. One the list does not have
+  // (read, in Unread after a reload) changes nothing: the list stays at its place.
   useLayoutEffect(() => {
     const was = boxRef.current.active;
     const id = activeId ?? was;
     if (was === activeId || !id) return;
     boxRef.current.active = activeId;
     const p = memory.get(key)?.place;
-    hold(p?.id === id ? { ...p, fit: "view" } : { id, fit: "view" }, false);
-  }, [activeId, hold, key]);
+    if (p?.id === id) return hold({ ...p, fit: "view" }, false);
+    const { cards } = latestRef.current.src;
+    if (!cards.length || cards.some((c) => c.id === id)) hold({ id, fit: "view" }, false);
+  }, [activeId, hold, key, latestRef]);
 
   useLayoutEffect(() => {
     settleRef.current = settle;
@@ -435,32 +472,37 @@ export function usePlace(args: Args) {
       for (const t of INPUT) el.removeEventListener(t, byReader);
       document.removeEventListener("keydown", byReader, { capture: true });
       if (timer) clearTimeout(timer);
-      save();
     };
   }, [scrollerRef, latestRef, taken, capture, save, isOwnScroll, resettle]);
   // The list is still on the page here, so a story that left the top in the last frame counts.
   useLayoutEffect(
     () => () => {
       if (boxRef.current.moved) capture();
+      save();
       const m = memoryFor(key);
       m.asOf = latestRef.current.src.asOf;
       m.leftAt = Date.now();
     },
-    [key, capture, latestRef],
+    [key, capture, save, latestRef],
   );
 
-  /** Whether the list is laid out for the width it has: if not, its rows have already moved. */
-  const laidOut = useCallback(() => scrollerRef.current?.clientWidth === boxRef.current.laidOut, [scrollerRef]);
-  /** A page layout has looked at its stories: where the reader moved it to is known. */
-  const looked = useCallback(() => {
-    if (boxRef.current.moved) capture();
-  }, [capture]);
+  /**
+   * A page layout has looked at its stories: where the reader moved it to is known. Returns the article to keep still if
+   * the page has moved since: the one the list is at. None in particular when the reader has moved it too.
+   */
+  const looked = useCallback((): string | undefined => {
+    if (!boxRef.current.moved) return memory.get(key)?.place?.id;
+    capture();
+    return undefined;
+  }, [key, capture]);
   /** The reader opens article `id` from the list: that is where they are. */
   const openedFrom = useCallback(
     (id: string) => {
       looked();
       const at = find(id);
-      if (at) memoryFor(key).place = { id, y: at.y, index: at.index };
+      if (!at) return;
+      memoryFor(key).place = { id, y: at.y, index: at.index };
+      boxRef.current.unsaved = true;
     },
     [looked, find, key],
   );
