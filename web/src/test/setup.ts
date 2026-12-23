@@ -55,6 +55,11 @@ class IO {
 }
 globalThis.IntersectionObserver = IO as unknown as typeof IntersectionObserver;
 
+// jsdom draws every frame from one timer it holds on to. A test that ends with a frame waiting on a faked setTimeout drops
+// that timer, and no frame would run in the rest of the file: here each frame has a timer of its own.
+window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16) as unknown as number;
+window.cancelAnimationFrame = (id) => clearTimeout(id);
+
 // jsdom 31 ships a real matchMedia that reads its 1024 px window; the tests expect every query to be false until a test stubs it.
 window.matchMedia = (query: string) =>
   ({
