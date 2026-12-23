@@ -7,6 +7,8 @@
 // On the desktop run, with the rail shown (a window 900 to 1099 px wide):
 //   R1  at 912x420 and 956x440 the rail scrolls, and after scrolling to its end the whole Settings row is on screen;
 //   R2  at 1000x800 the rail does not scroll and Settings sits at the bottom edge as before.
+// With the sidebar open (1280x800) at the largest text size, in the page's own font and in a wide one:
+//   R3  no icon is squeezed and no row is wider than the sidebar.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start } from "./common.mjs";
@@ -50,6 +52,27 @@ await t.eachViewport(async (page, vp) => {
       await t.shot(page, `sidebar-rail-${w}x${h}`);
     });
   }
+
+  await step("large text 1280x800", async () => {
+    await open(1280, 800);
+    for (const font of ["", "Verdana, 'DejaVu Sans', sans-serif"]) {
+      await page.evaluate((f) => {
+        document.documentElement.style.setProperty("--kp-scale", "1.5");
+        const style = document.createElement("style");
+        style.textContent = f ? `* { font-family: ${f} !important; }` : "";
+        document.head.append(style);
+      }, font);
+      const rows = await page.evaluate(() =>
+        [...document.querySelectorAll('nav[aria-label="Primary"] > div:not([data-reveal-root]) a')].map((a) => {
+          const icon = a.querySelector("svg").getBoundingClientRect();
+          return { name: a.textContent, icon: Math.round(icon.width), tall: Math.round(icon.height), over: a.scrollWidth - a.clientWidth };
+        }),
+      );
+      const bad = rows.filter((r) => r.icon !== r.tall || r.over > 0);
+      check(rows.length > 5 && !bad.length, `R3 ${font ? "wide" : "own"} font`, "every icon is whole and every row holds its text", JSON.stringify(bad.length ? bad : rows));
+      await t.shot(page, `sidebar-large-text-${font ? "wide" : "own"}`);
+    }
+  });
 
   await step("tall screen 1000x800", async () => {
     await open(1000, 800);
