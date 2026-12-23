@@ -1,12 +1,12 @@
 import { useEffect } from "react";
-import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { emptyFoldersKey, refetchFeeds } from "./admin";
 import { api, authStore } from "./client";
 import { filtersKey } from "./filters";
 import { wasFilterTouched } from "./filterEdits";
-import { countsBumps, countsGuardLeft, dropFromLists, invalidateLists, keys, patchItems, resetCountsGuard as resetBumpWindow, type BootstrapAnswer, type ItemPatch } from "./queries";
-import { SECTION_SUFFIX } from "./queryKeys";
+import { countsBumps, countsGuardLeft, dropFromLists, invalidateLists, isMutedList, isNotMutedList, keys, patchItems, resetCountsGuard as resetBumpWindow, type BootstrapAnswer, type ItemPatch } from "./queries";
+import { invalidateGoneFeeds, SECTION_SUFFIX } from "./queryKeys";
 import { SAVED_COUNTS_MIN_MS, invalidateSavedSearches, refreshSavedSearchCounts, resetSavedSearchCounts } from "./savedSearches";
 import { offlineStore } from "@/lib/offlineState";
 import { announce } from "@/shell/toasts";
@@ -18,7 +18,6 @@ import {
   type Bootstrap,
   type Card,
   type CountsEvent,
-  type ItemsPage,
   type RunStatus,
   type ServerEvent,
   type StatusResponse,
@@ -491,11 +490,11 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
       if (muted === true) {
         // A mute leaves All and search (the item is read now); the Muted list loads it next time it is shown.
         dropFromLists(qc, ids, (k) => k.startsWith("all") || k.includes("|q:"));
-        invalidateLists(qc, (k) => k.startsWith("muted"));
+        invalidateLists(qc, isMutedList);
       } else if (muted === false) {
         // Un-muted: gone from Muted, and back in All, Unread and search the next time those are shown.
-        dropFromLists(qc, ids, (k) => k.startsWith("muted"));
-        invalidateLists(qc, (k) => !k.startsWith("muted"));
+        dropFromLists(qc, ids, isMutedList);
+        invalidateLists(qc, isNotMutedList);
       }
       break;
     }
@@ -632,21 +631,10 @@ function staleOffScreenLists(qc: QueryClient): void {
   });
 }
 
-/**
- * A feed was added, edited or deleted. A deleted feed's articles are gone with it, so a list that holds one reloads when it
- * is next opened, the one on screen too: until then that one stays as it is, as for every event. A kept starred article
- * (`origin_title`) is not gone: it is in the archive feed, which the bootstrap never lists.
- */
+/** A feed was added, edited or deleted: lists with articles of one that is gone reload when they are next opened. */
 async function feedsChanged(qc: QueryClient): Promise<void> {
   await refetchFeeds(qc);
-  const feeds = qc.getQueryData<Bootstrap>(keys.bootstrap)?.feeds;
-  if (!feeds) return;
-  const have = new Set(feeds.map((f) => f.id));
-  void qc.invalidateQueries({
-    queryKey: keys.itemsAll,
-    refetchType: "none",
-    predicate: (q) => !!(q.state.data as InfiniteData<ItemsPage> | undefined)?.pages?.some((p) => p.items.some((i) => i.origin_title === null && !have.has(i.feed_id))),
-  });
+  invalidateGoneFeeds(qc);
 }
 
 /**

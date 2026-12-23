@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { applyRead, applyStar, dropFromLists, invalidateLists, keys, undoKept, patchItems } from "@/api/queries";
+import { applyRead, applyStar, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, keys, staleLists, undoKept, patchItems } from "@/api/queries";
 import { api, failed } from "@/api/client";
 import { markAllRead, markRange, type RangeParams } from "@/api/bulk";
 import type { BulkMarkResponse, Card, ItemsPage, MarkReadResponse, Scope } from "@/api/types";
@@ -83,16 +83,9 @@ export function undoRequests(ids: readonly string[], ledger: readonly string[]):
 
 /**
  * An Unread list is a snapshot, so an article that becomes unread while it is not in that snapshot (marked
- * unread from All, from Starred, from the reader) would be missing when the list is opened. Mark those lists
- * stale, without refetching the one on screen: they reload when next shown.
+ * unread from All, from Starred, from the reader) would be missing when the list is opened: those lists reload then.
  */
-function invalidateUnreadLists(qc: QueryClient): void {
-  void qc.invalidateQueries({
-    queryKey: keys.itemsAll,
-    predicate: (q) => String(q.queryKey[1]).startsWith("unread"),
-    refetchType: "none",
-  });
-}
+const invalidateUnreadLists = (qc: QueryClient): void => invalidateLists(qc, isUnreadList);
 
 /**
  * Whether article `id` arrived after a list's `as_of`, so a bulk mark bounded by it left the article alone. Ids are
@@ -357,9 +350,9 @@ export function itemActions(qc: QueryClient) {
     const { changed, made_unread: unread } = res;
     patchItems(qc, changed, { muted_by: null, muted_by_name: null });
     if (unread.length) patchItems(qc, unread, { read: false });
-    dropFromLists(qc, ids, (k) => k.startsWith("muted"));
-    // Back in All and search (and, the unread ones, in Unread) the next time those are shown.
-    invalidateLists(qc, (k) => !k.startsWith("muted"));
+    dropFromLists(qc, ids, isMutedList);
+    // Back in All and search (and, the unread ones, in Unread) the next time those are shown, the list this was asked from too.
+    staleLists(qc, isNotMutedList);
     if (unread.length) notifyUnread(unread);
     // Asked for, not reckoned: the server's own `counts` event may have come before this answer.
     void qc.invalidateQueries({ queryKey: keys.bootstrap });

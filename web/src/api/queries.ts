@@ -42,7 +42,7 @@ import { useMemo } from "react";
 import { dismissToast, settleToasts, toast } from "@/shell/toasts";
 import { PAGE_SIZE, itemsParams, keys, patchItems, undoKept } from "./queryKeys";
 
-export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, undoKept, type ItemPatch } from "./queryKeys";
+export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, type ItemPatch } from "./queryKeys";
 
 /** The toast for a failed change: one made offline that could not be stored says so, not "the server". */
 export function changeError(e: unknown, action: string): string {
