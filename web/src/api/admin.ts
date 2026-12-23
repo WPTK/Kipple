@@ -131,6 +131,8 @@ export interface FetchOutcome {
   error_class?: string | null;
   error?: string | null;
   pending?: boolean;
+  /** For the outcome `skipped`: when the site's wait is over (unix seconds). */
+  host_throttled_until?: number | null;
 }
 
 export type AddFeedResult =

@@ -684,6 +684,7 @@ func TestRetryAfterFloorHostDeadlineAndSkippedRows(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, info.Total)
 	r.waitEvents("run.done", 1)
+	require.EqualValues(t, 2, r.events("run.done")[0]["skipped"], "the run says how many feeds it left unfetched")
 	require.Equal(t, 0, srv.count("/b"))
 	require.EqualValues(t, 2, r.num("SELECT count(*) FROM fetch_log WHERE outcome='skipped' AND note LIKE 'skipped: host retry-after until %'"))
 	require.EqualValues(t, base.Add(10*time.Minute).Unix(), r.next(b))
@@ -1103,10 +1104,12 @@ func TestPriorityOnHeldHost(t *testing.T) {
 	}
 	rep := reply(Priority{FeedID: b})
 	require.Equal(t, fetch.OutcomeSkipped, rep.Outcome, "a plain refresh skips on a held host, idle queue or not")
+	require.True(t, rep.HostUntil.After(r.clk.Now()), "and says until when the host is held")
 	require.Zero(t, srv.count("/b"))
 
 	rep = reply(Priority{FeedID: c, Full: true})
 	require.Equal(t, fetch.OutcomeOK, rep.Outcome, "a full refresh is not skipped")
+	require.Zero(t, rep.HostUntil)
 	rep = reply(Priority{FeedID: d, Trigger: fetch.TriggerSubscribe})
 	require.Equal(t, fetch.OutcomeOK, rep.Outcome, "subscribe is not skipped")
 	require.Equal(t, 1, srv.count("/c"))

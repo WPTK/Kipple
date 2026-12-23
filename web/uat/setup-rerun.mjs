@@ -13,7 +13,7 @@
 // It changes no setting. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { URL } from "node:url";
-import { start } from "./common.mjs";
+import { emulate, start } from "./common.mjs";
 
 const t = await start(import.meta.url, 14);
 const { check, step, opt, origin } = t;
@@ -35,7 +35,7 @@ await t.eachViewport(async (page, vp) => {
   });
 
   await step(`${tag} R2`, async () => {
-    const other = await page.context().browser().newContext({ baseURL: origin, viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
+    const other = await page.context().browser().newContext({ baseURL: origin, ...emulate(vp, opt.browser) });
     try {
       const p = await other.newPage();
       await p.goto("/", { waitUntil: "load" });

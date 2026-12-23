@@ -666,10 +666,14 @@ describe("Feed editor", () => {
     expect(grantNotice({ privateNet: true, insecureTls: true })).toMatch(/own network and accept an invalid security certificate\./);
     expect(grantsDropped({ privateNet: true, insecureTls: false }, { allow_private_net: false, allow_insecure_tls: false })).toBe(true);
     expect(grantsDropped({ privateNet: true, insecureTls: false }, { allow_private_net: true, allow_insecure_tls: false })).toBe(false);
-    expect(savedAddressMessage({ has_http_auth: true }, { privateNet: false, insecureTls: false }, { allow_private_net: false, allow_insecure_tls: false, has_http_auth: false })).toBe(
+    expect(savedAddressMessage({ has_http_auth: true }, { privateNet: false, insecureTls: false }, { enabled: true, allow_private_net: false, allow_insecure_tls: false, has_http_auth: false })).toBe(
       "Feed address updated. It is on another site or host, so its saved login was removed. Kipple is fetching it now.",
     );
-    expect(savedAddressMessage({ has_http_auth: false }, { privateNet: false, insecureTls: false }, { allow_private_net: false, allow_insecure_tls: false, has_http_auth: false })).toBe("Feed address updated. Kipple is fetching it now.");
+    expect(savedAddressMessage({ has_http_auth: false }, { privateNet: false, insecureTls: false }, { enabled: true, allow_private_net: false, allow_insecure_tls: false, has_http_auth: false })).toBe("Feed address updated. Kipple is fetching it now.");
+    // A paused feed is not fetched, whatever its address.
+    expect(savedAddressMessage({ has_http_auth: false }, { privateNet: false, insecureTls: false }, { enabled: false, allow_private_net: false, allow_insecure_tls: false, has_http_auth: false })).toBe(
+      "Feed address updated. The feed is paused, so Kipple fetches it once you resume it.",
+    );
   });
 
   it("editing a granted feed's address offers Keep for the new address and sends the grant when it is on", async () => {
@@ -1357,8 +1361,8 @@ describe("Feed health", () => {
 
   it("a feed's menu is the shared feed menu with the screen's own items in one group before Delete feed", async () => {
     base({
-      "GET /api/health/feeds": () => json({ ...HEALTH, feeds: [HEALTH.feeds[2]!, { ...HEALTH.feeds[0]!, enabled: false }] }),
-      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
+      "GET /api/health/feeds": () => json({ ...HEALTH, feeds: [HEALTH.feeds[2]!, { ...HEALTH.feeds[0]!, status: "disabled", enabled: false }] }),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS.map((f) => (f.id === "1" ? { ...f, status: "disabled" } : f)) }),
     });
     go("/health");
     const user = userEvent.setup();
@@ -1558,6 +1562,26 @@ describe("Feed health", () => {
     await user.click(screen.getByRole("button", { name: "Retry now" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Retried 2 feeds. 1 paused feed skipped."));
     expect(calls.filter((c) => c.method === "POST").map((c) => c.url.pathname).sort()).toEqual(["/api/feeds/1/refresh", "/api/feeds/2/refresh"]);
+    toast.mockRestore();
+  });
+
+  it("a feed paused elsewhere during the run is skipped, and the run goes on", async () => {
+    const toast = vi.spyOn(toasts, "toast");
+    const { calls } = base({
+      "GET /api/health/feeds": () => json(HEALTH),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
+      "POST /api/feeds/1/refresh": () => json({ outcome: "ok", new_items: 0 }),
+      "POST /api/feeds/2/refresh": () => json({ error: "disabled", message: "the feed is disabled; enable it first" }, 409),
+      "POST /api/feeds/3/refresh": () => json({ outcome: "ok", new_items: 0 }),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    await user.click(screen.getByRole("button", { name: "Select" }));
+    await user.click(screen.getByRole("button", { name: "Select all" }));
+    await user.click(screen.getByRole("button", { name: "Retry now" }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Retried 2 feeds. 1 paused feed skipped."));
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(3);
     toast.mockRestore();
   });
 

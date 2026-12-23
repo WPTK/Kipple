@@ -85,6 +85,13 @@ export function whenLabel(unix: number | null | undefined, nowMs: number = Date.
   return diff < 0 ? `${span} ago` : `in ${span}`;
 }
 
+/** A clock time ahead: "8:53 PM" today, with its day when it is on another one. Unix seconds in. */
+export function clockLabel(unix: number, nowMs: number = Date.now()): string {
+  const d = new Date(unix * 1000);
+  const day = localDayStart(nowMs) === localDayStart(unix * 1000) ? {} : ({ weekday: "short", month: "short", day: "numeric" } as const);
+  return d.toLocaleString(undefined, { ...day, hour: "numeric", minute: "2-digit" });
+}
+
 export function bytesLabel(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 ** 2) return `${(n / 1024).toFixed(0)} KB`;

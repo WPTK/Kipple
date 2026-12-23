@@ -5,7 +5,7 @@ import { useBootstrap } from "@/api/queries";
 import { addFeed, invalidateFeeds, type AddFeedResult, type Candidate, type FeedDetail, type FetchOutcome } from "@/api/admin";
 import { Button } from "@/ui/button";
 import { Checkbox, Disclosure, Field, Modal, Notice, RadioCard, inputCls } from "@/ui/kit";
-import { failureReason } from "@/lib/feedStatus";
+import { failureReason, midSentence } from "@/lib/feedStatus";
 import { FolderSelect } from "@/ui/FolderSelect";
 import { announce } from "@/shell/toasts";
 import { focusFromScript } from "@/lib/lastInput";
@@ -155,7 +155,7 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
         {existed ? <p className="text-sm text-fg2">It is already in your feed list, so nothing was added.</p> : null}
         {!existed && fetch?.error ? (
           <Notice tone="error">
-            Kipple can't fetch this feed yet: {failureReason({ last_error: fetch.error, last_error_class: fetch.error_class }).toLowerCase()}. It will try again later. You can fix the address in Feed health.
+            Kipple can't fetch this feed yet: {midSentence(failureReason({ last_error: fetch.error, last_error_class: fetch.error_class }))}. It will try again later. You can fix the address in Feed health.
           </Notice>
         ) : null}
         {!existed && fetch && !fetch.error && !fetch.pending && fetch.outcome ? (

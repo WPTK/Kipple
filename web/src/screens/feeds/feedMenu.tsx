@@ -11,12 +11,13 @@ import { useLongPressMenu } from "@/gestures/useLongPressMenu";
 import { cn } from "@/lib/cn";
 import { useDevicePrefs } from "@/lib/devicePrefs";
 import { openFeedEditor } from "@/lib/feedEditor";
-import { failureReason, feedName } from "@/lib/feedStatus";
+import { canFetch, feedName } from "@/lib/feedStatus";
 import { MarkAllIcon, MoreIcon, actionIcon, actionLabel, markAllLabel, markAllReach } from "@/lib/itemActionTable";
 import { useItemActions } from "@/lib/itemActions";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { externalLinkProps, resolveLinkTarget } from "@/lib/links";
 import { browserOnlineStore } from "@/lib/offlineState";
+import { refreshMessage } from "@/lib/refreshResult";
 import { safeHttpUrl } from "@/lib/safeUrl";
 import { useStore, useStoreSelector } from "@/lib/store";
 import { useLatestRef } from "@/lib/useLatestRef";
@@ -41,11 +42,14 @@ const DeleteDialog = lazyScreen(() => import("./BulkActions").then((m) => ({ def
  */
 export const MENU_DANGER = "font-semibold text-danger data-[highlighted]:bg-transparent data-[highlighted]:underline";
 
+/** What a fetch and its message need of a feed: Feed health's rows have it too. */
+type NamedFeed = Pick<Feed, "id" | "title">;
+
 /**
  * Fetch one feed now and say how it went: Refresh now, in the feed menu and in the feed editor. Each answer names the
  * feed, so one that replaces another feed's message still says which feed it is about.
  */
-export async function refreshNow(qc: QueryClient, feed: Feed): Promise<void> {
+export async function refreshNow(qc: QueryClient, feed: NamedFeed): Promise<void> {
   const name = feedName(feed);
   try {
     const r = await refreshFeed(feed.id);
@@ -53,9 +57,8 @@ export async function refreshNow(qc: QueryClient, feed: Feed): Promise<void> {
     // Latest by feed shows the feed's newest headlines: a fetch that changed them asks for them again, as the event
     // stream's fetch.done does (it may not be open).
     if (!r.pending && !r.error && r.new_items) void qc.invalidateQueries({ queryKey: keys.feedsLatest });
-    if (r.pending) toast(`Still fetching ${name}. Check Feed health in a moment.`);
-    else if (r.error) toast(`Couldn't fetch ${name}. ${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`, "error");
-    else toast(r.new_items ? `${name}: ${r.new_items} new article${r.new_items === 1 ? "" : "s"}` : `${name}: no new articles`);
+    const said = refreshMessage(name, r);
+    toast(said.text, said.error ? "error" : undefined);
   } catch (e) {
     toast(failed(`fetch ${name}`, e), "error");
   }
@@ -63,7 +66,7 @@ export async function refreshNow(qc: QueryClient, feed: Feed): Promise<void> {
 
 export interface FeedMenuActions {
   edit: (feed: Feed) => void;
-  refresh: (feed: Feed) => void;
+  refresh: (feed: NamedFeed) => void;
   /** Ask first; the Undo toast follows. */
   markRead: (feed: Feed) => void;
   /** `from` names the place the menu was opened in, handed back once the dialog has done its work. */
@@ -141,7 +144,7 @@ function FeedDialog({ asking: { kind, feed, from }, place, onClose }: { asking: 
 }
 
 /**
- * The items of the feed menu, in order. Open website is left out for a feed with no usable site address, and offline,
+ * The items of the feed menu, in order. Refresh now is left out for a feed that is switched off. Open website is left out for a feed with no usable site address, and offline,
  * where it could not open (as an article's links are). Mark all is offered while there is something unread; a list
  * whose own Mark all covers the whole feed passes `markAll={false}`.
  */
@@ -151,7 +154,6 @@ export function FeedMenuItems({
   from = "",
   unread = feed.unread,
   markAll = true,
-  refresh = true,
   extra,
 }: {
   feed: Feed;
@@ -159,8 +161,6 @@ export function FeedMenuItems({
   from?: string;
   unread?: number;
   markAll?: boolean;
-  /** Refresh now: a screen whose feed may be paused (the server answers 409) passes whether it is enabled. */
-  refresh?: boolean;
   /** The screen's own items, drawn after Move to folder between separators; Delete feed stays last. */
   extra?: ReactNode;
 }) {
@@ -173,7 +173,7 @@ export function FeedMenuItems({
         <Icon of={actionIcon("editFeed")} />
         {actionLabel("editFeed")}
       </DropdownMenu.Item>
-      {refresh ? (
+      {canFetch(feed) ? (
         <DropdownMenu.Item onSelect={() => actions.refresh(feed)}>
           <Icon of={RefreshCw} />
           Refresh now
@@ -235,7 +235,6 @@ export function FeedRowMenu({
   from,
   anchor = "button",
   extra,
-  refresh,
   triggerLabel,
 }: {
   feed: Feed;
@@ -244,7 +243,6 @@ export function FeedRowMenu({
   /** "hidden": the trigger is out of the tab order and the accessibility tree (the sidebar opens the menu itself). */
   anchor?: "button" | "hidden";
   extra?: ReactNode;
-  refresh?: boolean;
   /** The trigger's accessible name; default "More actions for <feed>". */
   triggerLabel?: string;
 }) {
@@ -299,7 +297,7 @@ export function FeedRowMenu({
           }}
         >
           <FeedMenuLabel feed={feed} />
-          <FeedMenuItems feed={feed} actions={actions} from={from} refresh={refresh} extra={extra} />
+          <FeedMenuItems feed={feed} actions={actions} from={from} extra={extra} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

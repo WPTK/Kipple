@@ -12,27 +12,34 @@
 //       with its value; Save is "Save" and off until something changes; the off switch is "Pause this feed"; (uat-labels: ignore, the Edit feed dialog's Save)
 //   R4  Delete feed: the confirmation says how many articles go and that it can't be undone, and the button names it;
 //   R5  Add feed: Title and Folder sit under Options; an address on the reader's own network shows its checkbox as it is
-//       typed; while Kipple looks, the line says so and the address is read-only.
-// It adds one feed that fails (a small server of its own on 127.0.0.1, answering 500) and removes it afterwards; every
+//       typed; while Kipple looks, the line says so and the address is read-only;
+//   R6  Feed health: a feed whose site was busy (429) says until when Kipple waits, its next fetch is not sooner, and
+//       Refresh now says it was not fetched. Try now keeps the focus while it fetches, and feeds deleted in bulk
+//       elsewhere leave the open page.
+//   R7  A paused feed with no articles says it is paused and offers no Refresh now. Feed health: once the failing feed's
+//       site answers again, Try now repairs it and its row's menu button takes the focus.
+// It adds one feed that fails (a small server of its own on 127.0.0.1, answering 500) and, for R6, one on 127.0.0.2 (the
+// wait holds every feed of its host, so not the seed's), and removes them afterwards; every
 // dialog is closed with Escape and the Add feed submit is answered by the browser itself. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
+import { createServer } from "node:http";
 import { expect } from "@playwright/test";
-import { addFailingFeed, start } from "./common.mjs";
+import { addFailingFeed, start, waitForFrames } from "./common.mjs";
 
-const t = await start(import.meta.url, 21);
+const t = await start(import.meta.url, 27, { serviceWorkers: "block" }); // the service worker would send what page.route answers or holds back
 const { check, step } = t;
 
 const TITLE = "UAT repair failing";
 await t.eachViewport(async (page, vp) => {
   const failing = await addFailingFeed(t, page, TITLE);
   try {
-    await viewport(page, vp, failing.id);
+    await viewport(page, vp, failing);
   } finally {
     await failing.stop();
   }
 });
 
-async function viewport(page, vp, failingId) {
+async function viewport(page, vp, { id: failingId, mend }) {
   const tag = vp.id;
   const writes = [];
   page.on("request", (r) => {
@@ -163,6 +170,101 @@ async function viewport(page, vp, failingId) {
   });
 
   check(writes.length === 0, `${tag} writes`, "the screens wrote nothing to the server", `the screens wrote: ${writes.join(", ")}`);
+
+  await step(`${tag} R6`, async () => {
+    const name = "UAT repair waiting";
+    const asked = "UAT repair asked to wait";
+    let wait = false;
+    // Enough articles that the purge of a delete outlasts the page's first look after it.
+    const items = (path) => Array.from({ length: 400 }, (_, i) => `<item><title>One ${i}</title><link>http://127.0.0.2${path}/${i}</link><guid>${path}/${i}</guid></item>`).join("");
+    const server = createServer((req, res) => {
+      if (wait) return res.writeHead(429, { "Retry-After": "7200" }).end();
+      res.writeHead(200, { "Content-Type": "application/rss+xml" }).end(`<?xml version="1.0"?><rss version="2.0"><channel><title>x</title><link>http://127.0.0.2/</link><description>t</description>${items(req.url)}</channel></rss>`);
+    });
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.2", resolve));
+    const ids = [];
+    try {
+      const add = async (path, title) => {
+        const r = await page.request.post("/api/feeds", { headers: t.WRITE, data: { url: `http://127.0.0.2:${server.address().port}/${path}`, title, allow_private_net: true } });
+        ids.push((await r.json()).feed.id);
+      };
+      await add("asked", asked);
+      await add("waits", name);
+      wait = true;
+      // full=1 reaches the site even while a wait from an earlier width or run still holds it.
+      await page.request.post(`/api/feeds/${ids[0]}/refresh?full=1`, { headers: t.WRITE });
+      await page.goto("/health", { waitUntil: "load" });
+      await page.getByRole("searchbox", { name: "Search feeds" }).fill(name);
+      await page.getByText("Showing 1 of", { exact: false }).waitFor({ state: "attached", timeout: 15000 });
+      const list = page.locator("main");
+      const text = await t.textOf(list, 2000);
+      check(/The site was busy, so Kipple waits until .*\d.* before it asks again\./.test(text), `${tag} R6 why`, "the feed says why it waits and until when", `the feed does not say until when it waits: "${text}"`);
+      check(/in 2 hours/.test(text), `${tag} R6 next`, "its next fetch is at the end of the wait", `its next fetch is not at the end of the wait: "${text}"`);
+      await t.shot(page, `${tag}-health-waiting`);
+      await page.getByRole("button", { name: `Actions for ${name}` }).click();
+      await page.getByRole("menuitem", { name: "Refresh now" }).click();
+      const said = page.getByText(`${name} was not fetched. The site was busy, so Kipple waits until`, { exact: false }).first();
+      check(await said.waitFor({ state: "attached", timeout: 10000 }).then(() => true, () => false), `${tag} R6 refresh`, "Refresh now says the feed was not fetched", "Refresh now does not say the feed was not fetched");
+
+      await page.getByRole("searchbox", { name: "Search feeds" }).fill("UAT repair");
+      const tryNow = page.getByRole("button", { name: `Try now, ${asked}` });
+      await tryNow.waitFor({ timeout: 10000 });
+      // The answer is kept back until the button shows that it is busy.
+      await page.route("**/refresh", async (route) => {
+        await expect(tryNow).toBeDisabled({ timeout: 5000 }).catch(() => {});
+        await waitForFrames(page, 2);
+        await route.continue();
+      });
+      await tryNow.focus();
+      const answered = page.waitForResponse((r) => r.url().endsWith(`/api/feeds/${ids[0]}/refresh`), { timeout: 15000 });
+      await page.keyboard.press("Enter");
+      await answered;
+      await expect(tryNow).toBeEnabled({ timeout: 5000 });
+      await page.unroute("**/refresh");
+      check(await tryNow.evaluate((el) => el === el.ownerDocument.activeElement), `${tag} R6 focus`, "Try now keeps the focus", "the focus left Try now while it fetched");
+
+      const row = page.getByRole("button", { name: `Actions for ${asked}` });
+      await page.request.post("/api/feeds/delete", { headers: t.WRITE, data: { ids } });
+      check(await row.waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false), `${tag} R6 deleted`, "feeds deleted in bulk elsewhere leave the page", "feeds deleted in bulk elsewhere stay on the page");
+    } finally {
+      for (const id of ids) await page.request.delete(`/api/feeds/${id}`, { headers: t.WRITE }).catch(() => {});
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+
+  await step(`${tag} R7`, async () => {
+    const server = createServer((_req, res) => res.writeHead(200, { "Content-Type": "application/rss+xml" }).end('<?xml version="1.0"?><rss version="2.0"><channel><title>x</title><link>http://127.0.0.1/</link><description>t</description></channel></rss>'));
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    let id;
+    try {
+      const add = await page.request.post("/api/feeds", { headers: t.WRITE, data: { url: `http://127.0.0.1:${server.address().port}/empty`, title: "UAT repair empty", allow_private_net: true } });
+      id = (await add.json()).feed.id;
+      await page.request.patch(`/api/feeds/${id}`, { headers: t.WRITE, data: { enabled: false } });
+      for (const path of ["/l", "/l/all"]) {
+        await page.goto(`${path}?feed=${id}`, { waitUntil: "load" });
+        const why = page.getByText("This feed is paused. Resume it in Feed health to fetch its articles.");
+        check(await why.waitFor({ timeout: 15000 }).then(() => true, () => false), `${tag} R7 paused ${path}`, "a paused feed's empty list says it is paused", "a paused feed's empty list does not say it is paused");
+        check((await page.getByRole("button", { name: "Refresh now" }).count()) === 0, `${tag} R7 refresh ${path}`, "no Refresh now, which the server refuses", "Refresh now is offered for a paused feed");
+      }
+      await t.shot(page, `${tag}-paused-empty`);
+    } finally {
+      if (id) await page.request.delete(`/api/feeds/${id}`, { headers: t.WRITE }).catch(() => {});
+      server.close();
+      server.closeAllConnections();
+    }
+
+    mend();
+    await page.goto("/health", { waitUntil: "load" });
+    const tryNow = page.getByRole("button", { name: `Try now, ${TITLE}` });
+    await tryNow.waitFor({ timeout: 15000 });
+    await tryNow.focus();
+    await page.keyboard.press("Enter");
+    await tryNow.waitFor({ state: "detached", timeout: 20000 });
+    const at = await page.evaluate(() => globalThis.document.activeElement?.getAttribute("aria-label") ?? globalThis.document.activeElement?.tagName);
+    check(at === `Actions for ${TITLE}`, `${tag} R7 focus`, "the repaired feed's menu button takes the focus", `the focus is on "${at}" once the feed is repaired`);
+    await t.shot(page, `${tag}-repaired-focus`);
+  });
 }
 
 await t.finish("feed-repair");

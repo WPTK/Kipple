@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage } from "@/api/client";
 import { importOpml, invalidateFeeds, patchFeed, type OpmlResult, type PrivateFeed } from "@/api/admin";
 import { liveStore, seedRun } from "@/api/events";
+import { heldFeeds } from "@/lib/refreshResult";
 import { useStoreSelector } from "@/lib/store";
 import { Button } from "@/ui/button";
 import { Checkbox, Field, Modal, Notice, inputCls } from "@/ui/kit";
@@ -163,13 +164,13 @@ function ImportProgress({ runId, total, eventId }: { runId: string; total: numbe
   }
   // A run a status poll stopped listing, with no result heard: it is over, but how it went is not known.
   if (finished && !finished.inferred) {
-    return (
-      <p className="text-sm text-fg2">
-        {finished.errors > 0
-          ? `Kipple fetched the new feeds. ${finished.errors.toLocaleString()} couldn't be fetched; each says why on its row in Feeds.`
-          : "Kipple fetched the new feeds."}
-      </p>
-    );
+    const { errors, skipped = 0 } = finished;
+    const text = [
+      errors || skipped ? "The fetch of the new feeds has ended." : "Kipple fetched the new feeds.",
+      errors ? `${errors.toLocaleString()} feed${errors === 1 ? "" : "s"} couldn't be fetched; ${errors === 1 ? "it" : "each"} says why on its row in Feeds.` : "",
+      skipped ? `${heldFeeds(skipped)} Kipple fetches ${skipped === 1 ? "it" : "them"} later.` : "",
+    ];
+    return <p className="text-sm text-fg2">{text.filter(Boolean).join(" ")}</p>;
   }
   if (finished || seen) return <p className="text-sm text-fg2">The fetch of the new feeds has ended. A feed that can't be fetched says why on its row in Feeds.</p>;
   return <p className="text-sm text-fg2">Kipple is fetching the new feeds now. A feed that can't be fetched says why on its row in Feeds.</p>;

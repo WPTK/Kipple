@@ -213,11 +213,16 @@ func runServe(opts serveOptions) error {
 	// A feed delete the last run did not finish (it was marked first, then purged in batches): finish it in the
 	// background, so a large one never keeps Kipple from serving. The marked feeds are hidden and never fetched meanwhile.
 	// Started after the process time zone is set (the log and the store's clock read it), stopped within the shutdown budget before the store closes.
+	hub := events.New()
 	resumeCtx, stopResume := context.WithCancel(context.Background())
 	resumed := make(chan struct{})
 	go func() {
 		defer close(resumed)
-		if ids, err := db.ResumeFeedDeletes(resumeCtx); err != nil {
+		ids, err := db.ResumeFeedDeletes(resumeCtx)
+		if len(ids) > 0 {
+			hub.Publish("feed.changed", map[string]any{}) // a page opened meanwhile lists them in Feed health
+		}
+		if err != nil {
 			if resumeCtx.Err() == nil {
 				logger.Warn("resuming interrupted feed deletes", "err", err)
 			}
@@ -257,7 +262,6 @@ func runServe(opts serveOptions) error {
 		defer closeWithin(&budget, logger, "closing image cache", storeCloseReserve, imgc.Close)
 	}
 
-	hub := events.New()
 	// One verifier for the whole process: the web login and ClientLogin share its
 	// single argon2id slot, so they can never hash at the same time.
 	verifier := auth.NewVerifier(nil, auth.VerifierOptions{})
