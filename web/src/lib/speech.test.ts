@@ -355,6 +355,45 @@ describe("Narrator", () => {
     expect(narratorStore.get()).toMatchObject({ status: "playing", index: 0 });
   });
 
+  it("waits at the next piece when Pause is pressed as one ends, until Resume", () => {
+    // As browsers do: what is spoken while the engine is paused is heard once it resumes, and cancel() leaves it paused.
+    let paused = false;
+    const heard: string[] = [];
+    let queue: string[] = [];
+    const say = () => {
+      if (!paused) heard.push(...queue.splice(0));
+    };
+    const engine = window.speechSynthesis;
+    vi.spyOn(engine, "pause").mockImplementation(() => void (paused = true));
+    vi.spyOn(engine, "resume").mockImplementation(() => {
+      paused = false;
+      say();
+    });
+    vi.spyOn(engine, "cancel").mockImplementation(() => void (queue = []));
+    vi.spyOn(engine, "speak").mockImplementation((u) => {
+      env.spoken.push(u as unknown as FakeUtterance);
+      queue.push(u.text);
+      env.synth.speaking = true;
+      say();
+    });
+    const root = document.createElement("div");
+    root.innerHTML = "<p>A.</p><p>B.</p>";
+    const n = new Narrator();
+    n.start(readingOf(root).paragraphs);
+    n.pause();
+    env.spoken[0]!.onend!(); // the end of A was already on its way
+    expect(narratorStore.get().status).toBe("paused");
+    expect(heard).toEqual(["A."]);
+    n.resume();
+    expect(narratorStore.get()).toMatchObject({ status: "playing", index: 1 });
+    expect(heard).toEqual(["A.", "B."]);
+    // And a new start is heard however the last one was left.
+    n.pause();
+    n.start(readingOf(root).paragraphs);
+    expect(heard).toEqual(["A.", "B.", "A."]);
+    n.stop();
+  });
+
   it("skips backward and forward", () => {
     const root = document.createElement("div");
     root.innerHTML = "<p>A.</p><p>B.</p><p>C.</p>";
