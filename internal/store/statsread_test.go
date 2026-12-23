@@ -82,8 +82,8 @@ func (e *env) streakDates(cut int64) map[string]bool {
 func TestStatsReadRuleMatchesStreaks(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.putStat("open", "2026-01-01", 1, 1, "legacy", nil, "F")    // before any timed row: legacy
-	e.putStat("read_time", "2026-01-02", 1, 1, "legacy", 1, "F") // the first timed row: every case below is tracked
+	e.putStat("open", "2026-01-01", 1, 1, "legacy", nil, "F")   // before any timed row: legacy
+	e.putStat("read_time", "2026-01-02", 1, 1, "timed", 1, "F") // the first timed row: every case below is tracked
 	var cases []readCase
 	d := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
 	for _, secs := range [][]int{nil, {2}, {1, 1}, {3}, {1, 2}, {9}, {10}, {4, 6}, {11}} {
