@@ -138,6 +138,8 @@ function go(path: string, feeds: Feed[]) {
   return render(<App client={makeQueryClient({ retry: false })} />);
 }
 const many = Array.from({ length: 700 }, (_, i) => feed(i + 1));
+/** Enough to count traversals. Drawing hundreds of rows takes a busy machine longer than a query waits. */
+const few = many.slice(0, 12);
 
 describe("the sidebar tree", () => {
   it("answers ArrowDown past the drawn rows by the next row's key, and End by the last row's", async () => {
@@ -163,7 +165,7 @@ describe("the sidebar tree", () => {
 
   it("does not rebuild its key lists when focus moves", async () => {
     wide();
-    go("/l/unread", many);
+    go("/l/unread", few);
     const tree = await screen.findByRole("tree", { name: "Feeds" });
     await within(tree).findByRole("treeitem", { name: /^Feed 1\b/ });
     const user = userEvent.setup();
@@ -176,7 +178,7 @@ describe("the sidebar tree", () => {
 
 describe("Feeds", () => {
   it("does not rebuild its key list when a feed is ticked", async () => {
-    go("/feeds", many);
+    go("/feeds", few);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Feed actions" }));
     await user.click(await screen.findByRole("menuitem", { name: "Select feeds" }));

@@ -679,7 +679,7 @@ export function HealthScreen() {
                       </td>
                       <td className="px-3 py-2">{whenLabel(f.last_success_at)}</td>
                       <td className="px-3 py-2">{f.enabled ? whenLabel(nextFetchAt(f)) : "Paused"}</td>
-                      <td className="px-3 py-1">
+                      <td className="p-1">
                         <Actions f={f} feed={feedsById.get(f.id)} actions={menuActions} revealKey={f.id} onLog={() => setLog(f)} />
                       </td>
                     </tr>

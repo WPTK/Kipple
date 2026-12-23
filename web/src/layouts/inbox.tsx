@@ -26,7 +26,7 @@ export function InboxRow({ item, feed, selected, to, onOpen, onToggleStar, actio
         <UnreadDot unread={unread} />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-[var(--row-gap)]">
-        <h3 className={cn("line-clamp-2 min-w-0 text-sm leading-snug [overflow-wrap:anywhere]", titleTone(unread))}>
+        <h3 dir="auto" className={cn("line-clamp-2 min-w-0 text-sm leading-snug [overflow-wrap:anywhere]", titleTone(unread))}>
           <Link
             tabIndex={tabIndex}
             to={to}
@@ -39,7 +39,7 @@ export function InboxRow({ item, feed, selected, to, onOpen, onToggleStar, actio
         </h3>
         <SourceTimeMeta item={item} feed={feed} />
         {item.excerpt ? (
-          <p className={cn("text-sm leading-snug text-fg2 [overflow-wrap:anywhere]", snippetLines === 1 ? "line-clamp-1" : "clamp-snippet")}>
+          <p dir="auto" className={cn("text-sm leading-snug text-fg2 [overflow-wrap:anywhere]", snippetLines === 1 ? "line-clamp-1" : "clamp-snippet")}>
             <Hl text={item.excerpt} field="content" feedId={item.feed_id} />
           </p>
         ) : null}

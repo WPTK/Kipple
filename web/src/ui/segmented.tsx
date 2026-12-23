@@ -5,7 +5,8 @@ import { focusFromScript } from "@/lib/lastInput";
 interface Props<T extends string | number> {
   legend: string;
   hint?: ReactNode;
-  value: T;
+  /** The choice that holds; null when none does (one control over two settings that differ). */
+  value: T | null;
   options: readonly { value: T; label: string; disabled?: boolean }[];
   onChange: (v: T) => void;
   /** Long labels: let the options wrap onto a second row instead of squeezing into one. */
@@ -64,10 +65,11 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
   };
 
   return (
-    <fieldset className="min-w-0">
+    <fieldset className="@container min-w-0">
       <legend className="text-sm font-semibold">{legend}</legend>
       {hint ? <p className="mb-2 text-xs text-fg2">{hint}</p> : <div className="mb-2" />}
-      {/* Each choice keeps its 44 px touch width, so a row that does not fit wraps to a second line, never squeezes them.
+      {/* Each choice keeps its 44 px touch width, so a row that does not fit wraps to a second line, never squeezes them;
+          the text is smaller on a narrow phone and in a narrow box (the Aa panel's Adjust separately).
           The group is the container radius and each choice the control radius, 4 px in (the border and the padding), so
           the corners are concentric. Nothing is clipped: both rings are drawn on the choice and follow its corners. Each
           choice has an edge of its own: where a theme's surface is its page color, nothing else sets one off. */}
@@ -79,7 +81,7 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
               key={String(o.value)}
               data-pressed={on}
               className={cn(
-                "relative flex min-h-11 min-w-fit flex-1 cursor-pointer items-center justify-center rounded-lg px-1 text-center text-xs font-medium select-none min-[380px]:text-sm",
+                "relative flex min-h-11 min-w-fit flex-1 cursor-pointer items-center justify-center rounded-lg text-center text-xs font-medium select-none min-[380px]:@[19rem]:text-sm",
                 // :focus, as for every radio (index.css).
                 "has-[:focus]:kp-ring-inset",
                 wrap && "basis-[30%]",

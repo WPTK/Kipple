@@ -62,7 +62,7 @@ export function DigestRow<T extends RowItem>({ item, to, onOpen, menu, star, ima
     >
       <UnreadDot unread={unread} className="mt-2" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h3 className={cn("font-reading text-base leading-snug", titleTone(unread))}>
+        <h3 dir="auto" className={cn("font-reading text-base leading-snug", titleTone(unread))}>
           <Link
             to={to}
             tabIndex={tabStop ? undefined : -1}
@@ -74,7 +74,7 @@ export function DigestRow<T extends RowItem>({ item, to, onOpen, menu, star, ima
           </Link>
         </h3>
         <p className="flex items-center gap-1.5 text-xs text-fg2">
-          {source ? <span className="truncate">{item.source}</span> : null}
+          {source ? <span dir="auto" className="truncate">{item.source}</span> : null}
           {source ? <span aria-hidden="true">·</span> : null}
           <PublishedTime item={item} className="shrink-0" />
         </p>
