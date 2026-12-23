@@ -1,11 +1,11 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ButtonHTMLAttributes } from "react";
+import { useState, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
 // shadcn-style button, hand-written on the scheme tokens. Every size keeps a
 // 44 x 44 px minimum hit area (Apple HIG; WCAG 2.5.8 asks for 24).
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:size-5 [&_svg]:shrink-0",
+  "inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:size-5 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -30,11 +30,30 @@ export const buttonVariants = cva(
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {}
 
 /**
- * `aria-disabled` is how a control that has (or may have) keyboard focus is switched off: a native `disabled` button
- * drops focus to the page the moment it turns off, so Enter again does nothing. It stays focusable and is announced
- * as unavailable, and activating it does nothing (here, for every caller).
+ * A button that turns off while it has the keyboard's focus keeps it: a native `disabled` button drops focus to the
+ * page the moment it turns off, so Enter again does nothing. It is `aria-disabled` instead until focus leaves it: still
+ * focusable, announced as unavailable, and activating it does nothing (here, for every caller, and for a caller that
+ * sets `aria-disabled` itself).
  */
-export function Button({ className, variant, size, type = "button", onClick, ...props }: ButtonProps) {
-  const off = props["aria-disabled"] === true || props["aria-disabled"] === "true";
-  return <button type={type} className={cn(buttonVariants({ variant, size }), className)} onClick={off ? (e) => e.preventDefault() : onClick} {...props} />;
+export function Button({ className, variant, size, type = "button", onClick, onFocus, onBlur, disabled, "aria-disabled": ariaDisabled, ...props }: ButtonProps) {
+  const [focused, setFocused] = useState(false);
+  const off = disabled || ariaDisabled === true || ariaDisabled === "true";
+  return (
+    <button
+      type={type}
+      className={cn(buttonVariants({ variant, size }), className)}
+      disabled={disabled && !focused}
+      aria-disabled={(disabled && focused) || ariaDisabled}
+      onClick={off ? (e) => e.preventDefault() : onClick}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      {...props}
+    />
+  );
 }

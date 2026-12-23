@@ -142,7 +142,7 @@ describe("Address and access", () => {
     await user.click(screen.getByRole("button", { name: "Save Public address" }));
     // Busy: the name says so, and the button is off.
     const busy = await screen.findByRole("button", { name: "Saving Public address" });
-    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("button", { name: "Save Public address" })).toBeNull();
     release(json(w.body()));
     await screen.findByRole("button", { name: "Remove the public address" });
