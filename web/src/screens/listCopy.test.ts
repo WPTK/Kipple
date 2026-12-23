@@ -63,6 +63,17 @@ describe("emptyCopy: a feed with no article at all (#999)", () => {
     }
   });
 
+  it("offers no Refresh now for a paused feed, which the server does not fetch, and says how to get its articles", () => {
+    const paused = { status: "disabled", last_error: null, last_error_class: null } as unknown as Feed;
+    for (const scope of [{ view: "unread", feed: "3" }, { view: "all", feed: "3" }, { view: "all", feed: "3", length: "long" }] as Scope[]) {
+      expect(emptyCopy(scope, 0, paused, undefined, empty)).toEqual({
+        title: "No articles yet",
+        body: "This feed is paused. Resume it in Feed health to fetch its articles.",
+      });
+    }
+    for (const status of ["ok", "silent", "throttled", "redirecting"]) expect(emptyCopy({ view: "all", feed: "3" }, 0, { ...paused, status } as Feed, undefined, empty).next, status).toBe("refresh");
+  });
+
   it("leaves a feed that was read out, a folder and the library as they were", () => {
     expect(emptyCopy({ view: "unread", feed: "3" })).toEqual({ title: "All caught up", body: "No unread articles.", next: "all" });
     expect(emptyCopy({ view: "unread", folder: "2" }, 0, undefined, 4, empty).title).toBe("All caught up");
