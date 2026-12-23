@@ -694,6 +694,10 @@ func (s *Server) deleteFeeds(w http.ResponseWriter, r *http.Request) {
 			if _, err := s.db.FinishFeedDeletes(ctx, present, body.DeleteStarred); err != nil && ctx.Err() == nil {
 				s.log.Warn("finishing a bulk feed delete", "err", err)
 			}
+			// Feed health lists a marked feed until now. One event for the set: a second resync would reload open lists.
+			if s.opt.Hub != nil {
+				s.opt.Hub.Publish("feed.changed", map[string]any{})
+			}
 			s.noteCounts()
 		}()
 	} else if len(present) > 0 {

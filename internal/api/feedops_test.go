@@ -507,6 +507,41 @@ func TestBulkDeleteFeeds(t *testing.T) {
 	require.Equal(t, 1, h.count("SELECT count(*) FROM feeds WHERE id = ?", keep))
 }
 
+// Feed health lists a marked feed until its purge ends, so the clients are told again when it has ended: one event
+// without a feed for the whole set, however large (a second resync would load the list being read anew).
+func TestBulkDeleteAnnouncesTheEndOfThePurge(t *testing.T) {
+	t.Parallel()
+	for _, feeds := range []int{1, bulkAnnounceMax + 1} {
+		h := newHarness(t)
+		c := h.login()
+		var ids []string
+		for i := range feeds {
+			id := h.addFeed(fmt.Sprintf("F%d", i), 0)
+			h.addItem(id, seedItem{})
+			ids = append(ids, fmt.Sprintf(`"%d"`, id))
+		}
+		sub := h.events()
+		code, _, _ := h.api(c, "POST", "/api/feeds/delete", `{"ids":[`+strings.Join(ids, ",")+`]}`)
+		require.Equal(t, 200, code)
+		resyncs := 0
+		for deadline, ended := time.After(10*time.Second), false; !ended; {
+			select {
+			case ev := <-sub.C:
+				if ev.Type == "resync" {
+					resyncs++
+				}
+				ended = ev.Type == "feed.changed" && string(ev.Data) == `{}`
+			case <-deadline:
+				t.Fatal("no feed.changed after the purge")
+			}
+		}
+		code, body, _ := h.api(c, "GET", "/api/health/feeds", "")
+		require.Equal(t, 200, code)
+		require.Empty(t, body["feeds"], "Feed health read on that event has none of them")
+		require.LessOrEqual(t, resyncs, 1)
+	}
+}
+
 // The archive feed is never marked and may stay (here the other feed's starred item fills it), so the answer does not
 // count it: "deleted" is the feeds that are gone from every list.
 func TestBulkDeleteDoesNotCountTheArchiveFeed(t *testing.T) {
