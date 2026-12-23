@@ -201,7 +201,8 @@ export function Toasts({ children, inset = "tabbar", anchor = "window" }: { chil
 /**
  * The messages of one dialog, inside it: above the dimmed page, in the dialog's focus order, and part of its height, so
  * they cover none of its fields or buttons. They stand at the edge the dialog grows from (the top of a phone's sheet, the
- * bottom of a centred dialog), so nothing in it moves. Rendered last in the dialog by `Modal`.
+ * bottom of a centred dialog); a dialog that already has its full height gives the room from the part that scrolls, so its
+ * buttons can move by that much. Rendered last in the dialog by `Modal`.
  */
 export function DialogToasts() {
   const key = useId();
