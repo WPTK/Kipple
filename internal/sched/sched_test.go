@@ -607,6 +607,43 @@ func TestLoginSavedDuringAFullFetchIsTriedNext(t *testing.T) {
 	}
 }
 
+// Logins saved one after another while a full fetch is running are all in the feed when that fetch ends, so one fetch
+// tries the last of them and answers every save. One for each would ask a site that refuses the login again and again.
+func TestLoginsSavedDuringOneFetchShareTheNext(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, Options{})
+	release := make(chan struct{})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(release) }) })
+	srv := newSrv(t, func(_ string, w http.ResponseWriter, req *http.Request) {
+		select {
+		case <-release:
+			w.WriteHeader(http.StatusUnauthorized)
+		case <-req.Context().Done():
+		}
+	})
+	id := r.add(srv.URL+"/a", func(f *store.NewFeed) { f.NextFetchAt = base.Add(9 * time.Hour).Unix() })
+	save := func(login string) <-chan Reply {
+		_, err := r.db.PatchFeed(context.Background(), id, store.FeedPatch{Cols: map[string]any{"http_auth": login}})
+		require.NoError(t, err)
+		ch, err := r.s.Submit(Priority{FeedID: id, Full: true})
+		require.NoError(t, err)
+		return ch
+	}
+	save("bob:one")
+	waitFor(t, "the first fetch is in flight", func() bool { return srv.total() == 1 })
+	saves := []<-chan Reply{save("bob:two"), save("bob:three"), save("bob:four")}
+	plain, err := r.s.Submit(Priority{FeedID: id, Kind: PriorityTrim})
+	require.NoError(t, err)
+	r.barrier()
+	once.Do(func() { close(release) })
+	for _, ch := range append(saves, plain) {
+		require.NoError(t, waitReply(t, ch, "a request that waited").Err)
+	}
+	require.Equal(t, 2, srv.total(), "one fetch for the three logins saved during the first")
+	require.EqualValues(t, 2, r.num("SELECT consecutive_failures FROM feeds WHERE id = ?", id))
+}
+
 // Only a person's own refresh counts as manual. An OPML import run or a subscribe-time fetch that joins a scheduled
 // fetch already in flight must stay "scheduled", or a client would take the new feed's first items for the result of the
 // reader's refresh (found in an independent review of the fix above).
