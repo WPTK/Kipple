@@ -136,8 +136,10 @@ interface Box {
   gone: ReturnType<typeof setTimeout> | undefined;
   /** The reader has moved a page layout since the last look at its stories. */
   moved: boolean;
-  /** How often the reader has moved: scrolled the list, opened an article beside it or closed one. */
-  moves: number;
+  /** How often the reader has scrolled the list. */
+  scrolls: number;
+  /** How often an article beside the list was opened, changed or closed. */
+  opens: number;
   /** The place has yet to be written to the device. */
   unsaved: boolean;
   /** The shape and arrangement the list is drawn in. */
@@ -150,14 +152,15 @@ interface Box {
 /** A place in the list, null at its top, and how often the reader had moved by then. */
 export interface Mark {
   at: Anchor | null;
-  moves: number;
+  scrolls: number;
+  opens: number;
 }
 
 function openBox(args: Args): Box {
   const opening = openingPlace(args);
   // A list that opens with an article and a place is on its way there already.
   const active = opening ? args.activeId : undefined;
-  return { hold: opening, opening, own: null, put: undefined, touch: false, laidOut: -1, frame: 0, gone: undefined, moved: false, moves: 0, unsaved: false, shape: "", arrangement: "", active };
+  return { hold: opening, opening, own: null, put: undefined, touch: false, laidOut: -1, frame: 0, gone: undefined, moved: false, scrolls: 0, opens: 0, unsaved: false, shape: "", arrangement: "", active };
 }
 
 export function usePlace(args: Args) {
@@ -468,19 +471,21 @@ export function usePlace(args: Args) {
     const { activeId: open } = latestRef.current;
     const at = open ? find(open) : null;
     const inView = at && at.y + at.h > 1 && at.y < (scrollerRef.current?.clientHeight ?? 0) - 1;
-    return { at: open && inView ? { id: open, y: at.y, index: at.index } : topNow(), moves: boxRef.current.moves };
+    return { at: open && inView ? { id: open, y: at.y, index: at.index } : topNow(), scrolls: boxRef.current.scrolls, opens: boxRef.current.opens };
   }, [latestRef, scrollerRef, find, topNow]);
   /**
    * Rows have come back into the list. `left`: where it was when they went, and that is where it goes again if the reader
-   * has not moved since: without the rows it could be too short to stay there. Else it stays at `now`. It may still be
-   * held for their leaving: that is over.
+   * has not moved since: without the rows it could be too short to stay there. Else it stays at `now`. A list that is at
+   * its top only because they went has no such place: an article opened and closed beside it since does not count then. It
+   * may still be held for their leaving: that is over.
    */
   const rowsBack = useCallback(
     (left: Mark | undefined, now: Mark) => {
       const h = boxRef.current.hold;
-      const was = left?.moves === now.moves ? left.at : null;
+      const unscrolled = left?.scrolls === now.scrolls ? left.at : null;
+      const was = left?.opens === now.opens ? unscrolled : null;
       if (h && !(h.forRows && was)) return;
-      const to = [was, now.at].find((a) => a && find(a.id));
+      const to = [was, now.at, unscrolled].find((a) => a && find(a.id));
       if (!to) return;
       hold({ id: to.id, y: to.y }, false, true);
       settleRef.current();
@@ -513,7 +518,7 @@ export function usePlace(args: Args) {
     const id = activeId ?? was;
     if (was === activeId || !id) return;
     boxRef.current.active = activeId;
-    boxRef.current.moves++;
+    boxRef.current.opens++;
     const p = memory.get(key)?.place;
     if (p?.id === id) return hold({ ...p, fit: "view" }, false);
     const { cards } = latestRef.current.src;
@@ -542,7 +547,7 @@ export function usePlace(args: Args) {
     };
     const theirs = () => {
       if (document.visibilityState === "hidden") return;
-      boxRef.current.moves++;
+      boxRef.current.scrolls++;
       // A page's stories are measured once a frame, with the look at them (looked).
       if (latestRef.current.paged) boxRef.current.moved = true;
       else capture();

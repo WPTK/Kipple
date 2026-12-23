@@ -349,6 +349,36 @@ describe("coming back to a long list (#94)", () => {
     expect(scroller.scrollTop).toBe(was);
   });
 
+  it("leaves out the articles marked read again while their Undo is still being saved", async () => {
+    const cards = Array.from({ length: 6 }, (_, i) => card(i + 1));
+    const above = cards.slice(0, 3).map((c) => c.id);
+    let saved = () => {};
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": async (_url, init) => {
+        if (!(JSON.parse(String(init?.body)) as { read: boolean }).read) await new Promise<void>((r) => (saved = r));
+        return json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true });
+      },
+    });
+    go("/l/unread");
+    await screen.findByText("Article number 4");
+    const user = userEvent.setup();
+    const markAbove = async () => {
+      const row = document.querySelector<HTMLElement>(`[data-item-id="${cards[3]!.id}"]`)!;
+      await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+      await user.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
+      await waitFor(() => expect(screen.queryByText("Article number 1")).toBeNull());
+    };
+    await markAbove();
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await screen.findByText("Article number 1");
+    await markAbove();
+    act(() => saved());
+    await pass(500);
+    expect(screen.queryByText("Article number 1")).toBeNull();
+  });
+
   it("does not take articles brought back above the screen by Undo for scrolled past", async () => {
     vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
       if (typeof opts !== "object" || opts.top === undefined) return;

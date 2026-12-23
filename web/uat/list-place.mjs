@@ -444,8 +444,20 @@ await t.eachViewport(async (page, vp) => {
       const beside = { id: last.id, y: await yOf(page, last.id) };
       await undo();
       await stands("Mark above as read, undone beside an open article", beside);
-      await page.keyboard.press("Escape");
-      await page.getByTestId("article-body").waitFor({ state: "detached", timeout: 15000 });
+      const close = async () => {
+        await page.keyboard.press("Escape");
+        await page.getByTestId("article-body").waitFor({ state: "detached", timeout: 15000 });
+        return ready(page);
+      };
+      await close();
+      const back = { id: last.id, y: await yOf(page, last.id) };
+      await choose(last.id, "Mark above as read");
+      await scroller(page).locator(`[data-item-id="${last.id}"] a`).first().dispatchEvent("click");
+      await page.getByTestId("article-body").waitFor({ timeout: 15000 });
+      await ready(page);
+      await close();
+      await undo();
+      await stands("Mark above as read, undone after an article was opened and closed", back);
     });
 
     await step(`${tag} L13`, async () => {
