@@ -81,7 +81,7 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
               key={String(o.value)}
               data-pressed={on}
               className={cn(
-                "relative flex min-h-11 min-w-fit flex-1 cursor-pointer items-center justify-center rounded-lg px-0.5 text-center text-xs font-medium select-none min-[380px]:@[19rem]:px-1 min-[380px]:@[19rem]:text-sm",
+                "relative flex min-h-11 min-w-fit flex-1 cursor-pointer items-center justify-center rounded-lg text-center text-xs font-medium select-none min-[380px]:@[19rem]:text-sm",
                 // :focus, as for every radio (index.css).
                 "has-[:focus]:kp-ring-inset",
                 wrap && "basis-[30%]",
