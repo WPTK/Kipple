@@ -7,7 +7,7 @@ import { MarkAllIcon, MoreIcon, markAllLabel, markAllReach } from "@/lib/itemAct
 import { useMarkAllConfirm } from "./MarkAllConfirm";
 import { FeedMenuItems, useFeedMenu } from "./feeds/feedMenu";
 import { errorMessage } from "@/api/client";
-import { keys, scopeKey, useBootstrap, useFolderTree, useInList } from "@/api/queries";
+import { SECTION_SUFFIX, keys, scopeKey, useBootstrap, useFolderTree, useInList } from "@/api/queries";
 import { PATH_SEP, feedOrder, folderTree, parentPath, subtreeFeeds } from "@/lib/folderTree";
 import { useRefreshAll, useRefreshing } from "@/api/refresh";
 import type { Bootstrap, ItemsPage, Scope, View } from "@/api/types";
@@ -456,7 +456,8 @@ function ReaderLayout({ scope, articleId, hasFrom, pending, gone }: { scope: Sco
   useEffect(() => showingPlaceList(scope.q ? null : listKey, covered ? listKey : null), [listKey, scope.q, covered]);
   const qc = useQueryClient();
   // The list the reader is in, on a phone from article to article too. An article opened by its address alone has none.
-  useInList(covered && !hasFrom ? null : listKey);
+  // A Digest reads lists of its own, so switching between it and another layout leaves the one for the other.
+  useInList(covered && !hasFrom ? null : layout.sectioned && pageOf(layout, scope) ? `${listKey}${SECTION_SUFFIX}` : listKey);
   // An article opened from a search draws the words of that search (on a phone no list is mounted to do it).
   // Reactive (the list's page may load after this renders) and remembered: once the list's cache entry is collected
   // (a phone shows no list) the last known answer stays, so the words drawn do not change under the reader.

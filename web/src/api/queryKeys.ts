@@ -140,7 +140,7 @@ export const isNotMutedList: ListMatch = (k) => !k.startsWith("muted");
  * screen is read again by the next thing that looks at it (an article opened from it, the network coming back, a
  * Digest's next sections). No other list can be opened before that, so all of them can wait.
  */
-/** The scope key of the list the reader is in. */
+/** The scope key of the list the reader is in; a Digest's ends in SECTION_SUFFIX, as its lists' keys do. */
 let openList: string | null = null;
 /** What waits: lists by name, one entry for each rule however often it is asked for. */
 const waiting = new Set<ListMatch>();

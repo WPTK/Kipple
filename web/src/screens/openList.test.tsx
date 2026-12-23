@@ -186,6 +186,20 @@ describe.each([["a wide screen", true], ["a phone", false]])("on %s, a feed dele
     await waitFor(() => expect(screen.queryByText("Article number 6")).toBeNull());
     expect(screen.getByText("Article number 5")).toBeInTheDocument();
   });
+
+  it("is not left in the plain list of the same page, once the reader switches to it from the Digest", async () => {
+    const server = serve(2);
+    await screen.findByText("Article number 1");
+    act(() => updateDevicePrefs({ layout: "digest" }));
+    await waitFor(() => expect(server.asked).toContain("unread 1"));
+    await settled();
+    await deleteElsewhere(server, "20");
+    const before = server.asked.length;
+    act(() => updateDevicePrefs({ layout: "inbox" }));
+    await waitFor(() => expect(server.asked.slice(before)).toEqual(["unread"]));
+    expect(await screen.findByText("Article number 5")).toBeInTheDocument();
+    expect(screen.queryByText("Article number 6")).toBeNull();
+  });
 });
 
 describe("on a wide screen, the open list", () => {
