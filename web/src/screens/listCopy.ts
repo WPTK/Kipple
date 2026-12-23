@@ -40,11 +40,12 @@ export function emptyCopy(
   // The server sends last_error only while the feed is failing. New articles waiting mean a fetch has worked since.
   const failure = feed && showsFailure(scope.view, pendingNew, feed) ? failureCopy(feed) : null;
   if (failure) return { title: failure.title, body: failure.body, health: true };
-  // A feed that has never given an article has nothing to catch up on, whichever view shows it.
+  // A feed that has never given an article has nothing to catch up on, whichever view shows it. Whether it was fetched and
+  // holds none, or not fetched yet, is not known here: the words are true for both.
   if (scope.feed && state.feedEmpty) {
     // A gone feed keeps its error and is told of above, so a feed that is switched off here is a paused one.
     if (feed && !canFetch(feed)) return { title: "No articles yet", body: "This feed is paused. Resume it in Feed health to fetch its articles." };
-    return { title: "No articles yet", body: "Kipple hasn't fetched anything from this feed yet.", next: "refresh" };
+    return { title: "No articles yet", body: "Kipple has found no articles in this feed so far.", next: "refresh" };
   }
   if (scope.view === "unread") {
     if (filling) {
@@ -54,8 +55,8 @@ export function emptyCopy(
       ? { title: "All caught up", body: waitingText(pendingNew) }
       : { title: "All caught up", body: "No unread articles.", next: "all" };
   }
-  const from = scope.feed ? "this feed" : scope.folder ? "the feeds in this folder" : "your feeds";
-  return { title: "No articles yet", body: `Kipple hasn't fetched anything from ${from} yet.` };
+  const from = scope.feed ? "this feed" : scope.folder ? "the feeds of this folder" : "your feeds";
+  return { title: "No articles yet", body: `Kipple has found no articles in ${from} so far.` };
 }
 
 const waitingText = (n: number): string => `${n} new article${n === 1 ? "" : "s"} arrived. Tap the title to load ${n === 1 ? "it" : "them"}.`;

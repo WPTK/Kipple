@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Link, Navigate, useMatch, useNavigate, useSearchParams } from "react-router";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, RefreshCw, Timer, Undo2, X } from "lucide-react";
@@ -420,7 +420,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   );
 }
 
-function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; articleId?: string; hasFrom: boolean; pending?: Exclude<VisitState, { status: "ready" }> }) {
+function ReaderLayout({ scope, articleId, hasFrom, pending, gone }: { scope: Scope; articleId?: string; hasFrom: boolean; pending?: Exclude<VisitState, { status: "ready" }>; /** Stands for the list beside an article when the list's feed or folder is gone. */ gone?: ReactNode }) {
   const wide = useWide();
   // With an article open the article names the page (it sets its own title).
   const scopeTitle = useScopeTitle(scope).title;
@@ -458,7 +458,9 @@ function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; ar
       <ScopeHeader scope={scope} controls={controls ?? undefined} beside={wide && !!articleId} />
       <div className="min-h-0 flex-1">
         {/* The New page's visit is asked for first; the header stays mounted meanwhile, so focus on its pill is kept. */}
-        {pending?.status === "loading" ? (
+        {gone ? (
+          gone
+        ) : pending?.status === "loading" ? (
           <EmptyState title="Loading" why="Looking for what is new." action={null} />
         ) : pending?.status === "error" ? (
           <EmptyState role="alert" title="Couldn't load what is new" why={errorMessage(pending.error)} action={<Button onClick={pending.retry}>Try again</Button>} />
@@ -599,7 +601,7 @@ export function ReaderRoute() {
   const tree = useFolderTree();
   // A feed or folder that is not in the bootstrap on hand may only be new (added from another client or tab), so it is
   // declared gone only after the bootstrap was fetched again for it. `checked` is the target that fetch settled for.
-  const missing = !isArticle && boot.data ? (scope.feed && !visibleFeeds(boot.data.feeds).some((f) => f.id === scope.feed) ? { kind: "feed", id: scope.feed } : scope.folder && !tree.byId.has(scope.folder) ? { kind: "folder", id: scope.folder } : null) : null;
+  const missing = boot.data ? (scope.feed && !visibleFeeds(boot.data.feeds).some((f) => f.id === scope.feed) ? { kind: "feed", id: scope.feed } : scope.folder && !tree.byId.has(scope.folder) ? { kind: "folder", id: scope.folder } : null) : null;
   const missingKey = missing ? `${missing.kind}:${missing.id}` : null;
   const [checked, setChecked] = useState<{ key: string; round: number } | null>(null);
   const [round, setRound] = useState(0);
@@ -615,7 +617,9 @@ export function ReaderRoute() {
   // A list whose view is not one of ours is not a list: go to Unread (and fix the address) rather than show Unread
   // under a made-up one.
   if (view !== undefined && !VIEWS.some((v) => v.view === view) && view !== "muted" && view !== NEW_VIEW) return <NotFoundBlock noun="list" why="Kipple has no list at this address." />;
-  if (missing && missingKey) {
+  // What stands where a list of something that is not there would.
+  const gone = () => {
+    if (!missing || !missingKey) return null;
     if (checked?.key !== missingKey || checked.round !== round) return <EmptyState title="Checking" why={`Looking for this ${missing.kind}.`} action={null} />;
     // A bootstrap that could not be fetched again proves nothing about the feed.
     const unsure = boot.isRefetchError;
@@ -639,9 +643,10 @@ export function ReaderRoute() {
         }
       />
     );
-  }
+  };
+  if (missing && !isArticle) return gone();
   const pending = (isNew || !!articleAfter) && visit.status !== "ready" ? visit : undefined;
-  return <ReaderLayout scope={scope} articleId={item?.params.id} hasFrom={sp.has("from")} pending={pending} />;
+  return <ReaderLayout scope={scope} articleId={item?.params.id} hasFrom={sp.has("from")} pending={pending} gone={gone()} />;
 }
 
 /**

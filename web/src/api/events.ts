@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import type { QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { emptyFoldersKey, invalidateFeeds } from "./admin";
+import { emptyFoldersKey, refetchFeeds } from "./admin";
 import { api, authStore } from "./client";
 import { filtersKey } from "./filters";
 import { wasFilterTouched } from "./filterEdits";
@@ -18,6 +18,7 @@ import {
   type Bootstrap,
   type Card,
   type CountsEvent,
+  type ItemsPage,
   type RunStatus,
   type ServerEvent,
   type StatusResponse,
@@ -528,7 +529,7 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
       invalidateSavedSearches(qc);
       break;
     case "feed.changed":
-      invalidateFeeds(qc);
+      void feedsChanged(qc);
       // Deleting a feed drops it as the scope of a saved search on the server, silently.
       invalidateSavedSearches(qc);
       break;
@@ -632,6 +633,22 @@ function staleOffScreenLists(qc: QueryClient): void {
 }
 
 /**
+ * A feed was added, edited or deleted. A deleted feed's articles are gone with it, so a list that holds one reloads when it
+ * is next opened, the one on screen too: until then that one stays as it is, as for every event.
+ */
+async function feedsChanged(qc: QueryClient): Promise<void> {
+  await refetchFeeds(qc);
+  const feeds = qc.getQueryData<Bootstrap>(keys.bootstrap)?.feeds;
+  if (!feeds) return;
+  const have = new Set(feeds.map((f) => f.id));
+  void qc.invalidateQueries({
+    queryKey: keys.itemsAll,
+    refetchType: "none",
+    predicate: (q) => !!(q.state.data as InfiniteData<ItemsPage> | undefined)?.pages?.some((p) => p.items.some((i) => !have.has(i.feed_id))),
+  });
+}
+
+/**
  * Whether what is fetched can be new to a list of this scope. Not to Starred or Muted (their membership is not new
  * arrivals), a search or an article length filter (a new article may not belong), or an oldest-first list (new articles
  * are at its far end).
@@ -693,7 +710,7 @@ export async function pollStatus(qc: QueryClient): Promise<StatusResponse> {
  */
 async function reconcile(qc: QueryClient): Promise<void> {
   await pollStatus(qc);
-  invalidateFeeds(qc); // a feed.changed may be among the missed events
+  void feedsChanged(qc); // a feed.changed may be among the missed events
 }
 
 /**
