@@ -25,8 +25,10 @@
 //   R9  a video without a preview picture: Play has a frame of its own with no word drawn in it, the link under it is not covered
 //       by Play, nothing is asked of another site before Play is pressed, and the page does not move when it is;
 //   R10 Listen reads on with its controls in the window and the spoken paragraph clear of them; a reader who scrolls away is left
-//       there, and the page follows again from the next press of a control;
-//   R11 in a list an Arabic title and summary start at the right edge, and a title has room for the tails of its letters.
+//       there, and the page follows again from the next press of a control; Tab through the controls does not move the page, a link
+//       that takes focus is clear of them, and no text moves when it is highlighted (a quote, a list, a table's cells);
+//   R11 in a list an Arabic title and summary start at the right edge, a title has room for the tails of its letters, and
+//       nothing of a longer title's fourth line shows under the third.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { readFileSync } from "node:fs";
@@ -45,6 +47,8 @@ const ESSAY = "UAT reading essay with every block";
 const ARABIC = "عنوان باللغة العربية يمتد عبر السطر";
 const PICTURES = "UAT reading a tall picture";
 const ALOUD = "UAT reading aloud with a video";
+const SHAPES = "UAT reading aloud in every shape";
+const LONG = `UAT reading a title that is cut ${"ÉÀÊ gypsy jogging ".repeat(14)}`.trim();
 // The cleanup every flow runs finds feeds by a "UAT feed " title, which this name cannot start with, and the library list has no
 // addresses to match: so the flow removes this feed itself when each viewport is done (and addFeed removes a leftover of an earlier run).
 const ARABIC_FEED = "مدونة عربية للتجربة";
@@ -112,6 +116,8 @@ const essayHtml = () =>
   ].join("");
 const aloudHtml = () =>
   `<iframe src="https://player.vimeo.com/video/76979871" width="640" height="360"></iframe>${Array.from({ length: 20 }, (_, n) => `<p>Paragraph ${n + 1}. ${"A sentence about the river and the bridge over it. ".repeat(8)}</p>`).join("")}`;
+const shapesHtml = () =>
+  `<p>A paragraph with <a href="https://example.com/">a link</a>.</p><blockquote>A quote with bare text.</blockquote><blockquote><p>A quote with a paragraph.</p></blockquote><ul><li>An item</li></ul><ol><li>A step</li></ol><dl><dt>A term</dt><dd>What it means.</dd></dl><table><caption>A caption</caption><tr><td>1</td><td>2</td></tr></table><table><tr><td>A cell.</td></tr><tr><td><p>A paragraph in a cell.</p></td></tr></table>Bare text.<div dir="rtl">نص عربي.</div>${"<p>The end is further down. </p>".repeat(40)}`;
 /** Runs in the page before the app: a speech engine that says nothing, and ends a piece only when the flow says so. */
 const silentVoice = () => {
   let now = null;
@@ -134,7 +140,7 @@ const server = createServer((req, res) => {
     .end(
       path === "/uat-feed-arabic.xml"
         ? channel(ARABIC_FEED, item(ARABIC, 2, "<p>نص عربي في المقالة، فقرة كاملة من اليمين إلى اليسار، من غير سمة اتجاه.</p>", "كاتب عربي"))
-        : channel(FEED, item(ESSAY, 1, essayHtml()) + item(PICTURES, 3, `<p>${tall()}</p>`) + item(ALOUD, 4, aloudHtml())),
+        : channel(FEED, item(ESSAY, 1, essayHtml()) + item(PICTURES, 3, `<p>${tall()}</p>`) + item(ALOUD, 4, aloudHtml()) + item(SHAPES, 5, shapesHtml()) + item(LONG, 6, "<p>Text.</p>")),
     );
 });
 await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
@@ -181,7 +187,7 @@ try {
     let feedId;
     let arabicFeedId;
     await step(`${tag} setup`, async () => {
-      feedId = await addFeed(page, "/feed.xml", FEED, 3);
+      feedId = await addFeed(page, "/feed.xml", FEED, 5);
       arabicFeedId = await addFeed(page, "/uat-feed-arabic.xml", ARABIC_FEED, 1);
     });
     // The Arabic feed is not named "UAT feed ...", so the shared cleanup would leave it ahead of the seed's feeds in the library.
@@ -388,6 +394,64 @@ try {
       await bodyStill(page);
       const back = await now();
       check(back.top > 200 && inReach(back), `${tag} R10 back`, "a press of Next paragraph brings the page to the words again", JSON.stringify(back));
+      // The keys that go through the bar: Safari's Tab leaves buttons out, Option+Tab does not.
+      const tab = page.context().browser().browserType().name() === "webkit" ? "Alt+Tab" : "Tab";
+      const tops = [back.top];
+      const focused = () => page.evaluate(() => document.activeElement.getAttribute("aria-label"));
+      const names = [];
+      await bar.getByRole("button", { name: "Pause" }).focus();
+      for (const key of [tab, tab, tab, tab, `Shift+${tab}`, `Shift+${tab}`]) {
+        await page.keyboard.press(key);
+        await bodyStill(page);
+        names.push(await focused());
+        tops.push((await now()).top);
+      }
+      check(tops.every((y) => y === back.top) && names.join() === "Previous paragraph,Next paragraph,Stop,Speed,Stop,Next paragraph", `${tag} R10 Tab`, "Tab through the controls leaves the page where it is", JSON.stringify({ tops, names }));
+      await pieces(6);
+      await bodyStill(page);
+      const after = await now();
+      check(after.top > back.top && inReach(after), `${tag} R10 follows after Tab`, "the page still follows the voice after it", JSON.stringify(after));
+      await bar.getByRole("button", { name: "Stop" }).click();
+      await bar.getByRole("button", { name: "Listen" }).waitFor();
+
+      await open(page, feedId, SHAPES);
+      // Where the first letter of each text is, before and while it is read.
+      const letters = () => page.evaluate(() => {
+        const b = document.querySelector("[data-testid=article-body]");
+        const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+        const g = document.createRange();
+        const out = {};
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          const text = n.data.trim();
+          if (!text || out[text]) continue;
+          g.selectNodeContents(n);
+          const q = g.getBoundingClientRect();
+          out[text] = { left: q.left, right: q.right, top: q.top - b.getBoundingClientRect().top, lit: !!n.parentElement.closest(".kp-speaking") };
+        }
+        return out;
+      });
+      const still = await letters();
+      await bar.getByRole("button", { name: "Listen" }).click();
+      await bar.getByRole("button", { name: "Pause" }).waitFor();
+      const read = [];
+      const moved = [];
+      for (let n = 0; n < 14; n++) {
+        const lit = await letters();
+        for (const [text, q] of Object.entries(lit)) {
+          if (q.lit) read.push(text);
+          const d = [q.left - still[text].left, q.right - still[text].right, q.top - still[text].top - (lit["A paragraph with"].top - still["A paragraph with"].top)].map((x) => Math.round(x * 10) / 10);
+          if (d.some((x) => Math.abs(x) > 0.5)) moved.push([text, ...d]);
+        }
+        if (n === 1 || n === 3) await t.shot(page, `${tag}-listen-shape-${n}`);
+        await pieces(1);
+      }
+      check(new Set(read).size >= 14 && moved.length === 0, `${tag} R10 highlight`, "no text moves when it is highlighted", JSON.stringify({ read: [...new Set(read)], moved }));
+      await page.evaluate(() => { let sc = document.querySelector(".kp-speaking"); while (sc && !(/auto|scroll/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement; sc.scrollTop = sc.scrollHeight; });
+      await bodyStill(page);
+      await page.locator("[data-testid=article-body] a").first().evaluate((a) => a.focus());
+      await bodyStill(page);
+      const link = await page.evaluate(() => [document.activeElement.getBoundingClientRect().top, document.querySelector('[aria-label="Listen to this article"]').getBoundingClientRect().bottom].map(Math.round));
+      check(link[0] >= link[1], `${tag} R10 link`, "a link that takes focus is not under the controls", JSON.stringify(link));
       await bar.getByRole("button", { name: "Stop" }).click();
       await bar.getByRole("button", { name: "Listen" }).waitFor();
       await page.goto("/settings/appearance", { waitUntil: "load" });
@@ -408,16 +472,38 @@ try {
       check(d.title < 4 && d.summary < 4 && d.time === "ltr", `${tag} R11 row`, "in a list an Arabic title and summary start at their right edge, and the time stays left to right", JSON.stringify(d));
       await page.goto(`/l/all?feed=${feedId}`, { waitUntil: "load" });
       await row.waitFor({ timeout: 15000 });
-      const room = await page.locator("[data-item-id] h3").evaluateAll((es) => es.map((e) => {
-        const cs = getComputedStyle(e);
-        const cv = document.createElement("canvas").getContext("2d");
-        cv.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-        const m = cv.measureText("gypqj");
-        // Where the browser puts the line's baseline: the font's own box, centred in the line.
-        const base = (parseFloat(cs.lineHeight) - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
-        return { text: e.textContent.slice(0, 20), room: parseFloat(cs.lineHeight) + parseFloat(cs.paddingBottom) - base - m.actualBoundingBoxDescent };
-      }));
-      check(room.length > 0 && room.every((r) => r.room >= 0.9), `${tag} R11 tails`, "a title's box has a pixel to spare under the tails of its letters", JSON.stringify(room));
+      // Three pictures: as it is, with everything from the fourth line on made transparent (what differs is that text, painted
+      // where it should be cut), and then with more room under the third line (what differs is that line, cut).
+      const cut = page.locator("[data-item-id] h3").filter({ hasText: LONG.slice(0, 30) });
+      await cut.scrollIntoViewIfNeeded();
+      const box = await cut.boundingBox();
+      const clip = { x: box.x, y: box.y - 4, width: box.width, height: box.height + 8 };
+      const shown = await page.screenshot({ clip });
+      const lines = await cut.evaluate((el) => {
+        const n = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+        const g = document.createRange();
+        const tops = [];
+        let at = -1;
+        for (let i = 0; i < n.length && at < 0; i++) {
+          g.setStart(n, i);
+          g.setEnd(n, i + 1);
+          const q = g.getBoundingClientRect();
+          if (q.width && !tops.some((y) => Math.abs(y - q.top) < 5)) tops.push(q.top);
+          if (tops.length === 4) at = i;
+        }
+        if (at < 0) return tops.length;
+        const rest = document.createElement("span");
+        rest.style.color = "transparent";
+        const tail = n.splitText(at);
+        tail.replaceWith(rest);
+        rest.append(tail);
+        return tops.length;
+      });
+      const without = await page.screenshot({ clip });
+      await cut.evaluate((el) => (el.style.cssText = "padding-bottom: 6px; margin-bottom: -6px"));
+      const whole = await page.screenshot({ clip });
+      check(lines === 4 && shown.equals(without), `${tag} R11 fourth line`, "nothing of a title's fourth line shows under the third", `${lines} lines, the pictures differ`);
+      check(without.equals(whole), `${tag} R11 tails`, "the tails of the letters in a title's last line are whole", "the pictures differ");
     });
 
     await step(`${tag} arabic`, async () => {
