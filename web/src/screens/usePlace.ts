@@ -49,7 +49,7 @@ const PLACE_SEARCH_MAX = 1000;
 /** Keys that do not move a list: half a shortcut, the browser's own (reload, full screen), and the one that closes a menu. */
 const NOT_MOVES = /^(Control|Meta|Alt|Shift|Escape|F\d+)$/;
 
-/** Tenths of a pixel are plenty to keep. */
+/** Tenths of a pixel are plenty to keep: the rest is what many small corrections add up to, and could land a pixel short. */
 const tidy = (y: number) => Math.round(y * 10) / 10;
 
 const articlesOf = (row: VRow | undefined): Card[] => (row?.kind === "item" ? [row.item] : row?.kind === "group" ? row.items : []);
@@ -191,13 +191,13 @@ export function usePlace(args: Args) {
       const offset = a.virtualizer.scrollOffset ?? el.scrollTop;
       const top = articleAt(a.rows, a.virtualizer.getVirtualItemForOffset(offset + 1)?.index ?? a.rows.length);
       const row = top && a.virtualizer.measurementsCache[top.index];
-      return row ? { id: top.card.id, y: row.start - offset, index: top.index } : null;
+      return row ? { id: top.card.id, y: tidy(row.start - offset), index: top.index } : null;
     }
     // The story a page keeps still when it changes under the reader, so the two never pull at the list in turn.
     const look = firstLook(measurePage(el));
     const id = keptStory(look);
     const story = id === undefined ? undefined : look.inView.get(id);
-    return id !== undefined && story ? { id, y: story.top, index: a.src.cards.findIndex((c) => c.id === id) } : null;
+    return id !== undefined && story ? { id, y: tidy(story.top), index: a.src.cards.findIndex((c) => c.id === id) } : null;
   }, [scrollerRef, latestRef]);
 
   /** Write what is waiting to the device. */
@@ -213,7 +213,7 @@ export function usePlace(args: Args) {
     if (!el?.isConnected || boxRef.current.hold || el.clientWidth !== boxRef.current.laidOut) return;
     const top = topNow();
     memoryFor(key).place = top;
-    boxRef.current.unsaved = top && { id: top.id, y: tidy(top.y) };
+    boxRef.current.unsaved = top && { id: top.id, y: top.y };
   }, [scrollerRef, key, topNow]);
 
   const isOwnScroll = useCallback((el: HTMLElement) => el.scrollTop === boxRef.current.own?.top, []);
@@ -341,7 +341,7 @@ export function usePlace(args: Args) {
     const kept = heldArticle(key);
     if (!placeable || h.id === kept) return;
     const top = topNow();
-    if ((top?.id ?? null) !== kept) rememberListTop(key, top && { id: top.id, y: tidy(top.y) });
+    if ((top?.id ?? null) !== kept) rememberListTop(key, top && { id: top.id, y: top.y });
   };
 
   const hold = useCallback(
