@@ -1213,10 +1213,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // An empty feed list on Unread may be a feed that was never fetched: a look at All and at Muted tells (#999). On All the
   // list leaves out muted articles, so it is looked at the same way. The look is never narrowed by the length picked, so
   // it answers for the feed; after a search or on New an empty list is about something else.
-  const feedProbe = scope.feed ? feedById.get(scope.feed) : undefined;
   const probeOn = !scope.q && !scope.after && (scope.view === "all" || (scope.view === "unread" && pendingNew === 0));
-  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && probeOn, scope.view === "all" && !scope.length);
-  const feedEmpty = !!scope.feed && probed;
+  const feedEmpty = useFeedEmpty(scope.feed, currentAsOf, settledEmpty && probeOn, scope.view === "all" && !scope.length);
   const [fetching, setFetching] = useState(false);
   const emptyNow = useRef(false);
   emptyNow.current = settledEmpty;
@@ -1324,6 +1322,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
           <FirstRun onAdd={() => setFirstAdd(true)} onImport={() => navigate("/feeds", { state: { open: "import" } })} />
         );
       }
+      // Whether the length picked is why the list is empty is not known before the feed has been looked at.
+      if (scope.length && feedEmpty === undefined) return null;
       const failing = scope.feed ? feedById.get(scope.feed) : undefined;
       const c = emptyCopy(
         scope,

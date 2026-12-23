@@ -308,11 +308,82 @@ describe("a feed that was never fetched", () => {
     expect(screen.getByTestId("list-scroll")).toHaveFocus();
   });
 
+  it("hands the keyboard's place to the list when the fetch fails and Refresh now makes way for the repair", async () => {
+    let failed = false;
+    mockFetch({
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [failed ? failing : fresh], counts: { unread: 0, starred: 0 } }),
+      "GET /api/items": () => json(pageOf([])),
+      "POST /api/feeds/1/refresh": () => {
+        failed = true;
+        return json({ new_items: 0, error: failing.last_error });
+      },
+    });
+    window.history.replaceState({ idx: 0 }, "", "/l/all?feed=1");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    (await screen.findByRole("button", { name: "Refresh now" })).focus();
+    await userEvent.setup().keyboard("{Enter}");
+    const list = within(screen.getByTestId("list-scroll"));
+    await list.findByRole("button", { name: /^Try now/ });
+    expect(list.queryByRole("button", { name: "Refresh now" })).toBeNull();
+    expect(screen.getByTestId("list-scroll")).toHaveFocus();
+  });
+
   it("does not blame the length picked on All, which has no part in it", async () => {
     goEmpty("/l/all?feed=1&len=short", []);
     expect(await screen.findByText("No articles yet")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh now" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Show any length" })).not.toBeInTheDocument();
+  });
+
+  it.each(["all", "unread"])("says nothing of the length on %s before it knows whether the feed has any article", async (view) => {
+    let look!: () => void;
+    const looked = new Promise<void>((r) => (look = r));
+    mockFetch({
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [fresh], counts: { unread: 0, starred: 0 } }),
+      "GET /api/items": async (url) => {
+        if (!url.searchParams.has("max_minutes")) await looked;
+        return json(pageOf([]));
+      },
+    });
+    window.history.replaceState({ idx: 0 }, "", `/l/${view}?feed=1&len=short`);
+    render(<App client={makeQueryClient({ retry: false })} />);
+    await waitFor(() => expect(screen.getByTestId("list-scroll")).toHaveAttribute("aria-busy", "false"));
+    expect(screen.queryByText("No articles of this length")).toBeNull();
+    look();
+    expect(await screen.findByText("No articles yet")).toBeInTheDocument();
+  });
+
+  it("blames the length when the look at the feed fails", async () => {
+    mockFetch({
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [fresh], counts: { unread: 0, starred: 0 } }),
+      "GET /api/items": (url) => (url.searchParams.has("max_minutes") ? json(pageOf([])) : json({ error: "internal" }, 500)),
+    });
+    window.history.replaceState({ idx: 0 }, "", "/l/all?feed=1&len=short");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    expect(await screen.findByText("No articles of this length")).toBeInTheDocument();
+  });
+
+  it("keeps No articles yet until the list has read what arrived, then shows it without blaming the length", async () => {
+    let arrived = false;
+    const m = mockFetch({
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [{ ...fresh, unread: arrived ? 1 : 0 }], counts: { unread: arrived ? 1 : 0, starred: 0 } }),
+      "GET /api/items": (url) => json(pageOf(arrived && url.searchParams.get("view") === "all" ? [card(1)] : [], null, arrived ? "1001" : "1000")),
+      "POST /api/feeds/1/refresh": () => {
+        arrived = true;
+        return json({ new_items: 1 });
+      },
+    });
+    window.history.replaceState({ idx: 0 }, "", "/l/all?feed=1&len=short");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    const said: string[] = [];
+    const watch = new MutationObserver(() => said.push(screen.queryByTestId("list-scroll")?.textContent ?? ""));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Refresh now" }));
+    await waitFor(() => expect(m.calls.filter((c) => c.url.pathname === "/api/bootstrap").length).toBeGreaterThan(1));
+    act(() => liveStore.set((s) => ({ ...s, arrivals: { "1": 1 } })));
+    await screen.findByText(card(1).title);
+    watch.disconnect();
+    expect(said.filter((t) => t.includes("No articles of this length"))).toEqual([]);
   });
 
   it("does not offer Refresh now when a length limit emptied All", async () => {
