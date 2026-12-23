@@ -7,7 +7,7 @@ import { json, mockFetch } from "@/test/mockApi";
 import { DeleteEmptyFoldersDialog } from "./DeleteEmptyFoldersDialog";
 import { toast } from "@/shell/toasts";
 
-vi.mock("@/shell/toasts", () => ({ toast: vi.fn() }));
+vi.mock("@/shell/toasts", async (orig) => ({ ...(await orig<typeof import("@/shell/toasts")>()), toast: vi.fn() }));
 
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -8,7 +8,7 @@ import { json, mockFetch } from "@/test/mockApi";
 import { DeleteAllDialog, DeleteRangeDialog, StatsExportDialog } from "./StatsDataDialogs";
 
 const toasts = vi.hoisted(() => ({ toast: vi.fn(), announce: vi.fn() }));
-vi.mock("@/shell/toasts", () => toasts);
+vi.mock("@/shell/toasts", async (orig) => ({ ...(await orig<typeof import("@/shell/toasts")>()), ...toasts }));
 
 let hrefs: string[] = [];
 let client: QueryClient;
