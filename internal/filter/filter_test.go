@@ -363,3 +363,33 @@ func TestPathologicalRegexIsLinear(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, s.Evaluate(Item{Content: strings.Repeat("a", MaxRegexContentScan-1) + "!"}).Any())
 }
+
+// A broken pattern is explained in plain words and quoted as it was typed, whatever Kipple adds to it.
+func TestPatternErrorsAreForTheirWriter(t *testing.T) {
+	t.Parallel()
+	for p, want := range map[string]string{
+		"(unclosed":  "This pattern is not valid: a closing ) is missing.",
+		"a[b":        "This pattern is not valid: a closing ] is missing.",
+		"a)":         "This pattern is not valid: it has a ) without its (.",
+		`a\`:         `This pattern is not valid: it ends with a single \.`,
+		"*a":         `This pattern is not valid: "*" has nothing before it to repeat.`,
+		"a**":        `This pattern is not valid: "**" repeats a repeat.`,
+		"a{9999}":    `This pattern is not valid: "{9999}" is not a count it can use (1000 at most, the smaller number first).`,
+		"a[z-a]":     `This pattern is not valid: "z-a" is not a range of characters.`,
+		`(a)\1`:      `This pattern is not valid: "\1" is not supported.`,
+		"a(?=b)":     `This pattern is not valid: "(?=" is not supported.`,
+		"(?P<>name)": `This pattern is not valid: "(?P<>" is not a name for a group.`,
+	} {
+		for _, caseSensitive := range []bool{false, true} {
+			r := NewRule(ScopeGlobal, KindRegex, ActionMute, p)
+			r.CaseSensitive = caseSensitive
+			var fe *Error
+			require.ErrorAs(t, Validate(r), &fe, p)
+			require.Equal(t, want, fe.Message, p)
+		}
+	}
+	r := NewRule(ScopeGlobal, KindRegex, ActionMute, "KiPPle")
+	c, err := compileRule(r)
+	require.Nil(t, err)
+	require.True(t, c.res[0].re.MatchString("kipple"), "still without regard to case")
+}
