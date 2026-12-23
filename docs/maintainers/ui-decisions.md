@@ -193,7 +193,7 @@ Choices made where the decisions above were silent; the owner may overrule any o
 - **Article length filter:** three lengths, "5 min or less", "6 to 15 min" and "Over 15 min", from the Article length button (a timer) in the
   list header, with a chip under the view pills that clears it. It lives in the list's address: the view pills,
   previous and next feed, and an opened article keep it; another list starts without it; it is not saved. Mark all as
-  read marks only what it shows.
+  read marks only what it shows. A list left empty by it says that no article is of that length, with "Show any length".
 - **Per-feed view** means the view a feed or folder opens in (Unread or All), not the layout (already per feed). No
   device default view: Unread unless the feed or a folder above it says otherwise. Previous and next feed keep the
   current view.

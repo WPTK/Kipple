@@ -49,12 +49,15 @@ function finishedNote(fin: FinishedRun | undefined, seen: number): string {
  */
 export function AutoReadCatchUp({
   feedId,
+  limit,
   days,
   autoPreview,
   blockedReason,
   runBlocked,
 }: {
   feedId?: string;
+  /** The number of days being counted with, saved or not. 0 is off: then nothing would be marked, however old it is. */
+  limit: number;
   days?: number;
   /** Count as soon as this mounts (inside the dialog the Preview button opens); the button then counts again. */
   autoPreview?: boolean;
@@ -65,7 +68,7 @@ export function AutoReadCatchUp({
 }) {
   const key = `${feedId ?? ""}|${days ?? ""}`;
   const qc = useQueryClient();
-  const [held, setPreview] = useState<{ p: AutoReadPreview; days?: number; key: string; at: number } | null>(null);
+  const [held, setPreview] = useState<{ p: AutoReadPreview; days?: number; limit: number; key: string; at: number } | null>(null);
   // Set when a fresh count came out much higher than the one the person looked at: they confirm the new number.
   const [grew, setGrew] = useState<{ from: number } | null>(null);
   // Numbers counted for another threshold or feed are not shown.
@@ -115,7 +118,7 @@ export function AutoReadCatchUp({
       // A count for a threshold the person has since changed is dropped; the newer count replaces it.
       if (keyNow.current !== key) return;
       setGrew(null);
-      setPreview({ p, days, key, at: Date.now() });
+      setPreview({ p, days, limit, key, at: Date.now() });
     } catch (e) {
       if (keyNow.current === key) setError(catchUpError(e));
     } finally {
@@ -160,7 +163,7 @@ export function AutoReadCatchUp({
         // The server's recount is much higher than the number the person was shown: show the new one and ask again.
         const total = typeof e.body?.total === "number" ? e.body.total : shown.total;
         setGrew({ from: shown.total });
-        setPreview({ p: { ...shown, total }, days, key, at: Date.now() });
+        setPreview({ p: { ...shown, total }, days, limit, key, at: Date.now() });
         setConfirm(true);
       } else if (e instanceof ApiError && e.status === 409 && e.code === "confirm_required") {
         // More than the threshold to mark, or the count moved since the preview: ask again with the server's number.
@@ -191,7 +194,7 @@ export function AutoReadCatchUp({
     try {
       const p = await previewAutoRead(body);
       const from = preview.p.total;
-      setPreview({ p, days, key, at: Date.now() });
+      setPreview({ p, days, limit, key, at: Date.now() });
       if (grewTooMuch(from, p.total)) {
         setGrew({ from });
         setConfirm(true);
@@ -250,7 +253,7 @@ export function AutoReadCatchUp({
         >
           {stale && !busy && error ? <p className="text-xs text-fg2">These numbers are for the earlier number of days.</p> : null}
           {total === 0 ? (
-            <p className="text-sm">Nothing is older than that.</p>
+            <p className="text-sm">{shown.limit === 0 ? "Nothing would be marked while this is off." : "Nothing is older than that."}</p>
           ) : (
             <>
               <p className="text-sm">

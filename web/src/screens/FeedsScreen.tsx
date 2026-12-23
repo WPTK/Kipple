@@ -33,6 +33,7 @@ import { FeedFilter } from "@/ui/FeedFilter";
 import { FIND_MIN_FEEDS, feedMatch } from "@/lib/feedFilter";
 import { allCollapsed, setAllCollapsed } from "@/lib/folderCollapse";
 import { useFavorites } from "@/lib/favorites";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { clickRow, groupState, toggleGroup } from "@/lib/selection";
 import { cn } from "@/lib/cn";
 import { openListTo } from "@/lib/routes";
@@ -111,7 +112,7 @@ function FolderDialogs({
   const qc = useQueryClient();
   const [name, setName] = useState(dialog.kind === "rename" ? dialog.folder.name : "");
   const [parent, setParent] = useState(dialog.kind === "new" ? (dialog.parent ?? "") : dialog.kind === "move" ? (parentOf(tree, dialog.folder.id) ?? "") : "");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([name, parent]);
   const [busy, setBusy] = useState(false);
   // Layout, order and opening view are written with the rename (Save), not as they are picked.
   const lists = useListOverrideDraft("folder", dialog.kind === "rename" ? dialog.folder.id : "");

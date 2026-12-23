@@ -328,7 +328,7 @@ describe("Save this search", () => {
     const user = userEvent.setup();
     await screen.findByText("Article number 1");
     await user.click(screen.getByRole("button", { name: "Edit saved search" }));
-    const dlg = await screen.findByRole("dialog", { name: "Save this search" });
+    const dlg = await screen.findByRole("dialog", { name: "Edit saved search" });
     await user.click(within(dlg).getByRole("button", { name: "Save as new" }));
     await waitFor(() => expect(new URLSearchParams(window.location.search).get("ss")).toBe("s9"));
   });
@@ -339,10 +339,30 @@ describe("Save this search", () => {
     const user = userEvent.setup();
     await screen.findByText("Article number 1");
     await user.click(screen.getByRole("button", { name: "Edit saved search" }));
-    const dlg = await screen.findByRole("dialog", { name: "Save this search" });
-    await user.click(within(dlg).getByRole("button", { name: /^Update/ }));
+    const dlg = await screen.findByRole("dialog", { name: "Edit saved search" });
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(body(calls.find((c) => c.method === "PATCH"))).toMatchObject({ q: "cats", scope: { feed_id: "1" }, order: "date" });
+  });
+
+  it("opened by Edit it is an edit: its own title, nothing about a new search, and Enter updates that search", async () => {
+    const { calls } = base({
+      "PATCH /api/saved-searches/s2": () => json({ ...SAVED[1], name: "Cats again" }),
+      "POST /api/saved-searches": () => json({ error: "already_saved" }, 409),
+    });
+    go("/search?q=cats&feed=1&order=date&ss=s2");
+    const user = userEvent.setup();
+    await screen.findByText("Article number 1");
+    await user.click(screen.getByRole("button", { name: "Edit saved search" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(dlg).toHaveAccessibleName("Edit saved search");
+    expect(dlg).not.toHaveTextContent(/It appears/);
+    const name = within(dlg).getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Cats again{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.filter((c) => c.method === "POST" && c.url.pathname === "/api/saved-searches")).toHaveLength(0);
+    expect(body(calls.find((c) => c.method === "PATCH"))).toMatchObject({ name: "Cats again", q: "cats" });
   });
 });
 
@@ -416,6 +436,7 @@ describe("Settings > Saved searches", () => {
     const list = await screen.findByRole("list", { name: "Saved searches" });
     await user.click(within(list).getByRole("button", { name: "Delete Starred go" }));
     const dlg = await screen.findByRole("dialog", { name: "Delete “Starred go”?" });
+    expect(dlg).toHaveTextContent("It is removed from Saved searches. Your articles are not touched.");
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     await user.click(within(dlg).getByRole("button", { name: "Delete saved search" }));
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url.pathname === "/api/saved-searches/s3")).toBe(true));
@@ -583,6 +604,21 @@ describe("Auto-read (Settings > Library)", () => {
     expect(runs[1]).toEqual({ confirm: true, expect_total: 400 });
   });
 
+  it("says nothing would be marked while it is off, not that nothing is old enough", async () => {
+    base({ "POST /api/library/auto-read/preview": () => json({ ...PREVIEW, total: 0, feeds: [], global_days: 0 }) });
+    go("/settings/sync");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    const box = await screen.findByTestId("auto-read-preview");
+    expect(box).toHaveTextContent("Nothing would be marked while this is off.");
+    // With a number of days there is something to compare with, and nothing is that old.
+    const tryBox = screen.getByRole("spinbutton", { name: "Try a different number of days" });
+    await user.clear(tryBox);
+    await user.type(tryBox, "60");
+    await user.tab();
+    expect(await screen.findByText("Nothing is older than that.")).toBeInTheDocument();
+  });
+
   it("previews a what-if number of days without saving it", async () => {
     const { calls } = base({ "POST /api/library/auto-read/preview": () => json({ ...PREVIEW, total: 5, feeds: [] }) });
     go("/settings/sync");
@@ -729,6 +765,23 @@ describe("Auto-read per feed", () => {
     expect(body(calls.find((c) => c.method === "PATCH"))).toEqual({ auto_read_days: 60 });
   });
 
+  it("says nothing would be marked for a feed that is off or follows Settings that are off", async () => {
+    base({
+      "GET /api/feeds/1": () => json(detail),
+      "POST /api/library/auto-read/preview": () => json({ ...PREVIEW, total: 0, feeds: [], global_days: 0 }),
+    });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: /Edit Example Feed/i }));
+    const sel = await screen.findByRole("combobox", { name: "Mark as read after" });
+    for (const [value, says] of [["", "Nothing would be marked while this is off."], ["0", "Nothing would be marked while this is off."], ["90", "Nothing is older than that."]] as const) {
+      await user.selectOptions(sel, value);
+      await user.click(screen.getByRole("button", { name: "Preview" }));
+      expect(await screen.findByTestId("auto-read-preview")).toHaveTextContent(says);
+    }
+  });
+
   it("drops the old numbers when the threshold changes, since nothing counts again by itself", async () => {
     base({
       "GET /api/feeds/1": () => json(detail),
@@ -780,6 +833,7 @@ describe("Image cache (Settings)", () => {
     const card = await screen.findByTestId("imgcache-card");
     expect(within(card).getByText("256.0 MB")).toBeInTheDocument();
     expect(within(card).getByText(/of 1\.00 GB used/)).toBeInTheDocument();
+    expect(card).toHaveTextContent("The images alone. Storage used, in Account & Devices, also counts the index kept with them.");
     expect(within(card).getByRole("progressbar", { name: "Image cache used" })).toHaveAttribute("aria-valuenow", String(256 * 1024 ** 2));
     await userEvent.setup().click(within(card).getByRole("button", { name: "Details" }));
     expect(within(card).getByText("4,321")).toBeInTheDocument();

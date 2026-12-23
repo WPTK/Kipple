@@ -9,6 +9,7 @@ import { DND_ROW_CLASS, arrayMove, insertBefore, useRowDnd, type DragSource } fr
 import { SEARCH_ORDER_LABELS } from "@/lib/searchPrefs";
 import { cn } from "@/lib/cn";
 import { visibleFeeds } from "@/lib/visibleFeeds";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { announce } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Field, Modal, Notice, Skeleton, inputCls } from "@/ui/kit";
@@ -49,7 +50,7 @@ function EditDialog({ search, onClose }: { search: SavedSearch; onClose: () => v
   const [q, setQ] = useState(search.q);
   const [scope, setScope] = useState(scopeValue(search.scope));
   const [order, setOrder] = useState<string>(search.order ?? "rank");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([name, q, scope, order]);
   const [busy, setBusy] = useState(false);
   const feeds = visibleFeeds(boot.data?.feeds);
   const tree = useFolderTree();
@@ -184,7 +185,7 @@ export function SavedSearchesSection() {
   };
 
   return (
-    <>
+    <div className="flex flex-col gap-2">
       <p className="text-sm text-fg2">
         They are listed with their unread count in the sidebar, and on the Feeds screen on a phone. Drag the grip or use the arrows to reorder.
       </p>
@@ -271,7 +272,7 @@ export function SavedSearchesSection() {
             }
           }}
           title={`Delete “${deleting.name}”?`}
-          description="It is removed from Favorites. Your articles are not touched."
+          description="It is removed from Saved searches. Your articles are not touched."
           footer={
             <>
               <Button onClick={() => setDeleting(null)} disabled={busy}>
@@ -286,6 +287,6 @@ export function SavedSearchesSection() {
           {failure ? <Notice tone="error">{failure}</Notice> : null}
         </Modal>
       ) : null}
-    </>
+    </div>
   );
 }
