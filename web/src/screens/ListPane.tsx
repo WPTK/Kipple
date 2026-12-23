@@ -1501,13 +1501,14 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
           </div>
         ) : null}
         <div
-          aria-hidden={!showPull}
+          // For the eye: a refresh is told of once, by the shared live region (useRefreshAll).
+          aria-hidden="true"
           data-testid="pull-indicator"
           // Opaque: it sits over the top of the list, and rows that have not moved down under it (Reduce Motion) must not show through.
           className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center bg-bg text-fg2"
           style={{ height: reduced ? undefined : pullOffset, overflow: "hidden", display: showPull ? undefined : "none" }}
         >
-          <div className="flex items-center gap-2 self-end pb-2 text-xs font-medium" role={showPull ? "status" : undefined}>
+          <div className="flex items-center gap-2 self-end pb-2 text-xs font-medium">
             <RefreshCw className={holding || refreshing ? "size-4 animate-spin" : "size-4"} aria-hidden="true" style={pull.armed ? { transform: "rotate(180deg)" } : undefined} />
             {pullLabel}
           </div>

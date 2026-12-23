@@ -579,6 +579,9 @@ describe("pull to refresh", () => {
     touchEv(scroller, "touchend", 100, 260);
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/refresh")).toBe(true));
     expect(within(screen.getByTestId("pull-indicator")).getByText("Refreshing")).toBeInTheDocument();
+    // Said once, by the shared live region: what the pull area shows is for the eye.
+    await waitFor(() => expect(screen.getByTestId("live-region")).toHaveTextContent("Refreshing"));
+    expect(screen.getAllByRole("status").filter((s) => s.textContent.includes("Refreshing"))).toHaveLength(1);
   });
 
   it("does not refresh short of the arm point, and blocks native scroll once pulling", async () => {
