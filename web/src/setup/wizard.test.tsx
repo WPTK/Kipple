@@ -13,10 +13,24 @@ import { updatePrefs } from "@/lib/prefs";
 import { endRerun, markRerun, rerunStore } from "./session";
 import { resetOpenSignInGuard } from "./SetupFlow";
 
-// jsdom has no EventSource; the shell subscribes to one.
+// jsdom has no EventSource; the shell and the setup subscribe to one. `stream` is the last one opened.
+let stream: NoES;
 class NoES {
-  addEventListener() {}
-  close() {}
+  private listeners: Record<string, ((e: { data: string }) => void)[]> = {};
+  constructor() {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    stream = this;
+  }
+  addEventListener(type: string, f: (e: { data: string }) => void) {
+    (this.listeners[type] ??= []).push(f);
+  }
+  emit(type: string, data: unknown) {
+    for (const f of this.listeners[type] ?? []) f({ data: JSON.stringify(data) });
+  }
+  // A closed stream says nothing more, so a test cannot move the live store through the page of an earlier one.
+  close() {
+    this.listeners = {};
+  }
 }
 
 type Handler = Parameters<typeof mockFetch>[0][string];
@@ -672,7 +686,7 @@ describe("Step 2: the feeds", () => {
     const { calls } = server(signedIn({ starter }), {
       "POST /api/opml": () => {
         imported = true;
-        return json({ folders_created: 0, feeds_added: 2, feeds_existing: [], folders_merged_case: [], memberships_dropped: [] });
+        return json({ folders_created: 0, feeds_added: 2, feeds_existing: [], folders_merged_case: [], memberships_dropped: [], run_id: "7", event_id: "1" });
       },
       "GET /api/starter-feeds": () => json(imported ? afterImport : starter),
     });
@@ -691,8 +705,15 @@ describe("Step 2: the feeds", () => {
     );
     expect(await screen.findByRole("heading", { name: "Import finished" })).toBeInTheDocument();
     expect(callTo(calls, "POST", "/api/opml")).toHaveLength(1);
+    // The setup has a live connection of its own: the count of what is fetched moves here too.
+    expect(screen.getByText("Fetching the new feeds: 0 of 2")).toBeInTheDocument();
+    act(() => stream.emit("run.progress", { run_id: "7", done: 1, total: 2, new_items: 3, errors: 0 }));
+    expect(screen.getByText("Fetching the new feeds: 1 of 2")).toBeInTheDocument();
+    act(() => stream.emit("run.done", { run_id: "7", kind: "import", new_items: 6, errors: 0 }));
+    expect(screen.getByText("Kipple fetched the new feeds.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Choose your feeds");
+    expect(screen.getByText("Added 2 feeds from your file.")).toBeInTheDocument();
     // A recommended feed that came in with the file shows as added, not as a choice still to make.
     await waitFor(() => expect(screen.getByRole("checkbox", { name: /Feed a/ })).toBeDisabled());
     expect(screen.getByRole("checkbox", { name: /Feed a/ })).toBeChecked();

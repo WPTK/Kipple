@@ -128,6 +128,8 @@ export interface Candidate {
 export interface FetchOutcome {
   outcome?: string;
   new_items?: number;
+  /** Older articles the feed's limit left out or removed. */
+  trimmed_items?: number;
   error_class?: string | null;
   error?: string | null;
   pending?: boolean;
@@ -222,6 +224,8 @@ export interface OpmlResult {
   feeds_added: number;
   /** Feed outlines whose address an earlier outline of the file already had. */
   feeds_repeated?: number;
+  /** Feeds listed again only in the folder they are in; one listed in another folder is in `memberships_dropped` instead. */
+  feeds_listed_twice?: number;
   feeds_existing: { url: string; feed_id: string }[];
   folders_merged_case: { kept: string; merged: string }[];
   /** Merged spellings beyond the ones `folders_merged_case` lists. */

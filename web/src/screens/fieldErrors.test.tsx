@@ -159,6 +159,31 @@ describe("an error about a field goes away when the field is edited", () => {
     expect(address).not.toHaveAttribute("aria-invalid", "true");
   });
 
+  it.each([
+    ["custom_title", "Title", "the title can be at most 200 characters, on one line", "The title can be at most 200 characters, on one line."],
+    ["http_auth", "Login for this feed", "type the login as user:password", "Type the login as user:password."],
+    ["user_agent", "User agent", "the user agent can be at most 500 characters, on one line", "The user agent can be at most 500 characters, on one line."],
+  ])("the feed editor: a refusal of %s stands at its field, in view and with the focus", async (field, label, message, shown) => {
+    const detail = { ...bootstrap.feeds[0]!, url: "https://example.com/feed.xml", custom_title: null, enabled: true, dedup_mode: "auto", user_agent: null, has_http_auth: false, auto_read_days: null };
+    const user = go("/feeds", {
+      "GET /api/feeds/1": () => json(detail),
+      "PATCH /api/feeds/1": () => json({ error: "bad_request", field, message }, 400),
+    });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: /Edit Example Feed/i }));
+    const dlg = await screen.findByRole("dialog", { name: "Edit feed" });
+    await within(dlg).findByLabelText("Feed address");
+    const advanced = within(dlg).getByRole("button", { name: "Advanced" });
+    if (label !== "Title") await user.click(advanced);
+    await user.type(within(dlg).getByLabelText(label), "x");
+    if (label !== "Title") await user.click(advanced); // closed again when the save is refused
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    const input = await within(dlg).findByLabelText(label);
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(input).toHaveAccessibleDescription(expect.stringContaining(shown));
+    await goesOnEdit(user, dlg, input, new RegExp(shown.slice(0, 12)));
+  });
+
   it("Address and access: a refused address", async () => {
     const user = go("/settings/advanced", {
       "PATCH /api/settings": () => json({ error: "invalid_settings", message: "x", keys: ["server.public_url"], issues: [{ key: "server.public_url", message: "that is not an address" }] }, 400),

@@ -9,6 +9,7 @@ import { FolderSelect } from "@/ui/FolderSelect";
 import { feedName } from "@/lib/feedStatus";
 import { folderPath, folderTree } from "@/lib/folderTree";
 import { useErrorAbout } from "@/lib/useErrorAbout";
+import { FiltersLost } from "./FiltersLost";
 import { announce, toast } from "@/shell/toasts";
 
 /** What a bulk delete tells the user before it starts: the count and the starred articles at stake. */
@@ -169,7 +170,7 @@ function BulkProgress({ label, done, total }: { label: string; done: number | nu
   return (
     <div role="status" className="flex flex-col gap-1 text-sm">
       <span>{label}</span>
-      <progress className="h-2 w-full accent-[var(--kp-accent)]" value={done} max={total} aria-label={label} />
+      <progress className="h-2 w-full" value={done} max={total} aria-label={label} />
     </div>
   );
 }
@@ -305,7 +306,7 @@ function DeleteWorking({ count }: { count: number }) {
       <span>
         Deleting {count} feed{count === 1 ? "" : "s"}. This keeps going on the server if you close this page.
       </span>
-      <progress className="h-2 w-full accent-[var(--kp-accent)]" aria-label="Deleting feeds" />
+      <progress className="h-2 w-full" aria-label="Deleting feeds" />
     </div>
   );
 }
@@ -384,6 +385,7 @@ export function DeleteDialog({
       {error ? <Notice tone="error">{error}</Notice> : null}
       <NotDrawnNote count={notDrawn} />
       <FeedsToDelete feeds={feeds} starred={starred} alsoStarred={alsoStarred} onAlsoStarred={setAlsoStarred} disabled={busy} noneNote listed={count !== 1 || !!feeds[0]?.address_hint} />
+      <FiltersLost feeds={feeds.map((f) => f.id)} several={count > 1} />
       {busy ? <DeleteWorking count={count} /> : null}
     </Modal>
   );
@@ -398,6 +400,7 @@ export function DeleteFolderDialog({
   folder,
   title,
   keepText,
+  folders,
   feeds: inside,
   focusNext,
   onClose,
@@ -406,6 +409,8 @@ export function DeleteFolderDialog({
   title: string;
   /** What deleting the folder alone does, in a sentence. */
   keepText: string;
+  /** The folder and all its subfolders. */
+  folders: readonly string[];
   /** The feeds in the folder and all its subfolders. */
   feeds: Feed[];
   focusNext?: string;
@@ -490,12 +495,15 @@ export function DeleteFolderDialog({
                 Deletes {plural}{removed === null ? " and their articles" : removed === 0 ? "" : ` and ${articlesOf(removed)}`}. This can't be undone.
               </Notice>
               <FeedsToDelete feeds={feeds} starred={starred} alsoStarred={alsoStarred} onAlsoStarred={setAlsoStarred} disabled={working || feedsGone} />
+              <FiltersLost feeds={feeds.map((f) => f.id)} folders={folders} several />
               <Field label={`Type ${folder.name} to confirm`}>
                 {(a) => <input {...a} type="text" autoComplete="off" autoCapitalize="off" value={typed} onChange={(e) => setTyped(e.target.value)} className={inputCls} />}
               </Field>
               {working ? <DeleteWorking count={count} /> : null}
             </>
-          ) : null}
+          ) : (
+            <FiltersLost folders={folders} />
+          )}
         </>
       }
     </Modal>

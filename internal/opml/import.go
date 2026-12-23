@@ -68,7 +68,10 @@ type Result struct {
 	// FeedsRepeated counts the feed outlines whose address an earlier outline of the file already had (in the same
 	// folder or another; MembershipsDropped names the other folders). Every feed outline is counted once: added,
 	// existing, skipped or repeated.
-	FeedsRepeated     int          `json:"feeds_repeated"`
+	FeedsRepeated int `json:"feeds_repeated"`
+	// FeedsListedTwice counts the feeds, not the outlines, that were listed again only in the folder they are in, so
+	// a report names each repeated feed once: here or in MembershipsDropped.
+	FeedsListedTwice  int          `json:"feeds_listed_twice"`
 	FeedsExisting     []Existing   `json:"feeds_existing"`
 	FoldersMergedCase []MergedCase `json:"folders_merged_case"`
 	// FoldersMergedCaseMore counts the merged spellings FoldersMergedCase does not list (it holds at most
@@ -239,6 +242,7 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 		type firstSeen struct {
 			url     string
 			folder  []string
+			again   bool       // listed more than once, in any folder
 			dropped [][]string // distinct other folders (chains shared with the Doc), at most maxDroppedPaths
 			more    int        // repeats in a further other folder, not listed
 		}
@@ -265,6 +269,7 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 			}
 			if p, ok := seen[key]; ok {
 				res.FeedsRepeated++
+				p.again = true
 				if !slices.Equal(f.Folder, p.folder) && !slices.ContainsFunc(p.dropped, func(c []string) bool { return slices.Equal(c, f.Folder) }) {
 					if len(p.dropped) < maxDroppedPaths {
 						p.dropped = append(p.dropped, f.Folder)
@@ -385,6 +390,9 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 		for _, p := range order {
 			switch {
 			case len(p.dropped) == 0:
+				if p.again {
+					res.FeedsListedTwice++
+				}
 			case len(res.MembershipsDropped) < maxDroppedFeeds:
 				res.MembershipsDropped = append(res.MembershipsDropped, Dropped{shortURL(p.url), shortPath(p.folder), shortPaths(p.dropped), p.more})
 			default:
@@ -438,7 +446,7 @@ func skipReason(err error) string {
 	if bad, ok := errors.AsType[*store.InvalidURLError](err); ok {
 		switch bad.Kind {
 		case store.URLUserinfo:
-			return "the address holds a user name or password; add this feed on its own and set its HTTP authentication"
+			return "the address holds a user name or password; take them out of the address in the file, import it again, then open Edit feed and type them under Advanced"
 		case store.URLTooLong:
 			return feedurl.TooLongMessage
 		case store.URLHostTooLong:

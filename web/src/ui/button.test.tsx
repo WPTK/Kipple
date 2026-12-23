@@ -61,6 +61,27 @@ describe("a button that turns off", () => {
     expect(save).not.toHaveAttribute("disabled");
   });
 
+  it("works again once it is turned back on, with the focus where it was", async () => {
+    const ran = vi.fn();
+    const button = (off: boolean) => (
+      <Button disabled={off} onClick={ran}>
+        Save
+      </Button>
+    );
+    const { rerender } = render(button(false));
+    const user = userEvent.setup();
+    await user.tab();
+    rerender(button(true));
+    await user.keyboard("{Enter}");
+    expect(ran).not.toHaveBeenCalled();
+    rerender(button(false));
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toHaveFocus();
+    expect(save).not.toHaveAttribute("aria-disabled");
+    await user.keyboard("{Enter}");
+    expect(ran).toHaveBeenCalledTimes(1);
+  });
+
   it("does not send its form again", async () => {
     const ran = vi.fn();
     render(<Once type="submit" onRun={ran} />);

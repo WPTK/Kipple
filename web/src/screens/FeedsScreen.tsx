@@ -145,6 +145,7 @@ function FolderDialogs({
         folder={f}
         title={`Delete ${pathOf(f.id)}?`}
         keepText={deleteFolderText(tree, f.id, feeds)}
+        folders={[...inside]}
         feeds={feeds.filter((x) => inside.has(x.folder_id))}
         focusNext={focusNext}
         onClose={onClose}

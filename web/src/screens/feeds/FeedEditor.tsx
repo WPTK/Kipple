@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage, failed } from "@/api/client";
 import { deleteFeed, invalidateFeeds, loadFeedDetail, patchFeed, useDeleteArticleCount, type FeedDetail } from "@/api/admin";
@@ -8,6 +8,7 @@ import { sentence } from "./AddFeedDialog";
 import { AUTO_READ_PRESETS, autoReadLabel } from "@/api/autoRead";
 import { Button } from "@/ui/button";
 import { AutoReadCatchUp } from "../AutoReadCatchUp";
+import { FiltersLost } from "./FiltersLost";
 import { ListOverrideFields, useListOverrideDraft } from "./ListOverrideFields";
 import { Checkbox, Disclosure, Field, Modal, Notice, PasswordField, Skeleton, inputCls } from "@/ui/kit";
 import { FolderSelect } from "@/ui/FolderSelect";
@@ -16,7 +17,9 @@ import { StarredChoice, deleteCopy } from "./BulkActions";
 import { refreshNow } from "./feedMenu";
 import { toast } from "@/shell/toasts";
 import { everyLabel } from "@/lib/interval";
-import { newAddressFetch } from "@/lib/refreshResult";
+import { wantsLogin } from "@/lib/feedStatus";
+import { focusFromScript } from "@/lib/lastInput";
+import { fetchAfterSave } from "@/lib/refreshResult";
 import { FeedReason } from "../FeedRepair";
 
 const INTERVALS = [15, 30, 60, 120, 360, 720, 1440, 10080];
@@ -116,7 +119,7 @@ export function savedAddressMessage(
   saved: Pick<FeedDetail, "enabled" | "allow_private_net" | "allow_insecure_tls" | "has_http_auth">,
 ): string {
   const lost = [grantsDropped(held, saved) ? "its unsafe options were turned off" : "", before.has_http_auth && !saved.has_http_auth ? "its saved login was removed" : ""].filter(Boolean);
-  return ["Feed address updated.", lost.length ? `It is on another site or host, so ${lost.join(" and ")}.` : "", newAddressFetch(saved)].filter(Boolean).join(" ");
+  return ["Feed address updated.", lost.length ? `It is on another site or host, so ${lost.join(" and ")}.` : "", fetchAfterSave(saved)].filter(Boolean).join(" ");
 }
 
 /** The preset numbers, plus the feed's own stored value when it is not one of them, in ascending order. */
@@ -125,8 +128,12 @@ function withCustom(presets: readonly number[], custom: string): number[] {
   return custom && !presets.includes(n) ? [...presets, n].sort((x, y) => x - y) : [...presets];
 }
 
+/** The field a failed save is about; "form" for none of them. */
+type ErrorField = "title" | "url" | "userAgent" | "auth" | "form";
+const FIELD_OF: Record<string, ErrorField | undefined> = { custom_title: "title", url: "url", user_agent: "userAgent", http_auth: "auth" };
+
 /** Turn a failed save into a message next to the field it belongs to. */
-function saveError(e: unknown): { field: "url" | "auth" | "form"; message: string } {
+function saveError(e: unknown): { field: ErrorField; message: string } {
   if (e instanceof ApiError) {
     const msg = typeof e.body?.message === "string" ? e.body.message : "";
     if (e.code === "invalid_url") return { field: "url", message: msg ? sentence(msg) : "That address isn't a valid feed URL." };
@@ -134,7 +141,7 @@ function saveError(e: unknown): { field: "url" | "auth" | "form"; message: strin
     // A page address: it links no feed, or several (the message lists them).
     if ((e.code === "no_feed" || e.code === "several_feeds") && msg) return { field: "url", message: msg };
     if (e.code === "archive_feed") return { field: "form", message: "The archive feed can't be edited." };
-    if (e.status === 400 && msg) return { field: msg.includes("http_auth") ? "auth" : "form", message: sentence(msg) };
+    if (e.status === 400 && msg) return { field: FIELD_OF[String(e.body?.field)] ?? "form", message: sentence(msg) };
   }
   return { field: "form", message: errorMessage(e) };
 }
@@ -152,13 +159,21 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 /** What a setting that follows Settings says it is following, e.g. "Same as Settings (every 30 minutes)". */
 const sameAsSettings = (value: string) => `Same as Settings (${value})`;
 
-export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClose: () => void; /** Open with the address field focused: the way to repair a feed that can't be fetched. */ focusAddress?: boolean }) {
+export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClose: () => void; /** Open with the address field focused: the way to repair a feed that can't be fetched, unless what it wants is a login. */ focusAddress?: boolean }) {
   const qc = useQueryClient();
   const boot = useBootstrap();
   const q = useQuery({ queryKey: ["feed", feed.id], queryFn: () => loadFeedDetail(feed), staleTime: 0, gcTime: 0, retry: false });
   const lists = useListOverrideDraft("feed", feed.id);
   const [edits, setEdits] = useState<Partial<Form>>({});
-  const [err, setErr] = useState<{ field: "url" | "auth" | "form"; message: string } | null>(null);
+  const [err, setErr] = useState<{ field: ErrorField; message: string } | null>(null);
+  const [advanced, setAdvanced] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
+  // A long form: the field the save was refused for comes into view, with its message.
+  useLayoutEffect(() => {
+    if (!err) return;
+    focusFromScript(form.current?.querySelector<HTMLElement>('[aria-invalid="true"]'));
+    form.current?.querySelector('[role="alert"]')?.scrollIntoView({ block: "nearest" });
+  }, [err]);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [alsoStarred, setAlsoStarred] = useState(false);
@@ -192,10 +207,12 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
       if ("fulltext_mode" in patch || "fulltext" in patch) forgetFeedText(qc, feed.id);
       // A login this edit replaced or removed itself is not news.
       const loginBefore = { has_http_auth: q.data.has_http_auth && !("http_auth" in patch) };
-      toast(changedUrl ? savedAddressMessage(loginBefore, heldGrants, saved) : "Feed saved");
+      toast(changedUrl ? savedAddressMessage(loginBefore, heldGrants, saved) : patch.http_auth ? `Login saved. ${fetchAfterSave(saved)}` : "Feed saved");
       onClose();
     } catch (e) {
-      setErr(saveError(e));
+      const problem = saveError(e);
+      if (problem.field === "userAgent" || problem.field === "auth") setAdvanced(true);
+      setErr(problem);
     } finally {
       setBusy(false);
     }
@@ -248,6 +265,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
         ) : (
           <p className="text-sm text-fg2">{copy.noStarred}</p>
         )}
+        <FiltersLost feeds={[feed.id]} />
       </Modal>
     );
   }
@@ -270,11 +288,11 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
       {q.isPending ? <Skeleton rows={4} label="Loading feed settings" /> : null}
       {q.isError ? <Notice tone="error">Couldn't load this feed's settings. {errorMessage(q.error)}</Notice> : null}
       {f && q.data ? (
-        <>
+        <div ref={form} className="contents">
           {err?.field === "form" ? <Notice tone="error">{err.message}</Notice> : null}
           {feed.last_error ? <FeedReason feed={feed} /> : null}
           <Group title="Basics">
-            <Field label="Title" help="Empty uses the feed's own title.">
+            <Field label="Title" help="Empty uses the feed's own title." error={err?.field === "title" ? err.message : null}>
               {(a) => <input {...a} type="text" value={f.title} placeholder={q.data.title} onChange={(e) => set("title", e.target.value)} className={inputCls} />}
             </Field>
             <Field
@@ -283,7 +301,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
               error={err?.field === "url" ? err.message : null}
             >
               {(a) => (
-                <input {...a} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} autoFocus={focusAddress} value={f.url} onChange={(e) => set("url", e.target.value)} className={inputCls} />
+                <input {...a} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} autoFocus={focusAddress && !wantsLogin(feed)} value={f.url} onChange={(e) => set("url", e.target.value)} className={inputCls} />
               )}
             </Field>
             {changedUrl && (heldGrants.privateNet || heldGrants.insecureTls) ? (
@@ -366,7 +384,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
             <ListOverrideFields kind="feed" id={feed.id} draft={lists} />
           </Group>
 
-          <Disclosure label="Advanced">
+          <Disclosure label="Advanced" open={advanced} onOpenChange={setAdvanced}>
             <Field label="Duplicate detection">
               {(a) => (
                 <select {...a} value={f.dedup} onChange={(e) => set("dedup", e.target.value as Form["dedup"])} className={inputCls}>
@@ -377,7 +395,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
               )}
             </Field>
             {q.data.rekey_pending ? <Notice>Duplicate detection is being re-applied to this feed.</Notice> : null}
-            <Field label="User agent" help="Only for feeds that refuse to load. Leave empty for the default.">
+            <Field label="User agent" help="Only for feeds that refuse to load. Leave empty for the default." error={err?.field === "userAgent" ? err.message : null}>
               {(a) => <input {...a} type="text" value={f.userAgent} onChange={(e) => set("userAgent", e.target.value)} className={inputCls} />}
             </Field>
             <PasswordField
@@ -421,7 +439,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
               Delete feed
             </Button>
           </div>
-        </>
+        </div>
       ) : null}
     </Modal>
   );

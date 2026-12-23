@@ -18,7 +18,7 @@ import { invalidateLists, keys, useBootstrap } from "@/api/queries";
 import type { Feed } from "@/api/types";
 import { STATUS_RANK, canFetch, failureReason, nextFetchAt, statusInfo, waitLine } from "@/lib/feedStatus";
 import { fetchNotes } from "@/lib/fetchNote";
-import { heldFeeds, newAddressFetch, refreshState } from "@/lib/refreshResult";
+import { heldFeeds, fetchAfterSave, refreshState } from "@/lib/refreshResult";
 import { groupState, toggleGroup, toggleIn } from "@/lib/selection";
 import { bytesLabel, fullDate, whenLabel } from "@/lib/format";
 import { useWide } from "@/lib/useMedia";
@@ -240,7 +240,7 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
     try {
       const saved = await patchFeed(f.id, { url: f.redirect_to });
       invalidateFeeds(qc);
-      toast(`Feed address updated. ${newAddressFetch(saved)}`);
+      toast(`Feed address updated. ${fetchAfterSave(saved)}`);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
       const msg = e instanceof ApiError && typeof e.body?.message === "string" ? e.body.message : "";
@@ -315,7 +315,7 @@ function ErrorLine({ f, onEdit }: { f: HealthFeed; onEdit: () => void }) {
       ) : (
         <>
           <p className="break-words text-danger">{reason}.</p>
-          <RepairButtons feedId={f.id} title={f.title} canTry={canFetch(f)} onEdit={onEdit} />
+          <RepairButtons feed={f} onEdit={onEdit} />
         </>
       )}
       <Disclosure label="Details">
@@ -444,6 +444,12 @@ export function HealthScreen() {
   // per feed.
   const [retry, setRetry] = useState<{ done: number; total: number } | null>(null);
   const retrying = retry !== null;
+  const summary = useRef<HTMLParagraphElement>(null);
+  // Show all goes with the filter it ends: the focus moves to that filter's own button, else to the line they stand in.
+  const showAll = () => {
+    focusFromScript(summary.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? summary.current);
+    setFilter("all");
+  };
   const [stopping, setStopping] = useState(false);
   // Stop and leaving the screen both abort the run; `mounted` tells them apart (only Stop reports back).
   const stop = useRef<AbortController | null>(null);
@@ -620,13 +626,13 @@ export function HealthScreen() {
                 </>
               ) : null}
             </div>
-            <p className="mb-2 text-sm text-fg2" data-testid="health-summary">
+            <p ref={summary} tabIndex={-1} className="mb-2 text-sm text-fg2" data-testid="health-summary">
               <SummaryPart n={tally.attention} label={tally.attention === 1 ? "feed needs attention" : "feeds need attention"} on={filter === "attention"} onToggle={() => setFilter(filter === "attention" ? "all" : "attention")} urgent />
               <SummaryPart n={tally.moved} label="moved" on={filter === "redirects"} onToggle={() => setFilter(filter === "redirects" ? "all" : "redirects")} />
               <SummaryPart n={tally.off} label="paused" on={filter === "off"} onToggle={() => setFilter(filter === "off" ? "all" : "off")} />
               <span>{tally.attention + tally.moved + tally.off === 0 ? `All ${tally.working} feeds working.` : `${tally.working} working.`} </span>
               {filter !== "all" ? (
-                <button type="button" data-show-all="" className="hit-row inline-flex items-center text-link underline underline-offset-2" onClick={() => setFilter("all")}>
+                <button type="button" data-show-all="" className="hit-row inline-flex items-center text-link underline underline-offset-2" onClick={showAll}>
                   Show all
                 </button>
               ) : null}
@@ -751,25 +757,25 @@ export function HealthScreen() {
             Select all
           </Button>
           {retry ? (
-            <>
-              <span role="status" className="text-sm">
-                {stopping ? "Stopping" : `Retrying ${Math.min(retry.done + 1, retry.total)} of ${retry.total}`}
-              </span>
-              <Button
-                disabled={stopping}
-                onClick={() => {
-                  setStopping(true);
-                  stop.current?.abort();
-                }}
-              >
-                {stopping ? "Stopping" : "Stop"}
-              </Button>
-            </>
-          ) : (
-            <Button onClick={() => void retrySelected()} disabled={retryable.length === 0} aria-describedby={retryable.length === 0 && pausedTicked > 0 ? "retry-why" : undefined}>
-              Retry now
-            </Button>
-          )}
+            <span role="status" className="text-sm">
+              {stopping ? "Stopping" : `Retrying ${Math.min(retry.done + 1, retry.total)} of ${retry.total}`}
+            </span>
+          ) : null}
+          {/* One button in both states, so the keyboard's place stays on it; a held Enter must not go on to press Stop. */}
+          <Button
+            onKeyDown={(e) => {
+              if (e.repeat && e.key === "Enter") e.preventDefault();
+            }}
+            onClick={() => {
+              if (!retry) return void retrySelected();
+              setStopping(true);
+              stop.current?.abort();
+            }}
+            disabled={retry ? stopping : retryable.length === 0}
+            aria-describedby={!retry && retryable.length === 0 && pausedTicked > 0 ? "retry-why" : undefined}
+          >
+            {!retry ? "Retry now" : stopping ? "Stopping" : "Stop"}
+          </Button>
           <Button onClick={() => setBulk("enable")} disabled={shownSel.size === 0 || retrying}>
             Resume
           </Button>

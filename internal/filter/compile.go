@@ -1,6 +1,8 @@
 package filter
 
 import (
+	"errors"
+	"fmt"
 	"regexp"
 	"regexp/syntax"
 	"slices"
@@ -146,7 +148,7 @@ func compileRule(r Rule) (*Compiled, *Error) {
 		}
 		c.cost = insts * kib
 		if c.cost > MaxRegexCost {
-			return nil, bad("terms", "is too expensive to run on every article (cost %d, the limit is %d): use fewer or simpler patterns, or fewer fields", c.cost, MaxRegexCost)
+			return nil, bad("terms", "These patterns are too slow to run on every article. Use fewer or simpler patterns, or fewer fields.")
 		}
 		return c, nil
 	}
@@ -199,35 +201,35 @@ func compileRegex(field, p string, caseSensitive bool) (cre, *Error) {
 		return cre{}, e
 	}
 	if p == "" {
-		return cre{}, bad(field, "is empty")
+		return cre{}, bad(field, "This pattern is empty.")
 	}
 	if len(p) > MaxRegexBytes {
-		return cre{}, bad(field, "is longer than %d bytes", MaxRegexBytes)
+		return cre{}, bad(field, "This pattern is longer than %d bytes.", MaxRegexBytes)
 	}
-	full := p
+	full, flags := p, syntax.Perl
 	if !caseSensitive {
-		full = "(?i)" + p
+		full, flags = "(?i)"+p, flags|syntax.FoldCase // the flag, not the prefix, so an error quotes the pattern as typed
 	}
-	parsed, err := syntax.Parse(full, syntax.Perl)
+	parsed, err := syntax.Parse(p, flags)
 	if err != nil {
 		return cre{}, bad(field, "%s", regexReason(err))
 	}
 	if n := maxRepeat(parsed); n > MaxRegexRepeat {
-		return cre{}, bad(field, "repeats something %d times (the limit is %d, nested repeats multiplied): use + or * instead of a large {n,m}", n, MaxRegexRepeat)
+		return cre{}, bad(field, "This pattern repeats something %d times (the limit is %d, nested repeats multiplied). Use + or * instead of a large {n,m}.", n, MaxRegexRepeat)
 	}
 	prog, err := syntax.Compile(parsed.Simplify())
 	if err != nil {
 		return cre{}, bad(field, "%s", regexReason(err))
 	}
 	if len(prog.Inst) > MaxRegexProgInsts {
-		return cre{}, bad(field, "is too complex (%d instructions, the limit is %d)", len(prog.Inst), MaxRegexProgInsts)
+		return cre{}, bad(field, "This pattern is too complex (%d instructions, the limit is %d).", len(prog.Inst), MaxRegexProgInsts)
 	}
 	re, err := regexp.Compile(full)
 	if err != nil {
 		return cre{}, bad(field, "%s", regexReason(err))
 	}
 	if re.MatchString("") {
-		return cre{}, bad(field, "matches the empty string, so it would match every article")
+		return cre{}, bad(field, "This pattern matches the empty string, so it would match every article.")
 	}
 	c := newCre(re, parsed)
 	c.insts = len(prog.Inst)
@@ -257,11 +259,37 @@ func maxRepeat(re *syntax.Regexp) int {
 	return n * inner
 }
 
+// regexReason says what is wrong with a pattern, in words for the person who typed it.
 func regexReason(err error) string {
-	if se, ok := err.(*syntax.Error); ok {
-		return "invalid pattern: " + string(se.Code) + ": " + se.Expr
+	why := "Kipple cannot read it"
+	if se, ok := errors.AsType[*syntax.Error](err); ok {
+		quoted := "\"" + se.Expr + "\""
+		switch se.Code {
+		case syntax.ErrMissingParen:
+			why = "a closing ) is missing"
+		case syntax.ErrMissingBracket:
+			why = "a closing ] is missing"
+		case syntax.ErrUnexpectedParen:
+			why = "it has a ) without its ("
+		case syntax.ErrTrailingBackslash:
+			why = `it ends with a single \`
+		case syntax.ErrMissingRepeatArgument:
+			why = quoted + " has nothing before it to repeat"
+		case syntax.ErrInvalidRepeatOp:
+			why = quoted + " repeats a repeat"
+		case syntax.ErrInvalidRepeatSize:
+			why = fmt.Sprintf("%s is not a count it can use (%d at most with nested repeats multiplied, and the smaller number first)", quoted, MaxRegexRepeat)
+		case syntax.ErrInvalidCharRange, syntax.ErrInvalidCharClass:
+			why = quoted + " is not a range of characters"
+		case syntax.ErrInvalidEscape, syntax.ErrInvalidPerlOp:
+			why = quoted + " is not supported"
+		case syntax.ErrInvalidNamedCapture:
+			why = quoted + " is not a name for a group"
+		case syntax.ErrNestingDepth, syntax.ErrLarge:
+			why = "it is too complex"
+		}
 	}
-	return "invalid pattern: " + err.Error()
+	return "This pattern is not valid: " + why + "."
 }
 
 // applies reports whether the rule's scope covers the item.
@@ -323,17 +351,17 @@ type setTally struct{ regexN, termN, cost int }
 func (t *setTally) add(c *Compiled) *Error {
 	if c.rule.Kind == KindRegex {
 		if t.regexN+1 > MaxRegexRules {
-			return bad("kind", "more than %d enabled regex filters", MaxRegexRules)
+			return bad("kind", "No more than %d regular expression filters can be on at once. Turn one off first.", MaxRegexRules)
 		}
 		if t.cost+c.cost > MaxRegexSetCost {
-			return bad("terms", "the enabled regex filters together are too expensive to run on every article (cost %d, the limit is %d): use fewer or simpler patterns, fewer fields, or fewer regex filters", t.cost+c.cost, MaxRegexSetCost)
+			return bad("terms", "The regular expression filters that are on are together too slow to run on every article. Use fewer or simpler patterns or fewer fields, or turn one of them off.")
 		}
 		t.regexN++
 		t.cost += c.cost
 		return nil
 	}
 	if t.termN+len(c.rule.Terms) > MaxTextTerms {
-		return bad("terms", "more than %d enabled text terms in all filters", MaxTextTerms)
+		return bad("terms", "The filters that are on can hold %d words in all. Use fewer words, or turn a filter off.", MaxTextTerms)
 	}
 	t.termN += len(c.rule.Terms)
 	return nil

@@ -300,7 +300,7 @@ export function RestoreStep({ resume, inWizard, onBack, onConfirmed }: RestoreHa
             <p className="font-semibold" role="status">
               Uploading {file.name}
             </p>
-            <progress className="h-3 w-full accent-[var(--kp-accent)]" aria-label="Upload progress" value={progress?.sent ?? 0} max={progress?.total || 1} />
+            <progress className="h-3 w-full" aria-label="Upload progress" value={progress?.sent ?? 0} max={progress?.total || 1} />
             <p className="text-sm text-fg2">
               {sizeText(progress?.sent ?? 0)} of {sizeText(progress?.total ?? 0)}. Keep this page open.
             </p>

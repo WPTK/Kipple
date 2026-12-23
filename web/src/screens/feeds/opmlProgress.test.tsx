@@ -64,6 +64,35 @@ describe("the end of the fetch after an import, from the server's own numbers", 
   });
 });
 
+describe("an import of feeds that may wait for a permission, or of nothing that could be fetched", () => {
+  const own = (n: number) => Array.from({ length: n }, (_, i) => ({ url: `http://192.168.1.${i + 1}/f`, feed_id: i + 1, reason: "private_address" as const, enabled: true }));
+  const end = (r: Partial<OpmlResult>, errors: number) => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <OpmlResultSummary result={{ ...result, ...r }} />
+      </QueryClientProvider>,
+    );
+    act(() => liveStore.set((s) => reduceEvent(s, { type: "run.done", data: { run_id: "7", kind: "import", new_items: 0, errors, skipped: 0 } }, 9)));
+    return container;
+  };
+
+  it("counts no feed the notice about the reader's own network speaks for", () => {
+    const c = end({ feeds_private: own(1) }, 1);
+    expect(c).toHaveTextContent("The fetch of the other new feeds has ended. A feed that can't be fetched says why on its row in Feeds.");
+    expect(c).not.toHaveTextContent(/couldn't be fetched;/);
+  });
+
+  it("says nothing of its own when every new feed waits for that permission", () => {
+    const c = end({ feeds_private: own(3) }, 3);
+    expect(c).not.toHaveTextContent(/The fetch|couldn't be fetched/);
+  });
+
+  it("says so when none could be fetched", () => {
+    expect(end({}, 3)).toHaveTextContent("None of the 3 new feeds could be fetched; each says why on its row in Feeds.");
+    expect(end({ feeds_added: 1 }, 1)).toHaveTextContent("The new feed couldn't be fetched; it says why on its row in Feeds.");
+  });
+});
+
 describe("the fetch after an import, once the dialog is closed (issue #464)", () => {
   it("stays on screen under the top bar until the run ends", () => {
     const qc = new QueryClient();

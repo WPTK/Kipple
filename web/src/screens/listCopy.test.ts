@@ -6,15 +6,15 @@ const all: Scope = { view: "all" };
 
 describe("emptyCopy: a list with no articles yet names its own place", () => {
   it("says this feed on a feed's list, never these feeds", () => {
-    expect(emptyCopy({ ...all, feed: "3" }).body).toBe("Kipple hasn't fetched anything from this feed yet.");
+    expect(emptyCopy({ ...all, feed: "3" }).body).toBe("Kipple has found no articles in this feed so far.");
   });
 
-  it("says the feeds in this folder on a folder's list", () => {
-    expect(emptyCopy({ ...all, folder: "2" }, 0, undefined, 4).body).toBe("Kipple hasn't fetched anything from the feeds in this folder yet.");
+  it("says the feeds of this folder on a folder's list", () => {
+    expect(emptyCopy({ ...all, folder: "2" }, 0, undefined, 4).body).toBe("Kipple has found no articles in the feeds of this folder so far.");
   });
 
   it("says your feeds on the whole library", () => {
-    expect(emptyCopy(all).body).toBe("Kipple hasn't fetched anything from your feeds yet.");
+    expect(emptyCopy(all).body).toBe("Kipple has found no articles in your feeds so far.");
   });
 });
 
@@ -57,7 +57,7 @@ describe("emptyCopy: a feed with no article at all (#999)", () => {
     for (const view of ["unread", "all"] as const) {
       expect(emptyCopy({ view, feed: "3" }, 0, undefined, undefined, empty)).toEqual({
         title: "No articles yet",
-        body: "Kipple hasn't fetched anything from this feed yet.",
+        body: "Kipple has found no articles in this feed so far.",
         next: "refresh",
       });
     }

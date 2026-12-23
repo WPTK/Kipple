@@ -106,7 +106,8 @@ a trusted `X-Forwarded-Proto: https`, makes every action fail with 403 while the
   to refresh is expected; new items appear when Kipple has fetched them.
 - **See why one feed is stuck.** Feed Health in the web app lists feeds with errors, the last error and the next
   attempt. Common causes: the site blocks the fetch (HTTP 403 or 429), a certificate problem, a feed that moved, or a feed
-  that needs a login. A feed on a private address needs "Allow addresses on my own network" in its own options (the
+  that needs a login (Edit feed, Advanced, "Login for this feed"; the add dialog cannot take one, so import such a
+  feed's address from an OPML file). A feed on a private address needs "Allow addresses on my own network" in its own options (the
   add dialog offers it when it refuses a private address).
 - **A site address instead of a feed.** A web page or site address added from a sync client or an OPML file is
   replaced by the feed the page links, on its first fetch. If the page links none, Feed Health says so ("this address

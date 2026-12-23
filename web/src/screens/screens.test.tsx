@@ -8,8 +8,10 @@ import { closeFilterEditor, filterEditorStore } from "@/lib/similar";
 import { feedEditorStore } from "@/lib/feedEditor";
 import { initTheme } from "@/theme/theme";
 import { authStore } from "@/api/client";
+import { scopeKey } from "@/api/queries";
 import { liveStore, initialLive } from "@/api/events";
 import * as toasts from "@/shell/toasts";
+import { wide } from "@/test/media";
 import { bootstrap, card, detail, json, mockFetch, pageOf, setSessionMarker } from "@/test/mockApi";
 import { emptyCopy } from "./ListPane";
 
@@ -410,6 +412,15 @@ describe("Reader: lists and articles that are not there", () => {
     expect(await screen.findByRole("heading", { name: "Feed not found" })).toBeInTheDocument();
     expect(screen.queryByText("All caught up")).toBeNull();
     expect(screen.getByRole("link", { name: "Go to Unread" })).toBeInTheDocument();
+  });
+
+  it("says the feed is gone beside an open article too, not that it was never fetched", async () => {
+    wide();
+    routes();
+    go(`/i/1001?${new URLSearchParams({ from: scopeKey({ view: "unread", feed: "999" }) }).toString()}`);
+    expect(await screen.findByRole("heading", { name: "Feed not found" })).toBeInTheDocument();
+    expect(await screen.findByTestId("article-body")).toBeInTheDocument();
+    expect(screen.queryByText("No articles yet")).toBeNull();
   });
 
   it("says a malformed folder id is a missing folder, not a connection problem", async () => {
