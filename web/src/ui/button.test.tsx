@@ -1,10 +1,73 @@
-import { describe, expect, it } from "vitest";
-import { buttonVariants } from "./button";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Button, buttonVariants } from "./button";
 
 describe("buttonVariants", () => {
   it("never puts danger text on the selection fill: it is under 4.5:1 in six schemes", () => {
     const danger = buttonVariants({ variant: "danger" });
     expect(danger).toContain("text-danger");
     expect(danger).not.toContain("bg-selection");
+  });
+});
+
+describe("a button that turns off", () => {
+  /** Turns itself off when it is pressed, as a Save does while its request is under way. */
+  function Once({ onRun, type }: { onRun?: () => void; type?: "submit" }) {
+    const [off, setOff] = useState(false);
+    const run = () => {
+      onRun?.();
+      setOff(true);
+    };
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          run();
+        }}
+      >
+        <Button type={type} disabled={off} onClick={type ? undefined : run}>
+          Save
+        </Button>
+        <Button>Next</Button>
+      </form>
+    );
+  }
+
+  it("keeps the focus it has, does nothing, and is out of the way once focus moves on", async () => {
+    const ran = vi.fn();
+    render(<Once onRun={ran} />);
+    const user = userEvent.setup();
+    const save = screen.getByRole("button", { name: "Save" });
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(save).toHaveFocus();
+    expect(save).not.toHaveAttribute("disabled");
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Enter}");
+    expect(ran).toHaveBeenCalledTimes(1);
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
+    expect(save).toBeDisabled();
+  });
+
+  it("keeps the focus while the window is in the background", async () => {
+    render(<Once />);
+    const save = screen.getByRole("button", { name: "Save" });
+    await userEvent.setup().click(save);
+    // The window's own blur: the element hears it, and stays the page's focused element.
+    fireEvent.blur(save);
+    expect(save).not.toHaveAttribute("disabled");
+  });
+
+  it("does not send its form again", async () => {
+    const ran = vi.fn();
+    render(<Once type="submit" onRun={ran} />);
+    const user = userEvent.setup();
+    await user.tab();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Enter}");
+    expect(ran).toHaveBeenCalledTimes(1);
   });
 });

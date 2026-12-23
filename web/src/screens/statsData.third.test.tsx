@@ -140,7 +140,7 @@ describe("a delete in flight", () => {
     const btn = screen.getByRole("button", { name: "Delete all stats" });
     await user.click(btn);
     const busy = await screen.findByRole("button", { name: "Deleting…" });
-    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: "Delete all stats" })).toBeInTheDocument();

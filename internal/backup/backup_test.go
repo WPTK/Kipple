@@ -469,9 +469,10 @@ func TestExpiryTimerDeletesTheFile(t *testing.T) {
 	db := openDB(t)
 	seed(t, db, 10)
 	m := newManager(t, db, func(o *Options) { o.TTL = 100 * time.Millisecond })
-	_, err := m.Create(context.Background())
+	exp, err := m.Create(context.Background())
 	require.NoError(t, err)
-	require.NotEmpty(t, exportFiles(t, m))
+	// Not looked for on disk: a busy machine can take longer than the TTL to get here.
+	require.Positive(t, exp.Bytes)
 	require.Eventually(t, func() bool { return len(exportFiles(t, m)) == 0 }, 10*time.Second, 20*time.Millisecond)
 }
 

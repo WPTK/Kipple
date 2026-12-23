@@ -10,13 +10,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/WPTK/kipple/internal/store"
@@ -834,6 +837,98 @@ func TestCancelDuringTheCheck(t *testing.T) {
 		_, err = upload(r, b)
 		require.NoError(t, err, "the slot is free again")
 	}
+}
+
+// What the person restoring reads names the kind of fault and what to do next, never the technical reason, which the
+// error keeps for the log.
+func TestRefusalWords(t *testing.T) {
+	t.Parallel()
+	b := hostBackup(t)
+	ents := zipEntries(t, b)
+	const (
+		damaged = "This backup is damaged or incomplete. Download it again, or choose another backup."
+		foreign = "This zip is not a Kipple backup, or it was unpacked and zipped again. Choose the zip as Export backup in Settings made it."
+		library = "The library in this backup is damaged, so Kipple can't restore it. Choose another backup."
+	)
+	flipped := bytes.Clone(b)
+	for i := len(b) / 2; i < len(b)/2+200; i++ {
+		flipped[i] ^= 0xff
+	}
+	zipped := func(change func(map[string][]byte)) []byte {
+		m := maps.Clone(ents)
+		change(m)
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for name, body := range m {
+			w, err := zw.Create(name)
+			require.NoError(t, err)
+			_, err = w.Write(body)
+			require.NoError(t, err)
+		}
+		require.NoError(t, zw.Close())
+		return buf.Bytes()
+	}
+	manifest := func(change func(*Manifest)) []byte {
+		return zipped(func(m map[string][]byte) {
+			var mf Manifest
+			require.NoError(t, json.Unmarshal(m[ManifestFile], &mf))
+			change(&mf)
+			m[ManifestFile], _ = json.Marshal(mf)
+		})
+	}
+	for name, tc := range map[string]struct {
+		zip        []byte
+		want, tech string
+	}{
+		"cut short":        {b[:len(b)*6/10], damaged, "no end of central directory"},
+		"middle missing":   {slices.Concat(b[:len(b)/3], b[len(b)/2:]), damaged, "not where its end record says"},
+		"damaged bytes":    {flipped, damaged, "kipple.db"},
+		"changed database": {zipped(func(m map[string][]byte) { d := bytes.Clone(m[DBFile]); d[len(d)-1] ^= 1; m[DBFile] = d }), damaged, "checksum mismatch"},
+		"bad manifest":     {zipped(func(m map[string][]byte) { m[ManifestFile] = []byte("{") }), damaged, "manifest.json is not valid"},
+		"another zip":      {zipped(func(m map[string][]byte) { clear(m); m["hello.txt"] = []byte("x") }), foreign, "hello.txt"},
+		"no manifest":      {zipped(func(m map[string][]byte) { delete(m, ManifestFile) }), foreign, "no manifest.json"},
+		"zipped again":     {zipped(func(m map[string][]byte) { m["kipple/kipple.db"] = m[DBFile] }), foreign, "not a plain file name"},
+		"no database":      {zipped(func(m map[string][]byte) { delete(m, DBFile) }), foreign, "does not contain it"},
+		"another app":      {manifest(func(mf *Manifest) { mf.App = "other" }), foreign, "unsupported backup"},
+		"planted table":    {rebuilt(t, b, "CREATE TABLE evil (a)"), foreign, "which Kipple never creates"},
+		"no account":       {rebuilt(t, b, "DELETE FROM account"), foreign, "no account"},
+		"damaged library":  {rebuilt(t, b, "PRAGMA foreign_keys = OFF; INSERT INTO sessions (id, created_at, last_seen_at, expires_at) SELECT 'x', 1, 1, 1; UPDATE feeds SET folder_id = 999"), library, "foreign_key_check"},
+	} {
+		r, _ := newRestorer(t)
+		_, err := upload(r, tc.zip)
+		var bad *BadUploadError
+		if !assert.ErrorAs(t, err, &bad, name) {
+			continue
+		}
+		assert.Equal(t, tc.want, bad.Message(), "%s: %v", name, err)
+		assert.Contains(t, err.Error(), tc.tech, name)
+	}
+
+	// A later layout of the same backup is a newer Kipple's, not a bad file.
+	r, _ := newRestorer(t)
+	_, err := upload(r, manifest(func(mf *Manifest) { mf.Format = ManifestFormat + 1; mf.KippleVersion = "9.1.0" }))
+	var newer *NewerError
+	require.ErrorAs(t, err, &newer)
+	require.Equal(t, "9.1.0", newer.KippleVersion)
+}
+
+// A server that cannot write the database says so, and does not blame the backup.
+func TestFailedExtractionIsNotABadBackup(t *testing.T) {
+	t.Parallel()
+	var bad *BadUploadError
+	require.ErrorIs(t, extractRefusal(fmt.Errorf("reading %s: %w", DBFile, &os.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC})), ErrDiskFull)
+	err := extractRefusal(fmt.Errorf("reading %s: %w", DBFile, &os.PathError{Op: "write", Path: "x", Err: os.ErrPermission}))
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.False(t, errors.As(err, &bad))
+	require.ErrorAs(t, extractRefusal(zip.ErrFormat), &bad)
+
+	// The checks write to the database: SQLite's own word for a full disk.
+	db, err := openUntrusted(filepath.Join(t.TempDir(), "full.db"))
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec("PRAGMA max_page_count = 2; CREATE TABLE a (x); CREATE TABLE b (x); CREATE TABLE c (x)")
+	require.ErrorContains(t, err, "full")
+	require.True(t, diskFull(err))
 }
 
 // A refused check is reported as failed until it is cleared or replaced.

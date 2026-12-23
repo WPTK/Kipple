@@ -15,13 +15,13 @@
 //   C8  (phone) on the Muted list, in the library and on one feed, at 375 and 320 px, the selected Show tab is inside the tabs box, and
 //       stays in it when the screen gets narrower, unless the reader scrolled the tabs away from it;
 //   C7  (phone, 568x320, text 1.5) nothing in the title row runs past its edge;
-//   C4  an empty feed says "this feed", never "these feeds", and Starred, when nothing is starred, is the shared empty block.
+//   C4  an empty feed says "this feed", never "these feeds", and Starred, with nothing starred, is the shared empty block.
 // A disposable feed points at an address that never resolves, so nothing is fetched. A run that stopped half-way is cleaned up by
 // the next one. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { deadFeed, start, waitForPageStill } from "./common.mjs";
 
-const t = await start(import.meta.url, 24);
+const t = await start(import.meta.url, 24, { serviceWorkers: "block" }); // C4 answers the Starred list with page.route
 const { check, step } = t;
 
 const NAME = "A long name for a feed on two lines";
@@ -257,12 +257,17 @@ await t.eachViewport(async (page, vp) => {
     const text = await empty.innerText();
     check(/this feed/.test(text) && !/these feeds/.test(text), `${tag} C4 feed`, "an empty feed's message says this feed", `the message says: ${text.replace(/\s+/g, " ")}`);
     await t.shot(page, `${tag}-empty-feed`);
-    if ((await t.boot(page)).counts.starred === 0) {
-      await open("/l/starred");
-      const starred = page.getByRole("status").filter({ has: page.getByRole("heading", { level: 2, name: "No starred articles" }) });
-      check(await starred.waitFor({ timeout: 8000 }).then(() => true, () => false), `${tag} C4 starred`, "Starred, empty, is the shared empty block", "Starred shows no empty block");
-      await t.shot(page, `${tag}-empty-starred`);
-    }
+    // A library with stars answers as one without, so the empty page is checked on every seed.
+    const isStarred = (u) => u.pathname === "/api/items" && u.searchParams.get("view") === "starred";
+    await page.route(isStarred, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...(await res.json()), items: [], next_cursor: null } });
+    });
+    await open("/l/starred");
+    const starred = page.getByRole("status").filter({ has: page.getByRole("heading", { level: 2, name: "No starred articles" }) });
+    check(await starred.waitFor({ timeout: 8000 }).then(() => true, () => false), `${tag} C4 starred`, "Starred, empty, is the shared empty block", "Starred shows no empty block");
+    await t.shot(page, `${tag}-empty-starred`);
+    await page.unroute(isStarred);
   });
 });
 

@@ -88,6 +88,39 @@ describe("an error about a field goes away when the field is edited", () => {
     }
   });
 
+  it("every password dialog sends on Enter, once, and can show what was typed", async () => {
+    const sent: string[] = [];
+    const refuse = (path: string) => ({
+      [`POST ${path}`]: () => {
+        sent.push(path);
+        return wrongPassword();
+      },
+    });
+    const user = go("/settings/account", { ...refuse("/api/backup"), ...refuse("/api/account/password"), ...refuse("/api/account/api-password"), ...refuse("/api/reset") });
+    for (const [open, label, path, also] of [
+      ["Export backup", "Your web password", "/api/backup"],
+      ["Change web password", "Current password", "/api/account/password", "New password"],
+      ["Generate new app password", "Your web password", "/api/account/api-password"],
+      ["Restore from a backup", "Your web password", "/api/reset", /Type "reset kipple"/],
+    ] as const) {
+      await user.click(await screen.findByRole("button", { name: open }));
+      const dlg = await screen.findByRole("dialog");
+      const pw = within(dlg).getByLabelText(label);
+      expect(pw, open).toHaveAttribute("autocomplete", "current-password");
+      expect(within(dlg).getByRole("button", { name: `Show ${label.toLowerCase()}` })).toBeInTheDocument();
+      if (also) {
+        // Not complete yet: Enter does nothing.
+        await user.type(pw, "wrong{Enter}");
+        expect(sent, open).not.toContain(path);
+        await user.type(within(dlg).getByLabelText(also), "reset kipple{Enter}");
+      } else await user.type(pw, "wrong{Enter}");
+      expect(await within(dlg).findByRole("alert"), open).toHaveTextContent("That web password isn't right.");
+      expect(sent.filter((p) => p === path), open).toHaveLength(1);
+      await user.click(within(dlg).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+  });
+
   it("Save this search and Settings' Edit saved search: a refused name", async () => {
     const refused = () => json({ error: "bad_saved_search", field: "name", message: "name is not allowed" }, 400);
     const user = go("/search?q=cats", { "POST /api/saved-searches": refused, "PATCH /api/saved-searches/s1": refused });

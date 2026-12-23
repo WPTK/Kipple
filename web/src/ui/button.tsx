@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ButtonHTMLAttributes } from "react";
+import { useState, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
 // shadcn-style button, hand-written on the scheme tokens. Every size keeps a
@@ -30,11 +30,31 @@ export const buttonVariants = cva(
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {}
 
 /**
- * `aria-disabled` is how a control that has (or may have) keyboard focus is switched off: a native `disabled` button
- * drops focus to the page the moment it turns off, so Enter again does nothing. It stays focusable and is announced
- * as unavailable, and activating it does nothing (here, for every caller).
+ * A native `disabled` button drops keyboard focus to the page the moment it turns off, so Tab starts from the top. A
+ * button that is turned off while it holds the focus is therefore marked `aria-disabled` instead: it keeps its place, is
+ * announced as unavailable, and activating it does nothing. It turns `disabled` once focus has moved on.
+ * Pass `aria-disabled` where focus may arrive while the button is already off.
  */
-export function Button({ className, variant, size, type = "button", onClick, ...props }: ButtonProps) {
-  const off = props["aria-disabled"] === true || props["aria-disabled"] === "true";
-  return <button type={type} className={cn(buttonVariants({ variant, size }), className)} onClick={off ? (e) => e.preventDefault() : onClick} {...props} />;
+export function Button({ className, variant, size, type = "button", onClick, onFocus, onBlur, disabled, ...props }: ButtonProps) {
+  const [focused, setFocused] = useState(false);
+  const off = props["aria-disabled"] === true || props["aria-disabled"] === "true" || (disabled && focused);
+  return (
+    <button
+      type={type}
+      className={cn(buttonVariants({ variant, size }), className)}
+      {...props}
+      disabled={disabled && !focused}
+      aria-disabled={off || undefined}
+      onClick={off ? (e) => e.preventDefault() : onClick}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        // A window that goes to the background blurs the button too, but it is still the page's focused element.
+        if (document.activeElement !== e.currentTarget) setFocused(false);
+        onBlur?.(e);
+      }}
+    />
+  );
 }
