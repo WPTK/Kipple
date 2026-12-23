@@ -20,7 +20,7 @@
 import { Buffer } from "node:buffer";
 import { deadFeed, start, startSelect } from "./common.mjs";
 
-const t = await start(import.meta.url, 16);
+const t = await start(import.meta.url, 16, { serviceWorkers: "block" }); // O5 holds the stream and the status poll with page.route
 const { check, step } = t;
 
 const PRIVATE = "http://127.0.0.1:9/uat-feed-private.xml";

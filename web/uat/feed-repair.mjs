@@ -24,7 +24,7 @@ import { createServer } from "node:http";
 import { expect } from "@playwright/test";
 import { addFailingFeed, start, waitForFrames } from "./common.mjs";
 
-const t = await start(import.meta.url, 25);
+const t = await start(import.meta.url, 25, { serviceWorkers: "block" }); // the service worker would send what page.route answers or holds back
 const { check, step } = t;
 
 const TITLE = "UAT repair failing";
