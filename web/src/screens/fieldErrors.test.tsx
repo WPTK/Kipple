@@ -88,6 +88,39 @@ describe("an error about a field goes away when the field is edited", () => {
     }
   });
 
+  it("every password dialog sends on Enter, once, and can show what was typed", async () => {
+    const sent: string[] = [];
+    const refuse = (path: string) => ({
+      [`POST ${path}`]: () => {
+        sent.push(path);
+        return wrongPassword();
+      },
+    });
+    const user = go("/settings/account", { ...refuse("/api/backup"), ...refuse("/api/account/password"), ...refuse("/api/account/api-password"), ...refuse("/api/reset") });
+    for (const [open, label, path, also] of [
+      ["Export backup", "Your web password", "/api/backup"],
+      ["Change web password", "Current password", "/api/account/password", "New password"],
+      ["Generate new app password", "Your web password", "/api/account/api-password"],
+      ["Restore from a backup", "Your web password", "/api/reset", /Type "reset kipple"/],
+    ] as const) {
+      await user.click(await screen.findByRole("button", { name: open }));
+      const dlg = await screen.findByRole("dialog");
+      const pw = within(dlg).getByLabelText(label);
+      expect(pw, open).toHaveAttribute("autocomplete", "current-password");
+      expect(within(dlg).getByRole("button", { name: `Show ${label.toLowerCase()}` })).toBeInTheDocument();
+      if (also) {
+        // Not complete yet: Enter does nothing.
+        await user.type(pw, "wrong{Enter}");
+        expect(sent, open).not.toContain(path);
+        await user.type(within(dlg).getByLabelText(also), "reset kipple{Enter}");
+      } else await user.type(pw, "wrong{Enter}");
+      expect(await within(dlg).findByRole("alert"), open).toHaveTextContent("That web password isn't right.");
+      expect(sent.filter((p) => p === path), open).toHaveLength(1);
+      await user.click(within(dlg).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+  });
+
   it("Save this search and Settings' Edit saved search: a refused name", async () => {
     const refused = () => json({ error: "bad_saved_search", field: "name", message: "name is not allowed" }, 400);
     const user = go("/search?q=cats", { "POST /api/saved-searches": refused, "PATCH /api/saved-searches/s1": refused });
@@ -124,6 +157,48 @@ describe("an error about a field goes away when the field is edited", () => {
     expect(address).toHaveAttribute("aria-invalid", "true");
     await user.type(address, "x");
     expect(address).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("the feed editor: a page whose feed is at a private address says so at the address", async () => {
+    const detail = { ...bootstrap.feeds[0]!, url: "https://example.com/feed.xml", custom_title: null, enabled: true, dedup_mode: "auto", user_agent: null, has_http_auth: false, auto_read_days: null };
+    const why = 'The page links its feed on another site, at a private address (http://192.168.77.5/feed.xml). To use that feed, enter its own address, tick "Keep for the new address" and save again.';
+    const user = go("/feeds", {
+      "GET /api/feeds/1": () => json(detail),
+      "PATCH /api/feeds/1": () => json({ error: "private_address", message: why }, 422),
+    });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: /Edit Example Feed/i }));
+    const address = await screen.findByLabelText("Feed address");
+    await user.type(address, "y");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(address).toHaveAttribute("aria-invalid", "true"));
+    expect(address).toHaveAccessibleDescription(expect.stringContaining(why));
+    expect(screen.queryByText(/Something went wrong/)).toBeNull();
+  });
+
+  it.each([
+    ["custom_title", "Title", "the title can be at most 200 characters, on one line", "The title can be at most 200 characters, on one line."],
+    ["http_auth", "Login for this feed", "type the login as user:password", "Type the login as user:password."],
+    ["user_agent", "User agent", "the user agent can be at most 500 characters, on one line", "The user agent can be at most 500 characters, on one line."],
+  ])("the feed editor: a refusal of %s stands at its field, in view and with the focus", async (field, label, message, shown) => {
+    const detail = { ...bootstrap.feeds[0]!, url: "https://example.com/feed.xml", custom_title: null, enabled: true, dedup_mode: "auto", user_agent: null, has_http_auth: false, auto_read_days: null };
+    const user = go("/feeds", {
+      "GET /api/feeds/1": () => json(detail),
+      "PATCH /api/feeds/1": () => json({ error: "bad_request", field, message }, 400),
+    });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: /Edit Example Feed/i }));
+    const dlg = await screen.findByRole("dialog", { name: "Edit feed" });
+    await within(dlg).findByLabelText("Feed address");
+    const advanced = within(dlg).getByRole("button", { name: "Advanced" });
+    if (label !== "Title") await user.click(advanced);
+    await user.type(within(dlg).getByLabelText(label), "x");
+    if (label !== "Title") await user.click(advanced); // closed again when the save is refused
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    const input = await within(dlg).findByLabelText(label);
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(input).toHaveAccessibleDescription(expect.stringContaining(shown));
+    await goesOnEdit(user, dlg, input, new RegExp(shown.slice(0, 12)));
   });
 
   it("Address and access: a refused address", async () => {

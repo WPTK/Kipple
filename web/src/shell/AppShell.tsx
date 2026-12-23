@@ -122,11 +122,11 @@ function Sidebar() {
     updateDevicePrefs(compact ? { sidebarExpanded: open } : { sidebarCollapsed: !open });
   };
   const row = (d: Destination, count?: ReactNode) => (
-    <Link key={d.id} to={d.to} className={navItemClass({ isActive: here === d.id })} aria-current={here === d.id ? "page" : undefined}>
-      <d.icon aria-hidden="true" className="size-5" />
+    // At a large text size the count goes to a line of its own when the label leaves it no room.
+    <Link key={d.id} to={d.to} className={cn(navItemClass({ isActive: here === d.id }), count ? "flex-wrap gap-y-0" : null)} aria-current={here === d.id ? "page" : undefined}>
+      <d.icon aria-hidden="true" className="size-5 shrink-0" />
       {d.label}
-      {count ? <span className="ml-auto" /> : null}
-      {count}
+      {count ? <span className="ml-auto flex">{count}</span> : null}
     </Link>
   );
   const { unread, stats: st, settings } = DESTINATIONS;

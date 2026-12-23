@@ -342,6 +342,23 @@ describe("Add feed", () => {
     expect(posts).toEqual([{ url: "https://site.test" }, { url: "https://site.test/b.xml", discovered_from: "https://site.test" }]);
   });
 
+  it.each([
+    [{ outcome: "ok", new_items: 1 }, "First fetch finished: 1 article."],
+    [{ outcome: "ok", new_items: 400, trimmed_items: 150 }, "First fetch finished: 250 articles. Older ones were left out. Edit feed sets how many to keep."],
+    [{ outcome: "ok", new_items: 251, trimmed_items: 1 }, "First fetch finished: 250 articles. Older ones were left out. Edit feed sets how many to keep."],
+    // A feed of 5,000 entries: the server reads the newest 2,000, so the number it trimmed is not the number left out.
+    [{ outcome: "ok", new_items: 2000, trimmed_items: 1750 }, "First fetch finished: 250 articles. Older ones were left out. Edit feed sets how many to keep."],
+  ])("counts the articles that were kept from the first fetch: %o", async (fetched, text) => {
+    base({ "POST /api/feeds": () => json({ status: "ok", feed: feedDetail(), fetch: fetched }) });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    const dlg = await screen.findByRole("dialog", { name: "Add feed" });
+    await user.type(within(dlg).getByLabelText("Feed or website address"), "https://site.test/f");
+    await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it("sends the address first entered with a pick from a second list", async () => {
     const posts: unknown[] = [];
     base({
@@ -470,6 +487,27 @@ describe("Add feed", () => {
     await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
     await screen.findByRole("dialog", { name: "Feed added" });
     expect(posts[1]).toEqual({ url: "nas.lan/feed", allow_private_net: true });
+  });
+
+  it.each(["feed:http://192.168.1.5/rss", "http:192.168.1.5/rss", "feed:https://nas.example/feed"])("offers the own-network option for %s, an address only the server can read", async (typed) => {
+    const posts: Record<string, unknown>[] = [];
+    base({
+      "POST /api/feeds": (_u, init) => {
+        const b = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        posts.push(b);
+        return b.allow_private_net ? json({ status: "ok", feed: feedDetail({ title: "NAS" }), fetch: { outcome: "ok", new_items: 1 } }) : json({ error: "private_address", message: "That address is on a private network." }, 400);
+      },
+    });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    const dlg = await screen.findByRole("dialog", { name: "Add feed" });
+    await user.type(within(dlg).getByLabelText("Feed or website address"), typed);
+    await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
+    await user.click(await within(dlg).findByRole("checkbox", { name: /Allow addresses on my own network/ }));
+    await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
+    await screen.findByRole("dialog", { name: "Feed added" });
+    expect(posts).toEqual([{ url: typed }, { url: typed, allow_private_net: true }]);
   });
 
   it("drops the own-network option when the address changes to another site, and keeps it for another page of the same one", async () => {
@@ -980,7 +1018,7 @@ describe("Folders and OPML", () => {
     base({
       "POST /api/opml": () =>
         json({
-          folders_created: 0, feeds_added: 1, feeds_repeated: 2, feeds_existing: [], memberships_dropped: [],
+          folders_created: 0, feeds_added: 1, feeds_listed_twice: 2, feeds_existing: [], memberships_dropped: [],
           folders_merged_case: [{ kept: "News", merged: "news" }],
           skipped: [{ url: "ftp://bad", reason: "not a valid http(s) URL" }],
           invalid_attrs: ["https://x/feed: kipple:interval must be a number"],
@@ -1565,6 +1603,28 @@ describe("Feed health", () => {
     toast.mockRestore();
   });
 
+  it.each([
+    ["one of three", [1, 2, 3], "Retried 2 feeds. 1 deleted feed skipped."],
+    ["the only one", [2], "1 deleted feed skipped."],
+  ])("a feed deleted elsewhere during the run is not one that still fails: %s", async (_what, ticked, said) => {
+    const toast = vi.spyOn(toasts, "toast");
+    base({
+      "GET /api/health/feeds": () => json({ ...HEALTH, feeds: HEALTH.feeds.filter((f) => ticked.includes(Number(f.id))) }),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
+      "POST /api/feeds/1/refresh": () => json({ outcome: "ok", new_items: 0 }),
+      "POST /api/feeds/2/refresh": () => json({ error: "not_found" }, 404),
+      "POST /api/feeds/3/refresh": () => json({ outcome: "ok", new_items: 0 }),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    await user.click(screen.getByRole("button", { name: "Select" }));
+    await user.click(screen.getByRole("button", { name: "Select all" }));
+    await user.click(screen.getByRole("button", { name: "Retry now" }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(said));
+    toast.mockRestore();
+  });
+
   it("a feed paused elsewhere during the run is skipped, and the run goes on", async () => {
     const toast = vi.spyOn(toasts, "toast");
     const { calls } = base({
@@ -1656,7 +1716,7 @@ describe("Feed health", () => {
     await user.click(screen.getByRole("button", { name: "Select all" }));
     await user.click(screen.getByRole("button", { name: "Retry now" }));
     await user.click(await screen.findByRole("button", { name: "Stop" }));
-    expect(screen.getByRole("button", { name: "Stopping" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stopping" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByText(/^Retrying \d of/)).not.toBeInTheDocument();
     release();
     expect(await screen.findByRole("button", { name: "Retry now" })).toBeEnabled();
@@ -1796,6 +1856,29 @@ describe("Account and backup", () => {
     expect(screen.queryByText("maple river lantern 42")).toBeNull();
   });
 
+  it("a failed copy of the app password is told beside the password, and goes once it is copied", async () => {
+    base({ "POST /api/account/api-password": () => json({ api_password: "maple river lantern 42" }) });
+    go("/settings/account");
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("no clipboard"));
+    await user.click(await screen.findByRole("button", { name: "Generate new app password" }));
+    await user.type(await screen.findByLabelText("Your web password"), "old passphrase{Enter}");
+    const shown = await screen.findByRole("dialog", { name: "Your new app password" });
+    await user.click(within(shown).getByRole("button", { name: "Copy" }));
+    expect(await within(shown).findByRole("alert")).toHaveTextContent("Couldn't copy. Copy the password above by hand before you close this.");
+    expect(document.getSelection()?.toString()).toBe("maple river lantern 42");
+    expect(screen.queryByText("Couldn't copy.", { exact: false, selector: "[data-testid=toast-region] *" })).toBeNull();
+    writeText.mockResolvedValue(undefined);
+    await user.click(within(shown).getByRole("button", { name: "Copy" }));
+    expect(await within(shown).findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(within(shown).queryByRole("alert")).toBeNull();
+    // A later copy that fails takes the word Copied back.
+    writeText.mockRejectedValue(new Error("no clipboard"));
+    await user.click(within(shown).getByRole("button", { name: "Copied" }));
+    expect(await within(shown).findByRole("alert")).toBeInTheDocument();
+    expect(within(shown).getByRole("button", { name: "Copy" })).toBeInTheDocument();
+  });
+
   it("changes the password with inline validation", async () => {
     const { calls } = base({ "POST /api/account/password": () => json({ error: "bad_password" }, 403) });
     go("/settings/account");
@@ -1808,7 +1891,7 @@ describe("Account and backup", () => {
     expect(within(dlg).getByRole("button", { name: "Change password" })).toBeDisabled();
     await user.type(within(dlg).getByLabelText("New password"), "defgh");
     await user.click(within(dlg).getByRole("button", { name: "Change password" }));
-    expect(await within(dlg).findByRole("alert")).toHaveTextContent("current password isn't right");
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("That web password isn't right.");
     expect(calls.some((c) => c.url.pathname === "/api/account/password")).toBe(true);
   });
 
@@ -1839,7 +1922,7 @@ describe("Account and backup", () => {
     go("/settings/account");
     const user = userEvent.setup();
     const ask = await confirmExport(user, "wrong one");
-    expect(await within(ask).findByRole("alert")).toHaveTextContent("current password isn't right");
+    expect(await within(ask).findByRole("alert")).toHaveTextContent("That web password isn't right.");
     expect(body(calls.find((c) => c.url.pathname === "/api/backup") as never)).toEqual({ current: "wrong one" });
     // The dialog stays open for another try, with nothing downloaded.
     expect(screen.queryByRole("dialog", { name: "Download backup" })).toBeNull();

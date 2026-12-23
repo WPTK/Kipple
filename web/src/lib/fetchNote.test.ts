@@ -8,7 +8,9 @@ describe("the notes of the fetch log, in words", () => {
   it("tells a wait in the reader's own time", () => {
     const note = `skipped: host retry-after until ${until.toISOString().replace(".000", "")}`;
     expect(fetchNotes(note, started)).toEqual([`The site was busy, so Kipple waits until ${until.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} before it asks again.`]);
-    expect(fetchNotes("retry_after=7200s", started)).toEqual(["Kipple waits at least 2 hours before it asks this site again."]);
+    // "At least" is never more than the site asked for.
+    for (const [s, words] of [[7200, "2 hours"], [5400, "1 hour 30 minutes"], [9000, "2 hours 30 minutes"], [3660, "1 hour 1 minute"], [119, "1 minute"], [45, "45 seconds"]])
+      expect(fetchNotes(`retry_after=${s}s`, started)).toEqual([`Kipple waits at least ${words} before it asks this site again.`]);
   });
 
   it("tells every note the server writes, each on its own, and leaves no code in it", () => {

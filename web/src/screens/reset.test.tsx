@@ -84,7 +84,7 @@ describe("reset Kipple", () => {
     await user.type(within(dialog).getByLabelText("Your web password"), "nope");
     await user.type(within(dialog).getByLabelText(/Type "reset kipple"/), "Reset Kipple");
     await user.click(within(dialog).getByRole("button", { name: "Erase and start over" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The current password isn't right.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That web password isn't right.");
     expect(resetting.get()).toBeNull();
   });
 
@@ -131,7 +131,8 @@ describe("restore from a backup in Settings", () => {
     await user.type(within(dialog).getByLabelText("Your web password"), "pw-pw-pw");
     await user.type(within(dialog).getByLabelText(/Type "reset kipple"/), "reset kipple");
     await user.click(go);
-    await waitFor(() => expect(resetting.get()).not.toBeNull());
+    await waitFor(() => expect(resetting.get()).toEqual({ estimateSeconds: 30, restoring: true }));
+    expect(await screen.findByRole("heading", { name: "Erasing your current library" })).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "POST" && c.url.pathname === "/api/reset")).toHaveLength(1);
     expect(wantsRestoreNext()).toBe(true);
     sessionStorage.clear();
@@ -171,6 +172,25 @@ describe("the page that waits for a reset", () => {
     expect(await screen.findByRole("heading", { name: "Kipple is ready for setup" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Set up Kipple" })).toBeInTheDocument();
     expect(screen.getByText(/stays open to first-time setup/)).toBeInTheDocument();
+  });
+
+  it("offers to choose the backup when the reset was for a restore", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockFetch({
+      "GET /api/bootstrap": () => json({ error: "auth" }, 401),
+      "GET /api/instance": () => json({ setup: true, auth: null, signed_in: false, access: { enabled: false, verified: false }, open: { reason: null }, restore: "none" }),
+    });
+    authStore.set("in");
+    resetting.set({ estimateSeconds: 30, restoring: true });
+    window.history.replaceState({ idx: 0 }, "", "/");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    await screen.findByRole("heading", { name: "Erasing your current library" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(await screen.findByRole("heading", { name: "Now choose your backup" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a backup file" })).toBeInTheDocument();
+    expect(screen.queryByText(/ready for setup/)).toBeNull();
   });
 
   it("says Kipple stopped after a long silence", async () => {

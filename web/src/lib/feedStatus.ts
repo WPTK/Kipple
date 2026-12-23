@@ -87,7 +87,8 @@ export function failureReason(feed: { last_error?: string | null; last_error_cla
     case "http": {
       const code = Number(/HTTP (\d{3})/.exec(feed.last_error ?? "")?.[1]);
       if (code === 404 || code === 410) return "The site says this feed isn't there";
-      if (code === 401 || code === 403) return "The site won't let Kipple read this feed";
+      if (wantsLogin(feed)) return "The site asks for a login";
+      if (code === 403) return "The site won't let Kipple read this feed";
       if (code === 429) return "The site asked Kipple to slow down";
       if (code >= 500) return "The site had a problem answering";
       return "The site answered with an error";
@@ -96,6 +97,9 @@ export function failureReason(feed: { last_error?: string | null; last_error_cla
       return "Kipple couldn't read this feed";
   }
 }
+
+/** Whether the site refuses the feed for want of a login, or of the right one. */
+export const wantsLogin = (feed: { last_error?: string | null; last_error_class?: string | null }): boolean => feed.last_error_class === "http" && !!feed.last_error?.includes("HTTP 401");
 
 /** A sentence from failureReason after other words: its first letter is small, unless it is Kipple's. */
 export const midSentence = (s: string): string => (s.startsWith("Kipple") ? s : s.charAt(0).toLowerCase() + s.slice(1));

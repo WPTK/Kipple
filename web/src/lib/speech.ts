@@ -313,7 +313,8 @@ export class Narrator {
       if (e.error !== "canceled" && e.error !== "interrupted") this.stop();
     };
     speechSynthesis.cancel();
-    speechSynthesis.resume(); // cancel() leaves a paused engine paused, and it would say nothing
+    // cancel() leaves a paused engine paused, and it would say nothing. A piece that follows a press of Pause waits in it.
+    if (narratorStore.get().status === "playing") speechSynthesis.resume();
     speechSynthesis.speak(u);
   }
 
@@ -405,6 +406,7 @@ export class Narrator {
 
   resume(): void {
     if (narratorStore.get().status !== "paused") return;
+    narratorStore.set((s) => ({ ...s, status: "playing" }));
     this.following = true;
     this.reveal();
     // A piece keeps the speed and voice it was queued with, so one changed during the pause needs the piece again.
@@ -414,7 +416,6 @@ export class Narrator {
       // iOS sometimes ignores resume(): if nothing is speaking, restart the current piece.
       if (!speechSynthesis.speaking) this.speak();
     }
-    narratorStore.set((s) => ({ ...s, status: "playing" }));
   }
 
   /** Read from this paragraph on. */

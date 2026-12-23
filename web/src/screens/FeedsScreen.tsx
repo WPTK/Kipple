@@ -64,7 +64,8 @@ const AddFeedDialog = lazyScreen(() => import("./feeds/AddFeedDialog").then((m) 
 const FeedEditor = lazyScreen(() => import("./feeds/FeedEditor").then((m) => ({ default: m.FeedEditor })));
 const OpmlImportDialog = lazyScreen(() => import("./feeds/OpmlDialog").then((m) => ({ default: m.OpmlImportDialog })));
 
-const row = "flex min-h-11 items-center gap-2 rounded-lg px-3 hover:bg-selection";
+/** The padding shows on a row of several lines only: one line and it are under the 44 px every row has. */
+const row = "flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-selection";
 const menuLabel = "px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-fg2 uppercase";
 
 type FolderDialog =
@@ -144,6 +145,7 @@ function FolderDialogs({
         folder={f}
         title={`Delete ${pathOf(f.id)}?`}
         keepText={deleteFolderText(tree, f.id, feeds)}
+        folders={[...inside]}
         feeds={feeds.filter((x) => inside.has(x.folder_id))}
         focusNext={focusNext}
         onClose={onClose}
@@ -515,7 +517,7 @@ export function FeedsScreen() {
     const row = document.querySelector<HTMLElement>(`[data-dnd-kind="${r.src.kind}"][data-dnd-id="${CSS.escape(r.src.id)}"]`);
     const scope = row?.closest("li") ?? row;
     const btn = r.want === "grip" ? null : scope?.querySelector<HTMLButtonElement>(`[data-move="${r.want}"]`);
-    const target = btn && !btn.disabled ? btn : scope?.querySelector<HTMLElement>("[data-drag-handle]");
+    const target = btn && !btn.matches(":disabled, [aria-disabled=true]") ? btn : scope?.querySelector<HTMLElement>("[data-drag-handle]");
     if (target && document.activeElement !== target) focusFromScript(target);
   });
   useEffect(() => () => clearTimeout(refocusTimer.current), []);

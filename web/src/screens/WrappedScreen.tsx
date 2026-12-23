@@ -175,6 +175,9 @@ const STACK_BELOW_PX = 420;
  * canvas encode there can outlast it, turning `navigator.share` into a silent `NotAllowedError`. Rendering ahead of
  * time means every button just acts on the blob that is already sitting in memory.
  */
+/** Brings what went wrong into view: it is added under the card, which fills a phone's sheet. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
+
 function ShareBody({ m, onOpenChange }: { m: WrappedModel; onOpenChange: (o: boolean) => void }) {
   const native = canNativeShare();
   const image = canRenderImage();
@@ -287,9 +290,13 @@ function ShareBody({ m, onOpenChange }: { m: WrappedModel; onOpenChange: (o: boo
           </p>
         ) : null}
         {image && renderState === "error" ? <Notice tone="error">Couldn't make the image. You can still share or copy the text.</Notice> : null}
-        {problem ? <Notice tone="error">{problem}</Notice> : null}
+        {problem ? (
+          <div ref={intoView}>
+            <Notice tone="error">{problem}</Notice>
+          </div>
+        ) : null}
         {copyFailed ? (
-          <div className="flex flex-col gap-2">
+          <div ref={intoView} className="flex flex-col gap-2">
             <Notice tone="error">Couldn't copy. Select the text below and copy it yourself.</Notice>
             <textarea
               readOnly

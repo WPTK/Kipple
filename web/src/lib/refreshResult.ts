@@ -37,5 +37,5 @@ export function heldFeeds(n: number): string {
   return n === 1 ? "1 feed was not fetched because its site was busy." : `${n.toLocaleString()} feeds were not fetched because their sites were busy.`;
 }
 
-/** What happens after a feed's address is changed: a paused feed is not fetched at its new one either. */
-export const newAddressFetch = (saved: { enabled: boolean }): string => (saved.enabled ? "Kipple is fetching it now." : "The feed is paused, so Kipple fetches it once you resume it.");
+/** What happens after a feed got a new address or login: Kipple tries it at once, but a paused feed is not fetched for it. */
+export const fetchAfterSave = (saved: { enabled: boolean }): string => (saved.enabled ? "Kipple is fetching it now." : "The feed is paused, so Kipple fetches it once you resume it.");

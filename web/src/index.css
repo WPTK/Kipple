@@ -394,6 +394,27 @@ a.sr-only-live:focus {
 }
 :root[data-motion="on"] .kp-refresh-line::before { animation: none; width: 100%; }
 
+/* The one look of a progress bar: the finished part in the accent color on a pale track. Without a value (nothing to
+   count) a part of the accent color slides along the track, or fills it where motion is reduced. The track is not the
+   border color: in the high-contrast themes that is as strong as the accent color, and a bar would not say how full it is. */
+:is(progress, [role="progressbar"]) { background-color: color-mix(in srgb, var(--kp-text) 10%, transparent); }
+@layer base {
+  progress { appearance: none; border: 0; border-radius: 9999px; overflow: hidden; background-repeat: no-repeat; }
+  progress::-webkit-progress-bar { background: transparent; }
+  progress::-webkit-progress-value { background: var(--kp-accent); }
+  progress::-moz-progress-bar { background: var(--kp-accent); }
+  progress:indeterminate { background-image: linear-gradient(var(--kp-accent), var(--kp-accent)); background-size: 40% 100%; animation: kp-progress-slide 1.2s ease-in-out infinite; }
+  progress:indeterminate::-moz-progress-bar { background: transparent; }
+}
+@keyframes kp-progress-slide {
+  from { background-position-x: -70%; }
+  to { background-position-x: 170%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="off"]) progress:indeterminate { animation: none; background-size: 100% 100%; }
+}
+:root[data-motion="on"] progress:indeterminate { animation: none; background-size: 100% 100%; }
+
 /* ---------- Article body ---------- */
 
 /* At the Medium width the column is a count of characters of the reading face (--kp-measure, in ch): a wide face gets a
@@ -562,6 +583,7 @@ a.sr-only-live:focus {
   label:has(input:checked) { --kp-ring-color: HighlightText; }
   :where(:root:not([data-pointer-focus])) :is([aria-current="page"], [aria-checked="true"], input:checked):focus-visible { outline: var(--kp-ring-w) solid CanvasText; outline-offset: 2px; }
   button, select, input, textarea { border: 1px solid ButtonText; }
+  :is(progress, [role="progressbar"]) { forced-color-adjust: none; --kp-accent: Highlight; background-color: Canvas; outline: 1px solid CanvasText; }
   .swipe-panel { border: 1px solid CanvasText; }
   mark.kp-hl { forced-color-adjust: none; background: Mark; color: MarkText; border-bottom-color: MarkText; }
 }

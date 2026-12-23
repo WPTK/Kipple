@@ -4,7 +4,7 @@ import { invalidateFeeds, refreshFeed, useHealth } from "@/api/admin";
 import { failed } from "@/api/client";
 import { lazyScreen } from "@/lib/lazyScreen";
 import type { Feed } from "@/api/types";
-import { canFetch, failureReason, nextFetchAt, retryLabel } from "@/lib/feedStatus";
+import { canFetch, failureReason, nextFetchAt, retryLabel, wantsLogin } from "@/lib/feedStatus";
 import { whenLabel } from "@/lib/format";
 import { focusFromScript } from "@/lib/lastInput";
 import { refreshMessage } from "@/lib/refreshResult";
@@ -33,6 +33,7 @@ export function FeedReason({ feed }: { feed: Pick<Feed, "id" | "last_error" | "l
   return (
     <div data-testid="feed-reason" className="flex flex-col gap-0.5 rounded-xl border border-danger bg-surface px-3 py-2">
       <p className="text-sm font-semibold">{failureReason(feed)}.</p>
+      {wantsLogin(feed) ? <p className="text-sm">Type it under Advanced, in Login for this feed.</p> : null}
       <FeedFacts id={feed.id} />
     </div>
   );
@@ -40,9 +41,13 @@ export function FeedReason({ feed }: { feed: Pick<Feed, "id" | "last_error" | "l
 
 /**
  * Edit address and Try now, the two ways to repair a failing feed. Try now fetches the feed at once and says what came
- * of it. `onEdit` opens Edit feed with its address field focused.
+ * of it; a feed that is switched off (gone or paused) has none, because the server will not fetch it. `onEdit` opens
+ * Edit feed with its address field focused. For a feed that wants a login the address is not what is wrong: the button
+ * is Edit feed, under a line that says where the login goes.
  */
-export function RepairButtons({ feedId, title, canTry = true, onEdit }: { feedId: string; title: string; /** False for a feed that is switched off (a gone feed or a paused one): the server will not fetch it. */ canTry?: boolean; onEdit: () => void }) {
+export function RepairButtons({ feed, onEdit }: { feed: Pick<Feed, "id" | "title" | "status" | "last_error" | "last_error_class">; onEdit: () => void }) {
+  const { id: feedId, title } = feed;
+  const login = wantsLogin(feed);
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const tryNow = async () => {
@@ -61,16 +66,19 @@ export function RepairButtons({ feedId, title, canTry = true, onEdit }: { feedId
   };
   // aria-disabled while busy, not disabled: a disabled button drops the keyboard's place on the page.
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button onClick={onEdit} aria-label={`Edit address of ${title}`}>
-        Edit address
-      </Button>
-      {canTry ? (
-        <Button aria-disabled={busy || undefined} onClick={() => void tryNow()} aria-label={`Try now, ${title}`}>
-          Try now
+    <>
+      {login ? <p className="text-fg2">Type the login in Edit feed, under Advanced.</p> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={onEdit} aria-label={login ? `Edit feed ${title}` : `Edit address of ${title}`}>
+          {login ? "Edit feed" : "Edit address"}
         </Button>
-      ) : null}
-    </div>
+        {canFetch(feed) ? (
+          <Button aria-disabled={busy || undefined} onClick={() => void tryNow()} aria-label={`Try now, ${title}`}>
+            Try now
+          </Button>
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -86,9 +94,9 @@ export function FeedRepair({ feed }: { feed: Feed }) {
     };
   }, []);
   return (
-    <div ref={ref} data-testid="feed-repair" className="flex flex-col items-center gap-3">
+    <div ref={ref} data-testid="feed-repair" className="flex flex-col items-center gap-3 text-sm">
       <FeedFacts id={feed.id} />
-      <RepairButtons feedId={feed.id} title={feed.title} canTry={canFetch(feed)} onEdit={() => setEditing(true)} />
+      <RepairButtons feed={feed} onEdit={() => setEditing(true)} />
       {editing ? (
         <Suspense fallback={null}>
           <FeedEditor feed={feed} focusAddress onClose={() => setEditing(false)} />

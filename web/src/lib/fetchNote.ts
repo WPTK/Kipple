@@ -7,9 +7,11 @@ const articles = (n: string): string => `${count(n)} article${n === "1" ? "" : "
 /** "1 of 40 articles was", "3 of 40 articles were". */
 const share = (n: string, all: string, one: string, many: string): string => `${count(n)} of ${articles(all)} ${n === "1" ? one : many}`;
 
+const units = (n: number, unit: string): string => (n ? `${n} ${unit}${n === 1 ? "" : "s"}` : "");
+/** Hours and minutes, never more than `s` seconds: it is said as "at least". */
 function duration(s: number): string {
-  const [n, unit] = s < 90 * 60 ? [Math.round(s / 60), "minute"] : [Math.round(s / 3600), "hour"];
-  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+  if (s < 60) return units(s, "second");
+  return [units(Math.floor(s / 3600), "hour"), units(Math.floor((s % 3600) / 60), "minute")].filter(Boolean).join(" ");
 }
 
 const NOTES: readonly [code: RegExp, words: (m: string[], at: number) => string][] = [

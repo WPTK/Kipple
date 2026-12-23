@@ -1,10 +1,11 @@
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Feed } from "@/api/types";
-import { mockFetch } from "@/test/mockApi";
-import { DeleteDialog, deleteCopy } from "./BulkActions";
+import { json, mockFetch } from "@/test/mockApi";
+import { DeleteDialog, DeleteFolderDialog, deleteCopy } from "./BulkActions";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -108,5 +109,41 @@ describe("deleteCopy", () => {
     render(ui(feed("3")));
     expect(screen.getByRole("dialog", { name: "Delete Feed 3?" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Feeds to delete" })).toBeNull();
+  });
+});
+
+describe("the filters a delete takes along", () => {
+  const filters = [
+    { id: "1", scope: "feed", feed_id: "1", folder_id: null },
+    { id: "2", scope: "feed", feed_id: "2", folder_id: null },
+    { id: "3", scope: "folder", feed_id: null, folder_id: "5" },
+    { id: "4", scope: "folder", feed_id: null, folder_id: "6" },
+    { id: "5", scope: "folder", feed_id: null, folder_id: "9" },
+    { id: "6", scope: "global", feed_id: null, folder_id: null },
+  ];
+  const show = async (ui: ReactElement) => {
+    const { calls } = mockFetch({ "GET /api/filters": () => json({ filters }) });
+    const qc = new QueryClient();
+    render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+    await waitFor(() => expect(calls.length > 0 && qc.isFetching()).toBe(0));
+  };
+  const nothing = () => undefined;
+
+  it.each([
+    [["1"], "Its 1 filter is deleted too."],
+    [["1", "2", "3"], "Their 2 filters are deleted too."],
+    [["3"], null],
+    [["3", "4"], null],
+  ])("of feeds %j: %s", async (ids, text) => {
+    await show(<DeleteDialog feeds={ids.map(feed)} onClose={nothing} onDone={nothing} />);
+    if (text) expect(await screen.findByText(text)).toBeInTheDocument();
+    else expect(screen.queryByText(/deleted too/)).toBeNull();
+  });
+
+  it("of a folder: those of its subfolders, and those of its feeds only when the feeds go too", async () => {
+    await show(<DeleteFolderDialog folder={{ id: "5", name: "Tech", position: 0, is_default: false, unread: 0 }} title="Delete?" keepText="Its feeds move." folders={["5", "6"]} feeds={[feed("1")]} onClose={nothing} />);
+    expect(await screen.findByText("Its 2 filters are deleted too.")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("radio", { checked: false }));
+    expect(await screen.findByText("Their 3 filters are deleted too.")).toBeInTheDocument();
   });
 });

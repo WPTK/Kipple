@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,6 +17,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/WPTK/kipple/internal/store"
 )
@@ -95,14 +99,53 @@ var (
 	ErrUploadTooSlow = &Refusal{"The upload was too slow and was stopped. Try again on a faster connection, or restore on the server with kipple restore."}
 )
 
-// BadUploadError is a zip that is damaged, tampered with or not made by Kipple.
-type BadUploadError struct{ Err error }
+// BadUploadError is a zip that is damaged, tampered with or not made by Kipple. Its text is the
+// technical reason, for the log; Message is what the person restoring reads.
+type BadUploadError struct {
+	Err error
+	// Library: the file arrived whole (its checksums match) and the fault is in the database it holds.
+	Library bool
+}
 
 func (e *BadUploadError) Error() string {
-	return "This backup cannot be restored: " + e.Err.Error() + "."
+	return "this backup cannot be restored: " + e.Err.Error()
 }
 
 func (e *BadUploadError) Unwrap() error { return e.Err }
+
+// Message says what is wrong and what to do next.
+func (e *BadUploadError) Message() string {
+	if _, foreign := errors.AsType[*notKippleError](e.Err); foreign {
+		return "This zip is not a Kipple backup, or it was unpacked and zipped again. Choose the zip as Export backup in Settings made it."
+	}
+	if e.Library {
+		return "The library in this backup is damaged, so Kipple can't restore it. Choose another backup."
+	}
+	return "This backup is damaged or incomplete. Download it again, or choose another backup."
+}
+
+// notKippleError marks the refusal of a file Kipple did not make as it is, as opposed to a damaged one.
+type notKippleError struct{ error }
+
+func notKipple(format string, a ...any) error { return &notKippleError{fmt.Errorf(format, a...)} }
+
+// extractRefusal is what a failed Extract says about an upload: a refusal with words of its own, a
+// failure of this server's disk (which is not the backup's fault), or else a bad file.
+func extractRefusal(err error) error {
+	if diskFull(err) {
+		return ErrDiskFull
+	}
+	if _, ok := errors.AsType[*NewerError](err); ok {
+		return err
+	}
+	if _, ok := errors.AsType[*UploadSpaceError](err); ok {
+		return err
+	}
+	if _, ok := errors.AsType[*fs.PathError](err); ok {
+		return fmt.Errorf("restore: %w", err)
+	}
+	return &BadUploadError{Err: err}
+}
 
 // UploadSpaceError refuses a restore the volume has no room for.
 type UploadSpaceError struct{ Need, Free int64 }
@@ -482,14 +525,10 @@ func (r *Restorer) verify(ctx context.Context, g int) (Upload, error) {
 	defer os.Remove(spool)
 	x, err := Extract(ctx, spool, staged, r.o.FreeBytes)
 	if err != nil {
-		var (
-			newer *NewerError
-			space *UploadSpaceError
-		)
-		if errors.As(err, &newer) || errors.As(err, &space) || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return Upload{}, err
 		}
-		return Upload{}, &BadUploadError{err}
+		return Upload{}, extractRefusal(err)
 	}
 	_ = os.Remove(spool) // the zip is not needed any more: free its space now
 	mf := x.Manifest
@@ -500,7 +539,7 @@ func (r *Restorer) verify(ctx context.Context, g int) (Upload, error) {
 	}
 	r.mu.Unlock()
 	if x.FeedsOPML == nil {
-		return Upload{}, &BadUploadError{errors.New("it holds no feeds.opml")}
+		return Upload{}, &BadUploadError{Err: notKipple("it holds no feeds.opml")}
 	}
 	info, acct, err := checkStaged(ctx, staged, mf.KippleVersion)
 	if err != nil {
@@ -697,11 +736,14 @@ var openSpool = func(path string) (io.WriteCloser, error) {
 	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 }
 
-// diskFull reports a write that failed because the volume is full: ENOSPC, or
-// on Windows ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL.
+// diskFull reports a write that failed because the volume is full: ENOSPC, on
+// Windows ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL, or SQLITE_FULL.
 func diskFull(err error) bool {
 	if errors.Is(err, syscall.ENOSPC) {
 		return true
+	}
+	if se, ok := errors.AsType[*sqlite.Error](err); ok {
+		return se.Code()&0xff == sqlite3.SQLITE_FULL
 	}
 	var en syscall.Errno
 	return runtime.GOOS == "windows" && errors.As(err, &en) && (en == 112 || en == 39)

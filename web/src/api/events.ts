@@ -1,12 +1,12 @@
 import { useEffect } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { emptyFoldersKey, invalidateFeeds } from "./admin";
+import { emptyFoldersKey, refetchFeeds } from "./admin";
 import { api, authStore } from "./client";
 import { filtersKey } from "./filters";
 import { wasFilterTouched } from "./filterEdits";
-import { countsBumps, countsGuardLeft, dropFromLists, invalidateLists, keys, patchItems, resetCountsGuard as resetBumpWindow, type BootstrapAnswer, type ItemPatch } from "./queries";
-import { SECTION_SUFFIX } from "./queryKeys";
+import { countsBumps, countsGuardLeft, dropFromLists, invalidateLists, isMutedList, isNotMutedList, keys, patchItems, resetCountsGuard as resetBumpWindow, type BootstrapAnswer, type ItemPatch } from "./queries";
+import { invalidateGoneFeeds, SECTION_SUFFIX } from "./queryKeys";
 import { SAVED_COUNTS_MIN_MS, invalidateSavedSearches, refreshSavedSearchCounts, resetSavedSearchCounts } from "./savedSearches";
 import { offlineStore } from "@/lib/offlineState";
 import { announce } from "@/shell/toasts";
@@ -490,11 +490,11 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
       if (muted === true) {
         // A mute leaves All and search (the item is read now); the Muted list loads it next time it is shown.
         dropFromLists(qc, ids, (k) => k.startsWith("all") || k.includes("|q:"));
-        invalidateLists(qc, (k) => k.startsWith("muted"));
+        invalidateLists(qc, isMutedList);
       } else if (muted === false) {
         // Un-muted: gone from Muted, and back in All, Unread and search the next time those are shown.
-        dropFromLists(qc, ids, (k) => k.startsWith("muted"));
-        invalidateLists(qc, (k) => !k.startsWith("muted"));
+        dropFromLists(qc, ids, isMutedList);
+        invalidateLists(qc, isNotMutedList);
       }
       break;
     }
@@ -528,7 +528,7 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
       invalidateSavedSearches(qc);
       break;
     case "feed.changed":
-      invalidateFeeds(qc);
+      void feedsChanged(qc);
       // Deleting a feed drops it as the scope of a saved search on the server, silently.
       invalidateSavedSearches(qc);
       break;
@@ -631,6 +631,12 @@ function staleOffScreenLists(qc: QueryClient): void {
   });
 }
 
+/** A feed was added, edited or deleted: lists with articles of one that is gone reload when they are next opened. */
+async function feedsChanged(qc: QueryClient): Promise<void> {
+  await refetchFeeds(qc);
+  invalidateGoneFeeds(qc);
+}
+
 /**
  * Whether what is fetched can be new to a list of this scope. Not to Starred or Muted (their membership is not new
  * arrivals), a search or an article length filter (a new article may not belong), or an oldest-first list (new articles
@@ -693,7 +699,7 @@ export async function pollStatus(qc: QueryClient): Promise<StatusResponse> {
  */
 async function reconcile(qc: QueryClient): Promise<void> {
   await pollStatus(qc);
-  invalidateFeeds(qc); // a feed.changed may be among the missed events
+  void feedsChanged(qc); // a feed.changed may be among the missed events
 }
 
 /**

@@ -38,7 +38,10 @@ func checkStaged(ctx context.Context, path, kippleVersion string) (DBInfo, Backu
 			newer.KippleVersion = kippleVersion
 			return DBInfo{}, BackupAccount{}, newer
 		}
-		return DBInfo{}, BackupAccount{}, &BadUploadError{err}
+		if diskFull(err) {
+			return DBInfo{}, BackupAccount{}, ErrDiskFull
+		}
+		return DBInfo{}, BackupAccount{}, &BadUploadError{Err: err, Library: true}
 	}
 	info, err := checkUntrusted(ctx, db, DBFile)
 	if err != nil {
@@ -77,7 +80,7 @@ func checkUntrusted(ctx context.Context, db *sql.DB, name string) (DBInfo, error
 		return DBInfo{}, fmt.Errorf("%s is not a readable database: %w", name, err)
 	}
 	if appID != store.ApplicationID {
-		return DBInfo{}, fmt.Errorf("%s is not a Kipple database", name)
+		return DBInfo{}, notKipple("%s is not a Kipple database", name)
 	}
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return DBInfo{}, err
@@ -86,7 +89,7 @@ func checkUntrusted(ctx context.Context, db *sql.DB, name string) (DBInfo, error
 	case version > store.LatestVersion():
 		return DBInfo{}, &NewerError{}
 	case version < 1:
-		return DBInfo{}, fmt.Errorf("%s is empty", name)
+		return DBInfo{}, notKipple("%s is empty", name)
 	}
 	// Before anything else runs on it: the integrity checks below write to the
 	// search index.
@@ -139,18 +142,18 @@ func checkSchema(ctx context.Context, db *sql.DB, version int, name string) erro
 		switch {
 		case !ok && sqliteInternal(o):
 		case !ok:
-			return fmt.Errorf("%s holds the %s %q, which Kipple never creates", name, o.Type, o.Name)
+			return notKipple("%s holds the %s %q, which Kipple never creates", name, o.Type, o.Name)
 		case !strings.EqualFold(w.Table, o.Table):
-			return fmt.Errorf("%s has the %s %q on the wrong table", name, o.Type, o.Name)
+			return notKipple("%s has the %s %q on the wrong table", name, o.Type, o.Name)
 		case !sqliteInternal(o) && store.NormalizeSQL(o.SQL) != store.NormalizeSQL(w.SQL):
-			return fmt.Errorf("%s has a changed %s %q", name, o.Type, o.Name)
+			return notKipple("%s has a changed %s %q", name, o.Type, o.Name)
 		case !sqliteInternal(o) && (o.Type == "table" || o.Type == "index"):
 			shaped = append(shaped, o)
 		}
 	}
 	for _, w := range want {
 		if !seen[key(w)] && !sqliteInternal(w) {
-			return fmt.Errorf("%s lacks the %s %q", name, w.Type, w.Name)
+			return notKipple("%s lacks the %s %q", name, w.Type, w.Name)
 		}
 	}
 	for _, o := range shaped {
@@ -159,7 +162,7 @@ func checkSchema(ctx context.Context, db *sql.DB, version int, name string) erro
 			return fmt.Errorf("%s: read the %s %q: %w", name, o.Type, o.Name, err)
 		}
 		if got != ref[key(o)].Shape {
-			return fmt.Errorf("%s has a changed %s %q", name, o.Type, o.Name)
+			return notKipple("%s has a changed %s %q", name, o.Type, o.Name)
 		}
 	}
 	return nil
@@ -195,7 +198,7 @@ func readAccount(ctx context.Context, db *sql.DB) (BackupAccount, error) {
 	var hash, m string
 	err := db.QueryRowContext(ctx, "SELECT username, password_hash, "+mode+" FROM account WHERE id = 1").Scan(&a.Username, &hash, &m)
 	if errors.Is(err, sql.ErrNoRows) {
-		return BackupAccount{}, errors.New("it holds no account")
+		return BackupAccount{}, notKipple("it holds no account")
 	}
 	if err != nil {
 		return BackupAccount{}, err

@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Link, Navigate, useMatch, useNavigate, useSearchParams } from "react-router";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, RefreshCw, Timer, Undo2, X } from "lucide-react";
@@ -7,7 +7,7 @@ import { MarkAllIcon, MoreIcon, markAllLabel, markAllReach } from "@/lib/itemAct
 import { useMarkAllConfirm } from "./MarkAllConfirm";
 import { FeedMenuItems, useFeedMenu } from "./feeds/feedMenu";
 import { errorMessage } from "@/api/client";
-import { keys, scopeKey, useBootstrap, useFolderTree } from "@/api/queries";
+import { SECTION_SUFFIX, keys, scopeKey, useBootstrap, useFolderTree, useInList } from "@/api/queries";
 import { PATH_SEP, feedOrder, folderTree, parentPath, subtreeFeeds } from "@/lib/folderTree";
 import { useRefreshAll, useRefreshing } from "@/api/refresh";
 import type { Bootstrap, ItemsPage, Scope, View } from "@/api/types";
@@ -52,6 +52,7 @@ import { NotFoundBlock } from "@/ui/NotFoundBlock";
 import { FINISH_SEARCH, ListPane, type ListControls } from "./ListPane";
 import { DropdownMenu } from "@/ui/menu";
 import { Icon } from "@/ui/Icon";
+import { focusFromScript } from "@/lib/lastInput";
 
 // The Show pills are the whole-library lists of the destinations table; Muted is added only while it has something.
 const VIEWS: { view: View; label: string }[] = LISTS.filter((d) => d.id !== "muted").map((d) => ({ view: d.id as View, label: d.pill }));
@@ -420,7 +421,23 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   );
 }
 
-function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; articleId?: string; hasFrom: boolean; pending?: Exclude<VisitState, { status: "ready" }> }) {
+/** What stands in the list's place, one at a time by key. Focus that was inside one goes to the message that takes its place. */
+function InListPlace({ hadFocus, children }: { hadFocus: RefObject<boolean>; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (hadFocus.current) focusFromScript(el?.querySelector<HTMLElement>("[data-focus-quiet]"), { preventScroll: true });
+    // React runs this before it takes the rows out of the page, and with them the focus.
+    return () => void (hadFocus.current = !!el?.contains(document.activeElement));
+  }, [hadFocus]);
+  return (
+    <div ref={box} className="min-h-0 flex-1">
+      {children}
+    </div>
+  );
+}
+
+function ReaderLayout({ scope, articleId, hasFrom, pending, gone }: { scope: Scope; articleId?: string; hasFrom: boolean; pending?: Exclude<VisitState, { status: "ready" }>; /** Stands for the list beside an article when the list's feed or folder is gone. */ gone?: ReactElement | null }) {
   const wide = useWide();
   // With an article open the article names the page (it sets its own title).
   const scopeTitle = useScopeTitle(scope).title;
@@ -437,8 +454,11 @@ function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; ar
   // names itself, so leaving the page from the article stamps it.
   const covered = !wide && !!articleId;
   useEffect(() => showingPlaceList(scope.q ? null : listKey, covered ? listKey : null), [listKey, scope.q, covered]);
-  // An article opened from a search draws the words of that search (on a phone no list is mounted to do it).
   const qc = useQueryClient();
+  // The list the reader is in, on a phone from article to article too. An article opened by its address alone has none.
+  // A Digest reads lists of its own, so switching between it and another layout leaves the one for the other.
+  useInList(covered && !hasFrom ? null : layout.sectioned && pageOf(layout, scope) ? `${listKey}${SECTION_SUFFIX}` : listKey);
+  // An article opened from a search draws the words of that search (on a phone no list is mounted to do it).
   // Reactive (the list's page may load after this renders) and remembered: once the list's cache entry is collected
   // (a phone shows no list) the last known answer stays, so the words drawn do not change under the reader.
   const cachedFallback = useSyncExternalStore(
@@ -453,19 +473,22 @@ function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; ar
   // (keyed by its scope) but not the header, so the control that was pressed keeps focus. The list reports what Mark
   // all acts on, and null when it goes.
   const [controls, setControls] = useState<ListControls | null>(null);
+  const hadFocus = useRef(false);
   const list = (
     <div className="flex h-full min-h-0 flex-col">
       <ScopeHeader scope={scope} controls={controls ?? undefined} beside={wide && !!articleId} />
-      <div className="min-h-0 flex-1">
+      <InListPlace key={gone?.key ?? "list"} hadFocus={hadFocus}>
         {/* The New page's visit is asked for first; the header stays mounted meanwhile, so focus on its pill is kept. */}
-        {pending?.status === "loading" ? (
+        {gone ? (
+          gone
+        ) : pending?.status === "loading" ? (
           <EmptyState title="Loading" why="Looking for what is new." action={null} />
         ) : pending?.status === "error" ? (
           <EmptyState role="alert" title="Couldn't load what is new" why={errorMessage(pending.error)} action={<Button onClick={pending.retry}>Try again</Button>} />
         ) : (
           <ListPane key={listKey} scope={scope} activeId={articleId} onControls={setControls} />
         )}
-      </div>
+      </InListPlace>
     </div>
   );
 
@@ -599,7 +622,7 @@ export function ReaderRoute() {
   const tree = useFolderTree();
   // A feed or folder that is not in the bootstrap on hand may only be new (added from another client or tab), so it is
   // declared gone only after the bootstrap was fetched again for it. `checked` is the target that fetch settled for.
-  const missing = !isArticle && boot.data ? (scope.feed && !visibleFeeds(boot.data.feeds).some((f) => f.id === scope.feed) ? { kind: "feed", id: scope.feed } : scope.folder && !tree.byId.has(scope.folder) ? { kind: "folder", id: scope.folder } : null) : null;
+  const missing = boot.data ? (scope.feed && !visibleFeeds(boot.data.feeds).some((f) => f.id === scope.feed) ? { kind: "feed", id: scope.feed } : scope.folder && !tree.byId.has(scope.folder) ? { kind: "folder", id: scope.folder } : null) : null;
   const missingKey = missing ? `${missing.kind}:${missing.id}` : null;
   const [checked, setChecked] = useState<{ key: string; round: number } | null>(null);
   const [round, setRound] = useState(0);
@@ -615,8 +638,10 @@ export function ReaderRoute() {
   // A list whose view is not one of ours is not a list: go to Unread (and fix the address) rather than show Unread
   // under a made-up one.
   if (view !== undefined && !VIEWS.some((v) => v.view === view) && view !== "muted" && view !== NEW_VIEW) return <NotFoundBlock noun="list" why="Kipple has no list at this address." />;
-  if (missing && missingKey) {
-    if (checked?.key !== missingKey || checked.round !== round) return <EmptyState title="Checking" why={`Looking for this ${missing.kind}.`} action={null} />;
+  // What stands where a list of something that is not there would.
+  const gone = () => {
+    if (!missing || !missingKey) return null;
+    if (checked?.key !== missingKey || checked.round !== round) return <EmptyState key="checking" title="Checking" why={`Looking for this ${missing.kind}.`} action={null} />;
     // A bootstrap that could not be fetched again proves nothing about the feed.
     const unsure = boot.isRefetchError;
     const toUnread = (
@@ -624,9 +649,10 @@ export function ReaderRoute() {
         Go to Unread
       </Link>
     );
-    if (!unsure) return <NotFoundBlock noun={missing.kind} action={toUnread} />;
+    if (!unsure) return <NotFoundBlock key="gone" noun={missing.kind} action={toUnread} beside={isArticle} />;
     return (
       <EmptyState
+        key="unsure"
         title={`Couldn't check this ${missing.kind}`}
         why={`${errorMessage(boot.error)} Kipple could not look for it.`}
         action={
@@ -639,9 +665,10 @@ export function ReaderRoute() {
         }
       />
     );
-  }
+  };
+  if (missing && !isArticle) return gone();
   const pending = (isNew || !!articleAfter) && visit.status !== "ready" ? visit : undefined;
-  return <ReaderLayout scope={scope} articleId={item?.params.id} hasFrom={sp.has("from")} pending={pending} />;
+  return <ReaderLayout scope={scope} articleId={item?.params.id} hasFrom={sp.has("from")} pending={pending} gone={gone()} />;
 }
 
 /**

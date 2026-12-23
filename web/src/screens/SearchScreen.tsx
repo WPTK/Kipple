@@ -5,7 +5,7 @@ import { BookmarkCheck, BookmarkPlus } from "lucide-react";
 import { markAllLabel, markAllReach, MarkAllIcon } from "@/lib/itemActionTable";
 import { useMarkAllConfirm } from "./MarkAllConfirm";
 import { savedScopeOf, scopeFromSearchParams, searchRoute, useSavedSearches } from "@/api/savedSearches";
-import { useBootstrap, useFolderTree } from "@/api/queries";
+import { scopeKey, useBootstrap, useFolderTree, useInList } from "@/api/queries";
 import { folderPath } from "@/lib/folderTree";
 import { visibleFeeds } from "@/lib/visibleFeeds";
 import type { Scope } from "@/api/types";
@@ -131,6 +131,7 @@ export function SearchScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ready, whereKey, q, order, typing],
   );
+  useInList(scope && scopeKey(scope));
 
   const feedTitle = boot.data?.feeds.find((f) => f.id === where.feed)?.title;
   const folderName = where.folder && tree.byId.has(where.folder) ? folderPath(tree, where.folder) : undefined;

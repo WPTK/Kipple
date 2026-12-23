@@ -10,7 +10,7 @@
 //   O2  a file with a feed on a private address, a feed listed twice, a feed with no web address and a feed on a public
 //       name that only asks (kipple:allow_private_net) reports each once, in plain words; one button lets Kipple fetch the
 //       private one and works, and the public name is not in that list or granted;
-//   O3  the fetch of the new feeds shows a bar and then how many could not be fetched;
+//   O3  the fetch of the new feeds shows a bar and then that it has ended, with no count while the private feed waits;
 //   O4  Move for selected feeds opens with no folder chosen;
 //   O5  the fetch of a bigger import stays on screen under the top bar after the dialog is closed, and the bar goes
 //       away when the fetch ends (issue #464).
@@ -91,7 +91,8 @@ await t.eachViewport(async (page, vp) => {
     // The run fetches three dead feeds and the private one, so it ends with every one of them failing.
     const bar = dlg.getByRole("progressbar", { name: "Fetching the new feeds" });
     const sawBar = (await bar.count()) > 0 || (await dlg.getByText(/Fetching the new feeds: \d+ of \d+/).count()) > 0;
-    const end = dlg.getByText(/The fetch of the new feeds has ended\. \d+ feeds? couldn't be fetched/);
+    // The private feed has its own notice, so the end counts none of them.
+    const end = dlg.getByText(/The fetch of the other new feeds has ended\. A feed that can't be fetched says why on its row in Feeds\./);
     const ended = await end.waitFor({ timeout: 120000 }).then(() => true, () => false);
     check(ended, `${tag} O3`, `${sawBar ? "a bar, then " : ""}"${ended ? await end.innerText() : ""}"`, `the dialog never said how the fetch ended: "${await t.textOf(dlg)}"`);
     await t.shot(page, `${tag}-opml-report-fetched`);

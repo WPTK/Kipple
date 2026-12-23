@@ -118,7 +118,7 @@ var patchable = map[string]bool{
 type PatchResult struct {
 	Changed          bool // anything at all was written
 	RetentionChanged bool // enqueue a trim_only job
-	NeedsFetch       bool // the URL changed or the feed was enabled: next_fetch_at = now, wake the scheduler
+	NeedsFetch       bool // what stopped the feed may be gone (PatchFeed): next_fetch_at = now, wake the scheduler
 	Notify           bool // a rename, move, URL change, enable or disable: publish feed.changed
 }
 
@@ -130,7 +130,9 @@ type PatchResult struct {
 //   - a URL change is validated like a create (allow_private_net as it will be
 //     after the patch), checked with FindFeedByURL (another feed owning it is a
 //     *URLCollisionError), keeps the first URL in url_original(_key), and resets
-//     the conditional-request state, redirect bookkeeping, failures and backoff.
+//     the conditional-request state, redirect bookkeeping, failures and backoff;
+//   - a login, or allow_private_net turned on, makes an enabled feed due at once,
+//     without the failures and backoff it earned for want of it.
 func (d *DB) PatchFeed(ctx context.Context, id int64, p FeedPatch) (PatchResult, error) {
 	var res PatchResult
 	for c := range p.Cols {
@@ -170,6 +172,13 @@ func (d *DB) PatchFeed(ctx context.Context, id int64, p FeedPatch) (PatchResult,
 			sets = append(sets, col+" = ?")
 			args = append(args, v)
 		}
+		dueNow := func() {
+			if enabled == 1 {
+				sets = append(sets, "consecutive_failures = 0", "current_delay_s = 0")
+				set("next_fetch_at", now)
+				res.Changed, res.NeedsFetch, res.Notify = true, true, true
+			}
+		}
 		for col, v := range p.Cols {
 			switch col {
 			case "dedup_mode":
@@ -193,12 +202,12 @@ func (d *DB) PatchFeed(ctx context.Context, id int64, p FeedPatch) (PatchResult,
 					return ErrFolderNotFound
 				}
 			case "allow_private_net":
-				// A feed that failed for want of the exception is due as soon as it is granted, not at the end of
-				// the backoff it earned while it was refused.
-				if truthy(v) && private != 1 && enabled == 1 {
-					sets = append(sets, "consecutive_failures = 0", "current_delay_s = 0")
-					set("next_fetch_at", now)
-					res.Changed, res.NeedsFetch, res.Notify = true, true, true
+				if truthy(v) && private != 1 {
+					dueNow()
+				}
+			case "http_auth":
+				if v != nil {
+					dueNow()
 				}
 			case "user_agent":
 				// The learned browser-UA flag belongs to the old identity.

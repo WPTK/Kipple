@@ -14,16 +14,19 @@
 //   K7  a number setting (how often to check feeds) is a row of choices with Custom, not a bare stepper (#686);
 //   K8  every row of the Show and sort and Article length menus is the one menu row (44 px tall, rounded, highlight on focus) (#627);
 //   K9  the Listen speed select has the field-color border and a 44 px target (#609).
-//   K10  every icon on the list, Feeds and Settings screens is 16 or 20 px (#629).
+//   K10  every icon on the list, Feeds and Settings screens is 16 or 20 px (#629);
+//   K11  a message sent from an open dialog is drawn in it, clear of its fields and buttons, and Dismiss leaves the dialog open;
+//   K12  an app password that could not be copied is still on screen, with the reason beside it.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { start } from "./common.mjs";
+import { route as routeStats } from "./statsFixture.mjs";
 
 const require = createRequire(import.meta.url);
 const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
-const t = await start(import.meta.url, 15);
+const t = await start(import.meta.url, 17, { serviceWorkers: "block" }); // K11 and K12 answer their requests with page.route
 const { check, step, textOf } = t;
 
 /** Opens the Change web password dialog on Settings, Account & Devices; returns the Current password input. */ // uat-labels: ignore
@@ -210,6 +213,59 @@ await t.eachViewport(async (page, vp) => {
       const bad = sizes.filter((w) => w !== 16 && w !== 20);
       check(sizes.length > 0 && bad.length === 0, `${tag} K10 ${path}`, `${sizes.length} icons, each 16 or 20 px`, `icon widths off the scale: ${JSON.stringify([...new Set(bad)])}`);
     }
+  });
+
+  /** Makes the page's clipboard take or refuse what is written to it. */
+  const clipboard = (works) =>
+    page.evaluate((ok) => {
+      Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: () => (ok ? Promise.resolve() : Promise.reject(new Error("refused"))) } });
+    }, works);
+
+  await step(`${tag} K11`, async () => {
+    await routeStats(page);
+    await page.goto("/stats/wrapped", { waitUntil: "load" });
+    await clipboard(true);
+    await page.getByRole("button", { name: "Share", exact: true }).click({ timeout: 15000 });
+    const dlg = page.getByRole("dialog", { name: "Share your year" });
+    await dlg.getByRole("button", { name: "Copy as text" }).click();
+    const card = dlg.locator("[data-kind]").filter({ hasText: "Copied" });
+    const inside = await card.waitFor({ timeout: 5000 }).then(() => true, () => false);
+    check(inside, `${tag} K11 place`, "the message is in the dialog that sent it", "the dialog shows no message");
+    if (!inside) return;
+    const r = await card.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      const top = globalThis.document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      const others = [...el.closest("[role=dialog]").querySelectorAll("[data-sheet-body], button, input")].filter((o) => !el.contains(o) && !o.closest("[data-sheet-body] *"));
+      const covered = others.filter((o) => {
+        const c = o.getBoundingClientRect();
+        return c.left < b.right - 1 && b.left + 1 < c.right && c.top < b.bottom - 1 && b.top + 1 < c.bottom;
+      });
+      return { onTop: el.contains(top), onScreen: b.top >= 0 && b.bottom <= globalThis.innerHeight, covered: covered.map((o) => o.textContent || o.tagName) };
+    });
+    check(r.onTop && r.onScreen && r.covered.length === 0, `${tag} K11`, "the message is on top, on screen, and covers nothing of the dialog", JSON.stringify(r));
+    await t.shot(page, `${tag}-dialog-message`);
+    await card.getByRole("button", { name: "Dismiss" }).click();
+    await card.waitFor({ state: "detached", timeout: 5000 });
+    const held = await dlg.evaluate((el) => el.contains(globalThis.document.activeElement));
+    check((await dlg.isVisible()) && held, `${tag} K11 dismiss`, "Dismiss closes the message only, and focus stays in the dialog", `dialog open ${await dlg.isVisible()}, focus in it ${held}`);
+    await page.unroute("**/api/stats/summary*");
+  });
+
+  await step(`${tag} K12`, async () => {
+    const generate = "**/api/account/api-password";
+    await page.route(generate, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ api_password: "maple river lantern 42" }) }));
+    await page.goto("/settings/account", { waitUntil: "load" });
+    await clipboard(false);
+    await page.getByRole("button", { name: "Generate new app password" }).click({ timeout: 15000 });
+    await page.getByLabel("Your web password", { exact: true }).fill("not the real one");
+    await page.keyboard.press("Enter");
+    const dlg = page.getByRole("dialog", { name: "Your new app password" });
+    await dlg.getByRole("button", { name: "Copy", exact: true }).click();
+    const told = await dlg.getByRole("alert").waitFor({ timeout: 5000 }).then(() => true, () => false);
+    const shown = await dlg.getByTestId("api-password").isVisible();
+    check(told && shown, `${tag} K12`, "the failed copy is told beside the password", `told ${told}, password on screen ${shown}`);
+    await t.shot(page, `${tag}-app-password-copy-failed`);
+    await page.unroute(generate);
   });
 });
 

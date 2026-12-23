@@ -83,3 +83,21 @@ func TestImportCountsAndSkipReasons(t *testing.T) {
 	require.NoError(t, db.Reader().QueryRow("SELECT site_url FROM feeds WHERE url = 'https://site.test/f'").Scan(&site))
 	require.Empty(t, site, "an overlong site address is dropped")
 }
+
+// A repeated feed is reported once: as listed twice, or, when another folder had it too, as listed in several folders.
+func TestImportReportsARepeatedFeedOnce(t *testing.T) {
+	t.Parallel()
+	r := importString(t, openDB(t), `<opml><body>
+	<outline text="Same" xmlUrl="https://same.test/f"/>
+	<outline text="Same" xmlUrl="https://same.test/f"/>
+	<outline text="Same" xmlUrl="https://same.test/f"/>
+	<outline text="Mixed" xmlUrl="https://mixed.test/f"/>
+	<outline text="Mixed" xmlUrl="https://mixed.test/f"/>
+	<outline text="F"><outline text="Mixed" xmlUrl="https://mixed.test/f"/></outline>
+	</body></opml>`, ImportOptions{})
+	require.Equal(t, 2, r.FeedsAdded)
+	require.Equal(t, 4, r.FeedsRepeated)
+	require.Equal(t, 1, r.FeedsListedTwice)
+	require.Len(t, r.MembershipsDropped, 1)
+	require.Equal(t, "https://mixed.test/f", r.MembershipsDropped[0].URL)
+}

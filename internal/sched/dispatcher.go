@@ -222,12 +222,26 @@ func (s *Scheduler) replayDropped() {
 	for len(s.replays) > 0 {
 		f := s.replays[0]
 		s.replays = s.replays[1:]
-		for _, req := range f.followups {
-			s.handlePriority(req)
+		s.replay(f)
+	}
+}
+
+// replay runs what waited behind the job f, now gone. A fetch it starts reads
+// the feed after all of these requests were made, so unlike a fetch that was
+// already running (satisfies) it answers every refresh among them that asks for
+// no more than it does: several edits saved during one fetch cost one more, not
+// one each.
+func (s *Scheduler) replay(f *flight) {
+	for _, req := range f.followups {
+		if next, busy := s.flights[req.p.FeedID]; busy && next.kind == kindFetch && req.p.Kind == PriorityRefresh && (next.snap.Full || !req.p.Full) {
+			next.replies = append(next.replies, req.reply)
+			next.personRefresh = next.personRefresh || isPersonRefresh(req.p)
+			continue
 		}
-		for _, rf := range f.runFollows {
-			s.runFollowup(rf)
-		}
+		s.handlePriority(req)
+	}
+	for _, rf := range f.runFollows {
+		s.runFollowup(rf)
 	}
 }
 
@@ -303,14 +317,7 @@ func (s *Scheduler) handleDone(r result) {
 	if f != nil {
 		// Replayed last, on every exit path (including a cancelled job, where
 		// stopping is set and each request is answered ErrStopped).
-		defer func() {
-			for _, req := range f.followups {
-				s.handlePriority(req)
-			}
-			for _, rf := range f.runFollows {
-				s.runFollowup(rf)
-			}
-		}()
+		defer s.replay(f)
 	}
 	if f != nil && f.started {
 		s.running--
@@ -604,14 +611,15 @@ func (s *Scheduler) queueTrimLater(feedID int64) {
 }
 
 // satisfies reports whether the in-flight job f already does what p asks: a
-// plain refresh is covered by any fetch, a full refresh only by a full fetch,
-// a trim only by a trim.
+// plain refresh is covered by any fetch, a full refresh only by a full fetch
+// that has not started (a running one read the feed before this request, so it
+// knows nothing of the edit that asks for it), a trim only by a trim.
 func satisfies(f *flight, p Priority) bool {
 	switch p.Kind {
 	case PriorityTrim:
 		return f.kind == kindTrim
 	default:
-		return f.kind == kindFetch && (!p.Full || f.snap.Full)
+		return f.kind == kindFetch && (!p.Full || f.snap.Full && !f.started)
 	}
 }
 

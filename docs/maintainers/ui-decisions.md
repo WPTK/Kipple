@@ -45,8 +45,9 @@ what people see.
 - Keys: **no single-key shortcuts** (owner decision, final). Keyboard use is Tab order, the list's one Tab stop,
   arrow keys moving focus between rows (Home, End, PageUp and PageDown too; Home and End also show the top and the end of
   the list), Enter and Space to activate, Escape to close and return focus. A control that turns off while it may have
-  focus is aria-disabled, never disabled. One that goes away when pressed leaves focus on the list, or on the heading when
-  the address changed with it (the length's chip, Show any length, the place a search is held to).
+  focus is aria-disabled, never disabled (`Button` does this by itself while it holds the focus). One that goes away when
+  pressed hands the focus on: to the list, or to the heading when the address changed with it (the length's chip, Show any
+  length, the place a search is held to).
 - First-run **peek animation** teaches swipe reveal.
 - Mark-read-on-scroll: keep as a setting, **off by default**.
 
@@ -57,6 +58,13 @@ what people see.
   moment it is flipped (Settings, the Filters list). The two never share a form. `web/src/ui/checkbox.test.tsx` scans every
   source file and allows `<Switch>` only in a short list of instant-apply places. A checkbox row is one label (box and text,
   44 px tall, 56 px with Large targets); `web/uat/controls.mjs` measures it.
+- **A message stays with the layer it was sent from.** While a dialog is open its toasts are drawn inside it, at its free edge
+  (the top of a phone's sheet, the bottom of a centred dialog), so they cover none of its fields or buttons and Dismiss does
+  not close it. When it closes, what is left moves to the page. A toast from before the dialog, and the Undo toast, which is
+  about the list, stay with the page under the dimmed layer. `Modal` does this for every dialog (`web/src/shell/toasts.tsx`).
+  Something shown once, such as a new app password, says its failure beside it instead.
+- **A dialog that asks for the web password is one form** (`Modal`'s `onSubmit`): Enter sends it. The password is a
+  `PasswordField`, with Show, everywhere.
 - **Exempt: selecting rows in a list** (`setup/FeedsStep.tsx`, `screens/FeedsScreen.tsx`, `screens/HealthScreen.tsx`). A bare
   checkbox on a list row picks that row for a bulk action; it is not a labelled yes/no option, so it stays a native input in
   the row and is not a `Checkbox`.
@@ -159,7 +167,9 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
 - In the sidebar trees the item is the only tab stop: the chevron and the star are pointer targets there. From the
   keyboard, favorites are added and taken out on the Feeds screen.
 - A subfolder's or feed's layout menu names where its layout comes from: "Same as Tech (Cards)", or "Same as Settings (Cards)" when no folder sets it: the one phrase every inherited value uses, in the editor's schedule fields too.
-- Deleting a folder says how many subfolders are deleted with it and that its feeds move to the default folder.
+- Deleting a folder says how many subfolders are deleted with it and that its feeds move to the default folder. Every
+  dialog that deletes feeds or a folder says how many filters go with them, and nothing about filters when there are none.
+- A progress bar has one look everywhere (`index.css`): the finished part in the accent color on a pale track.
 - **Delete empty folders** (Feeds menu, Organize group, shown only while the server lists one; also a button under the OPML result's "Folders with no feeds are kept" line, hidden in the setup wizard). A folder is empty when no feed is anywhere under it; filters do not count. The confirmation lists every folder by its full path (` › `), says how many filters go with them and that it can't be undone. The server re-checks inside the delete: a folder that gained a feed is kept and the toast says how many.
 - OPML import has an opt-in switch, off by default: "Move feeds that already exist into the file's folders".
 

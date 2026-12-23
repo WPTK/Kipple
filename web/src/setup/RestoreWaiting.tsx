@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, SESSION_EXPIRED } from "@/api/client";
 import { Button } from "@/ui/button";
 import { Notice } from "@/ui/kit";
-import { fetchInstance } from "./api";
+import { fetchInstance, type InstanceInfo } from "./api";
 import { WizardFrame } from "./Frame";
 import { estimateMinutes } from "./restoreApi";
 
@@ -17,7 +17,7 @@ export const silenceLimitSeconds = (estimateSeconds: number): number => Math.max
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
-/** What each restart is waiting for, and what the page says meanwhile and after. */
+/** What each restart is waiting for, and what the page says meanwhile and after. "erase" is the reset that comes before a restore. */
 const KINDS = {
   restore: {
     working: "Restoring your library",
@@ -27,6 +27,14 @@ const KINDS = {
     stopped: "Kipple stopped. Start it again and the restore will finish.",
     notApplied: "Kipple is running, but the restore was not applied. Open Kipple again and restore from the setup steps.",
     action: "Go to sign in",
+  },
+  erase: {
+    working: "Erasing your current library",
+    done: "Now choose your backup",
+    finished: (setup: boolean) => setup,
+    stopped: "Kipple stopped. Start it again, then choose your backup.",
+    notApplied: "Kipple is running, but your library was not erased. Open Kipple, sign in and try Restore from a backup again.",
+    action: "Choose a backup file",
   },
   reset: {
     working: "Resetting Kipple",
@@ -38,6 +46,13 @@ const KINDS = {
     action: "Set up Kipple",
   },
 } as const;
+
+/** The end of a restore, as the restored account signs in: with its password, through Cloudflare Access, or not at all. */
+function restoredText(auth: InstanceInfo["auth"], username: string | null): string {
+  if (auth === "open") return `Restored. The account ${username ?? "in your backup"} has no password: Kipple opens without signing in.`;
+  const who = username ? `as ${username}` : "with the account from your backup";
+  return `Restored. Sign in ${who}${auth === "access" ? " through Cloudflare Access" : ""}.`;
+}
 
 /**
  * After "Everything" was confirmed in the setup wizard (or on a reload while one is being applied), or after a reset
@@ -57,7 +72,8 @@ export function RestoreWaiting({
 }) {
   const k = KINDS[kind];
   const [elapsed, setElapsed] = useState(0);
-  const [done, setDone] = useState(false);
+  // The answer that ended the wait.
+  const [done, setDone] = useState<InstanceInfo | null>(null);
   // What the last poll got: nothing (the network failed: Kipple is away, so "stopped"), an HTTP answer that says
   // neither "setup" nor "not setup" (a refused host name, a proxy error), or an instance answer that is not the one
   // this restart waits for (Kipple is up, but the change was not applied).
@@ -75,7 +91,7 @@ export function RestoreWaiting({
         if (stop) return;
         setAnswered("no");
         setRunning(!!i && !k.finished(i.setup));
-        if (i && k.finished(i.setup)) setDone(true);
+        if (i && k.finished(i.setup)) setDone(i);
       } catch (e) {
         /* Kipple is away while it restarts: keep waiting */
         if (stop) return;
@@ -94,22 +110,23 @@ export function RestoreWaiting({
   }, [done, started, k]);
 
   if (done) {
+    const erased = kind !== "restore";
     return (
       <WizardFrame step={{ id: "restarted", n: 0, title: k.done }}>
         <div className="flex flex-1 flex-col gap-4">
           <Notice role="status">
-            {kind === "reset" ? (
+            {erased ? (
               <>
                 Your library was erased. A safety copy is kept in <code>backup/pre-restore-*</code> in your data folder, and <code>kipple restore</code> can bring it back.
               </>
-            ) : username
-              ? `Restored. Sign in as ${username}.`
-              : "Restored. Sign in with the account from your backup."}
+            ) : (
+              restoredText(done.auth, username)
+            )}
           </Notice>
-          {kind === "reset" ? <Notice tone="warn">{UNCLAIMED_NOTICE}</Notice> : null}
+          {erased ? <Notice tone="warn">{UNCLAIMED_NOTICE}</Notice> : null}
           <div className="mt-auto flex justify-end border-t border-line pt-4">
             <Button variant="solid" onClick={onSignIn}>
-              {k.action}
+              {done.auth === "open" ? "Open Kipple" : k.action}
             </Button>
           </div>
         </div>
@@ -124,15 +141,15 @@ export function RestoreWaiting({
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-4" role="status">
         <p>
-          {kind === "reset"
-            ? "Resetting Kipple. It is working, you can leave this page open."
+          {kind !== "restore"
+            ? `${k.working}. It is working, you can leave this page open.`
             : `Restoring your library. This usually takes about ${minutes} ${minutes === 1 ? "minute" : "minutes"} for a backup this size. It is working, you can leave this page open.`}
         </p>
         <p className="text-sm text-fg2" data-testid="elapsed">
           Elapsed {clock(elapsed)}
         </p>
         </div>
-        {kind === "reset" ? <Notice tone="warn">{UNCLAIMED_NOTICE}</Notice> : null}
+        {kind !== "restore" ? <Notice tone="warn">{UNCLAIMED_NOTICE}</Notice> : null}
         {stopped ? (
           <Notice tone="warn" role="alert">
             {running

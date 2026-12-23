@@ -131,8 +131,8 @@ func StatsCount(ctx context.Context, q Querier, from, to string) (int, error) {
 // it again finishes the job. A cancelled ctx stops it between windows.
 //
 // progress, when not nil, is called before each window (the API extends its write deadline with
-// it). Before the first window's rows go, the same transaction stores the earliest timed event's
-// ts (EnsureStatsTimedSince), so the summary's legacy cutoff survives the delete.
+// it). Before the first window's rows go, the same transaction stores the time since which reading
+// has been timed (EnsureStatsTimedSince), so the summary's legacy cutoff survives the delete.
 func StatsDelete(ctx context.Context, d *DB, from, to string, progress func()) (int, error) {
 	from, to = dateBounds(from, to)
 	maxID, err := StatsMaxID(ctx, d.Reader())
