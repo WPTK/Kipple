@@ -4,7 +4,7 @@ import { invalidateFeeds, refreshFeed, useHealth } from "@/api/admin";
 import { failed } from "@/api/client";
 import { lazyScreen } from "@/lib/lazyScreen";
 import type { Feed } from "@/api/types";
-import { canFetch, failureReason, nextFetchAt, retryLabel } from "@/lib/feedStatus";
+import { canFetch, failureReason, nextFetchAt, retryLabel, wantsLogin } from "@/lib/feedStatus";
 import { whenLabel } from "@/lib/format";
 import { focusFromScript } from "@/lib/lastInput";
 import { refreshMessage } from "@/lib/refreshResult";
@@ -33,6 +33,7 @@ export function FeedReason({ feed }: { feed: Pick<Feed, "id" | "last_error" | "l
   return (
     <div data-testid="feed-reason" className="flex flex-col gap-0.5 rounded-xl border border-danger bg-surface px-3 py-2">
       <p className="text-sm font-semibold">{failureReason(feed)}.</p>
+      {wantsLogin(feed) ? <p className="text-sm">Type it under Advanced, in Login for this feed.</p> : null}
       <FeedFacts id={feed.id} />
     </div>
   );

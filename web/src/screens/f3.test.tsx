@@ -342,6 +342,21 @@ describe("Add feed", () => {
     expect(posts).toEqual([{ url: "https://site.test" }, { url: "https://site.test/b.xml", discovered_from: "https://site.test" }]);
   });
 
+  it.each([
+    [{ outcome: "ok", new_items: 1 }, "First fetch finished: 1 article."],
+    [{ outcome: "ok", new_items: 400, trimmed_items: 150 }, "First fetch finished: 250 articles. 150 older ones were left out. Edit feed sets how many to keep."],
+    [{ outcome: "ok", new_items: 251, trimmed_items: 1 }, "First fetch finished: 250 articles. 1 older one was left out. Edit feed sets how many to keep."],
+  ])("counts the articles that were kept from the first fetch: %o", async (fetched, text) => {
+    base({ "POST /api/feeds": () => json({ status: "ok", feed: feedDetail(), fetch: fetched }) });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    const dlg = await screen.findByRole("dialog", { name: "Add feed" });
+    await user.type(within(dlg).getByLabelText("Feed or website address"), "https://site.test/f");
+    await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it("sends the address first entered with a pick from a second list", async () => {
     const posts: unknown[] = [];
     base({
@@ -980,7 +995,7 @@ describe("Folders and OPML", () => {
     base({
       "POST /api/opml": () =>
         json({
-          folders_created: 0, feeds_added: 1, feeds_repeated: 2, feeds_existing: [], memberships_dropped: [],
+          folders_created: 0, feeds_added: 1, feeds_listed_twice: 2, feeds_existing: [], memberships_dropped: [],
           folders_merged_case: [{ kept: "News", merged: "news" }],
           skipped: [{ url: "ftp://bad", reason: "not a valid http(s) URL" }],
           invalid_attrs: ["https://x/feed: kipple:interval must be a number"],
@@ -1656,7 +1671,7 @@ describe("Feed health", () => {
     await user.click(screen.getByRole("button", { name: "Select all" }));
     await user.click(screen.getByRole("button", { name: "Retry now" }));
     await user.click(await screen.findByRole("button", { name: "Stop" }));
-    expect(screen.getByRole("button", { name: "Stopping" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stopping" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByText(/^Retrying \d of/)).not.toBeInTheDocument();
     release();
     expect(await screen.findByRole("button", { name: "Retry now" })).toBeEnabled();

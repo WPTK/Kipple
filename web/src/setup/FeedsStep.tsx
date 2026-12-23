@@ -44,6 +44,7 @@ export function FeedsStep({ onDone, finishing }: { onDone: () => void; finishing
   const [folders, setFolders] = useState(true);
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState<number | null>(null); // feeds the files added so far; null: no file yet
   const [error, setError] = useState<string | null>(null);
 
   const isOn = (f: StarterFeed) => (f.subscribed ? false : (picks[f.id] ?? false));
@@ -126,6 +127,9 @@ export function FeedsStep({ onDone, finishing }: { onDone: () => void; finishing
     <WizardFrame step={stepById("feeds")} description="Tick the feeds you want. You can change them any time.">
       <div className="flex flex-1 flex-col gap-4">
         {error ? <Notice tone="error">{error}</Notice> : null}
+        {imported === null ? null : (
+          <Notice>{imported === 0 ? "Your file added no new feeds." : `Added ${imported.toLocaleString()} feed${imported === 1 ? "" : "s"} from your file.`}</Notice>
+        )}
         {list.isPending ? null : (
           <div className="flex flex-wrap items-center justify-between gap-2">
             {pickable.length > 0 ? (
@@ -149,6 +153,7 @@ export function FeedsStep({ onDone, finishing }: { onDone: () => void; finishing
       </div>
       {importing ? <OpmlImportDialog
           inWizard
+          onImported={(r) => setImported((n) => (n ?? 0) + r.feeds_added)}
           onClose={() => {
             setImporting(false);
             // The file may hold recommended feeds: the list shows those as already added.

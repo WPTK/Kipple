@@ -44,7 +44,8 @@ what people see.
   list), i.e. drill-in navigation stack. Keep next/previous **buttons**.
 - Keys: **no single-key shortcuts** (owner decision, final). Keyboard use is Tab order, the list's one Tab stop,
   arrow keys moving focus between rows (Home, End, PageUp and PageDown too), Enter and Space to activate, Escape to
-  close and return focus. A control that turns off while it may have focus is aria-disabled, never disabled.
+  close and return focus. A control that turns off while it has focus is aria-disabled, never disabled (the shared
+  Button does this by itself), and one that goes away when it is pressed hands the focus on.
 - First-run **peek animation** teaches swipe reveal.
 - Mark-read-on-scroll: keep as a setting, **off by default**.
 
@@ -157,7 +158,9 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
 - In the sidebar trees the item is the only tab stop: the chevron and the star are pointer targets there. From the
   keyboard, favorites are added and taken out on the Feeds screen.
 - A subfolder's or feed's layout menu names where its layout comes from: "Same as Tech (Cards)", or "Same as Settings (Cards)" when no folder sets it: the one phrase every inherited value uses, in the editor's schedule fields too.
-- Deleting a folder says how many subfolders are deleted with it and that its feeds move to the default folder.
+- Deleting a folder says how many subfolders are deleted with it and that its feeds move to the default folder. Every
+  dialog that deletes feeds or a folder says how many filters go with them, and nothing about filters when there are none.
+- A progress bar has one look everywhere (`index.css`): the finished part in the accent color on a pale track.
 - **Delete empty folders** (Feeds menu, Organize group, shown only while the server lists one; also a button under the OPML result's "Folders with no feeds are kept" line, hidden in the setup wizard). A folder is empty when no feed is anywhere under it; filters do not count. The confirmation lists every folder by its full path (` › `), says how many filters go with them and that it can't be undone. The server re-checks inside the delete: a folder that gained a feed is kept and the toast says how many.
 - OPML import has an opt-in switch, off by default: "Move feeds that already exist into the file's folders".
 

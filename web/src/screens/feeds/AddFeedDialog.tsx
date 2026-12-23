@@ -34,6 +34,13 @@ export const sentence = (s: string) => {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".") : t;
 };
 
+/** What the first fetch brought in: the articles that are there now, and those the feed's limit left out. */
+function firstFetch(r: FetchOutcome): string {
+  const left = r.trimmed_items ?? 0;
+  const kept = Math.max(0, (r.new_items ?? 0) - left);
+  return `First fetch finished: ${kept.toLocaleString()} article${kept === 1 ? "" : "s"}.${left ? ` ${left.toLocaleString()} older one${left === 1 ? " was" : "s were"} left out. Edit feed sets how many to keep.` : ""}`;
+}
+
 /** Plain-English message for a failed add. */
 export function addError(e: unknown): string {
   const fallback = e instanceof ApiError ? addFallback[e.code] : undefined;
@@ -159,9 +166,7 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
           </Notice>
         ) : null}
         {!existed && fetch && !fetch.error && !fetch.pending && fetch.outcome ? (
-          <Notice>
-            First fetch finished: {fetch.new_items ?? 0} article{fetch.new_items === 1 ? "" : "s"}.
-          </Notice>
+          <Notice>{firstFetch(fetch)}</Notice>
         ) : null}
         {!existed && (!fetch || fetch.pending) ? <Notice>Kipple is still fetching this feed. Articles appear in a moment.</Notice> : null}
       </Modal>

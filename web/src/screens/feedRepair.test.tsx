@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
@@ -81,6 +81,11 @@ describe("failure words", () => {
     expect(nextFetchAt({ next_fetch_at: null, host_throttled_until: null })).toBeNull();
   });
 
+  it("names a login only for a site that asks for one", () => {
+    expect(failureReason({ last_error_class: "http", last_error: "HTTP 401 Unauthorized" })).toBe("The site asks for a login");
+    expect(failureReason({ last_error_class: "http", last_error: "HTTP 403 Forbidden" })).toBe("The site won't let Kipple read this feed");
+  });
+
   it("says when Kipple tries again", () => {
     const now = 1_000_000_000_000;
     expect(retryLabel(now / 1000 + 3600, now)).toBe("Trying again in 1 hour");
@@ -108,6 +113,25 @@ describe("the repair surface", () => {
     const address = await within(dlg).findByLabelText("Feed address");
     await waitFor(() => expect(address).toHaveFocus());
     expect(within(dlg).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("for a feed that asks for a login, Edit feed says where to type it, and saving it fetches the feed", async () => {
+    const locked = { ...failing, last_error_class: "http", last_error: "HTTP 401 Unauthorized" };
+    const m = go("/health", [health({ last_error_class: "http", last_error: "HTTP 401 Unauthorized" })], {
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [locked] }),
+      "GET /api/feeds/1": () => json({ ...detail, ...locked }),
+      "PATCH /api/feeds/1": () => json({ ...detail, has_http_auth: true }),
+    });
+    const user = userEvent.setup();
+    expect((await screen.findAllByText("The site asks for a login.")).length).toBeGreaterThan(0);
+    await user.click(screen.getAllByRole("button", { name: /^Edit address of/ })[0]!);
+    const dlg = await screen.findByRole("dialog", { name: "Edit feed" });
+    expect(await within(dlg).findByTestId("feed-reason")).toHaveTextContent("The site asks for a login.Type it under Advanced, in Login for this feed.");
+    await user.click(within(dlg).getByRole("button", { name: "Advanced" }));
+    await user.type(within(dlg).getByLabelText("Login for this feed"), "bob:pw");
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    expect((await screen.findAllByText("Login saved. Kipple is fetching it now.")).length).toBeGreaterThan(0);
+    expect(JSON.parse(String(m.calls.find((c) => c.method === "PATCH")!.init?.body))).toEqual({ http_auth: "bob:pw" });
   });
 
   it("Try now fetches the feed at once and says how it went", async () => {
@@ -169,7 +193,11 @@ describe("the repair surface", () => {
     expect(screen.getByText("Fine")).toBeInTheDocument();
     await user.click(within(summary).getByRole("button", { name: "1 feed needs attention" }));
     expect(screen.queryByText("Fine")).toBeNull();
-    await user.click(within(summary).getByRole("button", { name: "Show all" }));
+    // Show all goes away when it is pressed: the keyboard's place moves to the filter it ended.
+    within(summary).getByRole("button", { name: "Show all" }).focus();
+    await user.keyboard("{Enter}");
+    expect(within(summary).queryByRole("button", { name: "Show all" })).toBeNull();
+    expect(within(summary).getByRole("button", { name: "1 feed needs attention" })).toHaveFocus();
     expect(screen.getByText("Fine")).toBeInTheDocument();
   });
 });
@@ -220,6 +248,25 @@ describe("a site that Kipple leaves alone for a while", () => {
     await user.click(screen.getByRole("checkbox", { name: `Select ${failing.title}` }));
     await user.click(await screen.findByRole("button", { name: "Retry now" }));
     expect((await screen.findAllByText("Retried 1 feed. 1 feed was not fetched because its site was busy.")).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the keyboard's place on Retry now", () => {
+  it("stays on the button while it is Stop and Stopping, and when it is Retry now again", async () => {
+    let answer = (_: Response) => undefined as void;
+    go("/health", [health()], { "POST /api/feeds/1/refresh": () => new Promise<Response>((r) => (answer = r)) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Select" }));
+    await user.click(screen.getByRole("checkbox", { name: `Select ${failing.title}` }));
+    screen.getByRole("button", { name: "Retry now" }).focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name: "Stop" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const stopping = screen.getByRole("button", { name: "Stopping" });
+    expect(stopping).toHaveFocus();
+    expect(stopping).toBeEnabled(); // aria-disabled: a disabled button drops the focus in a browser
+    act(() => answer(json({ outcome: "ok", new_items: 0, error: null, error_class: null })));
+    expect(await screen.findByRole("button", { name: "Retry now" })).toHaveFocus();
   });
 });
 
