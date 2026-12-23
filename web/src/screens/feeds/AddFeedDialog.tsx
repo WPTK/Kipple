@@ -90,14 +90,15 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Offered as soon as the address looks like one on the reader's own network, or once the server refused one; sent only when turned on.
-  // Both hold for one site, the one in the address field at the time: with another address there, neither counts.
+  // Both hold for one site, the one in the address field at the time: with another address there, neither counts. An
+  // address the browser reads no host from (feed:http://…, which the server takes) stands for itself.
   const [refusedFor, setRefusedFor] = useState("");
   const [allowedFor, setAllowedFor] = useState("");
   // Options opens on request. A title can only be typed inside it, so while the title is too long it is open, and a click to
   // close it is ignored: the reason Add is off is never behind a closed section, and shortening the title later does not fold
   // the section away under the focused field.
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const site = hostOf(url);
+  const site = hostOf(url) || url.trim();
   const privateOffered = looksPrivate(url) || (!!site && refusedFor === site);
   const privateNet = !!site && allowedFor === site;
   // The server counts characters (code points), so an emoji is one, not the two UTF-16 units maxLength would count.

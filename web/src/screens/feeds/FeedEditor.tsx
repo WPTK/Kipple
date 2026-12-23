@@ -138,8 +138,8 @@ function saveError(e: unknown): { field: ErrorField; message: string } {
     const msg = typeof e.body?.message === "string" ? e.body.message : "";
     if (e.code === "invalid_url") return { field: "url", message: msg ? sentence(msg) : "That address isn't a valid feed URL." };
     if (e.code === "url_exists") return { field: "url", message: msg ? sentence(msg) : "Another feed already uses that address." };
-    // A page address: it links no feed, or several (the message lists them).
-    if ((e.code === "no_feed" || e.code === "several_feeds") && msg) return { field: "url", message: msg };
+    // A page address: it links no feed, several (the message lists them), or one at a private address (it says which box to tick).
+    if ((e.code === "no_feed" || e.code === "several_feeds" || e.code === "private_address") && msg) return { field: "url", message: msg };
     if (e.code === "archive_feed") return { field: "form", message: "The archive feed can't be edited." };
     if (e.status === 400 && msg) return { field: FIELD_OF[String(e.body?.field)] ?? "form", message: sentence(msg) };
   }
