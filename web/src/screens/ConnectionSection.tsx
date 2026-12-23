@@ -1,8 +1,9 @@
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { settingsIssues, useSettings, usePatchSettings, type SettingMeta } from "@/api/admin";
 import { ApiError, errorMessage } from "@/api/client";
 import { useBootstrap } from "@/api/queries";
+import { focusFromScript } from "@/lib/lastInput";
 import { useErrorAbout } from "@/lib/useErrorAbout";
 import { accountError } from "./AccountSection";
 import { keys } from "@/api/queries";
@@ -43,10 +44,21 @@ function useNeedsPassword(): boolean {
   return user?.password_set === true && user.auth_mode !== "open";
 }
 
-/** The web password a guarded write asks for. */
+/**
+ * The web password a guarded write asks for. Its form keeps it as long as it holds something: the settings show a new value
+ * before the server has taken it, and a password that is refused must still be there to correct. When it goes and Enter in
+ * it is what saved, the focus it holds goes to the form's own first field, not to the page.
+ */
 function CurrentPassword({ what, value, onChange }: { what: string; value: string; onChange: (v: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const el = input.current;
+    return () => {
+      if (el && el === document.activeElement) focusFromScript(el.form?.querySelector<HTMLElement>("input, textarea"));
+    };
+  }, []);
   return (
-    <PasswordField label={`Your web password, to save ${what}`} help="Kipple asks for it before it changes who may sign in or name a visitor's address." autoComplete="current-password" value={value} onChange={onChange} />
+    <PasswordField inputRef={input} label={`Your web password, to save ${what}`} help="Kipple asks for it before it changes who may sign in or name a visitor's address." autoComplete="current-password" value={value} onChange={onChange} />
   );
 }
 
@@ -184,7 +196,7 @@ function ListField({ meta, placeholder, guarded = false }: { meta: SettingMeta; 
           />
         )}
       </Field>
-      {askPassword && changed ? <CurrentPassword what={meta.label.toLowerCase()} value={current} onChange={setCurrent} /> : null}
+      {askPassword && (changed || current !== "") ? <CurrentPassword what={meta.label.toLowerCase()} value={current} onChange={setCurrent} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" aria-label={`${busy ? "Saving" : "Save"} ${meta.label}`} disabled={busy || !changed || (askPassword && current === "")}>
           {busy ? "Saving" : "Save"}
@@ -295,7 +307,7 @@ function AccessField({ meta }: { meta: SettingMeta }) {
           />
         )}
       </Field>
-      {askPassword && (changed || on) ? <CurrentPassword what={meta.label} value={current} onChange={setCurrent} /> : null}
+      {askPassword && (changed || on || current !== "") ? <CurrentPassword what={meta.label} value={current} onChange={setCurrent} /> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" aria-label={`${busy ? "Saving" : "Save"} ${meta.label}`} disabled={busy || !changed || (askPassword && current === "")}>
           {busy ? "Saving" : "Save"}

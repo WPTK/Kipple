@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { axe } from "vitest-axe";
@@ -201,6 +201,63 @@ describe("Address and access: the web password", () => {
       { "security.trusted_proxies": ["192.0.2.10"], current: "correct-horse" },
       { "security.cloudflare_access": { team_domain: "myteam.cloudflareaccess.com", aud: "abc" }, current: "correct-horse" },
     ]);
+  });
+
+  it("keeps the password field and its focus until the answer, then hands the focus to the setting", async () => {
+    const w = world();
+    // The answer waits: the saved value is shown at once, before the server has taken it.
+    let answer: (ok: boolean) => void = () => {};
+    show(
+      w,
+      ({ current: _c, ...rest }) => {
+        void _c;
+        return new Promise<Response>((resolve) => {
+          answer = (ok) => {
+            if (ok) Object.assign(w.v, rest);
+            resolve(ok ? json(w.body()) : json({ error: "bad_password" }, 403));
+          };
+        });
+      },
+      true,
+    );
+    const user = userEvent.setup();
+    await openProxyFold(user);
+    const proxies = await screen.findByLabelText("Proxy addresses");
+    await user.type(proxies, "192.0.2.10");
+    const pw = await screen.findByLabelText("Your web password, to save proxy addresses");
+    await user.type(pw, "wrong{Enter}");
+    await screen.findByRole("button", { name: "Saving Proxy addresses" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Revert Proxy addresses" })).toBeNull());
+    expect(pw).toBeInTheDocument();
+    act(() => answer(false));
+    await screen.findByText("That web password isn't right.");
+    expect(pw).toHaveFocus();
+    await user.clear(pw);
+    await user.type(pw, "correct-horse{Enter}");
+    await screen.findByRole("button", { name: "Saving Proxy addresses" });
+    act(() => answer(true));
+    await waitFor(() => expect(pw).not.toBeInTheDocument());
+    expect(proxies).toHaveFocus();
+
+    // Access asks for the password as long as it is on, for Turn off too: the field goes when it is emptied.
+    const access = screen.getByRole("group", { name: "Cloudflare Access" });
+    const team = within(access).getByLabelText("Team domain");
+    const aud = within(access).getByLabelText("Application audience (AUD) tag");
+    await user.type(team, "myteam.cloudflareaccess.com");
+    await user.type(aud, "abc");
+    const accessPw = within(access).getByLabelText("Your web password, to save Cloudflare Access");
+    await user.type(accessPw, "correct-horse{Enter}");
+    await within(access).findByText(/On: Kipple checks/);
+    act(() => answer(true));
+    await within(access).findByRole("button", { name: "Save Cloudflare Access" });
+    expect(accessPw).toHaveFocus();
+    await user.clear(team);
+    await user.clear(aud);
+    await user.type(accessPw, "correct-horse{Enter}");
+    await within(access).findByText(/^Off/);
+    act(() => answer(true));
+    await waitFor(() => expect(accessPw).not.toBeInTheDocument());
+    expect(team).toHaveFocus();
   });
 
   it("says a wrong password and the open-mode lock-out plainly, and links the Access error to its fields", async () => {
