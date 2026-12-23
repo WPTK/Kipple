@@ -45,7 +45,7 @@ function EditorialRow({ item, feed, selected, to, onOpen, onToggleStar, actions,
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*2)]">
           <SourceTimeMeta item={item} feed={feed} dot={<UnreadDot unread={unread} />} end={<RowActions item={item} onToggleStar={onToggleStar} actions={actions} swipe={swipe} />} />
-          <h3 dir="auto" className={cn("clamp-title text-xl leading-tight", titleTone(unread))}>
+          <h3 dir="auto" className={cn("clamp-title text-xl leading-snug", titleTone(unread))}>
             <Link
               tabIndex={tabIndex}
               to={to}
@@ -91,7 +91,7 @@ function EditorialSkeleton() {
         <Bone className="aspect-[2/1] w-full rounded-xl @[34rem]:aspect-video @[34rem]:w-2/5 @[34rem]:self-start" />
         <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*2)]">
           <BoneLines lines={1} className="text-xs" />
-          <BoneLines lines={2} className="text-xl leading-tight" />
+          <BoneLines lines={2} className="text-xl leading-snug" />
           <BoneLines lines={2} className="text-base leading-normal" />
         </div>
       </div>
