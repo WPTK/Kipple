@@ -7,7 +7,7 @@
     -Action Report after the restore steps: writes how many slots restored a corpus to the job summary (env STEPS_JSON holds
                    the workflow's `steps` context as JSON)
     -Action Cap    after fuzzing: marks which targets' corpora may be saved (non-empty, at most -MaxMiB)
-    -Action Prune  after saving: deletes every fuzz-corpus key of a target except the newest
+    -Action Prune  after saving: deletes every fuzz-corpus key of the shard's targets except the newest of each
 .EXAMPLE
   scripts/fuzz-cache.ps1 -Action Plan -ShardSpec 2/4     # in the workflow; writes to $GITHUB_OUTPUT
   scripts/fuzz-cache.ps1 -Action Plan -ShardSpec 2/4 -WhatIfOnly   # prints the plan and writes nothing
@@ -61,13 +61,16 @@ function Get-DirectoryByte {
   [long]($sum ?? 0)
 }
 
-# Select-StaleFuzzCache: the caches to delete. Input is `gh cache list --json id,key,createdAt`; a target's keys are the
-# prefix plus a run id, so group by the key minus its last dash segment and keep the newest of each group.
+# Select-StaleFuzzCache: the caches to delete. Input is `gh cache list --json id,key,createdAt` and the shard's own key
+# prefixes: shards run at the same time, and two that prune the same target would delete the same cache. A target's keys
+# are its prefix plus a run id; the newest is kept. The keys of a target that no longer exists are left to GitHub, which
+# drops a cache nobody has read for a week.
 function Select-StaleFuzzCache {
   [CmdletBinding()]
-  param([object[]]$Cache)
+  param([object[]]$Cache, [Parameter(Mandatory)][string[]]$Prefix)
   $Cache | Where-Object { $_.key -match '^fuzz-corpus-.+-\d+$' } |
-    Group-Object { $_.key -replace '-\d+$', '' } |
+    Group-Object { $_.key -replace '\d+$', '' } |
+    Where-Object { $_.Name -cin $Prefix } |
     ForEach-Object { $_.Group | Sort-Object { [datetime]$_.createdAt } -Descending | Select-Object -Skip 1 }
 }
 
@@ -156,9 +159,10 @@ if ($MyInvocation.InvocationName -ne '.') {
       }
     }
     'Prune' {
+      $plan = @(Get-Content -Raw -Path $PlanFile | ConvertFrom-Json)
       $json = gh cache list --key fuzz-corpus- --limit 1000 --json 'id,key,createdAt'
       if ($LASTEXITCODE -ne 0) { throw 'gh cache list failed' }
-      $stale = @(Select-StaleFuzzCache -Cache @($json | ConvertFrom-Json))
+      $stale = @(Select-StaleFuzzCache -Cache @($json | ConvertFrom-Json) -Prefix $plan.Key)
       foreach ($c in $stale) {
         Write-Information -InformationAction Continue "delete $($c.key)"
         if (-not $WhatIfOnly) { gh cache delete $c.id; if ($LASTEXITCODE -ne 0) { throw "gh cache delete $($c.id) failed" } }
