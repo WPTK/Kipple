@@ -667,11 +667,14 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // does not count as scrolled past. Persisted in ListMemory (like sentByScroll) so a quick unmount/remount
   // (opening an article on a phone) does not forget rows that really were seen just before.
   const seenIds = useRef(memoryFor(key).seenByScroll);
+  /** The scrolls a key asked for that have yet to come to rest (useListKeyboard). */
+  const keyScrolls = useRef(0);
   const noteSeen = useCallback(() => {
-    // The rows on screen while the list is still on its way to its place were not read there, and at a width the rows
-    // were not laid out for the range is over rows that moved, not rows on screen.
-    const r = virtualizer.range;
-    if (!r || place.holding() || !place.laidOut()) return;
+    // The rows on screen while the list is still on its way to its place, or to the row a key went to, were not read
+    // there, and at a width the rows were not laid out for the range is over rows that moved, not rows on screen.
+    // Worked out anew: the range of the last render is over the heights guessed for rows it had yet to measure.
+    const r = virtualizer.calculateRange();
+    if (!r || keyScrolls.current || place.holding() || !place.laidOut()) return;
     for (const row of rowsRef.current.slice(r.startIndex, r.endIndex + 1)) {
       if (row.kind === "item") seenIds.current.add(row.item.id);
       else if (row.kind === "group") for (const it of row.items) seenIds.current.add(it.id);
@@ -728,7 +731,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     };
   }, [markOnScroll, qc, virtualizer, pagedScroll, lookAtStories, place]);
 
-  const { onRowKey, onListFocus } = useListKeyboard({ paged: !!Page, parentRef, items, cols, setFocusId, virtualizer, rowIndexOf });
+  const { onRowKey, onListFocus } = useListKeyboard({ paged: !!Page, parentRef, items, cols, setFocusId, virtualizer, rowIndexOf, keyScrolls, onRest: noteSeen });
 
   // ---- actions -----------------------------------------------------------
 

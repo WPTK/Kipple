@@ -190,6 +190,27 @@ describe("list keys (#494)", () => {
   });
 });
 
+describe("Home and End show the ends of the list", () => {
+  it.each(["magazine", "cards", "gazette"] as const)("%s: Home shows its top, with the focus on the first story, already there or not", async (layout) => {
+    routes();
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, to?: ScrollToOptions | number) {
+      if (typeof to === "object" && to.top !== undefined) this.scrollTop = to.top;
+    });
+    updateDevicePrefs({ layout });
+    go("/l/unread");
+    await screen.findByText("Article number 5");
+    const user = userEvent.setup();
+    const list = screen.getByTestId("list-scroll");
+    for (const from of [5, 1]) {
+      rowLink(from).focus();
+      list.scrollTop = 33;
+      await user.keyboard("{Home}");
+      await waitFor(() => expect(rowLink(1)).toHaveFocus());
+      expect(list.scrollTop).toBe(0);
+    }
+  });
+});
+
 describe("sidebar tree (#495)", () => {
   it("Space on a folder opens its list and focus stays on the folder, which is announced", async () => {
     routes();

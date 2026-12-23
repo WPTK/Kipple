@@ -122,10 +122,12 @@ describe("mark-read-on-scroll only marks rows actually seen", () => {
     const { container } = go("/l/unread");
     await screen.findByText("Article number 1");
     const scroller = screen.getByTestId("list-scroll");
-    act(() => {
-      scroller.scrollTop = 6000;
-      scroller.dispatchEvent(new Event("scroll"));
-    });
+    // Every row is as tall as the list here: the first article comes on screen, then is scrolled past.
+    for (const top of [900, 6000])
+      act(() => {
+        scroller.scrollTop = top;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
     // Well under the 700ms settle: nothing has been sent yet.
     expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")).toBe(false);
     // Navigate to an article (on a narrow layout, ListPane unmounts) before the settle timer ever fires. Click
@@ -531,6 +533,53 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
     expect(marked).not.toContain(cards[0]!.id);
     expect(marked).not.toContain(cards[1]!.id);
+  });
+
+  it("marks what was on screen when End is pressed, and nothing below it or drawn on the way to the end", async () => {
+    updatePrefs({ markReadOnScroll: true });
+    const cards = Array.from({ length: 60 }, (_, i) => card(i + 1));
+    const shown = () => [...document.querySelectorAll<HTMLElement>("[data-index]")];
+    // As a browser does: a row is drawn at the height the layout guesses, and its own height is known a frame later.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private cb: ResizeObserverCallback) {}
+        observe(el: Element) {
+          setTimeout(() => this.cb([{ target: el, contentRect: { width, height: (el as HTMLElement).offsetHeight }, borderBoxSize: [{ inlineSize: width, blockSize: (el as HTMLElement).offsetHeight }] } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver), 16);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = opts.top;
+      setTimeout(() => this.dispatchEvent(new Event("scroll")), 0);
+    });
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return parseFloat(shown()[0]?.parentElement?.style.height ?? "0");
+      },
+    });
+    const { calls } = mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": (_u, init) => json({ changed: JSON.parse(String(init?.body)).ids, restored: [] }),
+    });
+    go("/l/unread");
+    const first = await screen.findByRole("link", { name: /^Article number 1\b/ });
+    await pass(300);
+    act(() => first.focus());
+    const onScreen = shown()
+      .filter((el) => Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1]) < 800)
+      .flatMap((el) => el.querySelector<HTMLElement>("[data-item-id]")?.dataset.itemId ?? []);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).keyboard("{End}");
+    await pass(1500);
+    expect(shown().at(-1)).toHaveTextContent("Article number 60");
+    const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
+    expect(onScreen.length).toBeGreaterThan(1);
+    expect(marked).toEqual(onScreen);
   });
 
   it("comes back to the same article when the list it replaces saves its heights only after the new one mounted", async () => {

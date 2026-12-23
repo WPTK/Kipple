@@ -43,8 +43,8 @@ what people see.
 - **Article swipe: swipe back to the previous screen** (the article list you came from, not always the feed
   list), i.e. drill-in navigation stack. Keep next/previous **buttons**.
 - Keys: **no single-key shortcuts** (owner decision, final). Keyboard use is Tab order, the list's one Tab stop,
-  arrow keys moving focus between rows (Home, End, PageUp and PageDown too), Enter and Space to activate, Escape to
-  close and return focus. A control that turns off while it may have focus is aria-disabled, never disabled.
+  arrow keys moving focus between rows (Home, End, PageUp and PageDown too; Home and End also show the top and the end of
+  the list), Enter and Space to activate, Escape to close and return focus. A control that turns off while it may have focus is aria-disabled, never disabled.
 - First-run **peek animation** teaches swipe reveal.
 - Mark-read-on-scroll: keep as a setting, **off by default**.
 

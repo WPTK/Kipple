@@ -32,4 +32,19 @@ describe("storyIntoView", () => {
     expect(frame.scrollTop).toBe(0);
     expect(browsers).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["shows the top of the page, above its first story", 900, 700, 0],
+    ["stops short of the top where the story's link would be out of view", 900, 1400, 1400 - 100 + 20 - 800],
+  ])("at the start, %s", (_what, from, linkTop, to) => {
+    document.body.innerHTML = '<div id="list"><article data-item-id="7"><a href="/i/7">t</a></article></div>';
+    const list = document.getElementById("list")!;
+    list.scrollTop = from;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const top = this === list ? 100 : this.tagName === "A" ? linkTop : 400;
+      return { top, bottom: top + 20, height: 20 } as DOMRect;
+    });
+    storyIntoView(list, "7", "start");
+    expect(list.scrollTop).toBe(to);
+  });
 });
