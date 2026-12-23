@@ -1,5 +1,8 @@
 import { announce, toast } from "@/shell/toasts";
 
+/** For a mouse, a finger and a keyboard alike: Open original is in every article's menu. */
+const NOT_COPIED = "Couldn't copy the link. Choose Open original and copy the address there.";
+
 export type ShareResult = "shared" | "copied" | "cancelled" | "failed";
 
 export const canNativeShare = (): boolean => typeof navigator !== "undefined" && typeof navigator.share === "function";
@@ -36,7 +39,7 @@ export async function shareLink(item: { title: string; url: string }): Promise<S
     toast("Link copied");
     return "copied";
   }
-  toast("Couldn't copy the link. Long-press the link to copy it.", "error");
+  toast(NOT_COPIED, "error");
   return "failed";
 }
 
@@ -46,6 +49,6 @@ export async function copyLink(url: string): Promise<boolean> {
     announce("Link copied");
     return true;
   }
-  toast("Couldn't copy the link. Long-press the link to copy it.", "error");
+  toast(NOT_COPIED, "error");
   return false;
 }

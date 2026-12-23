@@ -231,8 +231,8 @@ export function DensityControl({ preview = true }: { preview?: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       <Segmented<Step>
-        legend="Spacing"
-        value={p.listDensity}
+        legend={p.listDensity === p.readingDensity ? "Spacing" : "Spacing: mixed"}
+        value={p.listDensity === p.readingDensity ? p.listDensity : null}
         onChange={(v) => updatePrefs({ listDensity: v, readingDensity: v, adjustSeparately: false })}
         options={stepOptions}
       />

@@ -20,7 +20,7 @@
 import { Buffer } from "node:buffer";
 import { deadFeed, start, startSelect } from "./common.mjs";
 
-const t = await start(import.meta.url, 16);
+const t = await start(import.meta.url, 16, { serviceWorkers: "block" }); // O5 holds the stream and the status poll with page.route
 const { check, step } = t;
 
 const PRIVATE = "http://127.0.0.1:9/uat-feed-private.xml";
@@ -91,7 +91,7 @@ await t.eachViewport(async (page, vp) => {
     // The run fetches three dead feeds and the private one, so it ends with every one of them failing.
     const bar = dlg.getByRole("progressbar", { name: "Fetching the new feeds" });
     const sawBar = (await bar.count()) > 0 || (await dlg.getByText(/Fetching the new feeds: \d+ of \d+/).count()) > 0;
-    const end = dlg.getByText(/Kipple fetched the new feeds./);
+    const end = dlg.getByText(/The fetch of the new feeds has ended\. \d+ feeds? couldn't be fetched/);
     const ended = await end.waitFor({ timeout: 120000 }).then(() => true, () => false);
     check(ended, `${tag} O3`, `${sawBar ? "a bar, then " : ""}"${ended ? await end.innerText() : ""}"`, `the dialog never said how the fetch ended: "${await t.textOf(dlg)}"`);
     await t.shot(page, `${tag}-opml-report-fetched`);

@@ -143,7 +143,7 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
   (feed, then its folder, then each folder above, then the device default).
 - Spacing: the owner doubts sliders. Use **named steps in a segmented picker with a live preview**
   (Dense / Snug / Standard / Relaxed / Airy). One "Spacing" choice drives both list rows and reading text, in every layout (#1013). Spacing means space only: padding, gaps and row minimum heights, growing the same way in every layout, and each step is visibly larger than the one before. It never changes a picture's size, the number of title or summary lines (3 and 2 at every step) or the article's width (66 characters at Medium at every step; Article width owns width). The Text spacing choice (Less, Default, More) adds to the step instead of replacing it, so More is never tighter than Default;
-  an "Adjust separately" disclosure splits them. No sliders, no "link" toggle. Must not look messy.
+  an "Adjust separately" disclosure splits them; while the two differ the one choice reads "Spacing: mixed" with no step chosen, and a press sets both. No sliders, no "link" toggle. Must not look messy.
 
 ### Folders (nested, #209)
 - The sidebar shows folders as a **tree** (WAI-ARIA navigation tree: one tab stop, arrow keys move, Right/Left expand
@@ -719,11 +719,10 @@ Newest rule wins over the earlier sections it names.
 ### Feed menu and article links (#968, #969)
 - **Every action on an object is at most two taps from wherever the object is shown,** through one visible menu button
   with the same menu (#969 states this for every object). 1.8.1 applies it to feeds: the Feeds screen rows, the Feed
-  index blocks and a single feed's list. The feed menu: Edit feed, Refresh now, Mark all N as read (while something is
-  unread), Open website (when the feed has a site address and the device is online), Move to folder, a separator, then
-  Delete feed. **Feed health takes the shared menu** (#989, #1006) with its own items in one group before the last
-  separator: Edit feed, Refresh now (only while the feed is on, as the server answers 409 for a paused one), Mark all N
-  as read, Open website, Move to folder, a separator, Fetch log, Pause or Resume this feed, Reset trimmed-unread count
+  index blocks and a single feed's list. The feed menu: Edit feed, Refresh now (only while the feed is
+  on, as the server does not fetch a paused or gone one), Mark all N as read (while something is unread), Open website
+  (when the feed has a site address and the device is online), Move to folder, a separator, then Delete feed. **Feed health takes the shared menu** (#989, #1006) with its own items in one group before the last
+  separator: Edit feed, Refresh now, Mark all N as read, Open website, Move to folder, a separator, Fetch log, Pause or Resume this feed, Reset trimmed-unread count
   (while above zero), a separator, Delete feed, with the same confirmation as elsewhere. Its button keeps the name
   "Actions for <feed>". "Delete this feed" under a moved feed asks the same question.
 - **The destructive item is last,** in the danger style, and its confirmation names the outcome. A long press or a right

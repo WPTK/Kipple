@@ -13,10 +13,11 @@ import { rowMenuStore } from "@/gestures/rowMenu";
 import { TOUCH_QUERY } from "@/ui/menu";
 import { resetDevicePrefs, devicePrefsStore, updateDevicePrefs } from "@/lib/devicePrefs";
 import { itemActions } from "@/lib/itemActions";
-import { DEFAULT_PREFS, applyPrefs, prefsStore } from "@/lib/prefs";
+import { DEFAULT_PREFS, applyPrefs, prefsStore, updatePrefs } from "@/lib/prefs";
 import { resetUndo, undoLast } from "@/lib/undo";
 import { INFO_MS, ACTION_MS, clearToasts, toast, toastMs, Toasts } from "@/shell/toasts";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
+import { DensityControl } from "./AppearanceControls";
 import { clearListMemory } from "./ListPane";
 
 /** Select mode starts from the Feed actions menu. */
@@ -938,6 +939,17 @@ describe("Settings and the Aa menu", () => {
     // Text spacing lives in Settings, so the Aa menu has one spacing control only.
     expect(within(dlg).getByRole("group", { name: "Spacing" })).toBeInTheDocument();
     expect(within(dlg).queryByRole("group", { name: "Text spacing" })).toBeNull();
+  });
+
+  it("the one Spacing control shows no step while lists and reading differ, and a press sets both", async () => {
+    updatePrefs({ listDensity: "airy", readingDensity: "dense", adjustSeparately: true });
+    const user = userEvent.setup();
+    render(<DensityControl preview={false} />);
+    const both = screen.getByRole("group", { name: "Spacing: mixed" });
+    expect(within(both).queryByRole("radio", { checked: true })).toBeNull();
+    await user.click(within(both).getByRole("radio", { name: "Airy" }));
+    expect(prefsStore.get()).toMatchObject({ listDensity: "airy", readingDensity: "airy" });
+    expect(within(screen.getByRole("group", { name: "Spacing" })).getByRole("radio", { name: "Airy" })).toBeChecked();
   });
 
   it("the article column follows the Article width setting", async () => {

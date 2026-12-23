@@ -31,6 +31,10 @@ describe("failure wording by cause", () => {
     expect(failureCause(new ApiError(400, "bad"))).toBeNull();
   });
 
+  it("a feed that is switched off says so, and what to do", () => {
+    expect(failed("fetch Example", new ApiError(409, "disabled"))).toBe("Couldn't fetch Example. The feed is paused or gone. Resume it in Feed health first.");
+  });
+
   it("calls an error answer a proxy or tunnel sent for a Kipple that is down 'can't be reached', not a server problem", () => {
     online(true);
     for (const status of [502, 503, 504, 530]) expect(failureCause(answer(status, false))).toBe("unreachable");

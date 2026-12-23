@@ -16,6 +16,7 @@ import { StarredChoice, deleteCopy } from "./BulkActions";
 import { refreshNow } from "./feedMenu";
 import { toast } from "@/shell/toasts";
 import { everyLabel } from "@/lib/interval";
+import { newAddressFetch } from "@/lib/refreshResult";
 import { FeedReason } from "../FeedRepair";
 
 const INTERVALS = [15, 30, 60, 120, 360, 720, 1440, 10080];
@@ -112,10 +113,10 @@ export function grantsDropped(f: Pick<Form, "privateNet" | "insecureTls">, saved
 export function savedAddressMessage(
   before: Pick<FeedDetail, "has_http_auth">,
   held: Pick<Form, "privateNet" | "insecureTls">,
-  saved: Pick<FeedDetail, "allow_private_net" | "allow_insecure_tls" | "has_http_auth">,
+  saved: Pick<FeedDetail, "enabled" | "allow_private_net" | "allow_insecure_tls" | "has_http_auth">,
 ): string {
   const lost = [grantsDropped(held, saved) ? "its unsafe options were turned off" : "", before.has_http_auth && !saved.has_http_auth ? "its saved login was removed" : ""].filter(Boolean);
-  return lost.length ? `Feed address updated. It is on another site or host, so ${lost.join(" and ")}. Kipple is fetching it now.` : "Feed address updated. Kipple is fetching it now.";
+  return ["Feed address updated.", lost.length ? `It is on another site or host, so ${lost.join(" and ")}.` : "", newAddressFetch(saved)].filter(Boolean).join(" ");
 }
 
 /** The preset numbers, plus the feed's own stored value when it is not one of them, in ascending order. */
@@ -411,9 +412,11 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
           </Disclosure>
 
           <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => void refresh()}>
-              Refresh now
-            </Button>
+            {q.data.enabled ? (
+              <Button disabled={busy} onClick={() => void refresh()}>
+                Refresh now
+              </Button>
+            ) : null}
             <Button variant="danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
               Delete feed
             </Button>

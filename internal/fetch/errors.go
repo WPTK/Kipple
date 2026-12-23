@@ -53,10 +53,10 @@ func Classify(err error) (class, msg string) {
 		return ClassRedirectLoop, "the address redirects to something other than a web address, which Kipple does not follow"
 	case errors.As(err, &maxBytes):
 		return ClassTooLarge, tooLargeMessage(maxBytes.Limit)
+	case errors.As(err, &dnsErr): // before the timeouts: when a lookup times out, the site was never asked
+		return ClassDNS, dnsErr.Error()
 	case errors.Is(err, context.DeadlineExceeded), isTimeout(err):
 		return ClassTimeout, "timed out"
-	case errors.As(err, &dnsErr):
-		return ClassDNS, dnsErr.Error()
 	case errors.As(err, &unknownCA), errors.As(err, &hostErr), errors.As(err, &certInvalid),
 		errors.As(err, &verifyErr), errors.As(err, &recHdr):
 		return ClassTLS, err.Error()
@@ -64,6 +64,13 @@ func Classify(err error) (class, msg string) {
 		return ClassConnect, err.Error()
 	}
 	return ClassConnect, err.Error()
+}
+
+// NoSuchHost reports whether err is a lookup that found no such name. Any other failed lookup (the resolver was
+// unreachable, slow or broken) says nothing about the address and may work the next time.
+func NoSuchHost(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr) && dnsErr.IsNotFound
 }
 
 func isTimeout(err error) bool {

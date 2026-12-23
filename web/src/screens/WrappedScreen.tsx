@@ -122,7 +122,7 @@ function WrappedCards({ m }: { m: WrappedModel }) {
         ) : null}
         {m.longestRead ? (
           <Card title="Longest read">
-            <p className="line-clamp-2 text-2xl leading-snug font-bold [overflow-wrap:anywhere]">{m.longestRead.title}</p>
+            <p dir="auto" className="line-clamp-2 text-2xl leading-snug font-bold [overflow-wrap:anywhere]">{m.longestRead.title}</p>
             <Sub>
               {m.longestRead.feed}, {durationLabel(m.longestRead.seconds)}
             </Sub>

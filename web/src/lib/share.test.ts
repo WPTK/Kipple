@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearToasts } from "@/shell/toasts";
+import { render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { Toasts, clearToasts } from "@/shell/toasts";
 import { canNativeShare, shareLink } from "./share";
 
 afterEach(() => {
@@ -42,5 +44,8 @@ describe("share", () => {
   it("reports failure when nothing can copy", async () => {
     vi.stubGlobal("navigator", {});
     expect(await shareLink(item)).toBe("failed");
+    // Advice for any pointer: a mouse has no long press.
+    render(createElement(Toasts));
+    expect(screen.getByText("Couldn't copy the link. Choose Open original and copy the address there.")).toBeInTheDocument();
   });
 });

@@ -81,7 +81,8 @@ type Reply struct {
 	MergedInto int64
 	ErrClass   string
 	ErrMsg     string
-	Err        error // ErrNotFound, ErrDisabled, ErrStopped
+	HostUntil  time.Time // a skipped fetch: when the host's Retry-After ends
+	Err        error     // ErrNotFound, ErrDisabled, ErrStopped
 }
 
 // PriorityKind selects what a priority job does.
@@ -154,6 +155,7 @@ type result struct {
 	retitled   bool  // the commit changed the feed's display name (store.CommitInfo.Retitled)
 	gone       bool  // a 410 disabled the feed
 	retry      time.Duration
+	hostUntil  time.Time // a skipped fetch: when the host's Retry-After ends
 	nextFetch  time.Time
 	cancelled  bool
 

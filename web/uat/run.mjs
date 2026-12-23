@@ -55,7 +55,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "@playwright/test";
-import { accessControlUrl, onPageError, isSessionCookie, unloadRefusal, waitForAnimationsDone, waitForFrames, waitForPageStill, waitForStillFor } from "./common.mjs";
+import { accessControlUrl, emulate, onPageError, isSessionCookie, unloadRefusal, waitForAnimationsDone, waitForFrames, waitForPageStill, waitForStillFor } from "./common.mjs";
 import { activeScheme, lowestRowMenuButton, menuPlacement, axeProbe, focusInMenu, hasAxe, installPageHelpers, isFocused, literalProbe, overflowProbe, pushRoute, screenReady, tapProbe } from "./probes.mjs";
 
 /** The smallest touch target, in CSS px (S8). WCAG 2.2 asks for 24; Kipple keeps to the 44 of the Apple and Material guides. */
@@ -679,10 +679,7 @@ async function checkScreens(cookies) {
         context = await (await browserFor(theme)).newContext({
           baseURL: origin,
           colorScheme: theme.colorScheme,
-          viewport: { width: vp.width, height: vp.height },
-          // Firefox has no mobile emulation (Playwright rejects isMobile there); it still gets the width and touch.
-          isMobile: vp.mobile && engineName !== "firefox",
-          hasTouch: vp.mobile,
+          ...emulate(vp, engineName),
           storageState: { cookies, origins: [] },
           // Keep the run self-contained: no service worker answering from its cache between screens.
           serviceWorkers: "block",
