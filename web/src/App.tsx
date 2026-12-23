@@ -206,7 +206,7 @@ function Gate() {
     if (ready) void prefetchUnread();
   }, [ready]);
 
-  if (reset) return <RestoreWaiting kind="reset" estimateSeconds={reset.estimateSeconds} username={null} onSignIn={() => window.location.reload()} />;
+  if (reset) return <RestoreWaiting kind={reset.restoring ? "erase" : "reset"} estimateSeconds={reset.estimateSeconds} username={null} onSignIn={() => window.location.reload()} />;
   if (auth === "out") return <SignedOut initial={launchAnswer} />;
   // An account with no password, reached from somewhere the server does not allow: say why, and how to get in.
   if (refused) {

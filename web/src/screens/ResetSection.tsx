@@ -33,7 +33,7 @@ function ResetDialog({ purpose, hasPassword, onClose }: { purpose: Purpose; hasP
       // The erased library's offline copies must not outlive it in this browser.
       await wipeOfflineData().catch(() => undefined);
       if (restoring) openRestoreAfterReset();
-      resetting.set({ estimateSeconds: r.estimate_seconds });
+      resetting.set(restoring ? { estimateSeconds: r.estimate_seconds, restoring } : { estimateSeconds: r.estimate_seconds });
     } catch (e) {
       setError(accountError(e));
       setBusy(false);

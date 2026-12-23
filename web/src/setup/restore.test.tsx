@@ -81,6 +81,8 @@ interface World {
   status?: unknown;
   setup: boolean;
   signedIn: boolean;
+  /** How the restored account signs in, as GET /api/instance says once setup is over. */
+  auth?: "password" | "access" | "open";
 }
 
 const ready = (over: Record<string, unknown> = {}) => ({ state: "ready", summary: { ...BACKUP, ...over }, estimate_seconds: 130 });
@@ -90,7 +92,7 @@ function server(w: World, extra: Parameters<typeof mockFetch>[0] = {}) {
   setSessionMarker(w.signedIn);
   return mockFetch({
     "GET /api/instance": () =>
-      json(w.setup ? { setup: true, auth: null, signed_in: false, access: { enabled: false, verified: false }, open: { reason: null }, restore: w.restore } : { setup: false, auth: "password", signed_in: w.signedIn }),
+      json(w.setup ? { setup: true, auth: null, signed_in: false, access: { enabled: false, verified: false }, open: { reason: null }, restore: w.restore } : { setup: false, auth: w.auth ?? "password", signed_in: w.signedIn }),
     "POST /api/setup/restore/confirm": () => {
       w.restore = "confirmed";
       return json({ restarting: true, estimate_seconds: 130 }, 202);
@@ -225,6 +227,52 @@ describe("restore in the setup wizard", () => {
     await screen.findByRole("heading", { name: "Restoring your library" });
     const confirm = calls.filter((c) => c.url.pathname === "/api/setup/restore/confirm");
     expect(bodyOf(confirm[0] as { init?: RequestInit })).toEqual({ new_password: "long enough" });
+  });
+
+  it("says that a backup without a password opens without signing in, and offers to set one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const w: World = { restore: "ready", setup: true, signedIn: false, status: ready({ password_state: "open" }), auth: "open" };
+    server(w);
+    go();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const summary = await screen.findByTestId("backup-summary");
+    expect(summary).toHaveTextContent("The account reader has no password: Kipple opens without signing in.");
+    const field = screen.getByLabelText("Set a password (optional)");
+    expect(field).toHaveAccessibleDescription("Leave empty to keep the account without a password.");
+    await user.type(field, "a new password");
+    expect(summary).toHaveTextContent("You will sign in as reader.");
+    await user.clear(field);
+    await user.click(screen.getByRole("button", { name: "Restore this backup" }));
+    await screen.findByRole("heading", { name: "Restoring your library" });
+    w.setup = false;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(await screen.findByText("Restored. The account reader has no password: Kipple opens without signing in.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Kipple" })).toBeInTheDocument();
+    expect(screen.queryByText(/sign in as/i)).toBeNull();
+  });
+
+  it("says that a backup without a password signs in through Cloudflare Access", async () => {
+    server({ restore: "ready", setup: true, signedIn: false, status: ready({ password_state: "none_access" }) });
+    go();
+    expect(await screen.findByTestId("backup-summary")).toHaveTextContent("You will sign in as reader through Cloudflare Access, with no password.");
+    expect(screen.getByLabelText("Set a password (optional)")).toHaveAccessibleDescription("Leave empty to keep the account without a password.");
+  });
+
+  it.each([
+    ["access", "reader", "Restored. Sign in as reader through Cloudflare Access.", "Go to sign in"],
+    ["open", null, "Restored. The account in your backup has no password: Kipple opens without signing in.", "Open Kipple"],
+    ["password", null, "Restored. Sign in with the account from your backup.", "Go to sign in"],
+  ] as const)("ends a restore as the restored account signs in (%s, %s)", async (auth, username, text, button) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server({ restore: "none", setup: false, signedIn: false, auth });
+    render(<RestoreWaiting estimateSeconds={30} username={username} onSignIn={() => {}} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: button })).toBeInTheDocument();
   });
 
   it("says another browser holds the restore when the refused upload shows up as a cut connection", async () => {
