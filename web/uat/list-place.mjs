@@ -25,8 +25,9 @@
 //   L10 Unread: the same article reloaded while it is open, then Back or Esc: no more than the next part is asked for,
 //       and the list is not at its top;
 //   L12 Unread, in the layouts of rows: the first article marked read, then Undo: the list is at its top both times;
-//       further down, an article marked read, then Undo, and Mark above as read, then Undo: the article is where it was,
-//       and still is after a look at Feeds;
+//       further down, an article marked read, then Undo, and Mark above and Mark all as read, then Undo, at rest and at
+//       once: the article is where it was, and still is after a look at Feeds;
+//   L13 Unread, in the layouts of rows: an article leaves while the list is being scrolled: the scroll goes on;
 //   L11 a phone held sideways, Cards and the Gazette, in All (WebKit's own scrolling shows in a long list): at places down
 //       the list, to Feeds and back three times in a row, then reloaded: the article is where it was each time.
 // After each of these nothing around the list has scrolled: the header and the tab bar are where they belong.
@@ -45,6 +46,8 @@ const STORIES = 14;
 const LAYOUTS = ["magazine", "cards", "headlines", "compact", "inbox", "gazette", "digest"];
 /** An article counts as where it was within this many px: a browser rounds the scroll position. */
 const CLOSE = 2;
+/** Real time, not a wait for the app: how long after a mark Undo is pressed, and the pace of a finger. */
+const pause = (page, ms) => page.waitForTimeout(ms);
 
 const server = createServer((req, res) => {
   const n = Number(/^\/(\d+)\.xml$/.exec(req.url ?? "")?.[1] ?? 0);
@@ -378,11 +381,13 @@ await t.eachViewport(async (page, vp) => {
           return all.filter(({ r }) => r.top >= v.top && r.bottom <= v.bottom).map(({ id, r }) => ({ id, y: Math.round(r.top - v.top) })).sort((a, b) => a.y - b.y);
         });
       const marked = (press) => Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/items/mark-read", { timeout: 15000 }), press()]);
-      const choose = async (id, name) => {
+      /** `ms`: how long after the server has answered, instead of when the list is at rest. */
+      const choose = async (id, name, ms) => {
         // Not with the mouse: Playwright may scroll the list to the button.
         await scroller(page).locator(`[data-item-id="${id}"]`).getByRole("button", { name: /^More actions/ }).evaluate((b) => b.focus({ preventScroll: true }));
         await page.keyboard.press("Enter");
         await marked(() => page.getByRole("menuitem", { name, exact: true }).dispatchEvent("click"));
+        if (ms !== undefined) return pause(page, ms);
         if (name === "Mark as read") await scroller(page).locator(`[data-item-id="${id}"]`).waitFor({ state: "detached", timeout: 15000 });
         return ready(page);
       };
@@ -412,8 +417,95 @@ await t.eachViewport(async (page, vp) => {
       if (without.scrollTop > 1100) return t.fail(`${tag} L12 setup`, `the articles above did not leave the list: ${JSON.stringify(without)}`);
       await undo();
       await stands("Mark above as read, undone", one);
+      // Undone while the rows are still on their way out, and just after.
+      for (const ms of [0, 100, 250]) {
+        await choose(one.id, "Mark above as read", ms);
+        await undo();
+        await stands(`Mark above as read, undone ${ms} ms later`, one);
+      }
+      for (const ms of [0, 250, undefined]) {
+        await page.getByRole("button", { name: "List actions", exact: true }).click();
+        await page.getByRole("menuitem", { name: /^Mark all .*as read$/ }).click();
+        await marked(() => page.getByRole("dialog").getByRole("button", { name: /^Mark/ }).click());
+        if (ms === undefined) await scroller(page).locator("[data-item-id]").first().waitFor({ state: "detached", timeout: 15000 });
+        await pause(page, ms ?? 500);
+        await undo();
+        await stands(`Mark all as read, undone ${ms === undefined ? "with the list empty" : `${ms} ms later`}`, one);
+      }
       await away("/feeds");
       await stands("Mark above as read, undone, then a look at Feeds", one);
+      if (vp.mobile) return;
+      // With an article open beside the list, that one stays, wherever the reader has gone on to since.
+      const last = (await whole()).at(-1);
+      await choose(last.id, "Mark above as read");
+      await scroller(page).locator(`[data-item-id="${last.id}"] a`).first().dispatchEvent("click");
+      await page.getByTestId("article-body").waitFor({ timeout: 15000 });
+      await ready(page);
+      const beside = { id: last.id, y: await yOf(page, last.id) };
+      await undo();
+      await stands("Mark above as read, undone beside an open article", beside);
+      await page.keyboard.press("Escape");
+      await page.getByTestId("article-body").waitFor({ state: "detached", timeout: 15000 });
+    });
+
+    await step(`${tag} L13`, async () => {
+      await allUnread();
+      await patch({ "client.layout": layout });
+      await page.goto("/feeds", { waitUntil: "load" });
+      await page.goto(`/l/unread?folder=${folder}`, { waitUntil: "load" });
+      await ready(page);
+      for (const which of ["at the top", "further down"]) {
+        await readerScroll(page, 900);
+        // The list moves on a little at a time, with no input event of its own: a scroll bar does that, and so does a finger
+        // that was down before the article left. Between frames, as theirs does, so each frame starts with its scroll event.
+        const { id, height } = await scroller(page).evaluate((el, first) => {
+          const v = el.getBoundingClientRect();
+          const all = [...el.querySelectorAll("[data-item-id]")].map((a) => ({ a, r: a.getBoundingClientRect() })).sort((x, y) => x.r.top - y.r.top);
+          // Whole in view: WebKit scrolls to a button that is not, as its menu closes and gives it the focus back.
+          const whole = all.filter(({ r }) => r.top >= v.top && r.bottom <= v.bottom);
+          const { a } = first ? whole[0] : whole.at(-1);
+          return { id: a.dataset.itemId, height: Math.round((a.closest("[data-index]") ?? a).getBoundingClientRect().height) };
+        }, which === "at the top");
+        await scroller(page).locator(`[data-item-id="${id}"]`).getByRole("button", { name: /^More actions/ }).evaluate((b) => b.focus({ preventScroll: true }));
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitem", { name: "Mark as read", exact: true }).dispatchEvent("click");
+        // Chromium can be sent a finger's touches: one slow drag from before the article leaves until after it has.
+        const cdp = vp.mobile ? await page.context().newCDPSession(page).catch(() => null) : null;
+        const drag = async () => {
+          const touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: 190, y, id: 1 }] });
+          const top = () => scroller(page).evaluate((el) => el.scrollTop);
+          const from = await top();
+          await pause(page, 700);
+          await touch("touchStart", 600);
+          for (let y = 595; y >= 200; y -= 5) {
+            await touch("touchMove", y);
+            await pause(page, 20);
+          }
+          await pause(page, 100);
+          const moved = Math.round((await top()) - from);
+          await touch("touchEnd");
+          // The first 15 px or so tell a drag from a tap.
+          return { asked: 385, moved, left: (await scroller(page).locator(`[data-item-id="${id}"]`).count()) === 0 };
+        };
+        const { asked, moved, left } = cdp ? await drag() : await scroller(page).evaluate(async (el, id) => {
+          const from = el.scrollTop;
+          const t0 = performance.now();
+          let asked = 0;
+          let gone = 0;
+          while (performance.now() - t0 < 6000 && (!gone || performance.now() - gone < 500)) {
+            el.scrollTop += 2;
+            asked += 2;
+            await new Promise((r) => setTimeout(r, 12));
+            if (!gone && !el.querySelector(`[data-item-id="${id}"]`)) gone = performance.now();
+          }
+          return { asked, moved: Math.round(el.scrollTop - from), left: !!gone };
+        }, id);
+        // An article that leaves from above the top takes its height with it. A step or two can be lost as it does. It can
+        // be more than was asked for: a row higher than was guessed is made up for.
+        const ok = left && moved >= asked - height - 6;
+        check(ok, `${tag} L13 ${which}`, `Unread, the article ${which} marked read and leaving while the list scrolls: the scroll goes on`, `asked for ${asked} px, moved ${moved} px, the article is ${height} px high${left ? "" : " and did not leave"}`);
+        await ready(page);
+      }
     });
   }
 

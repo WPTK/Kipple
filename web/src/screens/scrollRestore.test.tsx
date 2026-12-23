@@ -349,6 +349,66 @@ describe("coming back to a long list (#94)", () => {
     expect(scroller.scrollTop).toBe(was);
   });
 
+  it("does not take articles brought back above the screen by Undo for scrolled past", async () => {
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = Math.max(0, opts.top);
+      this.dispatchEvent(new Event("scroll"));
+    });
+    updatePrefs({ markReadOnScroll: true });
+    const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
+    const above = cards.slice(0, 2).map((c) => c.id);
+    const { calls } = mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": () => json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true }),
+    });
+    go("/l/unread");
+    await screen.findByText("Article number 1");
+    const scroller = screen.getByTestId("list-scroll");
+    const user = userEvent.setup();
+    const row = scroller.querySelector<HTMLElement>(`[data-item-id="${cards[2]!.id}"]`)!;
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
+    await waitFor(() => expect(rowsOf(scroller).some((r) => above.includes(r.id))).toBe(false));
+    await pass(500);
+    act(() => {
+      scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      scroller.scrollTop = 60;
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    await pass(200);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await pass(2000);
+    expect(scroller.scrollTop).toBeGreaterThan(2 * ROW);
+    const sent = calls.filter((c) => c.url.pathname === "/api/items/mark-read").map((c) => JSON.parse(String(c.init?.body)) as { ids: string[]; reason?: string });
+    expect(sent.filter((b) => b.reason === "scroll" && b.ids.some((id) => above.includes(id)))).toEqual([]);
+  });
+
+  it("shows the articles again when Mark above as read is undone after a look at another screen", async () => {
+    const cards = Array.from({ length: 6 }, (_, i) => card(i + 1));
+    const above = cards.slice(0, 3).map((c) => c.id);
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "GET /api/feeds": () => json([]),
+      "POST /api/items/mark-read": () => json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true }),
+    });
+    go("/l/unread");
+    await screen.findByText("Article number 4");
+    const user = userEvent.setup();
+    const row = document.querySelector<HTMLElement>(`[data-item-id="${cards[3]!.id}"]`)!;
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
+    await waitFor(() => expect(screen.queryByText("Article number 1")).toBeNull());
+    await user.click(screen.getByRole("link", { name: /Feeds/ }));
+    await user.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /Articles/ }));
+    await screen.findByText("Article number 4");
+    expect(screen.queryByText("Article number 1")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Article number 1")).toBeInTheDocument();
+  });
+
   it("is at the article it shows once the one cut off by the top gets so short that it would be gone", async () => {
     // Its picture does not load: the room kept for it goes.
     const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));

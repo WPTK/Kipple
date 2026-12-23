@@ -30,7 +30,7 @@ import { prefsStore } from "@/lib/prefs";
 import { useStore, useStoreSelector } from "@/lib/store";
 import { withHeaders, type Row } from "@/lib/format";
 import { useSearchHighlight } from "@/lib/useHighlights";
-import { readIntent, useItemActions } from "@/lib/itemActions";
+import { onBecameUnread, readIntent, useItemActions } from "@/lib/itemActions";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/EmptyState";
 import { Skeleton, focusOrigin, useSkeletonGate } from "@/ui/kit";
@@ -252,6 +252,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const cols = layout.grid ? columnsFor(width) : 1;
 
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => memory.get(key)?.hidden ?? new Set());
+  const hiddenRef = useLatestRef(hidden);
   // Rows that are collapsing (COLLAPSE_MS) before they leave the list.
   const [firstAdd, setFirstAdd] = useState(false);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
@@ -313,8 +314,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   if (!unmeasured && measuredSig.current !== sizeSig) sizeCtx.current.width = width;
   // The same function until the rows change: a new one makes the virtualizer rebuild every row's measurement.
   const getItemKey = useCallback((i: number) => rows[i]?.key ?? i, [rows]);
-  /** The list has scrolled itself and nothing on screen has moved (usePlace's noteOwnScroll). */
-  const scrolledItself = useRef<(el: HTMLElement) => void>(() => {});
+  /** The virtualizer has scrolled the list; `still`: and nothing on screen has moved (usePlace's notePut, noteOwnScroll). */
+  const scrolledItself = useRef<(el: HTMLElement, still: boolean) => void>(() => {});
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: Page ? 0 : rows.length,
@@ -344,7 +345,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     // Making up for a row above the screen that changed height is not a scroll of the reader's.
     scrollToFn: (offset, options, v) => {
       elementScroll(offset, options, v);
-      if (options.adjustments && v.scrollElement) scrolledItself.current(v.scrollElement);
+      if (v.scrollElement) scrolledItself.current(v.scrollElement, !!options.adjustments);
     },
   });
 
@@ -414,7 +415,10 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const top = v.scrollOffset ?? 0;
       return row.end <= top || (row.start < top && (row.end + delta <= top || !v.takeSnapshot().some((r) => r.key === row.key)));
     };
-    scrolledItself.current = place.noteOwnScroll;
+    scrolledItself.current = (el, still) => {
+      place.notePut(el);
+      if (still) place.noteOwnScroll(el);
+    };
   }, [virtualizer, place]);
 
   // Remember the selection for the way back.
@@ -797,10 +801,17 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const allItemsRef = useLatestRef(src.cards);
   const selectionRef = useLatestRef({ selectedId, activeId });
 
+  /** Rows that came back, perhaps before they were gone. */
+  const back = useRef(new Set<string>());
   /** Bring hidden rows back: undone (`left`: where the list was when they left), or the server did not mark them. */
   const unhide = useCallback((ids: string[], left?: Mark) => {
     const m = memoryFor(key);
     m.hidden = new Set([...m.hidden].filter((x) => !ids.includes(x)));
+    // Back above the screen is not scrolled past: that takes being on screen again.
+    for (const id of ids) {
+      m.seenByScroll.delete(id);
+      back.current.add(id);
+    }
     // Several can come back at once: the first of them left first.
     pendingReturn.current ??= { left, now: place.mark() };
     setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
@@ -813,6 +824,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     if (pagedRef.current) return () => {};
     const left = place.mark();
     place.rowsLeave(ids);
+    for (const id of ids) back.current.delete(id);
     const commit = () => {
       place.rowsLeave(ids); // again: the reader may have scrolled since
       // The selected row is leaving (marked read in Unread): the selection moves to the row that takes its place, or
@@ -833,7 +845,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
           setSelectedId(next.id);
         }
       }
-      setHidden((h) => new Set([...h, ...ids]));
+      const out = ids.filter((id) => !back.current.has(id));
+      setHidden((h) => new Set([...h, ...out]));
       setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -862,6 +875,15 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     if (stale.length) unhide(stale);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src.cards]);
+
+  // Undone after the list was left and opened again: the undo knows only the list it was made in.
+  useEffect(
+    () =>
+      onBecameUnread((ids) => {
+        if (ids.some((id) => hiddenRef.current.has(id))) unhide(ids);
+      }),
+    [hiddenRef, unhide],
+  );
 
   // A row that has focus and leaves the list (marked read in Unread, muted, whatever took it out) hands focus to the row
   // that takes its place, or the one before it at the end, instead of dropping it to the page, where the next Tab would
@@ -970,7 +992,6 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   }, [key]);
 
   // Read through refs so a cache patch (a mark-read) does not change `range`, and with it every row's menu actions.
-  const hiddenRef = useLatestRef(hidden);
   const range = useCallback(
     (item: Card, side: "above" | "below") => {
       if (scope.view === "muted") return; // nothing to mark in the muted list: those articles are already read

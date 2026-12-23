@@ -39,7 +39,7 @@ interface Hold extends Anchor {
   forRows?: boolean;
   /** The list's `as_of` when it was left. */
   asOf?: string;
-  /** How the list stood at the last look: at rest is the same twice, a frame apart. */
+  /** How the list stood when a frame's own look last saw it: at rest is the same in two frames running. */
   stood?: string;
   /** How far the article's top was from the top of the list then. */
   at?: number;
@@ -122,15 +122,19 @@ interface Box {
   hold: Hold | null;
   /** What the list opened at. */
   opening: Hold | null;
-  /** The list's scroll position as it last scrolled itself, and its height then: any other scroll is not its own. */
-  own: { top: number; height: number } | null;
+  /** The list's scroll position as it last scrolled itself: any other scroll is not its own. */
+  own: number | null;
+  /** Where the virtualizer has put the list since: for a row that changed height, or as it was asked to. */
+  put: number | undefined;
+  /** The reader last moved the list with a finger: it can still be running on after a flick. */
+  touch: boolean;
   /** The width the articles on screen were laid out for. */
   laidOut: number;
   /** The look asked for the next frame. */
   frame: number;
   /** The reader has moved a page layout since the last look at its stories. */
   moved: boolean;
-  /** How often the reader has scrolled the list. */
+  /** How often the reader has moved: scrolled the list, opened an article beside it or closed one. */
   moves: number;
   /** The place has yet to be written to the device. */
   unsaved: boolean;
@@ -141,7 +145,7 @@ interface Box {
   active: string | undefined;
 }
 
-/** A place in the list, null at its top, and how often the reader had scrolled by then. */
+/** A place in the list, null at its top, and how often the reader had moved by then. */
 export interface Mark {
   at: Anchor | null;
   moves: number;
@@ -151,7 +155,7 @@ function openBox(args: Args): Box {
   const opening = openingPlace(args);
   // A list that opens with an article and a place is on its way there already.
   const active = opening ? args.activeId : undefined;
-  return { hold: opening, opening, own: null, laidOut: -1, frame: 0, moved: false, moves: 0, unsaved: false, shape: "", arrangement: "", active };
+  return { hold: opening, opening, own: null, put: undefined, touch: false, laidOut: -1, frame: 0, moved: false, moves: 0, unsaved: false, shape: "", arrangement: "", active };
 }
 
 export function usePlace(args: Args) {
@@ -266,18 +270,26 @@ export function usePlace(args: Args) {
     boxRef.current.unsaved = true;
   }, [scrollerRef, key, topNow, laidOut]);
 
-  const isOwnScroll = useCallback((el: HTMLElement) => el.scrollTop === boxRef.current.own?.top, []);
-  const noteOwnScroll = useCallback((el: HTMLElement) => void (boxRef.current.own = { top: el.scrollTop, height: el.scrollHeight }), []);
+  const isOwnScroll = useCallback((el: HTMLElement) => el.scrollTop === boxRef.current.own, []);
+  const noteOwnScroll = useCallback((el: HTMLElement) => {
+    boxRef.current.own = el.scrollTop;
+    boxRef.current.put = undefined;
+  }, []);
+
+  /** The virtualizer has scrolled the list. */
+  const notePut = useCallback((el: HTMLElement) => void (boxRef.current.put = el.scrollTop), []);
 
   /**
-   * Someone else has scrolled the list since the hold last looked: find in page, a scroll bar, assistive technology. Not
-   * when it got longer or shorter, or has another width, nor when the virtualizer made up for a row above that did: the
-   * article is still where it was on screen then, or is to be put back there.
+   * Someone else has scrolled the list since the hold last looked: a finger or a scroll bar that was held already, a flick
+   * running on, find in page, assistive technology. Not the virtualizer, nor the browser because the list got too short to
+   * stay where it was, or has another width.
    */
   const taken = useCallback(
     (h: Hold, el: HTMLElement): boolean => {
-      const { own, laidOut } = boxRef.current;
-      if (!own || el.scrollTop === own.top || el.scrollHeight !== own.height || el.clientWidth !== laidOut) return false;
+      const { own, put, laidOut } = boxRef.current;
+      if (own === null || el.scrollTop === own || el.scrollTop === put || el.clientWidth !== laidOut) return false;
+      const end = el.scrollHeight - el.clientHeight;
+      if (own > end && el.scrollTop >= end - 1) return false;
       const now = find(h.id);
       return !now || h.at === undefined || Math.abs(now.y - h.at) >= 1;
     },
@@ -324,7 +336,14 @@ export function usePlace(args: Args) {
       h.id = next;
       return settle();
     }
-    if (!h.seek) return void (boxRef.current.hold = null);
+    if (!h.seek) {
+      boxRef.current.hold = null;
+      if (h.forRows && el.scrollTop < 8) {
+        memoryFor(key).place = null; // all of them have left
+        boxRef.current.unsaved = true;
+      }
+      return;
+    }
     // Loaded is not enough: the Gazette prints a page only once all of it is loaded.
     if (!digest && src.more && !src.loadMoreFailed && src.cards.length < PLACE_SEARCH_MAX) return void src.loadMore().catch(() => undefined);
     forget();
@@ -341,8 +360,16 @@ export function usePlace(args: Args) {
   };
 
   /**
+   * The rows are where the list is. They follow a scroll a frame late: until they have, what is on screen is not what was
+   * scrolled to. Nor while the virtualizer counts the list as moving (a moment after each scroll): on the way up it does
+   * not make up for rows above that change height. It draws the list again when that is over.
+   */
+  const inStep = (el: HTMLDivElement) => !virtualizer.isScrolling && Math.abs((virtualizer.scrollOffset ?? 0) - el.scrollTop) <= 1;
+
+  /**
    * Look at where the held article is, and scroll the list to put it where it belongs. `aFrameOn`: a look asked for the
-   * frame before, the only one that can find the list at rest. Several looks can come before a frame is laid out.
+   * frame before, the only one that can find the list at rest. Several looks can come before a frame is laid out, and a
+   * frame's own look comes before the browser reports the heights that changed in it: the next frame's look knows them.
    */
   const settle = (aFrameOn = false): void => {
     const h = boxRef.current.hold;
@@ -353,7 +380,7 @@ export function usePlace(args: Args) {
       // of it would show there: the place is what is at the top now.
       const p = paged || args.leaving ? null : memory.get(key)?.place;
       const now = p && find(p.id);
-      if (now && p.y !== undefined && p.y + now.h <= 1) capture();
+      if (now && p.y !== undefined && p.y + now.h <= 1 && inStep(el)) capture();
       return;
     }
     if (h.asOf !== undefined && src.asOf !== undefined) {
@@ -364,8 +391,7 @@ export function usePlace(args: Args) {
       // Later in the visit the list may be fetched again: that never throws the reader back to the top.
       if (!src.fetching) h.asOf = undefined;
     }
-    // A scroll that is about to be reported: not one of the virtualizer's own, which it knows of already.
-    if (taken(h, el) && (paged || Math.abs((virtualizer.scrollOffset ?? 0) - el.scrollTop) > 1)) return;
+    if (taken(h, el)) return; // onScroll is about to hear of it
     const at = find(h.id);
     noteOwnScroll(el);
     if (!at) return seek(h, el);
@@ -380,13 +406,10 @@ export function usePlace(args: Args) {
     if (out || args.leaving) return;
     // The list ends too soon to scroll that far, and there is more of it: its end is in reach, which loads the next part.
     if (now && now.y - y >= 1 && src.more && !src.loadMoreFailed) return;
-    // Rows follow the scroll a frame late: until they have, what is on screen is not what was scrolled to.
-    // Nor while the virtualizer counts the list as moving (a moment after each scroll): on the way up it does not make up
-    // for rows above that change height. It draws the list again when that is over.
-    if (!paged && (virtualizer.isScrolling || Math.abs((virtualizer.scrollOffset ?? 0) - el.scrollTop) > 1)) return;
+    if (!paged && !inStep(el)) return;
     const stands = `${el.scrollTop}|${el.scrollHeight}|${now?.y}`;
     if (h.stood !== stands || !aFrameOn) {
-      h.stood = stands;
+      h.stood = aFrameOn || h.stood === stands ? stands : undefined;
       cancelAnimationFrame(boxRef.current.frame);
       boxRef.current.frame = requestAnimationFrame(() => settleRef.current(true));
       return;
@@ -406,24 +429,40 @@ export function usePlace(args: Args) {
     [key],
   );
 
-  /** Articles `ids` leave: the first other one in view stays where it is on the screen, until the list is at rest without them. */
+  /**
+   * Articles `ids` leave: the first other one in view stays where it is on the screen, until the list is at rest without
+   * them. When there is no other, the one at the top is held until it is gone: the list gets shorter under the reader,
+   * and a scroll that comes of that is not theirs. Not for one row while a finger moves the list or has flicked it: to
+   * scroll it then can stop it dead (iOS), and one row less in a list on the move does not show.
+   */
   const rowsLeave = useCallback(
     (ids: readonly string[]) => {
-      const at = boxRef.current.hold ? null : topNow((c) => !ids.includes(c.id));
+      if (ids.length === 1 && boxRef.current.touch && latestRef.current.virtualizer.isScrolling) return;
+      const at = boxRef.current.hold ? null : (topNow((c) => !ids.includes(c.id)) ?? topNow());
       if (at) hold({ id: at.id, y: at.y }, false, true);
     },
-    [topNow, hold],
+    [latestRef, topNow, hold],
   );
-  /** Where the list is, for rows that are about to leave or come back. */
-  const mark = useCallback((): Mark => ({ at: topNow(), moves: boxRef.current.moves }), [topNow]);
+  /** Where the list is, for rows that are about to leave or come back: by the article open beside it while that is in view,
+   * for that is the one the reader is at. */
+  const mark = useCallback((): Mark => {
+    const { activeId: open } = latestRef.current;
+    const at = open ? find(open) : null;
+    const inView = at && at.y + at.h > 1 && at.y < (scrollerRef.current?.clientHeight ?? 0) - 1;
+    return { at: open && inView ? { id: open, y: at.y, index: at.index } : topNow(), moves: boxRef.current.moves };
+  }, [latestRef, scrollerRef, find, topNow]);
   /**
    * Rows have come back into the list. `left`: where it was when they went, and that is where it goes again if the reader
-   * has not scrolled since: without the rows it could be too short to stay there. Else it stays at `now`.
+   * has not moved since: without the rows it could be too short to stay there. Else it stays at `now`. It may still be
+   * held for their leaving: that is over.
    */
   const rowsBack = useCallback(
     (left: Mark | undefined, now: Mark) => {
-      const to = [left?.moves === now.moves ? left.at : null, now.at].find((a) => a && find(a.id));
-      if (!to || boxRef.current.hold) return;
+      const h = boxRef.current.hold;
+      const was = left?.moves === now.moves ? left.at : null;
+      if (h && !(h.forRows && was)) return;
+      const to = [was, now.at].find((a) => a && find(a.id));
+      if (!to) return;
       hold({ id: to.id, y: to.y }, false, true);
       settleRef.current();
     },
@@ -453,6 +492,7 @@ export function usePlace(args: Args) {
     const id = activeId ?? was;
     if (was === activeId || !id) return;
     boxRef.current.active = activeId;
+    boxRef.current.moves++;
     const p = memory.get(key)?.place;
     if (p?.id === id) return hold({ ...p, fit: "view" }, false);
     const { cards } = latestRef.current.src;
@@ -504,8 +544,12 @@ export function usePlace(args: Args) {
       theirs();
     };
     const INPUT = ["wheel", "touchstart", "pointerdown"] as const;
+    const onInput = (e: Event) => {
+      boxRef.current.touch = e.type === "touchstart"; // comes after the pointerdown of the same finger
+      byReader(e);
+    };
     el.addEventListener("scroll", onScroll, { passive: true });
-    for (const t of INPUT) el.addEventListener(t, byReader, { passive: true });
+    for (const t of INPUT) el.addEventListener(t, onInput, { passive: true });
     // On the way down, before the list's own keys, which stop the event.
     document.addEventListener("keydown", byReader, { passive: true, capture: true });
     window.addEventListener("pagehide", leave);
@@ -514,7 +558,7 @@ export function usePlace(args: Args) {
       window.removeEventListener("pagehide", leave);
       document.removeEventListener("visibilitychange", leave);
       el.removeEventListener("scroll", onScroll);
-      for (const t of INPUT) el.removeEventListener(t, byReader);
+      for (const t of INPUT) el.removeEventListener(t, onInput);
       document.removeEventListener("keydown", byReader, { capture: true });
       if (timer) clearTimeout(timer);
     };
@@ -552,7 +596,7 @@ export function usePlace(args: Args) {
     [looked, find, key],
   );
   return useMemo(
-    () => ({ holding, settle: resettle, capture, isOwnScroll, noteOwnScroll, forget, laidOut, looked, openedFrom, mark, rowsLeave, rowsBack }),
-    [holding, resettle, capture, isOwnScroll, noteOwnScroll, forget, laidOut, looked, openedFrom, mark, rowsLeave, rowsBack],
+    () => ({ holding, settle: resettle, capture, isOwnScroll, noteOwnScroll, notePut, forget, laidOut, looked, openedFrom, mark, rowsLeave, rowsBack }),
+    [holding, resettle, capture, isOwnScroll, noteOwnScroll, notePut, forget, laidOut, looked, openedFrom, mark, rowsLeave, rowsBack],
   );
 }
