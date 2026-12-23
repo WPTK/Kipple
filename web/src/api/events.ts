@@ -634,7 +634,8 @@ function staleOffScreenLists(qc: QueryClient): void {
 
 /**
  * A feed was added, edited or deleted. A deleted feed's articles are gone with it, so a list that holds one reloads when it
- * is next opened, the one on screen too: until then that one stays as it is, as for every event.
+ * is next opened, the one on screen too: until then that one stays as it is, as for every event. A kept starred article
+ * (`origin_title`) is not gone: it is in the archive feed, which the bootstrap never lists.
  */
 async function feedsChanged(qc: QueryClient): Promise<void> {
   await refetchFeeds(qc);
@@ -644,7 +645,7 @@ async function feedsChanged(qc: QueryClient): Promise<void> {
   void qc.invalidateQueries({
     queryKey: keys.itemsAll,
     refetchType: "none",
-    predicate: (q) => !!(q.state.data as InfiniteData<ItemsPage> | undefined)?.pages?.some((p) => p.items.some((i) => !have.has(i.feed_id))),
+    predicate: (q) => !!(q.state.data as InfiniteData<ItemsPage> | undefined)?.pages?.some((p) => p.items.some((i) => i.origin_title === null && !have.has(i.feed_id))),
   });
 }
 

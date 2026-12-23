@@ -321,6 +321,45 @@ describe("reconnect reconciliation", () => {
     }
   });
 
+  // A kept starred article of an unsubscribed feed belongs to the archive feed, which the bootstrap never lists.
+  it("a list with a kept article of an unsubscribed feed stays as it is when feeds change and after a gap", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      mockFetch({
+        "GET /api/status": () => json({ runs: [], event_id: "50", inflight: 0, unread_total: 2 }),
+        "GET /api/bootstrap": () => json(bootstrap),
+      });
+      const qc = new QueryClient();
+      const list = keys.items({ view: "starred" });
+      qc.setQueryData(list, { pages: [pageOf([card(1), card(2, { feed_id: "77", starred: true, origin_title: "Old feed", source: "Old feed" })])], pageParams: [""] });
+      qc.setQueryData(keys.bootstrap, bootstrap);
+      let boots = 0;
+      const stopBoot = new QueryObserver(qc, { queryKey: keys.bootstrap, staleTime: Infinity, queryFn: () => (boots++, fetch("/api/bootstrap").then((r) => r.json())) }).subscribe(() => undefined);
+      const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+      const { unmount } = renderHook(() => useServerEvents(true), { wrapper });
+      act(() => FakeES.all[0]!.onopen?.());
+      await act(() => vi.advanceTimersByTimeAsync(10));
+
+      let before = boots;
+      act(() => handleServerEvent(qc, { type: "feed.changed", data: { feed_id: "1" } } as unknown as ServerEvent));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(boots).toBe(before + 1);
+      expect(qc.getQueryState(list)?.isInvalidated).toBe(false);
+
+      before = boots;
+      act(() => FakeES.all[0]!.drop());
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      act(() => FakeES.all[1]!.onopen?.());
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(boots).toBeGreaterThan(before);
+      expect(qc.getQueryState(list)?.isInvalidated).toBe(false);
+      stopBoot();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a feed deleted elsewhere makes every list with its articles reload when it is next opened, not at once", async () => {
     let server = twoFeeds;
     mockFetch({ "GET /api/bootstrap": () => json(server) });
