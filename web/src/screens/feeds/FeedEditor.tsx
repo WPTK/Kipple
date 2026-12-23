@@ -17,6 +17,7 @@ import { StarredChoice, deleteCopy } from "./BulkActions";
 import { refreshNow } from "./feedMenu";
 import { toast } from "@/shell/toasts";
 import { everyLabel } from "@/lib/interval";
+import { wantsLogin } from "@/lib/feedStatus";
 import { focusFromScript } from "@/lib/lastInput";
 import { fetchAfterSave } from "@/lib/refreshResult";
 import { FeedReason } from "../FeedRepair";
@@ -158,7 +159,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 /** What a setting that follows Settings says it is following, e.g. "Same as Settings (every 30 minutes)". */
 const sameAsSettings = (value: string) => `Same as Settings (${value})`;
 
-export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClose: () => void; /** Open with the address field focused: the way to repair a feed that can't be fetched. */ focusAddress?: boolean }) {
+export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClose: () => void; /** Open with the address field focused: the way to repair a feed that can't be fetched, unless what it wants is a login. */ focusAddress?: boolean }) {
   const qc = useQueryClient();
   const boot = useBootstrap();
   const q = useQuery({ queryKey: ["feed", feed.id], queryFn: () => loadFeedDetail(feed), staleTime: 0, gcTime: 0, retry: false });
@@ -300,7 +301,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
               error={err?.field === "url" ? err.message : null}
             >
               {(a) => (
-                <input {...a} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} autoFocus={focusAddress} value={f.url} onChange={(e) => set("url", e.target.value)} className={inputCls} />
+                <input {...a} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} autoFocus={focusAddress && !wantsLogin(feed)} value={f.url} onChange={(e) => set("url", e.target.value)} className={inputCls} />
               )}
             </Field>
             {changedUrl && (heldGrants.privateNet || heldGrants.insecureTls) ? (

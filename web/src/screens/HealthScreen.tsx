@@ -315,7 +315,7 @@ function ErrorLine({ f, onEdit }: { f: HealthFeed; onEdit: () => void }) {
       ) : (
         <>
           <p className="break-words text-danger">{reason}.</p>
-          <RepairButtons feedId={f.id} title={f.title} canTry={canFetch(f)} onEdit={onEdit} />
+          <RepairButtons feed={f} onEdit={onEdit} />
         </>
       )}
       <Disclosure label="Details">
@@ -761,8 +761,11 @@ export function HealthScreen() {
               {stopping ? "Stopping" : `Retrying ${Math.min(retry.done + 1, retry.total)} of ${retry.total}`}
             </span>
           ) : null}
-          {/* One button in both states, so the keyboard's place stays on it. */}
+          {/* One button in both states, so the keyboard's place stays on it; a held Enter must not go on to press Stop. */}
           <Button
+            onKeyDown={(e) => {
+              if (e.repeat && e.key === "Enter") e.preventDefault();
+            }}
             onClick={() => {
               if (!retry) return void retrySelected();
               setStopping(true);

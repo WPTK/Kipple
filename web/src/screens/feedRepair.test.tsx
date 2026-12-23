@@ -115,7 +115,7 @@ describe("the repair surface", () => {
     expect(within(dlg).getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("for a feed that asks for a login, Edit feed says where to type it, and saving it fetches the feed", async () => {
+  it("for a feed that asks for a login, the row and Edit feed say where to type it, and saving it fetches the feed", async () => {
     const locked = { ...failing, last_error_class: "http", last_error: "HTTP 401 Unauthorized" };
     const m = go("/health", [health({ last_error_class: "http", last_error: "HTTP 401 Unauthorized" })], {
       "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [locked] }),
@@ -124,14 +124,25 @@ describe("the repair surface", () => {
     });
     const user = userEvent.setup();
     expect((await screen.findAllByText("The site asks for a login.")).length).toBeGreaterThan(0);
-    await user.click(screen.getAllByRole("button", { name: /^Edit address of/ })[0]!);
+    expect(screen.getByText("Type the login in Edit feed, under Advanced.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Edit address of/ })).toBeNull(); // the address is not what is wrong
+    await user.click(screen.getByRole("button", { name: `Edit feed ${failing.title}` }));
     const dlg = await screen.findByRole("dialog", { name: "Edit feed" });
+    expect(await within(dlg).findByLabelText("Feed address")).not.toHaveFocus();
     expect(await within(dlg).findByTestId("feed-reason")).toHaveTextContent("The site asks for a login.Type it under Advanced, in Login for this feed.");
     await user.click(within(dlg).getByRole("button", { name: "Advanced" }));
     await user.type(within(dlg).getByLabelText("Login for this feed"), "bob:pw");
     await user.click(within(dlg).getByRole("button", { name: "Save" }));
     expect((await screen.findAllByText("Login saved. Kipple is fetching it now.")).length).toBeGreaterThan(0);
     expect(JSON.parse(String(m.calls.find((c) => c.method === "PATCH")!.init?.body))).toEqual({ http_auth: "bob:pw" });
+  });
+
+  it("the empty list of a feed that asks for a login says where to type it", async () => {
+    const locked = { ...failing, last_error_class: "http", last_error: "HTTP 401 Unauthorized" };
+    go("/l?feed=1", [health({ last_error_class: "http", last_error: "HTTP 401 Unauthorized" })], { "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [locked], counts: { unread: 0, starred: 0 } }) });
+    const box = await screen.findByTestId("feed-repair");
+    expect(within(box).getByText("Type the login in Edit feed, under Advanced.")).toBeInTheDocument();
+    expect(within(box).getByRole("button", { name: `Edit feed ${failing.title}` })).toBeInTheDocument();
   });
 
   it("Try now fetches the feed at once and says how it went", async () => {
@@ -267,6 +278,19 @@ describe("the keyboard's place on Retry now", () => {
     expect(stopping).toBeEnabled(); // aria-disabled: a disabled button drops the focus in a browser
     act(() => answer(json({ outcome: "ok", new_items: 0, error: null, error_class: null })));
     expect(await screen.findByRole("button", { name: "Retry now" })).toHaveFocus();
+  });
+
+  it("a held Enter starts the run and does not stop it", async () => {
+    let answer = (_: Response) => undefined as void;
+    go("/health", [health()], { "POST /api/feeds/1/refresh": () => new Promise<Response>((r) => (answer = r)) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Select" }));
+    await user.click(screen.getByRole("checkbox", { name: `Select ${failing.title}` }));
+    screen.getByRole("button", { name: "Retry now" }).focus();
+    await user.keyboard("{Enter>5/}");
+    expect(await screen.findByRole("button", { name: "Stop" })).toHaveFocus();
+    act(() => answer(json({ outcome: "ok", new_items: 0, error: null, error_class: null })));
+    expect((await screen.findAllByText(/^Retried 1 feed\./)).length).toBeGreaterThan(0);
   });
 });
 

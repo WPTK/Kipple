@@ -19,9 +19,9 @@
 //       elsewhere leave the open page.
 //   R7  A paused feed with no articles says it is paused and offers no Refresh now. Feed health: once the failing feed's
 //       site answers again, Try now repairs it and its row's menu button takes the focus.
-//   R8  A feed whose site asks for a login: the reason says so, Edit feed says where to type it, Refresh now there keeps
-//       the focus while it fetches, a login that can't be one is refused at its field and in view, and a good one is
-//       tried at once. Its Delete feed says that its filter is deleted too.
+//   R8  A feed whose site asks for a login: the reason says so, the row and Edit feed say where to type it,
+//       Refresh now there keeps the focus while it fetches, a login that can't be one is refused at its field and in
+//       view, and a good one is tried at once. Its Delete feed says that its filter is deleted too.
 // It adds one feed that fails (a small server of its own on 127.0.0.1, answering 500), one for R7 and R8 each and, for R6, one on 127.0.0.2 (the
 // wait holds every feed of its host, so not the seed's), and removes them afterwards; every
 // dialog is closed with Escape and the Add feed submit is answered by the browser itself. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
@@ -290,7 +290,9 @@ async function viewport(page, vp, { id: failingId, mend }) {
       locked = true;
       await page.request.post(`/api/feeds/${id}/refresh?full=1`, { headers: t.WRITE });
       await page.goto("/health", { waitUntil: "load" });
-      await page.getByRole("button", { name: `Edit address of ${name}` }).click();
+      await page.getByText("Type the login in Edit feed, under Advanced.", { exact: true }).first().waitFor({ timeout: 15000 });
+      await t.shot(page, `${tag}-login-row`);
+      await page.getByRole("button", { name: `Edit feed ${name}`, exact: true }).click();
       const dlg = page.getByRole("dialog", { name: "Edit feed" });
       const why = await t.textOf(dlg.getByTestId("feed-reason"));
       check(/The site asks for a login\..*Type it under Advanced, in Login for this feed\./.test(why), `${tag} R8 why`, "the reason names the login and where to type it", `the reason says "${why}"`);
@@ -332,7 +334,7 @@ async function viewport(page, vp, { id: failingId, mend }) {
       await dlg.getByRole("button", { name: "Save", exact: true }).click();
       const saved = page.getByText("Login saved. Kipple is fetching it now.").first();
       check(await saved.waitFor({ state: "attached", timeout: 10000 }).then(() => true, () => false), `${tag} R8 saved`, "the message says that the feed is fetched now", "no message says that the feed is fetched now");
-      const row = page.getByRole("button", { name: `Edit address of ${name}` });
+      const row = page.getByRole("button", { name: `Edit feed ${name}`, exact: true });
       check(await row.waitFor({ state: "detached", timeout: 15000 }).then(() => true, () => false), `${tag} R8 fetched`, "the feed works at once", "the feed still fails after its login was saved");
     } finally {
       if (id) await page.request.delete(`/api/feeds/${id}`, { headers: t.WRITE }).catch(() => {});
