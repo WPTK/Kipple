@@ -1632,7 +1632,7 @@ describe("Feed health", () => {
     await user.click(screen.getByRole("button", { name: "Select all" }));
     await user.click(screen.getByRole("button", { name: "Retry now" }));
     await user.click(await screen.findByRole("button", { name: "Stop" }));
-    expect(screen.getByRole("button", { name: "Stopping" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stopping" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByText(/^Retrying \d of/)).not.toBeInTheDocument();
     release();
     expect(await screen.findByRole("button", { name: "Retry now" })).toBeEnabled();
