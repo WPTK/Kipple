@@ -270,6 +270,8 @@ export class Narrator {
   private lastScroll = 0;
   private wentAway = false;
 
+  private queuedWith: SpeakOptions | null = null;
+
   setOptions(o: SpeakOptions): void {
     this.opts = o;
   }
@@ -292,6 +294,7 @@ export class Narrator {
     this.mark(p);
     this.reveal();
     const u = new SpeechSynthesisUtterance(text);
+    this.queuedWith = this.opts;
     u.rate = this.opts.rate;
     this.voice(u, p.lang || this.lang);
     u.onend = () => {
@@ -404,9 +407,13 @@ export class Narrator {
     if (narratorStore.get().status !== "paused") return;
     this.following = true;
     this.reveal();
-    speechSynthesis.resume();
-    // iOS sometimes ignores resume(): if nothing is speaking, restart the current piece.
-    if (!speechSynthesis.speaking) this.speak();
+    // A piece keeps the speed and voice it was queued with, so one changed during the pause needs the piece again.
+    if (this.queuedWith !== this.opts) this.speak();
+    else {
+      speechSynthesis.resume();
+      // iOS sometimes ignores resume(): if nothing is speaking, restart the current piece.
+      if (!speechSynthesis.speaking) this.speak();
+    }
     narratorStore.set((s) => ({ ...s, status: "playing" }));
   }
 

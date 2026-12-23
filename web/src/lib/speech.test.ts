@@ -337,6 +337,24 @@ describe("Narrator", () => {
     expect(root.querySelector(".kp-speaking")).toBeNull();
   });
 
+  it("reads on at a speed picked while paused", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<p>A.</p><p>B.</p>";
+    const n = new Narrator();
+    n.setOptions({ rate: 1, voiceURI: "" });
+    n.start(readingOf(root).paragraphs);
+    n.pause();
+    n.resume();
+    expect(env.spoken).toHaveLength(1); // nothing changed: the same piece goes on where it stopped
+    n.pause();
+    n.setOptions({ rate: 1.5, voiceURI: "" });
+    n.refresh();
+    expect(env.spoken).toHaveLength(1); // and nothing is said while paused
+    n.resume();
+    expect(env.spoken.at(-1)).toMatchObject({ text: "A.", rate: 1.5 });
+    expect(narratorStore.get()).toMatchObject({ status: "playing", index: 0 });
+  });
+
   it("skips backward and forward", () => {
     const root = document.createElement("div");
     root.innerHTML = "<p>A.</p><p>B.</p><p>C.</p>";
