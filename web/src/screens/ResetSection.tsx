@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { resetKipple } from "@/api/admin";
 import { wipeOfflineData } from "@/lib/offline";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { UNCLAIMED_NOTICE } from "@/setup/RestoreWaiting";
 import { openRestoreAfterReset, resetting } from "@/setup/session";
 import { Button } from "@/ui/button";
@@ -20,7 +21,7 @@ function ResetDialog({ purpose, hasPassword, onClose }: { purpose: Purpose; hasP
   const [password, setPassword] = useState("");
   const [phrase, setPhrase] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([password, phrase]);
   const ready = phrase.trim().toLowerCase() === RESET_PHRASE && (!hasPassword || password !== "");
   const restoring = purpose === "restore";
 

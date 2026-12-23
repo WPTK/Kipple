@@ -166,7 +166,11 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
   const f: Form | null = q.data ? { ...fromDetail(q.data), ...edits } : null;
 
   const patch = useMemo(() => (q.data ? diffForm(q.data, { ...fromDetail(q.data), ...edits }) : {}), [q.data, edits]);
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setEdits((cur) => ({ ...cur, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => {
+    setEdits((cur) => ({ ...cur, [k]: v }));
+    // The message under a field is about what was sent in it; the one above the form is about any of them.
+    setErr((e) => (e && (e.field === "form" || e.field === (k === "clearAuth" ? "auth" : k)) ? null : e));
+  };
   const changedUrl = q.data && f && f.url.trim() !== q.data.url;
   // The unsafe options the feed has now and the form still keeps on: what a new address could lose. One
   // ticked in this edit is sent anyway (it changed), so it needs no notice.
@@ -336,6 +340,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
             </Field>
             <AutoReadCatchUp
               feedId={feed.id}
+              limit={Number(f.autoRead === "" ? defaults.autoRead : f.autoRead)}
               days={f.autoRead !== fromDetail(q.data).autoRead && f.autoRead !== "" ? Number(f.autoRead) : undefined}
               blockedReason={f.autoRead === "" && q.data.auto_read_days != null ? "Save this change to preview it." : undefined}
               runBlocked={f.autoRead !== fromDetail(q.data).autoRead ? "Save the feed, then open it again to mark these now." : undefined}

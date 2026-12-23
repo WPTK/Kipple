@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { settingsIssues, useSettings, usePatchSettings, type SettingMeta } from "@/api/admin";
 import { ApiError, errorMessage } from "@/api/client";
 import { useBootstrap } from "@/api/queries";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { accountError } from "./AccountSection";
 import { keys } from "@/api/queries";
 import { SavedMark, useSavedMark } from "./settingUi";
@@ -53,12 +54,12 @@ const listText = (v: unknown): string => (Array.isArray(v) ? v.map(String).join(
 
 /**
  * Saves one setting and reports the server's answer: the message of its issue for a refused value, or the error's
- * own message (such as access_in_use) for anything else.
+ * own message (such as access_in_use) for anything else. `about` is what the form's fields hold (see useErrorAbout).
  */
-function useSaveSetting(meta: SettingMeta) {
+function useSaveSetting(meta: SettingMeta, about: readonly unknown[]) {
   const patch = usePatchSettings();
   const qc = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout(about);
   const mark = useSavedMark();
   const save = async (value: unknown, current?: string): Promise<boolean> => {
     setError(null);
@@ -85,7 +86,7 @@ function useSaveSetting(meta: SettingMeta) {
 function PublicUrlField({ meta }: { meta: SettingMeta }) {
   const saved = typeof meta.value === "string" ? meta.value : "";
   const [typed, setTyped] = useState<string | null>(null);
-  const { save, error, busy, saved: justSaved } = useSaveSetting(meta);
+  const { save, error, busy, saved: justSaved } = useSaveSetting(meta, [typed]);
   const draft = typed ?? saved;
   const changed = draft.trim() !== saved;
   const submit = async () => {
@@ -151,7 +152,7 @@ function ListField({ meta, placeholder, guarded = false }: { meta: SettingMeta; 
   const saved = listText(meta.value);
   const [typed, setTyped] = useState<string | null>(null);
   const [current, setCurrent] = useState("");
-  const { save, error, busy, saved: justSaved } = useSaveSetting(meta);
+  const { save, error, busy, saved: justSaved } = useSaveSetting(meta, [typed, current]);
   const askPassword = useNeedsPassword() && guarded;
   const draft = typed ?? saved;
   const changed = parseList(draft).join("\n") !== parseList(saved).join("\n");
@@ -214,7 +215,7 @@ function AccessField({ meta }: { meta: SettingMeta }) {
   const [team, setTeam] = useState<string | null>(null);
   const [aud, setAud] = useState<string | null>(null);
   const [current, setCurrent] = useState("");
-  const { save, error, busy, saved: justSaved } = useSaveSetting(meta);
+  const { save, error, busy, saved: justSaved } = useSaveSetting(meta, [team, aud, current]);
   const askPassword = useNeedsPassword();
   const errorId = useId();
   const teamDraft = team ?? saved.team;
