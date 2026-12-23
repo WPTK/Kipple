@@ -112,11 +112,10 @@ async function viewport(page, vp, added) {
     check(text.includes("Having trouble") && text.includes(REASON_500) && !text.includes(feed.last_error), `${tag} X1`, `the row says "${text}"`, `the row says "${text}", without the status and the reason in words "${REASON_500}" (or with the server's own text "${feed.last_error}")`);
     // The rows stand edge to edge, so the room between one feed's reason and the next feed's name is inside the row.
     const room = await row.evaluate((el) => {
-      const range = globalThis.document.createRange();
-      range.selectNodeContents(el);
-      const words = range.getBoundingClientRect();
+      // The boxes, not the text in them: a reason of more than two lines is cut off, and its hidden lines are not in the row.
+      const parts = [...el.children].map((c) => c.getBoundingClientRect());
       const box = el.getBoundingClientRect();
-      return Math.round(Math.min(words.top - box.top, box.bottom - words.bottom));
+      return Math.round(Math.min(...parts.map((r) => Math.min(r.top - box.top, box.bottom - r.bottom))));
     });
     check(room >= 6, `${tag} X1 room`, `${room} px above and below the row's lines`, `only ${room} px above or below the row's lines`);
     await t.shot(page, `${tag}-feed-failure-row`);
