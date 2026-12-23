@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
@@ -259,11 +259,11 @@ describe("which failures are current", () => {
 describe("a feed that was never fetched", () => {
   const fresh: Feed = { ...failing, status: "ok", last_error: null, last_error_class: null, unread: 0 };
 
-  function goEmpty(path: string, articles: ReturnType<typeof card>[]) {
+  function goEmpty(path: string, articles: ReturnType<typeof card>[] | ((url: URL) => ReturnType<typeof card>[]), refresh: () => Response | Promise<Response> = () => json({ new_items: 0 })) {
     const m = mockFetch({
       "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [fresh], counts: { unread: 0, starred: 0 } }),
-      "GET /api/items": (url) => json(pageOf(url.searchParams.get("view") === "all" ? articles : [])),
-      "POST /api/feeds/1/refresh": () => json({ new_items: 0 }),
+      "GET /api/items": (url) => json(pageOf(url.searchParams.get("view") !== "all" ? [] : typeof articles === "function" ? articles(url) : articles)),
+      "POST /api/feeds/1/refresh": refresh,
     });
     window.history.replaceState({ idx: 0 }, "", path);
     render(<App client={makeQueryClient({ retry: false })} />);
@@ -284,9 +284,40 @@ describe("a feed that was never fetched", () => {
     await waitFor(() => expect(m.calls.some((c) => c.method === "POST" && c.url.pathname === "/api/feeds/1/refresh")).toBe(true));
   });
 
+  it("keeps the keyboard's place on Refresh now while it fetches, and hands it to the list when the articles arrive", async () => {
+    let arrived = false;
+    let answer!: () => void;
+    const fetching = new Promise<void>((r) => (answer = r));
+    const m = goEmpty("/l/all?feed=1", () => (arrived ? [card(1)] : []), async () => {
+      await fetching;
+      return json({ new_items: 1 });
+    });
+    const button = await screen.findByRole("button", { name: "Refresh now" });
+    button.focus();
+    const user = userEvent.setup();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+    expect(button).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(m.calls.filter((c) => c.url.pathname === "/api/feeds/1/refresh")).toHaveLength(1);
+    arrived = true;
+    answer();
+    act(() => liveStore.set((s) => ({ ...s, arrivals: { "1": 1 } })));
+    await screen.findByText(card(1).title);
+    expect(screen.queryByRole("button", { name: "Refresh now" })).toBeNull();
+    expect(screen.getByTestId("list-scroll")).toHaveFocus();
+  });
+
+  it("does not blame the length picked on All, which has no part in it", async () => {
+    goEmpty("/l/all?feed=1&len=short", []);
+    expect(await screen.findByText("No articles yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh now" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Show any length" })).not.toBeInTheDocument();
+  });
+
   it("does not offer Refresh now when a length limit emptied All", async () => {
-    const m = goEmpty("/l/all?feed=1&len=short", []);
-    await waitFor(() => expect(m.calls.some((c) => c.url.pathname === "/api/items")).toBe(true));
+    const m = goEmpty("/l/all?feed=1&len=short", (url) => (url.searchParams.has("max_minutes") ? [] : [card(1)]));
+    await waitFor(() => expect(m.calls.filter((c) => c.url.pathname === "/api/items").length).toBeGreaterThan(1));
     await screen.findByText("No articles of this length");
     expect(screen.queryByRole("button", { name: "Refresh now" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Show any length" })).toHaveAttribute("href", "/l/all?feed=1");

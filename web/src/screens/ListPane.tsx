@@ -833,8 +833,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     } else requestAnimationFrame(() => focusFromScript(parentRef.current, { preventScroll: true }));
   }, [shownIds, held, setFocusId, giveFocus]);
   // A row still in the list can be drawn anew in another place (cards in another number of columns): it keeps the focus.
+  // Anything else in the list that had it and is gone (a button of its empty state) leaves it to the list, not to the page.
+  const within = !!parentRef.current?.contains(document.activeElement);
   useLayoutEffect(() => {
-    if (held && document.activeElement === document.body) giveFocus(held);
+    if (!within || document.activeElement !== document.body) return;
+    if (held) giveFocus(held);
+    else focusFromScript(parentRef.current, { preventScroll: true });
   });
 
   // After rows are removed, put the first visible row back where it was on screen.
@@ -1189,12 +1193,11 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // and comes back still reads.
   const settledEmpty = items.length === 0 && !src.pending && !src.error;
   // An empty feed list on Unread may be a feed that was never fetched: a look at All and at Muted tells (#999). On All the
-  // list leaves out muted articles, so it is looked at the same way, unless a search, length or date limit narrowed it:
-  // then an empty list says nothing about the feed.
+  // list leaves out muted articles, so it is looked at the same way. The look is never narrowed by the length picked, so
+  // it answers for the feed; after a search or on New an empty list is about something else.
   const feedProbe = scope.feed ? feedById.get(scope.feed) : undefined;
-  const probeOn =
-    scope.view === "unread" ? !scope.q && !scope.after && pendingNew === 0 : scope.view === "all" && !scope.q && !scope.length && !scope.after;
-  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && probeOn, scope.view === "all" ? "all" : "unread");
+  const probeOn = !scope.q && !scope.after && (scope.view === "all" || (scope.view === "unread" && pendingNew === 0));
+  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && probeOn, scope.view === "all" && !scope.length);
   const feedEmpty = !!scope.feed && probed;
   const [fetching, setFetching] = useState(false);
   const emptyNow = useRef(false);
@@ -1332,7 +1335,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
               ) : null}
               {c.next === "refresh" && failing ? (
                 <Button
-                  disabled={fetching}
+                  aria-disabled={fetching || undefined}
                   onClick={() => {
                     setFetching(true);
                     void refreshNow(qc, failing).finally(() => setFetching(false));
