@@ -47,7 +47,7 @@ Describe 'Get-DirectoryByte' {
 
 Describe 'Select-StaleFuzzCache' {
   BeforeAll { function Get-CacheEntry($id, $name, $when) { [pscustomobject]@{ id = $id; key = $name; createdAt = $when } } }
-  It 'keeps the newest key of each target and lists the rest' {
+  It 'keeps the newest key of each of the shard''s targets and lists the rest' {
     $c = @(
       Get-CacheEntry 1 'fuzz-corpus-p-FuzzA-100' '2026-10-05T05:30:00Z'
       Get-CacheEntry 2 'fuzz-corpus-p-FuzzA-300' '2026-10-19T05:30:00Z'
@@ -55,11 +55,20 @@ Describe 'Select-StaleFuzzCache' {
       Get-CacheEntry 4 'fuzz-corpus-p-FuzzAB-150' '2026-10-10T05:30:00Z'
       Get-CacheEntry 5 'setup-go-Linux-abc' '2026-09-01T00:00:00Z'
     )
-    @(Select-StaleFuzzCache -Cache $c | ForEach-Object id | Sort-Object) | Should -Be @(1, 3)
+    @(Select-StaleFuzzCache -Cache $c -Prefix 'fuzz-corpus-p-FuzzA-', 'fuzz-corpus-p-FuzzAB-' | ForEach-Object id | Sort-Object) | Should -Be @(1, 3)
+  }
+  It 'leaves the targets of another shard, which prunes them itself, alone' {
+    $c = @(
+      Get-CacheEntry 1 'fuzz-corpus-p-FuzzA-100' '2026-10-05T05:30:00Z'
+      Get-CacheEntry 2 'fuzz-corpus-p-FuzzA-300' '2026-10-19T05:30:00Z'
+      Get-CacheEntry 3 'fuzz-corpus-p-FuzzAB-100' '2026-10-05T05:30:00Z'
+      Get-CacheEntry 4 'fuzz-corpus-p-FuzzAB-300' '2026-10-19T05:30:00Z'
+    )
+    @(Select-StaleFuzzCache -Cache $c -Prefix 'fuzz-corpus-p-FuzzAB-' | ForEach-Object id) | Should -Be @(3)
   }
   It 'lists nothing when every target has one key' {
     $c = @(Get-CacheEntry 1 'fuzz-corpus-p-FuzzA-100' '2026-10-05T05:30:00Z')
-    @(Select-StaleFuzzCache -Cache $c).Count | Should -Be 0
+    @(Select-StaleFuzzCache -Cache $c -Prefix 'fuzz-corpus-p-FuzzA-').Count | Should -Be 0
   }
 }
 
