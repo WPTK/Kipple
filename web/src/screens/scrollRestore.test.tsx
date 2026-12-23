@@ -8,7 +8,7 @@ import { keys } from "@/api/queries";
 import { updateDevicePrefs } from "@/lib/devicePrefs";
 import { DEFAULT_PREFS, prefsStore, updatePrefs } from "@/lib/prefs";
 import { clearToasts } from "@/shell/toasts";
-import { bootstrap, card, json, mockFetch, pageOf } from "@/test/mockApi";
+import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
 import { LIST_PLACE_KEY } from "@/lib/listPlace";
 import { clearListMemory } from "./ListPane";
 
@@ -520,6 +520,39 @@ describe("rows that change shape under the reader (a turned phone)", () => {
       await pass(250);
       expect(link.isConnected).toBe(false);
       expect(screen.getByRole("link", { name: /^Article number 3\b/ })).toHaveFocus();
+    } finally {
+      updateDevicePrefs({ layout: "magazine" });
+    }
+  });
+
+  it("the Gazette gives the focus back to the article closed on a phone, once it knows its width", async () => {
+    // As a browser does: a size is told after the frame in which it was asked for.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private cb: ResizeObserverCallback) {}
+        observe(el: HTMLElement) {
+          setTimeout(() => this.cb([{ target: el, contentRect: { width, height: el.offsetHeight }, borderBoxSize: [{ inlineSize: width, blockSize: el.offsetHeight }] } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver), 50);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    updateDevicePrefs({ layout: "gazette" });
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(Array.from({ length: 12 }, (_, i) => card(i + 1)), null, "100")),
+      "GET /api/items/1003": () => json(detail(3)),
+      "POST /api/items/1003/open": () => json({ session_key: "k", item: detail(3, { read: true }) }),
+    });
+    try {
+      go("/l/unread");
+      const story = await screen.findByRole("link", { name: /^Article number 3\b/ });
+      act(() => story.click());
+      await screen.findByTestId("article-body");
+      act(() => window.history.back());
+      await waitFor(() => expect(window.location.pathname).toBe("/l/unread"));
+      await waitFor(() => expect(screen.getByRole("link", { name: /^Article number 3\b/ })).toHaveFocus());
     } finally {
       updateDevicePrefs({ layout: "magazine" });
     }

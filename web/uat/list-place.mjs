@@ -12,7 +12,7 @@
 //   L2  the same from further down than the list opened with;
 //   L3  from there to Feeds and back, and to Settings and back: the article is where it was, both times;
 //   L4  a story opened from the middle of the screen and closed again (Esc beside the list, Back on a phone): it is where
-//       it was, and beside the list it has the focus;
+//       it was, and it has the focus;
 //   L5  Next pressed nine times in an article opened from the top, then Back (phone) or Esc: the article reached is whole
 //       in view;
 //   L6  left at its top and reloaded, the list asks for no more than it did when it first opened;
@@ -225,10 +225,8 @@ await t.eachViewport(async (page, vp) => {
       if (!vp.mobile) await ready(page);
       await close();
       await held("L4", "an article opened and closed", pick, y);
-      if (!vp.mobile) {
-        const focus = await page.evaluate(() => document.activeElement?.closest("[data-item-id]")?.getAttribute("data-item-id") ?? document.activeElement?.tagName);
-        check(focus === pick, `${tag} L4 focus`, "the article closed has the focus", `the focus is on ${focus}, not ${pick}`);
-      }
+      const focus = await page.evaluate(() => document.activeElement?.closest("[data-item-id]")?.getAttribute("data-item-id") ?? document.activeElement?.tagName);
+      check(focus === pick, `${tag} L4 focus`, "the article closed has the focus", `the focus is on ${focus}, not ${pick}`);
     });
 
     await step(`${tag} L5`, async () => {
