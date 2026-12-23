@@ -217,16 +217,14 @@ describe("Address and access: the web password", () => {
     await openProxyFold(user);
     const proxies = await screen.findByLabelText("Proxy addresses");
     await user.type(proxies, "127.0.0.1");
-    await user.type(await screen.findByLabelText("Your web password, to save proxy addresses"), "pw");
-    await user.click(screen.getByRole("button", { name: "Save Proxy addresses" }));
+    await user.type(await screen.findByLabelText("Your web password, to save proxy addresses"), "pw{Enter}");
     expect(await screen.findByText(/Your own address is in this list/)).toBeInTheDocument();
 
     const access = screen.getByRole("group", { name: "Cloudflare Access" });
     await user.type(within(access).getByLabelText("Team domain"), "myteam.cloudflareaccess.com");
     await user.type(within(access).getByLabelText("Application audience (AUD) tag"), "abc");
-    await user.type(within(access).getByLabelText("Your web password, to save Cloudflare Access"), "wrong");
-    await user.click(within(access).getByRole("button", { name: "Save Cloudflare Access" }));
-    const note = await within(access).findByText("The current password isn't right.");
+    await user.type(within(access).getByLabelText("Your web password, to save Cloudflare Access"), "wrong{Enter}");
+    const note = await within(access).findByText("That web password isn't right.");
     const holder = note.closest("[id]") as HTMLElement;
     const team = within(access).getByLabelText("Team domain");
     expect(team.getAttribute("aria-describedby")?.split(" ")).toContain(holder.id);

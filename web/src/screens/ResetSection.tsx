@@ -50,12 +50,13 @@ function ResetDialog({ purpose, hasPassword, onClose }: { purpose: Purpose; hasP
           ? "A backup takes the place of everything in this Kipple: feeds, folders, reading history, settings and your account. Kipple erases your current library first and keeps a safety copy on the server, then asks you to choose the backup file."
           : "This erases all your feeds, folders, reading history, settings and your account, and returns Kipple to setup, where you create a new account or restore a backup."
       }
+      onSubmit={() => void submit()}
       footer={
         <>
           <Button disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="danger" disabled={!ready || busy} onClick={() => void submit()}>
+          <Button type="submit" variant="danger" disabled={!ready || busy}>
             {restoring ? "Erase and choose a backup" : "Erase and start over"}
           </Button>
         </>

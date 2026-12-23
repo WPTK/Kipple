@@ -1772,6 +1772,24 @@ describe("Account and backup", () => {
     expect(screen.queryByText("maple river lantern 42")).toBeNull();
   });
 
+  it("a failed copy of the app password is told beside the password, and goes once it is copied", async () => {
+    base({ "POST /api/account/api-password": () => json({ api_password: "maple river lantern 42" }) });
+    go("/settings/account");
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("no clipboard"));
+    await user.click(await screen.findByRole("button", { name: "Generate new app password" }));
+    await user.type(await screen.findByLabelText("Your web password"), "old passphrase{Enter}");
+    const shown = await screen.findByRole("dialog", { name: "Your new app password" });
+    await user.click(within(shown).getByRole("button", { name: "Copy" }));
+    expect(await within(shown).findByRole("alert")).toHaveTextContent("Couldn't copy. Copy the password above by hand before you close this.");
+    expect(document.getSelection()?.toString()).toBe("maple river lantern 42");
+    expect(screen.queryByText("Couldn't copy.", { exact: false, selector: "[data-testid=toast-region] *" })).toBeNull();
+    writeText.mockResolvedValue(undefined);
+    await user.click(within(shown).getByRole("button", { name: "Copy" }));
+    expect(await within(shown).findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(within(shown).queryByRole("alert")).toBeNull();
+  });
+
   it("changes the password with inline validation", async () => {
     const { calls } = base({ "POST /api/account/password": () => json({ error: "bad_password" }, 403) });
     go("/settings/account");
@@ -1784,7 +1802,7 @@ describe("Account and backup", () => {
     expect(within(dlg).getByRole("button", { name: "Change password" })).toBeDisabled();
     await user.type(within(dlg).getByLabelText("New password"), "defgh");
     await user.click(within(dlg).getByRole("button", { name: "Change password" }));
-    expect(await within(dlg).findByRole("alert")).toHaveTextContent("current password isn't right");
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("That web password isn't right.");
     expect(calls.some((c) => c.url.pathname === "/api/account/password")).toBe(true);
   });
 
@@ -1815,7 +1833,7 @@ describe("Account and backup", () => {
     go("/settings/account");
     const user = userEvent.setup();
     const ask = await confirmExport(user, "wrong one");
-    expect(await within(ask).findByRole("alert")).toHaveTextContent("current password isn't right");
+    expect(await within(ask).findByRole("alert")).toHaveTextContent("That web password isn't right.");
     expect(body(calls.find((c) => c.url.pathname === "/api/backup") as never)).toEqual({ current: "wrong one" });
     // The dialog stays open for another try, with nothing downloaded.
     expect(screen.queryByRole("dialog", { name: "Download backup" })).toBeNull();

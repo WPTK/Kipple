@@ -157,7 +157,18 @@ function ListField({ meta, placeholder, guarded = false }: { meta: SettingMeta; 
   const draft = typed ?? saved;
   const changed = parseList(draft).join("\n") !== parseList(saved).join("\n");
   return (
-    <div className="flex flex-col gap-2">
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(parseList(draft), askPassword ? current : undefined).then((ok) => {
+          if (ok) {
+            setTyped(null);
+            setCurrent("");
+          }
+        });
+      }}
+    >
       <Field label={meta.label} help={<><HelpText text={meta.description} label={meta.label} /> One per line.</>} error={error}>
         {(a) => (
           <textarea
@@ -175,18 +186,7 @@ function ListField({ meta, placeholder, guarded = false }: { meta: SettingMeta; 
       </Field>
       {askPassword && changed ? <CurrentPassword what={meta.label.toLowerCase()} value={current} onChange={setCurrent} /> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          aria-label={`${busy ? "Saving" : "Save"} ${meta.label}`}
-          disabled={busy || !changed || (askPassword && current === "")}
-          onClick={() => {
-            void save(parseList(draft), askPassword ? current : undefined).then((ok) => {
-              if (ok) {
-                setTyped(null);
-                setCurrent("");
-              }
-            });
-          }}
-        >
+        <Button type="submit" aria-label={`${busy ? "Saving" : "Save"} ${meta.label}`} disabled={busy || !changed || (askPassword && current === "")}>
           {busy ? "Saving" : "Save"}
         </Button>
         {changed ? (
@@ -203,7 +203,7 @@ function ListField({ meta, placeholder, guarded = false }: { meta: SettingMeta; 
         ) : null}
         <SavedMark show={justSaved} />
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -236,6 +236,12 @@ function AccessField({ meta }: { meta: SettingMeta }) {
     "aria-invalid": error ? true : undefined,
   });
   return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save({ team_domain: teamDraft.trim(), aud: audDraft.trim() }, sendCurrent).then(reset);
+      }}
+    >
     <fieldset className="flex flex-col gap-3" aria-labelledby={headingId}>
       <legend id={headingId} className="text-sm font-semibold">
         {meta.label}
@@ -291,11 +297,7 @@ function AccessField({ meta }: { meta: SettingMeta }) {
       </Field>
       {askPassword && (changed || on) ? <CurrentPassword what={meta.label} value={current} onChange={setCurrent} /> : null}
       <div className="flex flex-wrap gap-2">
-        <Button
-          aria-label={`${busy ? "Saving" : "Save"} ${meta.label}`}
-          disabled={busy || !changed || (askPassword && current === "")}
-          onClick={() => void save({ team_domain: teamDraft.trim(), aud: audDraft.trim() }, sendCurrent).then(reset)}
-        >
+        <Button type="submit" aria-label={`${busy ? "Saving" : "Save"} ${meta.label}`} disabled={busy || !changed || (askPassword && current === "")}>
           {busy ? "Saving" : "Save"}
         </Button>
         {changed ? (
@@ -311,6 +313,7 @@ function AccessField({ meta }: { meta: SettingMeta }) {
         ) : null}
       </div>
     </fieldset>
+    </form>
   );
 }
 

@@ -84,7 +84,7 @@ describe("reset Kipple", () => {
     await user.type(within(dialog).getByLabelText("Your web password"), "nope");
     await user.type(within(dialog).getByLabelText(/Type "reset kipple"/), "Reset Kipple");
     await user.click(within(dialog).getByRole("button", { name: "Erase and start over" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The current password isn't right.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That web password isn't right.");
     expect(resetting.get()).toBeNull();
   });
 
