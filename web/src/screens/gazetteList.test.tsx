@@ -208,8 +208,11 @@ describe("coming back to the Gazette", () => {
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => tall });
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => VIEW });
     Object.defineProperty(HTMLElement.prototype, "scrollTop", { configurable: true, get: () => scrolled, set: (y: number) => (scrolled = Math.max(0, Math.min(y, tall - VIEW))) });
+    // Looked up again only for a story not seen yet: this runs for every story at every look.
+    let order = new Map<Element, number>();
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      const i = [...document.querySelectorAll("article[data-item-id]")].indexOf(this);
+      if (this.matches("article[data-item-id]") && !order.has(this)) order = new Map([...document.querySelectorAll("article[data-item-id]")].map((a, i) => [a, i]));
+      const i = order.get(this) ?? -1;
       const top = i < 0 ? 0 : i * STORY - scrolled;
       const height = i < 0 ? VIEW : STORY;
       return { x: 0, y: top, top, bottom: top + height, left: 0, right: 375, width: 375, height, toJSON() {} } as DOMRect;

@@ -24,6 +24,9 @@
 //       still to be read is where it was (cut off by the top or not), and the list asks for no more than it took to get there;
 //   L10 Unread: the same article reloaded while it is open, then Back or Esc: no more than the next part is asked for,
 //       and the list is not at its top;
+//   L12 Unread, in the layouts of rows: the first article marked read, then Undo: the list is at its top both times;
+//       further down, an article marked read, then Undo, and Mark above as read, then Undo: the article is where it was,
+//       and still is after a look at Feeds;
 //   L11 a phone held sideways, Cards and the Gazette, in All (WebKit's own scrolling shows in a long list): at places down
 //       the list, to Feeds and back three times in a row, then reloaded: the article is where it was each time.
 // After each of these nothing around the list has scrolled: the header and the tab bar are where they belong.
@@ -134,7 +137,8 @@ const readerScroll = async (page, px) => {
   for (let i = 0; i < 100; i++) {
     const left = await scroller(page).evaluate((el, to) => {
       const by = Math.max(-500, Math.min(500, to - el.scrollTop));
-      el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: by }));
+      // No distance in it: WebKit scrolls by that of its own accord, for an event a script made too.
+      el.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
       el.scrollTop += by;
       return new Promise((r) => requestAnimationFrame(() => r(to - el.scrollTop)));
     }, px);
@@ -347,6 +351,62 @@ await t.eachViewport(async (page, vp) => {
       // Three articles fewer above its end: the list may be near enough to it to ask for the next part, as in any scroll.
       const ahead = layout === "digest" ? 4 : 1;
       check(asked <= cost + ahead && after.scrollTop > 8, `${tag} L10`, "Unread, the article reloaded, then closed: the list is not at its top and loads no more than it took to get there, and the next part", `it asked ${asked} times, and ${cost} on the way there; the list is at ${after.scrollTop} px`);
+    });
+  }
+
+  // The Gazette and the Digest keep the stories marked read where they are.
+  for (const layout of LAYOUTS.filter((l) => l !== "gazette" && l !== "digest")) {
+    const tag = `${vp.id} ${layout}`;
+    await step(`${tag} L12`, async () => {
+      await allUnread();
+      await patch({ "client.layout": layout });
+      await page.goto("/feeds", { waitUntil: "load" });
+      await page.goto(`/l/unread?folder=${folder}`, { waitUntil: "load" });
+      await ready(page);
+      /** The articles whole in view: focus on a button of one that is cut off would scroll the list. */
+      const whole = () =>
+        scroller(page).evaluate((el) => {
+          const v = el.getBoundingClientRect();
+          const all = [...el.querySelectorAll("[data-item-id]")].map((a) => ({ id: a.dataset.itemId, r: a.getBoundingClientRect() }));
+          return all.filter(({ r }) => r.top >= v.top && r.bottom <= v.bottom).map(({ id, r }) => ({ id, y: Math.round(r.top - v.top) })).sort((a, b) => a.y - b.y);
+        });
+      const marked = (press) => Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/items/mark-read", { timeout: 15000 }), press()]);
+      const choose = async (id, name) => {
+        // Not with the mouse: Playwright may scroll the list to the button.
+        await scroller(page).locator(`[data-item-id="${id}"]`).getByRole("button", { name: /^More actions/ }).evaluate((b) => b.focus({ preventScroll: true }));
+        await page.keyboard.press("Enter");
+        await marked(() => page.getByRole("menuitem", { name, exact: true }).dispatchEvent("click"));
+        if (name === "Mark as read") await scroller(page).locator(`[data-item-id="${id}"]`).waitFor({ state: "detached", timeout: 15000 });
+        return ready(page);
+      };
+      const undo = async () => {
+        await marked(() => page.getByRole("button", { name: "Undo", exact: true }).click());
+        await ready(page);
+      };
+      const stands = async (when, a) => {
+        const y = await yOf(page, a.id);
+        check(y !== null && Math.abs(y - a.y) <= CLOSE, `${tag} L12 ${when}`, `Unread, ${when}: the article is where it was`, `article ${a.id} was ${a.y} px from the top, now ${y === null ? "not drawn" : `${y} px`}; the list is at ${(await look(page)).scrollTop}`);
+      };
+      // It opened at the place it was left at. Rows first measured on the way up can be higher than was guessed: again, then.
+      for (let i = 0; i < 5 && (await readerScroll(page, 0)).scrollTop > 0; i++);
+      const [top] = await whole();
+      const atTop = await choose(top.id, "Mark as read");
+      check(atTop.scrollTop <= CLOSE, `${tag} L12 top`, "Unread, the first article marked read: the list is still at its top", `it is at ${atTop.scrollTop} px`);
+      await undo();
+      await stands("the first article marked read, undone", top);
+
+      await readerScroll(page, 1500);
+      const [one] = await whole();
+      if (!one) return t.fail(`${tag} L12 setup`, "no article is whole in view");
+      await choose(one.id, "Mark as read");
+      await undo();
+      await stands("an article marked read, undone", one);
+      const without = await choose(one.id, "Mark above as read");
+      if (without.scrollTop > 1100) return t.fail(`${tag} L12 setup`, `the articles above did not leave the list: ${JSON.stringify(without)}`);
+      await undo();
+      await stands("Mark above as read, undone", one);
+      await away("/feeds");
+      await stands("Mark above as read, undone, then a look at Feeds", one);
     });
   }
 

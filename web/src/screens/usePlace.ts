@@ -18,7 +18,7 @@ import type { VRow } from "./useListSelection";
  * list (or opens an article: that one is where their eye is).
  *
  * When the list is drawn anew (it opens, the phone turns, the text size, the layout or the Digest's sections change, an
- * article opens or closes beside it) it is held at that place: every time anything moves, it is scrolled back, until it
+ * article opens or closes beside it, rows leave or come back) it is held at that place: every time anything moves, it is scrolled back, until it
  * has come to rest there, or the reader takes over, whose own input wins at once. Until then nothing is remembered and
  * nothing counts as seen.
  */
@@ -35,6 +35,8 @@ export interface Anchor {
 interface Hold extends Anchor {
   /** Load more of the list to find the article, or to have room to scroll to it. */
   seek: boolean;
+  /** Held for the rows that leave or come back: a list that comes to rest at its top is at its top, not at the article. */
+  forRows?: boolean;
   /** The list's `as_of` when it was left. */
   asOf?: string;
   /** How the list stood at the last look: at rest is the same twice, a frame apart. */
@@ -107,6 +109,8 @@ interface Args {
   arrangement: string;
   /** The list's width, 0 before it is known. */
   width: number;
+  /** Rows are on their way out: they still change height. */
+  leaving: boolean;
   /** The articles are drawn, not a stand-in while they load, and what is above them is as high as the virtualizer has it. */
   drawn: () => boolean;
   /** The list has looked at its place, and scrolled there if it was not: what is on screen was not reached by the reader. `atRest`: for the last time. */
@@ -126,6 +130,8 @@ interface Box {
   frame: number;
   /** The reader has moved a page layout since the last look at its stories. */
   moved: boolean;
+  /** How often the reader has scrolled the list. */
+  moves: number;
   /** The place has yet to be written to the device. */
   unsaved: boolean;
   /** The shape and arrangement the list is drawn in. */
@@ -135,11 +141,17 @@ interface Box {
   active: string | undefined;
 }
 
+/** A place in the list, null at its top, and how often the reader had scrolled by then. */
+export interface Mark {
+  at: Anchor | null;
+  moves: number;
+}
+
 function openBox(args: Args): Box {
   const opening = openingPlace(args);
   // A list that opens with an article and a place is on its way there already.
   const active = opening ? args.activeId : undefined;
-  return { hold: opening, opening, own: null, laidOut: -1, frame: 0, moved: false, unsaved: false, shape: "", arrangement: "", active };
+  return { hold: opening, opening, own: null, laidOut: -1, frame: 0, moved: false, moves: 0, unsaved: false, shape: "", arrangement: "", active };
 }
 
 export function usePlace(args: Args) {
@@ -357,7 +369,7 @@ export function usePlace(args: Args) {
     const now = find(h.id);
     h.at = now?.y;
     args.onHeld(el, false);
-    if (out) return;
+    if (out || args.leaving) return;
     // The list ends too soon to scroll that far, and there is more of it: its end is in reach, which loads the next part.
     if (now && now.y - y >= 1 && src.more && !src.loadMoreFailed) return;
     // Rows follow the scroll a frame late: until they have, what is on screen is not what was scrolled to.
@@ -372,18 +384,42 @@ export function usePlace(args: Args) {
       return;
     }
     boxRef.current.hold = null;
-    memoryFor(key).place = { id: h.id, y: h.fit ? y : h.y, index: at.index };
+    memoryFor(key).place = h.forRows && el.scrollTop < 8 ? null : { id: h.id, y: h.fit ? y : h.y, index: at.index };
     boxRef.current.unsaved = true;
     args.onHeld(el, true);
     save();
   };
 
   const hold = useCallback(
-    (a: Anchor, seek: boolean) => {
+    (a: Anchor, seek: boolean, forRows?: boolean) => {
       memoryFor(key).place = a;
-      boxRef.current.hold = { ...a, seek };
+      boxRef.current.hold = { ...a, seek, forRows };
     },
     [key],
+  );
+
+  /** Articles `ids` leave: the first other one in view stays where it is on the screen, until the list is at rest without them. */
+  const rowsLeave = useCallback(
+    (ids: readonly string[]) => {
+      const at = boxRef.current.hold ? null : topNow((c) => !ids.includes(c.id));
+      if (at) hold({ id: at.id, y: at.y }, false, true);
+    },
+    [topNow, hold],
+  );
+  /** Where the list is, for rows that are about to leave or come back. */
+  const mark = useCallback((): Mark => ({ at: topNow(), moves: boxRef.current.moves }), [topNow]);
+  /**
+   * Rows have come back into the list. `left`: where it was when they went, and that is where it goes again if the reader
+   * has not scrolled since: without the rows it could be too short to stay there. Else it stays at `now`.
+   */
+  const rowsBack = useCallback(
+    (left: Mark | undefined, now: Mark) => {
+      const to = [left?.moves === now.moves ? left.at : null, now.at].find((a) => a && find(a.id));
+      if (!to || boxRef.current.hold) return;
+      hold({ id: to.id, y: to.y }, false, true);
+      settleRef.current();
+    },
+    [find, hold],
   );
 
   // The list is drawn in another shape: back to the place, unless it is on its way to one.
@@ -437,6 +473,7 @@ export function usePlace(args: Args) {
     };
     const theirs = () => {
       if (document.visibilityState === "hidden") return;
+      boxRef.current.moves++;
       // A page's stories are measured once a frame, with the look at them (looked).
       if (latestRef.current.paged) boxRef.current.moved = true;
       else capture();
@@ -507,7 +544,7 @@ export function usePlace(args: Args) {
     [looked, find, key],
   );
   return useMemo(
-    () => ({ holding, settle: resettle, capture, isOwnScroll, noteOwnScroll, forget, laidOut, looked, openedFrom }),
-    [holding, resettle, capture, isOwnScroll, noteOwnScroll, forget, laidOut, looked, openedFrom],
+    () => ({ holding, settle: resettle, capture, isOwnScroll, noteOwnScroll, forget, laidOut, looked, openedFrom, mark, rowsLeave, rowsBack }),
+    [holding, resettle, capture, isOwnScroll, noteOwnScroll, forget, laidOut, looked, openedFrom, mark, rowsLeave, rowsBack],
   );
 }

@@ -17,7 +17,7 @@ import type { Card, Feed, Scope } from "@/api/types";
 import { SwipeRow, rowRestsOpen } from "@/gestures/SwipeRow";
 import { openRowMenu } from "@/gestures/rowMenu";
 import { prefersReducedMotion } from "@/gestures/tracking";
-import { COLLAPSE_MS, captureAnchor, compensate, type ScrollAnchor } from "@/lib/collapse";
+import { COLLAPSE_MS } from "@/lib/collapse";
 import { usePullToRefresh } from "@/gestures/usePullToRefresh";
 import { listColumn, pageOf, useResolvedLayout } from "@/layouts";
 import { OneFeed, isOneFeed } from "@/layouts/parts";
@@ -57,7 +57,7 @@ import { useListKeyboard } from "./useListKeyboard";
 import { useItemsSource, type ListSource } from "./listSource";
 import { useDigestSource } from "./digestSource";
 import { useNewArrivals } from "./useNewArrivals";
-import { usePlace } from "./usePlace";
+import { usePlace, type Mark } from "./usePlace";
 import { firstLook, keepStill, keptStory, lookAgain, measurePage, pulledUp, readerScrolling, SCROLLING_MS, storyInView, type PageLook, type ReaderInput } from "./pageSeen";
 import { Icon } from "@/ui/Icon";
 import { TOUCH_QUERY } from "@/ui/menu";
@@ -397,6 +397,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     shape: Page ? `${layout.id}|${width}|${textSize}` : `${sizeSig}|${group}|${noteH}`,
     arrangement: digestOn ? digestSrc.arrangement : "",
     width,
+    leaving: leaving.size > 0,
     drawn: () => skeletonPhase === "done" && !(src.error != null && !src.hasData) && (!!Page || (noteBoxRef.current?.offsetHeight ?? 0) === noteH),
     onHeld: (el, atRest) => {
       if (Page) lookFrom(firstLook(measurePage(el)));
@@ -783,7 +784,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // ---- actions -----------------------------------------------------------
 
   const colsRef = useLatestRef(cols);
-  const pendingAnchor = useRef<ScrollAnchor | null>(null);
+  /** Hidden rows are coming back: where the list was when they left, if known, and where it is now. */
+  const pendingReturn = useRef<{ left?: Mark; now: Mark } | null>(null);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const t = timers.current;
@@ -794,13 +796,24 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const allItemsRef = useLatestRef(src.cards);
   const selectionRef = useLatestRef({ selectedId, activeId });
 
+  /** Bring hidden rows back: undone (`left`: where the list was when they left), or the server did not mark them. */
+  const unhide = useCallback((ids: string[], left?: Mark) => {
+    const m = memoryFor(key);
+    m.hidden = new Set([...m.hidden].filter((x) => !ids.includes(x)));
+    // Several can come back at once: the first of them left first.
+    pendingReturn.current ??= { left, now: place.mark() };
+    setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
+    setHidden((h) => new Set([...h].filter((x) => !ids.includes(x))));
+  }, [key, place]);
+
   /** Take rows out of the list: collapse them, then remove; the still-visible rows stay put on screen. */
   const hide = useCallback((ids: string[]): (() => void) => {
     // A page layout keeps every story where it was planned: one marked read fades in place instead.
     if (pagedRef.current) return () => {};
+    const left = place.mark();
+    place.rowsLeave(ids);
     const commit = () => {
-      const el = parentRef.current;
-      pendingAnchor.current = el && el.scrollTop > 0 ? captureAnchor(el, ids) : null;
+      place.rowsLeave(ids); // again: the reader may have scrolled since
       // The selected row is leaving (marked read in Unread): the selection moves to the row that takes its place, or
       // the one before it at the end, so focus lands on that row when you return to the list.
       const all = allItemsRef.current;
@@ -834,20 +847,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     }
     return () => {
       if (timer) clearTimeout(timer);
-      const m2 = memoryFor(key);
-      m2.hidden = new Set([...m2.hidden].filter((x) => !ids.includes(x)));
-      setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
-      setHidden((h) => new Set([...h].filter((x) => !ids.includes(x))));
+      unhide(ids, left);
     };
-  }, [key, setSelectedId]);
-
-  /** Bring some hidden rows back (the server did not mark them). */
-  const unhide = useCallback((ids: string[]) => {
-    const m = memoryFor(key);
-    m.hidden = new Set([...m.hidden].filter((x) => !ids.includes(x)));
-    setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
-    setHidden((h) => new Set([...h].filter((x) => !ids.includes(x))));
-  }, [key]);
+  }, [key, setSelectedId, place, unhide]);
 
   // Coming back to a list: rows remembered as hidden that are loaded, unread and not marked read on purpose are
   // stale (undone or marked unread while this list was not mounted), so they come back. Once per mount.
@@ -891,13 +893,10 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     else focusFromScript(parentRef.current, { preventScroll: true });
   });
 
-  // After rows are removed, put the first visible row back where it was on screen.
   useLayoutEffect(() => {
-    const a = pendingAnchor.current;
-    pendingAnchor.current = null;
-    if (!a || !parentRef.current) return;
-    compensate(parentRef.current, a);
-    place.capture();
+    const back = pendingReturn.current;
+    pendingReturn.current = null;
+    if (back) place.rowsBack(back.left, back.now);
   }, [hidden, place]);
 
   /** Swipe right, `m` in the menu: toggle read. Unread view: a row that became read leaves at once. */

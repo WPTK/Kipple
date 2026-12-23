@@ -305,6 +305,50 @@ describe("coming back to a long list (#94)", () => {
     return [...new Set(rows.slice(1).map((r, i) => r.top - (rows[i] as { top: number }).top))];
   };
 
+  it("goes back to where it was when Mark above as read is undone", async () => {
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = Math.max(0, opts.top);
+      this.dispatchEvent(new Event("scroll"));
+    });
+    const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
+    const above = cards.slice(0, 9).map((c) => c.id);
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": () => json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true }),
+    });
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    await screen.findByText("Article number 1");
+    const scroller = screen.getByTestId("list-scroll");
+    for (let y = ROW; y <= 2200; y += ROW) {
+      act(() => {
+        scroller.scrollTop = y;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      await pass(20);
+    }
+    await pass(500);
+    const was = scroller.scrollTop;
+    /** How far below the top of the list the article is. */
+    const placeOf = (id: string) => rowsOf(scroller).find((r) => r.id === id)!.top - scroller.scrollTop;
+    const at = cards[9]!.id;
+    const y = placeOf(at);
+    expect(Math.abs(y)).toBeLessThan(VIEWPORT);
+
+    const user = userEvent.setup();
+    const row = scroller.querySelector<HTMLElement>(`[data-item-id="${at}"]`)!;
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
+    await pass(600);
+    expect(scroller.scrollTop).toBeLessThan(was - 1000);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await pass(600);
+    expect(placeOf(at)).toBe(y);
+    expect(scroller.scrollTop).toBe(was);
+  });
+
   /** Read about 2200 px down a 40-row list a row at a time, go to Feeds (`whileAway` runs there), and come back. */
   async function readLeaveAndReturn(whileAway?: () => void) {
     vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
