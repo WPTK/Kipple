@@ -892,7 +892,7 @@ On a result from `doneCh`, the dispatcher:
 5. publishes SSE events;
 6. drains `pending`.
 
-A priority request for a feed that already has a flight is handled by what that flight can do. A flight that has not started (still in `pending`) is upgraded in place for a full refresh (`Full` set, a skip turned back into a fetch) and answers the request itself. Otherwise, when the flight cannot honor the request (a trim, or a full refetch behind a running job), the request is kept whole as a follow-up and replayed on a fresh snapshot once the flight finishes; `drainPending` never drops a flight that has follow-ups, replies or runs waiting on it. A refresh-all or import run attaches to an in-flight feed only when that flight is a real fetch (same rule as a priority refresh); a trim or skip in flight is followed by the run's own job for that feed, and the run stays outstanding meanwhile.
+A priority request for a feed that already has a flight is handled by what that flight can do. A flight that has not started (still in `pending`) is upgraded in place for a full refresh (`Full` set, a skip turned back into a fetch) and answers the request itself. Otherwise, when the flight cannot honor the request (a trim, or a full refetch behind a running job, a full one too: that one read the feed before the edit), the request is kept whole as a follow-up and replayed on a fresh snapshot once the flight finishes; `drainPending` never drops a flight that has follow-ups, replies or runs waiting on it. A refresh-all or import run attaches to an in-flight feed only when that flight is a real fetch (same rule as a priority refresh); a trim or skip in flight is followed by the run's own job for that feed, and the run stays outstanding meanwhile.
 
 ### 4.3 Worker body
 

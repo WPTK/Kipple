@@ -604,14 +604,15 @@ func (s *Scheduler) queueTrimLater(feedID int64) {
 }
 
 // satisfies reports whether the in-flight job f already does what p asks: a
-// plain refresh is covered by any fetch, a full refresh only by a full fetch,
-// a trim only by a trim.
+// plain refresh is covered by any fetch, a full refresh only by a full fetch
+// that has not started (a running one read the feed before this request, so it
+// knows nothing of the edit that asks for it), a trim only by a trim.
 func satisfies(f *flight, p Priority) bool {
 	switch p.Kind {
 	case PriorityTrim:
 		return f.kind == kindTrim
 	default:
-		return f.kind == kindFetch && (!p.Full || f.snap.Full)
+		return f.kind == kindFetch && (!p.Full || f.snap.Full && !f.started)
 	}
 }
 

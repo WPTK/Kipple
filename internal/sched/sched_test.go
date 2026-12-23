@@ -543,6 +543,70 @@ func TestSingleFeedJoinReportsFeedManualTrigger(t *testing.T) {
 	require.Equal(t, "feed_manual", ev["trigger"], "a scheduled fetch a person's own refresh joined reports feed_manual, not scheduled")
 }
 
+// A login saved while a full fetch of the feed is under way (an earlier save, a resume) is tried when that one ends:
+// the running fetch read the feed before the edit, so its answer says nothing about the new login.
+func TestLoginSavedDuringAFullFetchIsTriedNext(t *testing.T) {
+	t.Parallel()
+	on := true
+	for _, tc := range []struct {
+		name  string
+		first store.FeedPatch
+		seen  []string
+	}{
+		{"after a wrong login", store.FeedPatch{Cols: map[string]any{"http_auth": "bob:wrong"}}, []string{"wrong", "right"}},
+		{"after a resume", store.FeedPatch{Enabled: &on}, []string{"", "right"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, Options{})
+			release := make(chan struct{})
+			var once sync.Once
+			t.Cleanup(func() { once.Do(func() { close(release) }) })
+			var mu sync.Mutex
+			var seen []string
+			srv := newSrv(t, func(p string, w http.ResponseWriter, req *http.Request) {
+				_, password, _ := req.BasicAuth()
+				mu.Lock()
+				seen = append(seen, password)
+				mu.Unlock()
+				select {
+				case <-release:
+				case <-req.Context().Done():
+					return
+				}
+				if password != "right" {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				serveOK(p, w, req)
+			})
+			id := r.add(srv.URL+"/a", func(f *store.NewFeed) { f.NextFetchAt = base.Add(9 * time.Hour).Unix() })
+			if tc.first.Enabled != nil {
+				r.sql("UPDATE feeds SET enabled = 0, disabled_reason = 'user' WHERE id = ?", id)
+			}
+			save := func(p store.FeedPatch) <-chan Reply { // as PATCH /api/feeds/{id} does
+				res, err := r.db.PatchFeed(context.Background(), id, p)
+				require.NoError(t, err)
+				require.True(t, res.NeedsFetch)
+				ch, err := r.s.Submit(Priority{FeedID: id, Full: true})
+				require.NoError(t, err)
+				return ch
+			}
+			save(tc.first)
+			waitFor(t, "the first fetch is in flight", func() bool { return srv.total() == 1 })
+			ch := save(store.FeedPatch{Cols: map[string]any{"http_auth": "bob:right"}})
+			r.barrier()
+			once.Do(func() { close(release) })
+			rep := waitReply(t, ch, "the saved login's fetch")
+			require.NoError(t, rep.Err)
+			require.Equal(t, fetch.OutcomeOK, rep.Outcome)
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, tc.seen, seen)
+			require.Zero(t, r.num("SELECT consecutive_failures FROM feeds WHERE id = ?", id))
+		})
+	}
+}
+
 // Only a person's own refresh counts as manual. An OPML import run or a subscribe-time fetch that joins a scheduled
 // fetch already in flight must stay "scheduled", or a client would take the new feed's first items for the result of the
 // reader's refresh (found in an independent review of the fix above).
