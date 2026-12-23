@@ -134,6 +134,20 @@ describe("the repair surface", () => {
     expect(m.calls.filter((c) => c.method === "POST" && c.url.pathname === "/api/feeds/1/refresh")).toHaveLength(1);
   });
 
+  it("a repair that takes the buttons off the page hands the keyboard's place to the list", async () => {
+    let done = false;
+    go("/l?feed=1", [health()], {
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [done ? { ...failing, status: "ok", last_error: null, last_error_class: null } : failing], counts: { unread: 0, starred: 0 } }),
+      "POST /api/feeds/1/refresh": () => ((done = true), json({ outcome: "ok", new_items: 0, error: null, error_class: null })),
+    });
+    const box = await screen.findByTestId("feed-repair");
+    const list = screen.getByTestId("list-scroll");
+    within(box).getByRole("button", { name: /^Try now/ }).focus();
+    await userEvent.setup().keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByTestId("feed-repair")).toBeNull());
+    expect(list).toHaveFocus();
+  });
+
   it("is on the Feed health row with the server's text behind Details", async () => {
     go("/health");
     const user = userEvent.setup();
@@ -206,6 +220,76 @@ describe("a site that Kipple leaves alone for a while", () => {
     await user.click(screen.getByRole("checkbox", { name: `Select ${failing.title}` }));
     await user.click(await screen.findByRole("button", { name: "Retry now" }));
     expect((await screen.findAllByText("Retried 1 feed. 1 feed was not fetched because its site was busy.")).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the keyboard's place on Feed health when a repair takes the pressed button away", () => {
+  const fixed = { status: "ok", last_error: null, last_error_class: null, last_error_at: null, consecutive_failures: 0 };
+  const actionsOf = (name: string) => screen.getByRole("button", { name: `Actions for ${name}` });
+
+  /** Feed health with one failing feed (id 1) among working ones; the server has it repaired once it was fetched. */
+  function repairable(over: Partial<HealthFeed> = {}, others = [health({ ...fixed, id: "9", title: "Zebra" })]) {
+    let done = false;
+    const m = go("/health", [], {
+      "GET /api/health/feeds": () => json(healthBody([health(done ? fixed : over), ...others])),
+      "POST /api/feeds/1/refresh": () => ((done = true), json({ outcome: "ok", new_items: 0, error: null, error_class: null })),
+      "PATCH /api/feeds/1": () => ((done = true), json(detail)),
+    });
+    return m;
+  }
+
+  it.each([["wide", true], ["phone", false]])("Try now hands it to the feed's own menu button (%s)", async (_name, wide) => {
+    if (wide) stubWide();
+    repairable();
+    (await screen.findByRole("button", { name: /^Try now/ })).focus();
+    await userEvent.setup().keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Try now/ })).toBeNull());
+    expect(actionsOf(failing.title)).toHaveFocus();
+  });
+
+  it("Update to new URL does too", async () => {
+    repairable({ ...fixed, status: "redirecting", redirect_pending: true, redirect_to: "https://y.test/feed", redirect_kind: "permanent" });
+    (await screen.findByRole("button", { name: "Update to new URL" })).focus();
+    await userEvent.setup().keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Update to new URL" })).toBeNull());
+    expect(actionsOf(failing.title)).toHaveFocus();
+  });
+
+  it("a feed that leaves the filter hands it to the feed now in its place", async () => {
+    repairable({}, [health({ id: "9", title: "Zebra" })]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "2 feeds need attention" }));
+    screen.getByRole("button", { name: `Try now, ${failing.title}` }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("button", { name: `Actions for ${failing.title}` })).toBeNull());
+    expect(actionsOf("Zebra")).toHaveFocus();
+  });
+
+  it("the last feed of the filter hands it to Show all", async () => {
+    repairable();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "1 feed needs attention" }));
+    screen.getByRole("button", { name: /^Try now/ }).focus();
+    await user.keyboard("{Enter}");
+    await screen.findByText("No feeds match.");
+    expect(screen.getByRole("button", { name: "Show all" })).toHaveFocus();
+  });
+
+  it("leaves the focus alone once the person took it off the button", async () => {
+    let answer = (_: Response) => undefined as void;
+    let done = false;
+    go("/health", [], {
+      "GET /api/health/feeds": () => json(healthBody([health(done ? fixed : {})])),
+      "POST /api/feeds/1/refresh": () => new Promise<Response>((r) => (answer = r)),
+    });
+    const user = userEvent.setup();
+    const btn = await screen.findByRole("button", { name: /^Try now/ });
+    await user.click(btn);
+    btn.blur();
+    done = true;
+    answer(json({ outcome: "ok", new_items: 0, error: null, error_class: null }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Try now/ })).toBeNull());
+    expect(document.body).toHaveFocus();
   });
 });
 

@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import { useNavigate } from "react-router";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { useQueryClient } from "@tanstack/react-query";
@@ -28,6 +28,7 @@ import { CheckboxBox, Disclosure, Modal, Notice, Skeleton, inputCls } from "@/ui
 import { EmptyState } from "@/ui/EmptyState";
 import { TitleRow } from "@/ui/TitleRow";
 import { cn } from "@/lib/cn";
+import { focusFromScript } from "@/lib/lastInput";
 import { announce, toast } from "@/shell/toasts";
 import { RevealMore, useReveal } from "@/lib/reveal";
 import { StatusChip } from "./StatusChip";
@@ -342,6 +343,40 @@ function SummaryPart({ n, label, on, onToggle, urgent }: { n: number; label: str
   );
 }
 
+/**
+ * The keyboard's place in the rows (marked `data-health-row`). A repair takes the pressed button off the page, and can
+ * take its row out of the filter: focus then goes to the row's own menu button, else to that of the feed now in its
+ * place, else to Show all. `ids` are the rows drawn, in order.
+ */
+function useRowFocus(ids: readonly string[]) {
+  const root = useRef<HTMLDivElement>(null);
+  const held = useRef<{ el: HTMLElement; id: string } | null>(null);
+  const before = useRef(ids);
+  // After every render, not on a dependency: any change to a row can take the focused control away.
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = ids;
+    const h = held.current;
+    if (!h || h.el.isConnected) return;
+    held.current = null;
+    const now = document.activeElement;
+    if (now && now !== document.body) return;
+    const id = ids.includes(h.id) ? h.id : ids[Math.min(was.indexOf(h.id), ids.length - 1)];
+    focusFromScript(root.current?.querySelector<HTMLElement>(id === undefined ? "[data-show-all]" : `[data-reveal-key="${CSS.escape(id)}"]`));
+  });
+  return {
+    ref: root,
+    onFocus: (e: FocusEvent<HTMLElement>) => {
+      const id = e.target.closest<HTMLElement>("[data-health-row]")?.dataset.healthRow;
+      held.current = id === undefined ? null : { el: e.target, id };
+    },
+    // The person moved it away. React sends no blur for a control that its own render removes.
+    onBlur: () => {
+      held.current = null;
+    },
+  };
+}
+
 /** Feed health: every feed, sortable and filterable, with the actions that fix common problems. */
 export function HealthScreen() {
   useDocumentTitle("Feed health");
@@ -394,6 +429,7 @@ export function HealthScreen() {
   // they act on are not drawn yet.
   const reveal = useReveal(shownIds);
   const drawn = useMemo(() => feeds.filter((f) => reveal.shown(f.id)), [feeds, reveal]);
+  const rowFocus = useRowFocus(useMemo(() => drawn.map((f) => f.id), [drawn]));
   // A filter or search can hide feeds that are still ticked. Everything that counts or acts on the selection
   // uses only the ticked feeds that match the filter, drawn or not, so a bulk Delete or Pause never touches a feed the
   // filter has hidden.
@@ -529,7 +565,7 @@ export function HealthScreen() {
           )}
         </TitleRow>
       </header>
-      <div data-reveal-root="" className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div data-reveal-root="" {...rowFocus} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {h.isPending ? <Skeleton rows={5} label="Loading feed health" /> : null}
         {h.isError ? (
           <Notice tone="error">
@@ -590,7 +626,7 @@ export function HealthScreen() {
               <SummaryPart n={tally.off} label="paused" on={filter === "off"} onToggle={() => setFilter(filter === "off" ? "all" : "off")} />
               <span>{tally.attention + tally.moved + tally.off === 0 ? `All ${tally.working} feeds working.` : `${tally.working} working.`} </span>
               {filter !== "all" ? (
-                <button type="button" className="hit-row inline-flex items-center text-link underline underline-offset-2" onClick={() => setFilter("all")}>
+                <button type="button" data-show-all="" className="hit-row inline-flex items-center text-link underline underline-offset-2" onClick={() => setFilter("all")}>
                   Show all
                 </button>
               ) : null}
@@ -626,7 +662,7 @@ export function HealthScreen() {
                 {/* One body per feed: its row, then (when there is something to repair or read) a second row under it. The
                     repair buttons and Details come after the row's Actions menu in the tab order, as they do on the page. */}
                 {drawn.map((f) => (
-                  <tbody key={f.id} className="border-b border-line">
+                  <tbody key={f.id} data-health-row={f.id} className="border-b border-line">
                     <tr className="align-top">
                       <td className="py-2">
                         {selecting ? <TableTick label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} /> : null}
@@ -666,7 +702,7 @@ export function HealthScreen() {
             ) : (
               <ul className="flex flex-col gap-2">
                 {drawn.map((f) => (
-                  <li key={f.id} className="rounded-xl border border-line bg-surface p-3">
+                  <li key={f.id} data-health-row={f.id} className="rounded-xl border border-line bg-surface p-3">
                     <div className="flex items-start gap-2">
                       {/* The slot is there with Select off too, so the names do not move when it is turned on. */}
                       <div aria-hidden={selecting ? undefined : true} className="-my-1 -ml-2 flex w-11 shrink-0 justify-center">
