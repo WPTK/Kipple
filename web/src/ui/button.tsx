@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { useState, type ButtonHTMLAttributes } from "react";
+import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
 // shadcn-style button, hand-written on the scheme tokens. Every size keeps a
@@ -34,10 +34,16 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, Va
  * button that is turned off while it holds the focus is therefore marked `aria-disabled` instead: it keeps its place, is
  * announced as unavailable, and activating it does nothing. It turns `disabled` once focus has moved on.
  * Pass `aria-disabled` where focus may arrive while the button is already off.
+ * As it keeps the focus, an Enter still held down when it turns on again would press it once more, and again after each
+ * request: a held key acts on it only while it has not been off since the key went down.
  */
-export function Button({ className, variant, size, type = "button", onClick, onFocus, onBlur, disabled, ...props }: ButtonProps) {
+export function Button({ className, variant, size, type = "button", onClick, onKeyDown, onFocus, onBlur, disabled, ...props }: ButtonProps) {
   const [focused, setFocused] = useState(false);
   const off = props["aria-disabled"] === true || props["aria-disabled"] === "true" || (disabled && focused);
+  const offSincePress = useRef(false);
+  useLayoutEffect(() => {
+    if (off) offSincePress.current = true;
+  }, [off]);
   return (
     <button
       type={type}
@@ -46,6 +52,11 @@ export function Button({ className, variant, size, type = "button", onClick, onF
       disabled={disabled && !focused}
       aria-disabled={off || undefined}
       onClick={off ? (e) => e.preventDefault() : onClick}
+      onKeyDown={(e) => {
+        if (!e.repeat) offSincePress.current = !!off;
+        else if (e.key === "Enter" && offSincePress.current) e.preventDefault();
+        onKeyDown?.(e);
+      }}
       onFocus={(e) => {
         setFocused(true);
         onFocus?.(e);
