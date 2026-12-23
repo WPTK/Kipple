@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Link, Navigate, useMatch, useNavigate, useSearchParams } from "react-router";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronLeft, ChevronRight, RefreshCw, Timer, Undo2, X } from "lucide-react";
@@ -52,6 +52,7 @@ import { NotFoundBlock } from "@/ui/NotFoundBlock";
 import { FINISH_SEARCH, ListPane, type ListControls } from "./ListPane";
 import { DropdownMenu } from "@/ui/menu";
 import { Icon } from "@/ui/Icon";
+import { focusFromScript } from "@/lib/lastInput";
 
 // The Show pills are the whole-library lists of the destinations table; Muted is added only while it has something.
 const VIEWS: { view: View; label: string }[] = LISTS.filter((d) => d.id !== "muted").map((d) => ({ view: d.id as View, label: d.pill }));
@@ -420,7 +421,23 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   );
 }
 
-function ReaderLayout({ scope, articleId, hasFrom, pending, gone }: { scope: Scope; articleId?: string; hasFrom: boolean; pending?: Exclude<VisitState, { status: "ready" }>; /** Stands for the list beside an article when the list's feed or folder is gone. */ gone?: ReactNode }) {
+/** What stands in the list's place, one at a time by key. Focus that was inside one goes to the message that takes its place. */
+function InListPlace({ hadFocus, children }: { hadFocus: RefObject<boolean>; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (hadFocus.current) focusFromScript(el?.querySelector<HTMLElement>("[data-focus-quiet]"), { preventScroll: true });
+    // React runs this before it takes the rows out of the page, and with them the focus.
+    return () => void (hadFocus.current = !!el?.contains(document.activeElement));
+  }, [hadFocus]);
+  return (
+    <div ref={box} className="min-h-0 flex-1">
+      {children}
+    </div>
+  );
+}
+
+function ReaderLayout({ scope, articleId, hasFrom, pending, gone }: { scope: Scope; articleId?: string; hasFrom: boolean; pending?: Exclude<VisitState, { status: "ready" }>; /** Stands for the list beside an article when the list's feed or folder is gone. */ gone?: ReactElement | null }) {
   const wide = useWide();
   // With an article open the article names the page (it sets its own title).
   const scopeTitle = useScopeTitle(scope).title;
@@ -455,10 +472,11 @@ function ReaderLayout({ scope, articleId, hasFrom, pending, gone }: { scope: Sco
   // (keyed by its scope) but not the header, so the control that was pressed keeps focus. The list reports what Mark
   // all acts on, and null when it goes.
   const [controls, setControls] = useState<ListControls | null>(null);
+  const hadFocus = useRef(false);
   const list = (
     <div className="flex h-full min-h-0 flex-col">
       <ScopeHeader scope={scope} controls={controls ?? undefined} beside={wide && !!articleId} />
-      <div className="min-h-0 flex-1">
+      <InListPlace key={gone?.key ?? "list"} hadFocus={hadFocus}>
         {/* The New page's visit is asked for first; the header stays mounted meanwhile, so focus on its pill is kept. */}
         {gone ? (
           gone
@@ -469,7 +487,7 @@ function ReaderLayout({ scope, articleId, hasFrom, pending, gone }: { scope: Sco
         ) : (
           <ListPane key={listKey} scope={scope} activeId={articleId} onControls={setControls} />
         )}
-      </div>
+      </InListPlace>
     </div>
   );
 
@@ -622,7 +640,7 @@ export function ReaderRoute() {
   // What stands where a list of something that is not there would.
   const gone = () => {
     if (!missing || !missingKey) return null;
-    if (checked?.key !== missingKey || checked.round !== round) return <EmptyState title="Checking" why={`Looking for this ${missing.kind}.`} action={null} />;
+    if (checked?.key !== missingKey || checked.round !== round) return <EmptyState key="checking" title="Checking" why={`Looking for this ${missing.kind}.`} action={null} />;
     // A bootstrap that could not be fetched again proves nothing about the feed.
     const unsure = boot.isRefetchError;
     const toUnread = (
@@ -630,9 +648,10 @@ export function ReaderRoute() {
         Go to Unread
       </Link>
     );
-    if (!unsure) return <NotFoundBlock noun={missing.kind} action={toUnread} beside={isArticle} />;
+    if (!unsure) return <NotFoundBlock key="gone" noun={missing.kind} action={toUnread} beside={isArticle} />;
     return (
       <EmptyState
+        key="unsure"
         title={`Couldn't check this ${missing.kind}`}
         why={`${errorMessage(boot.error)} Kipple could not look for it.`}
         action={

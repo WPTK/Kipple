@@ -41,8 +41,9 @@ afterEach(() => {
 });
 
 let client: QueryClient;
+const RESULTS = "/search?q=story&view=unread";
 /** A server whose Unread is what is really unread. Folder `n` holds three articles: two of feed `n`, and one of a feed of its own, `n0`. */
-function serve(folders: number) {
+function serve(folders: number, at = "/l/unread") {
   const ids = Array.from({ length: folders }, (_, n) => String(n + 1));
   const server = { gone: new Set<string>(), read: new Set<string>(), asked: [] as string[] };
   const articles: Card[] = ids.flatMap((id, n) => [1, 2, 3].map((k) => card(n * 3 + k, { feed_id: k === 3 ? `${id}0` : id })));
@@ -56,7 +57,7 @@ function serve(folders: number) {
     "GET /api/bootstrap": () => json(boot()),
     "GET /api/items": (u) => {
       const folder = u.searchParams.get("folder");
-      const view = u.searchParams.get("view");
+      const view = u.searchParams.get("q") ? "search" : u.searchParams.get("view");
       server.asked.push(folder ? `${view} ${folder}` : view!);
       return json(pageOf((view === "all" ? articles.filter((a) => !server.gone.has(a.feed_id)) : left()).filter((a) => !folder || a.feed_id.replace(/0$/, "") === folder), null, "2000"));
     },
@@ -72,7 +73,7 @@ function serve(folders: number) {
       ]),
     ),
   });
-  window.history.replaceState({ idx: 0 }, "", "/l/unread");
+  window.history.replaceState({ idx: 0 }, "", at);
   client = makeQueryClient({ retry: false });
   render(<App client={client} />);
   return server;
@@ -132,6 +133,36 @@ describe.each([["a wide screen", true], ["a phone", false]])("on %s, a feed dele
     await waitFor(() => expect(screen.queryByText("Article number 9")).toBeNull());
   });
 
+  it("leaves a search's results alone too, and on the way back to them from an article", async () => {
+    const server = serve(3, RESULTS);
+    const count = () => screen.findByTestId("result-count");
+    await waitFor(async () => expect(await count()).toHaveTextContent("9 results"));
+    await settled();
+    const before = server.asked.length;
+    await deleteElsewhere(server, "30");
+    act(() => void window.dispatchEvent(new Event("offline")));
+    act(() => void window.dispatchEvent(new Event("online")));
+    await settled();
+    await userEvent.click(screen.getByRole("link", { name: /Article number 1/ }));
+    await article(1);
+    await press("Next article");
+    await article(2);
+    await settled(); // the read is on the server
+    await deleteElsewhere(server, "20");
+    goTo(RESULTS);
+    await screen.findByRole("heading", { level: 1, name: "Search" });
+    await settled();
+    expect(server.asked.slice(before)).toEqual([]);
+    expect(await count()).toHaveTextContent("9 results");
+    for (const n of [1, 2, 6]) expect(screen.getByRole("link", { name: new RegExp(`Article number ${n}`) })).toBeInTheDocument();
+
+    goTo("/l/all");
+    await waitFor(() => expect(server.asked.slice(before)).toEqual(["all"]));
+    goTo(RESULTS);
+    await waitFor(() => expect(server.asked.slice(before)).toEqual(["all", "search"]));
+    await waitFor(async () => expect(await count()).toHaveTextContent("5 results"));
+  });
+
   it("leaves the sections of a Digest alone when the next ones are asked for", async () => {
     // Nothing scrolls here: the next sections are asked for by Next, past the last article of the ones on the page.
     vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
@@ -183,5 +214,18 @@ describe("on a wide screen, the open list", () => {
     await waitFor(() => expect(server.asked.slice(before)).toEqual(["all"]));
     goTo("/l/unread");
     await waitFor(() => expect(server.asked.slice(before)).toEqual(["all", "unread"]));
+  });
+
+  it.each([
+    ["the row in the list", () => document.querySelector<HTMLElement>("[data-item-id] a")!, () => screen.getByRole("heading", { name: "Feed not found" }).closest('[role="status"]')],
+    ["the article", () => screen.getByRole("button", { name: "Next article" }), () => screen.getByRole("button", { name: "Next article" })],
+  ])("whose feed is deleted: focus on %s is not lost", async (_where, on, then) => {
+    const server = serve(1, "/l/unread?feed=1");
+    await userEvent.click(await screen.findByRole("link", { name: /Article number 1/ }));
+    await article(1);
+    act(() => on().focus());
+    await deleteElsewhere(server, "1");
+    await screen.findByRole("heading", { name: "Feed not found" });
+    expect(document.activeElement).toBe(then());
   });
 });
