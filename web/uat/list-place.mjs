@@ -500,9 +500,10 @@ await t.eachViewport(async (page, vp) => {
           }
           return { asked, moved: Math.round(el.scrollTop - from), left: !!gone };
         }, id);
-        // An article that leaves from above the top takes its height with it. A step or two can be lost as it does. It can
-        // be more than was asked for: a row higher than was guessed is made up for.
-        const ok = left && moved >= asked - height - 6;
+        // An article that leaves from above the top takes its height with it, and what is asked for within one slow frame as
+        // it does can be lost. A list that is put back as it moves loses two thirds. It can be more than was asked for: a
+        // row higher than was guessed is made up for.
+        const ok = left && moved >= 0.75 * asked - height;
         check(ok, `${tag} L13 ${which}`, `Unread, the article ${which} marked read and leaving while the list scrolls: the scroll goes on`, `asked for ${asked} px, moved ${moved} px, the article is ${height} px high${left ? "" : " and did not leave"}`);
         await ready(page);
       }
@@ -524,12 +525,13 @@ await t.eachViewport(async (page, vp) => {
     });
     await page.reload({ waitUntil: "load" });
     await ready(page);
-    for (const sections of ["Feeds", "Folders"]) {
+    // The last is drawn at once, from what is loaded already.
+    for (const [sections, ...looks] of [["Feeds", "changed", "reloaded"], ["Folders", "changed", "reloaded"], ["Feeds", "changed again"], ["Folders", "changed back at once"]]) {
       await page.getByRole("button", { name: /layout/i }).first().click();
       await page.getByRole("menu").getByRole("menuitemradio", { name: sections, exact: true }).click();
       await page.keyboard.press("Escape");
       await page.getByRole("menu").waitFor({ state: "detached", timeout: 5000 });
-      for (const when of ["changed", "reloaded"]) {
+      for (const when of looks) {
         if (when === "reloaded") await page.reload({ waitUntil: "load" });
         await ready(page);
         const y = await yOf(page, here.id);

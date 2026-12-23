@@ -122,8 +122,8 @@ interface Box {
   hold: Hold | null;
   /** What the list opened at. */
   opening: Hold | null;
-  /** The list's scroll position as it last scrolled itself: any other scroll is not its own. */
-  own: number | null;
+  /** The list's scroll position as it last scrolled itself, and its height then: any other scroll is not its own. */
+  own: { top: number; height: number } | null;
   /** Where the virtualizer has put the list since: for a row that changed height, or as it was asked to. */
   put: number | undefined;
   /** The reader last moved the list with a finger: it can still be running on after a flick. */
@@ -132,6 +132,8 @@ interface Box {
   laidOut: number;
   /** The look asked for the next frame. */
   frame: number;
+  /** Waiting to see whether the article at the place is gone from the top for good. */
+  gone: ReturnType<typeof setTimeout> | undefined;
   /** The reader has moved a page layout since the last look at its stories. */
   moved: boolean;
   /** How often the reader has moved: scrolled the list, opened an article beside it or closed one. */
@@ -155,7 +157,7 @@ function openBox(args: Args): Box {
   const opening = openingPlace(args);
   // A list that opens with an article and a place is on its way there already.
   const active = opening ? args.activeId : undefined;
-  return { hold: opening, opening, own: null, put: undefined, touch: false, laidOut: -1, frame: 0, moved: false, moves: 0, unsaved: false, shape: "", arrangement: "", active };
+  return { hold: opening, opening, own: null, put: undefined, touch: false, laidOut: -1, frame: 0, gone: undefined, moved: false, moves: 0, unsaved: false, shape: "", arrangement: "", active };
 }
 
 export function usePlace(args: Args) {
@@ -270,9 +272,35 @@ export function usePlace(args: Args) {
     boxRef.current.unsaved = true;
   }, [scrollerRef, key, topNow, laidOut]);
 
-  const isOwnScroll = useCallback((el: HTMLElement) => el.scrollTop === boxRef.current.own, []);
+  /**
+   * The rows are where the list is. They follow a scroll a frame late: until they have, what is on screen is not what was
+   * scrolled to. Nor while the virtualizer counts the list as moving (a moment after each scroll): on the way up it does
+   * not make up for rows above that change height. It draws the list again when that is over.
+   */
+  const inStep = useCallback(
+    (el: HTMLElement): boolean => {
+      const v = latestRef.current.virtualizer;
+      return !v.isScrolling && Math.abs((v.scrollOffset ?? 0) - el.scrollTop) <= 1;
+    },
+    [latestRef],
+  );
+
+  /**
+   * The article the reader was at, cut off by the top, has got so short since (its picture did not load) that none of it
+   * would show there: the place is what is at the top now. Only once it has stayed that way (see settle): a page that is
+   * about to go can be laid out for another device in its last moments.
+   */
+  const isGone = useCallback((): boolean => {
+    const el = scrollerRef.current;
+    const p = memory.get(key)?.place;
+    if (!el || !p || p.y === undefined || boxRef.current.hold || latestRef.current.paged || latestRef.current.leaving) return false;
+    const now = find(p.id);
+    return !!now && p.y + now.h <= 1 && inStep(el);
+  }, [scrollerRef, latestRef, key, find, inStep]);
+
+  const isOwnScroll = useCallback((el: HTMLElement) => el.scrollTop === boxRef.current.own?.top, []);
   const noteOwnScroll = useCallback((el: HTMLElement) => {
-    boxRef.current.own = el.scrollTop;
+    boxRef.current.own = { top: el.scrollTop, height: el.scrollHeight };
     boxRef.current.put = undefined;
   }, []);
 
@@ -282,14 +310,15 @@ export function usePlace(args: Args) {
   /**
    * Someone else has scrolled the list since the hold last looked: a finger or a scroll bar that was held already, a flick
    * running on, find in page, assistive technology. Not the virtualizer, nor the browser because the list got too short to
-   * stay where it was, or has another width.
+   * stay where it was, or has another width. A list drawn anew can have got short and long again between two looks, so any
+   * change of its height will do there; one that articles leave changes its height all the while.
    */
   const taken = useCallback(
     (h: Hold, el: HTMLElement): boolean => {
       const { own, put, laidOut } = boxRef.current;
-      if (own === null || el.scrollTop === own || el.scrollTop === put || el.clientWidth !== laidOut) return false;
+      if (!own || el.scrollTop === own.top || el.scrollTop === put || el.clientWidth !== laidOut) return false;
       const end = el.scrollHeight - el.clientHeight;
-      if (own > end && el.scrollTop >= end - 1) return false;
+      if (h.forRows ? own.top > end && el.scrollTop >= end - 1 : el.scrollHeight !== own.height) return false;
       const now = find(h.id);
       return !now || h.at === undefined || Math.abs(now.y - h.at) >= 1;
     },
@@ -360,13 +389,6 @@ export function usePlace(args: Args) {
   };
 
   /**
-   * The rows are where the list is. They follow a scroll a frame late: until they have, what is on screen is not what was
-   * scrolled to. Nor while the virtualizer counts the list as moving (a moment after each scroll): on the way up it does
-   * not make up for rows above that change height. It draws the list again when that is over.
-   */
-  const inStep = (el: HTMLDivElement) => !virtualizer.isScrolling && Math.abs((virtualizer.scrollOffset ?? 0) - el.scrollTop) <= 1;
-
-  /**
    * Look at where the held article is, and scroll the list to put it where it belongs. `aFrameOn`: a look asked for the
    * frame before, the only one that can find the list at rest. Several looks can come before a frame is laid out, and a
    * frame's own look comes before the browser reports the heights that changed in it: the next frame's look knows them.
@@ -376,11 +398,8 @@ export function usePlace(args: Args) {
     const el = scrollerRef.current;
     if (!el || !width || !args.drawn() || el.clientWidth !== boxRef.current.laidOut) return;
     if (!h) {
-      // The article the reader was at, cut off by the top, has got so short since (its picture did not load) that none
-      // of it would show there: the place is what is at the top now.
-      const p = paged || args.leaving ? null : memory.get(key)?.place;
-      const now = p && find(p.id);
-      if (now && p.y !== undefined && p.y + now.h <= 1 && inStep(el)) capture();
+      clearTimeout(boxRef.current.gone);
+      boxRef.current.gone = isGone() ? setTimeout(() => isGone() && capture(), 400) : undefined;
       return;
     }
     if (h.asOf !== undefined && src.asOf !== undefined) {
@@ -478,8 +497,10 @@ export function usePlace(args: Args) {
     boxRef.current.shape = shapeNow;
     boxRef.current.arrangement = arrangement;
     boxRef.current.laidOut = el.clientWidth;
+    if (was.shape === "" || (was.shape === shapeNow && was.arrangement === arrangement)) return;
+    boxRef.current.own = null; // it is where the browser put it as the articles were changed for others
     const p = memory.get(key)?.place;
-    if (was.shape === "" || (was.shape === shapeNow && was.arrangement === arrangement) || !p || boxRef.current.hold) return;
+    if (!p || boxRef.current.hold) return;
     // In a list arranged another way, another article at the same place in it says nothing.
     hold(was.arrangement === arrangement ? p : { ...p, index: undefined }, true);
   }, [shapeNow, arrangement, width, scrollerRef, key, hold]);
@@ -566,13 +587,14 @@ export function usePlace(args: Args) {
   // The list is still on the page here, so a story that left the top in the last frame counts.
   useLayoutEffect(
     () => () => {
-      if (boxRef.current.moved) capture();
+      if (boxRef.current.moved || (boxRef.current.gone && isGone())) capture();
+      clearTimeout(boxRef.current.gone);
       save();
       const m = memoryFor(key);
       m.asOf = latestRef.current.src.asOf;
       m.leftAt = Date.now();
     },
-    [key, capture, save, latestRef],
+    [key, capture, isGone, save, latestRef],
   );
 
   /**

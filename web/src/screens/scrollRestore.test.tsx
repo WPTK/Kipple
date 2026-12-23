@@ -468,7 +468,8 @@ describe("coming back to a long list (#94)", () => {
       expect(cutAt).toBe(-200);
       gone = true;
       act(() => observers.forEach((look) => look()));
-      await pass(500);
+      await pass(500); // the list has come to rest
+      await pass(500); // and has stayed that way
       // What is on screen under it has not moved, and the 32 px of it are still there.
       expect(topOf(under)).toBe(underAt);
       expect(topOf(cut)).toBe(underAt - SHORT);
