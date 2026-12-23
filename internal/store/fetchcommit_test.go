@@ -1146,6 +1146,58 @@ func TestPatchFeedGrantingPrivateNetOnADisabledFeedDoesNotReschedule(t *testing.
 	require.Equal(t, 1, e.count("SELECT count(*) FROM feeds WHERE id = ? AND allow_private_net = 1 AND consecutive_failures = 4", id))
 }
 
+// A login makes a feed that was refused without it due now, with its backoff cleared. Taking one away does not, and
+// neither does a login for a feed that is switched off.
+func TestPatchFeedSavingALoginMakesTheFeedDue(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("https://a.example/f.xml")
+	failing := "UPDATE feeds SET consecutive_failures = 4, current_delay_s = 3600, next_fetch_at = ? WHERE id = ?"
+	later := e.clk.Now().Unix() + 3600
+	e.exec(failing, later, id)
+
+	res, err := e.db.PatchFeed(e.ctx, id, FeedPatch{Cols: map[string]any{"http_auth": "bob:pw"}})
+	require.NoError(t, err)
+	require.True(t, res.NeedsFetch)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM feeds WHERE id = ? AND http_auth = 'bob:pw' AND consecutive_failures = 0 AND current_delay_s = 0 AND next_fetch_at = ?", id, e.clk.Now().Unix()))
+
+	e.exec(failing, later, id)
+	res, err = e.db.PatchFeed(e.ctx, id, FeedPatch{Cols: map[string]any{"http_auth": nil}})
+	require.NoError(t, err)
+	require.False(t, res.NeedsFetch)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM feeds WHERE id = ? AND consecutive_failures = 4", id))
+
+	e.exec("UPDATE feeds SET enabled = 0, disabled_reason = 'user' WHERE id = ?", id)
+	res, err = e.db.PatchFeed(e.ctx, id, FeedPatch{Cols: map[string]any{"http_auth": "bob:pw"}})
+	require.NoError(t, err)
+	require.False(t, res.NeedsFetch)
+}
+
+// An article stored without an address, because its JSON Feed entry has only an external_url, gets that address on the
+// next fetch and stays the same article: not new, and read as it was.
+func TestExternalURLReachesStoredArticlesWithoutMakingThemNew(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("https://blog.test/feed.json")
+	doc := func(external string) []byte {
+		return []byte(`{"version":"https://jsonfeed.org/version/1.1","title":"Links","items":[
+			{"id":"1","title":"One","content_text":"one"` + external + `},{"id":"2","title":"Two","content_text":"two"` + external + `},{"title":"Three","content_text":"three"` + external + `}]}`)
+	}
+	require.Equal(t, 3, e.fetchBody(id, doc("")).New)
+	require.Equal(t, 3, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND url = ''", id))
+	e.exec("UPDATE items SET read = 1 WHERE feed_id = ? AND title = 'One'", id)
+	ids := e.count("SELECT sum(id) FROM items WHERE feed_id = ?", id)
+
+	info := e.fetchBody(id, doc(`,"external_url":"https://other.test/a"`))
+	require.Zero(t, info.New)
+	require.Equal(t, 3, info.Updated)
+	require.Equal(t, 3, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND url = 'https://other.test/a'", id))
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND read = 1 AND title = 'One'", id))
+	require.Equal(t, 2, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND read = 0", id))
+	require.Equal(t, ids, e.count("SELECT sum(id) FROM items WHERE feed_id = ?", id))
+	require.Zero(t, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND content_changed_at IS NOT NULL", id))
+}
+
 // A patch that names the address the caller saw is refused, with nothing written, once the feed has another.
 func TestPatchFeedExpectURLRefusesAChangedAddress(t *testing.T) {
 	t.Parallel()
