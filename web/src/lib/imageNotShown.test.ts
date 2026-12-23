@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { imageNotShown, watchImages } from "./articleDom";
-import { chunksOf } from "./speech";
+import { readingOf } from "./speech";
 import { setBrowserOnline } from "./offlineState";
 
 afterEach(() => {
@@ -286,7 +286,7 @@ describe("images refused for good", () => {
   it("Listen does not read the cue", () => {
     const root = body('<p>Before <img src="" alt="A chart"> after.</p>');
     imageNotShown(root.querySelector("img") as HTMLImageElement, "https://example.com/a/1", false);
-    expect(chunksOf(root).map((c) => c.text.replace(/\s+/g, " ").trim())).toEqual(["Before after."]);
+    expect(readingOf(root).paragraphs.map((p) => p.pieces.join(" "))).toEqual(["Before after."]);
     root.remove();
   });
 });

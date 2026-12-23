@@ -263,8 +263,8 @@ function PreviewCards({ p }: { p: Preview }) {
             {c.source}
             {c.published_at ? ` · ${relativeTime(c.published_at)}` : ""}
           </p>
-          <p className="line-clamp-2 text-sm font-semibold">{c.title || "Untitled"}</p>
-          {c.excerpt ? <p className="line-clamp-1 text-xs text-fg2">{c.excerpt}</p> : null}
+          <p dir="auto" className="line-clamp-2 text-sm font-semibold">{c.title || "Untitled"}</p>
+          {c.excerpt ? <p dir="auto" className="line-clamp-1 text-xs text-fg2">{c.excerpt}</p> : null}
         </li>
       ))}
     </ul>

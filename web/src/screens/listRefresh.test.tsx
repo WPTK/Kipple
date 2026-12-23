@@ -496,7 +496,7 @@ describe("arrivals while the reader is elsewhere", () => {
     wide();
     let items = five();
     open(() => items, "/i/1001?from=unread");
-    await screen.findByText("Article number 2");
+    await screen.findByRole("link", { name: "Article number 2" });
     items = [arrival(9), ...items];
     refreshEnds();
     await countIs("1 new");
