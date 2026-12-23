@@ -27,7 +27,10 @@ class NoES {
   emit(type: string, data: unknown) {
     for (const f of this.listeners[type] ?? []) f({ data: JSON.stringify(data) });
   }
-  close() {}
+  // A closed stream says nothing more, so a test cannot move the live store through the page of an earlier one.
+  close() {
+    this.listeners = {};
+  }
 }
 
 type Handler = Parameters<typeof mockFetch>[0][string];
