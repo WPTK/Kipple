@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WIDE_QUERY } from "@/lib/useMedia";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
@@ -53,6 +53,8 @@ function wide() {
 }
 const rowLink = (n: number) => document.querySelector<HTMLElement>(`[data-item-id="${1000 + n}"] a`) as HTMLElement;
 const toolbar = () => within(screen.getByRole("toolbar", { name: "Article actions" }));
+/** Lets the frames pass in which focus is given back. */
+const frames = () => act(async () => void (await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))));
 const live = () => screen.getByTestId("live-region").textContent ?? "";
 
 beforeEach(() => {
@@ -129,6 +131,32 @@ describe("the reader beside the list keeps focus", () => {
     await screen.findByRole("heading", { level: 1, name: "Article number 3" });
     const stops = [...document.querySelectorAll('[data-testid="list-scroll"] [data-item-id] a:not([tabindex="-1"])')].map((a) => a.closest("[data-item-id]")?.getAttribute("data-item-id"));
     expect(stops).toEqual(["1003"]);
+  });
+});
+
+describe("the next page of the list", () => {
+  it("leaves the focus in the open article when it arrives", async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    routes({
+      "GET /api/items": async (url) => {
+        if (!url.searchParams.get("cursor")) return json(pageOf([card(1), card(2), card(3)], "c1", "2000"));
+        await held;
+        return json(pageOf([card(4), card(5)], null, "2000"));
+      },
+    });
+    go("/l/unread");
+    await screen.findByText("Article number 3");
+    const user = userEvent.setup();
+    rowLink(1).focus();
+    await user.keyboard("{Enter}");
+    await screen.findByTestId("article-body");
+    const next = toolbar().getByRole("button", { name: "Next article" });
+    next.focus();
+    answer();
+    await screen.findByText("Article number 5");
+    await frames();
+    expect(next).toHaveFocus();
   });
 });
 

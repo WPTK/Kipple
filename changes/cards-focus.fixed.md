@@ -1,1 +1,1 @@
-Cards: closing an article keeps the keyboard focus on its card.
+Lists: closing an article beside the list puts the keyboard focus on that article in every layout, also after Next or Previous.

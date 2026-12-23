@@ -275,6 +275,43 @@ describe("reader pane: Escape", () => {
   });
 });
 
+describe("reader pane: closing an article Next reached", () => {
+  const read = async () => {
+    routes();
+    go("/l/unread");
+    await screen.findByText("Article number 5");
+    const user = userEvent.setup();
+    rowLink(1).focus();
+    await user.keyboard("{Enter}");
+    await screen.findByTestId("article-body");
+    screen.getByRole("button", { name: "Next article" }).focus();
+    for (const n of [2, 3]) {
+      await user.keyboard("{Enter}");
+      await screen.findByRole("heading", { level: 1, name: `Article number ${n}` });
+    }
+    return user;
+  };
+  const closed = async () => {
+    await waitFor(() => expect(window.location.pathname).toBe("/l/unread"));
+    // Past the frames in which the shell and the list give focus on the way back.
+    await act(async () => void (await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))));
+    expect(rowLink(3)).toHaveFocus();
+    expect(rowOf(3)).toHaveAttribute("data-selected", "true");
+  };
+
+  it("Esc gives the focus to its row, not to the row it was opened from", async () => {
+    const user = await read();
+    await user.keyboard("{Escape}");
+    await closed();
+  });
+
+  it("so does the browser's Back", async () => {
+    await read();
+    act(() => window.history.back());
+    await closed();
+  });
+});
+
 describe("reader pane: Close article", () => {
   it("a click on Close article returns to the list and keeps focus on its row", async () => {
     routes();

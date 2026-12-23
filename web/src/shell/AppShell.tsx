@@ -301,6 +301,8 @@ export function AppShell() {
       });
       return () => cancelAnimationFrame(frame);
     }
+    // An article closed beside its list: the list has given the focus to the article's row, or taken it, already.
+    if (navType !== "PUSH" && document.activeElement?.closest("[data-list-scroller]")) return;
     if (stepped && restoreFocusedRow(mainRef.current)) return;
     const find = () => mainRef.current?.querySelector<HTMLElement>("[data-route-focus]") ?? mainRef.current?.querySelector<HTMLElement>("[data-route-heading]");
     // Focus on an item of a widget outside the screen that is walked to open one screen after another

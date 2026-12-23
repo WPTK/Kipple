@@ -4,7 +4,7 @@ import { focusFromScript, lastInputWas } from "@/lib/lastInput";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { remeasureMounted } from "@/lib/remeasure";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useNavigationType } from "react-router";
 import { RefreshCw, X } from "lucide-react";
 import { ApiError, SESSION_EXPIRED, errorMessage } from "@/api/client";
 import { offlineStore } from "@/lib/offlineState";
@@ -286,7 +286,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // Once, as the list opens: what it comes back with is settled then, not while it is on screen.
   useState(() => openingMemory(key, !!activeId));
   const saved = memory.get(key);
-  const { selectedId, setSelectedId, selected, setFocusId, shown, focusId, tabStopId, rangeExtractor } = useListSelection(activeId, saved?.selectedId, items, rows);
+  /** The row the list was left on. Read now: from here on the memory holds the row of this visit. */
+  const [leftOn] = useState(saved?.selectedId);
+  const { selectedId, setSelectedId, selected, setFocusId, shown, focusId, tabStopId, rangeExtractor } = useListSelection(activeId, leftOn, items, rows);
 
   // The list's measured width and root font size, for layouts whose rows change shape with width (Editorial).
   const sizeCtx = useRef({ width: 0, rem: 16 });
@@ -593,10 +595,10 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     givenFocus.current = lastInputWas() === "key" ? null : document.activeElement;
   }, []);
   useEffect(() => {
-    if (restoredFocus.current || !saved?.selectedId || items.length === 0) return;
+    if (restoredFocus.current || !leftOn || items.length === 0) return;
     restoredFocus.current = true;
-    requestAnimationFrame(() => giveFocus(saved.selectedId as string));
-  }, [items.length, saved, giveFocus]);
+    requestAnimationFrame(() => giveFocus(leftOn));
+  }, [items.length, leftOn, giveFocus]);
   // And to the row of an article opened, unless the focus went elsewhere: Safari gives none to a link that is clicked.
   const giveFreeFocus = useCallback(
     (id: string) =>
@@ -605,6 +607,19 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       }),
     [giveFocus],
   );
+  // And to the row of the article closed beside the list (Escape, its button, Back), which this very render draws: it is
+  // the selected row. The list itself takes it when it no longer has that article. Not when a link led here (the sidebar):
+  // the focus is where that link puts it.
+  const linked = useNavigationType() === "PUSH";
+  const wasOpen = useRef(activeId);
+  useLayoutEffect(() => {
+    const closed = wasOpen.current;
+    wasOpen.current = activeId;
+    if (!closed || activeId || linked) return;
+    giveFocus(closed);
+    const el = parentRef.current;
+    if (!el?.contains(document.activeElement)) focusFromScript(el, { preventScroll: true });
+  }, [activeId, linked, giveFocus]);
 
   // The open article is the Tab stop, not a row focused before it changed.
   useEffect(() => {
@@ -1623,11 +1638,3 @@ const ListRow = memo(function ListRow(p: ListRowProps) {
 export function windowReach(range: { endIndex: number } | null | undefined, count: number): number {
   return range ? Math.min(count - 1, range.endIndex + OVERSCAN) : 0;
 }
-
-/** Put keyboard focus back on a list row (Esc or u in the reader pane); the list itself when the row is not rendered. */
-export function focusListRow(id: string): void {
-  const list = document.querySelector<HTMLElement>('[data-testid="list-scroll"]');
-  const link = list?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"] a`);
-  focusFromScript(link ?? list, { preventScroll: true });
-}
-

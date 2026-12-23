@@ -32,7 +32,7 @@ import { cn } from "@/lib/cn";
 import { announce, toast, useRoomUnderToast } from "@/shell/toasts";
 import { EmptyState } from "@/ui/EmptyState";
 import { NotFoundBlock } from "@/ui/NotFoundBlock";
-import { endCopy, focusListRow, rememberListPlace } from "./ListPane";
+import { endCopy, rememberListPlace } from "./ListPane";
 import type { Scope } from "@/api/types";
 import { ReadingMenu } from "./AppearanceControls";
 import { ListenBar } from "./ListenBar";
@@ -214,12 +214,10 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     fulltext.mutate({ id, mode: web ? 1 : 0, refresh: web && !!t.error, ...feed });
   };
 
-  // Escape leaves the article and returns to the list at every width; beside the list the row keeps focus. Radix closes a
-  // menu or dialog on Escape first (it prevents the default), so an Escape that did that does not also leave.
-  const leaveRef = useLatestRef(() => {
-    back();
-    if (pane) requestAnimationFrame(() => focusListRow(id)); // after the route change has drawn the list
-  });
+  // Escape leaves the article and returns to the list at every width; beside the article the list gives its row the focus
+  // (ListPane). Radix closes a menu or dialog on Escape first (it prevents the default), so an Escape that did that does
+  // not also leave.
+  const leaveRef = useLatestRef(back);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
