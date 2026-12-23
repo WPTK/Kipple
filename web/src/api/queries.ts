@@ -38,9 +38,9 @@ import { noteServerBuild } from "@/lib/buildInfo";
 import { offlineStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { dismissToast, settleToasts, toast } from "@/shell/toasts";
-import { PAGE_SIZE, itemsParams, keys, patchItems, undoKept } from "./queryKeys";
+import { PAGE_SIZE, enterList, itemsParams, keys, patchItems, undoKept } from "./queryKeys";
 
 export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, type ItemPatch } from "./queryKeys";
 
@@ -143,6 +143,12 @@ export function itemsQuery(scope: Scope, queryKey: readonly unknown[], limit = P
 /** The list of a scope, a page at a time. */
 export function useItems(scope: Scope, enabled = true) {
   return useInfiniteQuery({ ...itemsQuery(scope, keys.items(scope)), enabled });
+}
+
+/** The reader is in the list with this scope key, or in none: a list stays as it is until they leave it (enterList). */
+export function useInList(key: string | null): void {
+  const qc = useQueryClient();
+  useEffect(() => (key === null ? undefined : enterList(qc, key)), [qc, key]);
 }
 
 /** How many of each feed's newest articles Latest by feed shows. */

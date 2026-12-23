@@ -140,24 +140,38 @@ export const isNotMutedList: ListMatch = (k) => !k.startsWith("muted");
  * screen is read again by the next thing that looks at it (an article opened from it, the network coming back, a
  * Digest's next sections). No other list can be opened before that, so all of them can wait.
  */
-let listsOpen = 0;
+/** The scope key of the list the reader is in. */
+let openList: string | null = null;
 /** What waits: lists by name, one entry for each rule however often it is asked for. */
 const waiting = new Set<ListMatch>();
 
-/** The reader is in a list (screens/ReaderRoute). Returns the call that leaves it. */
-export function enterList(qc: QueryClient): () => void {
-  listsOpen++;
+/**
+ * The reader is in the list with this scope key (useInList). Returns the call that leaves it. The other lists are marked
+ * there and then, before one of them is on screen. The list that was left is marked a moment later, and only if the reader
+ * is not in it again: a search's results and an article opened from them are two screens in the same list, and the first
+ * leaves it as the second enters it.
+ */
+export function enterList(qc: QueryClient, key: string): () => void {
+  openList = key;
   return () => {
-    if (--listsOpen > 0) return;
-    for (const match of waiting) staleLists(qc, match);
+    openList = null;
+    const rules = [...waiting];
     waiting.clear();
-    invalidateGoneFeeds(qc);
+    const mark = (which: ListMatch) => {
+      for (const match of rules) staleLists(qc, (k) => which(k) && match(k));
+      staleGoneFeeds(qc, which);
+    };
+    mark((k) => k !== key);
+    queueMicrotask(() => {
+      if (openList !== key) mark((k) => k === key);
+      else for (const match of rules) waiting.add(match);
+    });
   };
 }
 
 /** The cached lists whose scope key passes `match` reload when they are next opened. Pass a constant function: a waiting rule is kept once. */
 export function invalidateLists(qc: QueryClient, match: ListMatch): void {
-  if (listsOpen > 0) waiting.add(match);
+  if (openList !== null) waiting.add(match);
   else staleLists(qc, match);
 }
 
@@ -173,13 +187,16 @@ export function staleLists(qc: QueryClient, match: ListMatch): void {
  * bootstrap never lists.
  */
 export function invalidateGoneFeeds(qc: QueryClient): void {
+  if (openList === null) staleGoneFeeds(qc, () => true);
+}
+function staleGoneFeeds(qc: QueryClient, which: ListMatch): void {
   const feeds = qc.getQueryData<Bootstrap>(keys.bootstrap)?.feeds;
-  if (listsOpen > 0 || !feeds) return;
+  if (!feeds) return;
   const have = new Set(feeds.map((f) => f.id));
   void qc.invalidateQueries({
     queryKey: keys.itemsAll,
     refetchType: "none",
-    predicate: (q) => !!(q.state.data as InfiniteData<ItemsPage> | undefined)?.pages?.some((p) => p.items.some((i) => i.origin_title === null && !have.has(i.feed_id))),
+    predicate: (q) => which(String(q.queryKey[1])) && !!(q.state.data as InfiniteData<ItemsPage> | undefined)?.pages?.some((p) => p.items.some((i) => i.origin_title === null && !have.has(i.feed_id))),
   });
 }
 

@@ -373,7 +373,7 @@ describe("reconnect reconciliation", () => {
     const stopList = new QueryObserver(qc, { queryKey: shown, staleTime: Infinity, queryFn: () => (reads++, page("1")) }).subscribe(() => undefined);
     qc.setQueryData(keys.items({ view: "all" }), page("2"));
     qc.setQueryData(keys.items({ view: "all", feed: "1" }), page("1"));
-    const leave = enterList(qc);
+    const leave = enterList(qc, "unread");
     const stale = () => [shown, keys.items({ view: "all" }), keys.items({ view: "all", feed: "1" })].map((k) => qc.getQueryState(k)?.isInvalidated);
     const changed = () => handleServerEvent(qc, { type: "feed.changed", data: {} } as unknown as ServerEvent);
 
@@ -386,7 +386,8 @@ describe("reconnect reconciliation", () => {
     await vi.waitFor(() => expect(qc.getQueryData<Bootstrap>(keys.bootstrap)!.feeds).toHaveLength(1));
     expect(stale()).toEqual([false, false, false]);
     leave();
-    expect(stale()).toEqual([true, true, false]);
+    expect(stale()).toEqual([false, true, false]); // the list that was left, once it is not entered again at once
+    await vi.waitFor(() => expect(stale()).toEqual([true, true, false]));
     // In no list: at once.
     qc.setQueryData(shown, page("2"));
     changed();
