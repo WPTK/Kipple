@@ -3,9 +3,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { WATCHDOG_MS, handleServerEvent, initialLive, liveStore, pollStatus, reconnectDelay, resetCountsGuard, useServerEvents } from "./events";
-import { bumpMuted, bumpUnread, keys } from "./queries";
+import { bumpUnread, enterList, keys } from "./queries";
 import { setPending } from "@/lib/offlineState";
-import type { ServerEvent } from "./types";
+import type { Bootstrap, ServerEvent } from "./types";
 import { authStore } from "./client";
 import { bootstrap, card, json, mockFetch, pageOf } from "@/test/mockApi";
 
@@ -282,6 +282,119 @@ describe("reconnect reconciliation", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  const twoFeeds = { ...bootstrap, feeds: [...bootstrap.feeds, { ...bootstrap.feeds[0]!, id: "2", title: "Second" }] };
+  it("after a dropped connection Feed health and the lists of a feed deleted meanwhile are fetched again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      mockFetch({
+        "GET /api/status": () => json({ runs: [], event_id: "50", inflight: 0, unread_total: 2 }),
+        "GET /api/bootstrap": () => json(bootstrap),
+      });
+      const qc = new QueryClient();
+      const [gone, kept] = [keys.items({ view: "unread" }), keys.items({ view: "all", feed: "1" })];
+      qc.setQueryData(gone, { pages: [pageOf([card(1, { feed_id: "1" }), card(2, { feed_id: "2" })])], pageParams: [""] });
+      qc.setQueryData(kept, { pages: [pageOf([card(1, { feed_id: "1" })])], pageParams: [""] });
+      qc.setQueryData(keys.bootstrap, twoFeeds);
+      let asked = 0;
+      const health = new QueryObserver(qc, { queryKey: ["health"], staleTime: Infinity, queryFn: () => ++asked });
+      const stop = health.subscribe(() => undefined);
+      const stopBoot = new QueryObserver(qc, { queryKey: keys.bootstrap, staleTime: Infinity, queryFn: () => fetch("/api/bootstrap").then((r) => r.json()) }).subscribe(() => undefined);
+      const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+      const { unmount } = renderHook(() => useServerEvents(true), { wrapper });
+      act(() => FakeES.all[0]!.onopen?.());
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      const before = asked;
+      act(() => FakeES.all[0]!.drop());
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      act(() => FakeES.all[1]!.onopen?.());
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(asked).toBe(before + 1);
+      expect(qc.getQueryState(gone)?.isInvalidated).toBe(true);
+      expect(qc.getQueryState(kept)?.isInvalidated).toBe(false);
+      stop();
+      stopBoot();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A kept starred article of an unsubscribed feed belongs to the archive feed, which the bootstrap never lists.
+  it("a list with a kept article of an unsubscribed feed stays as it is when feeds change and after a gap", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      mockFetch({
+        "GET /api/status": () => json({ runs: [], event_id: "50", inflight: 0, unread_total: 2 }),
+        "GET /api/bootstrap": () => json(bootstrap),
+      });
+      const qc = new QueryClient();
+      const list = keys.items({ view: "starred" });
+      qc.setQueryData(list, { pages: [pageOf([card(1), card(2, { feed_id: "77", starred: true, origin_title: "Old feed", source: "Old feed" })])], pageParams: [""] });
+      qc.setQueryData(keys.bootstrap, bootstrap);
+      let boots = 0;
+      const stopBoot = new QueryObserver(qc, { queryKey: keys.bootstrap, staleTime: Infinity, queryFn: () => (boots++, fetch("/api/bootstrap").then((r) => r.json())) }).subscribe(() => undefined);
+      const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+      const { unmount } = renderHook(() => useServerEvents(true), { wrapper });
+      act(() => FakeES.all[0]!.onopen?.());
+      await act(() => vi.advanceTimersByTimeAsync(10));
+
+      let before = boots;
+      act(() => handleServerEvent(qc, { type: "feed.changed", data: { feed_id: "1" } } as unknown as ServerEvent));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(boots).toBe(before + 1);
+      expect(qc.getQueryState(list)?.isInvalidated).toBe(false);
+
+      before = boots;
+      act(() => FakeES.all[0]!.drop());
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      act(() => FakeES.all[1]!.onopen?.());
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(boots).toBeGreaterThan(before);
+      expect(qc.getQueryState(list)?.isInvalidated).toBe(false);
+      stopBoot();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a feed deleted elsewhere makes every list with its articles reload when it is next opened, not while the reader is in one", async () => {
+    let server = twoFeeds;
+    mockFetch({ "GET /api/bootstrap": () => json(server) });
+    const qc = new QueryClient();
+    qc.setQueryData(keys.bootstrap, twoFeeds);
+    const stopBoot = new QueryObserver(qc, { queryKey: keys.bootstrap, staleTime: Infinity, queryFn: () => fetch("/api/bootstrap").then((r) => r.json()) }).subscribe(() => undefined);
+    const page = (feed: string) => ({ pages: [pageOf([card(1, { feed_id: feed })])], pageParams: [""] });
+    let reads = 0;
+    const shown = keys.items({ view: "unread" });
+    qc.setQueryData(shown, page("2"));
+    const stopList = new QueryObserver(qc, { queryKey: shown, staleTime: Infinity, queryFn: () => (reads++, page("1")) }).subscribe(() => undefined);
+    qc.setQueryData(keys.items({ view: "all" }), page("2"));
+    qc.setQueryData(keys.items({ view: "all", feed: "1" }), page("1"));
+    const leave = enterList(qc, "unread");
+    const stale = () => [shown, keys.items({ view: "all" }), keys.items({ view: "all", feed: "1" })].map((k) => qc.getQueryState(k)?.isInvalidated);
+    const changed = () => handleServerEvent(qc, { type: "feed.changed", data: {} } as unknown as ServerEvent);
+
+    changed(); // an edit or a move: nothing is gone
+    await vi.waitFor(() => expect(qc.isFetching({ queryKey: keys.bootstrap })).toBe(0));
+    expect(stale()).toEqual([false, false, false]);
+
+    server = bootstrap;
+    changed();
+    await vi.waitFor(() => expect(qc.getQueryData<Bootstrap>(keys.bootstrap)!.feeds).toHaveLength(1));
+    expect(stale()).toEqual([false, false, false]);
+    leave();
+    expect(stale()).toEqual([false, true, false]); // the list that was left, once it is not entered again at once
+    await vi.waitFor(() => expect(stale()).toEqual([true, true, false]));
+    // In no list: at once.
+    qc.setQueryData(shown, page("2"));
+    changed();
+    await vi.waitFor(() => expect(stale()).toEqual([true, true, false]));
+    expect(reads).toBe(0);
+    stopList();
+    stopBoot();
   });
 
   it("passes the last seen event id on the recreated stream", async () => {
@@ -727,20 +840,6 @@ describe("held counts are dropped when they would be wrong", () => {
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(unread(qc)).toBe(4);
     unmount();
-  });
-
-  it("a count held before an un-mute restore is not applied over it", async () => {
-    clock();
-    resetCountsGuard();
-    const qc = new QueryClient();
-    qc.setQueryData(keys.bootstrap, { ...boot(), counts: { unread: 5, starred: 0, muted: 3 } });
-    const muted = (n: number) => ({ type: "counts", data: { unread_total: 5, muted: n, feeds: { "1": 5 } } }) as unknown as ServerEvent;
-    const mutedOf = () => qc.getQueryData<{ counts: { muted: number } }>(keys.bootstrap)!.counts.muted;
-    bumpUnread(qc, "1", -1);
-    handleServerEvent(qc, muted(3)); // in flight before the restore: still counts 3 muted
-    bumpMuted(qc, -2); // the restore, 3 -> 1
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(mutedOf()).toBe(1);
   });
 
   it("a status answer that follows the held event replaces it, and an older one does not", async () => {

@@ -26,8 +26,8 @@ function HeadlineRow({ item, selected, to, onOpen, onToggleStar, actions }: RowP
       )}
     >
       <UnreadDot unread={unread} />
-      {one ? null : <span className="hidden w-40 shrink-0 truncate text-xs text-fg2 @[32rem]:inline">{item.source}</span>}
-      <h3 className={cn("min-w-0 flex-1 text-sm", titleTone(unread))}>
+      {one ? null : <span dir="auto" className="hidden w-40 shrink-0 truncate text-xs text-fg2 @[32rem]:inline">{item.source}</span>}
+      <h3 dir="auto" className={cn("min-w-0 flex-1 text-sm", titleTone(unread))}>
         <Link
           tabIndex={tabIndex}
           to={to}

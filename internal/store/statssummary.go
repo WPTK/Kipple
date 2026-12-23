@@ -25,8 +25,8 @@ const (
 )
 
 // statsIsRead is the read rule for one open (design §8), given its session's read time (seconds)
-// and deepest scroll (percent) within the range. A legacy open (recorded before any read_time or
-// scroll row existed) is counted as a read because its engagement is unknowable. sqlStreaks
+// and deepest scroll (percent) within the range. A legacy open (recorded before Kipple timed any
+// reading, statsLegacyCutoff) is counted as a read because its engagement is unknowable. sqlStreaks
 // carries the same rule in SQL; TestStatsReadRuleMatchesStreaks keeps the two in step.
 func statsIsRead(legacy bool, readSeconds, scroll int64) bool {
 	return legacy || readSeconds >= StatsReadSeconds || (scroll >= StatsReadScroll && readSeconds >= StatsReadScrollSeconds)
@@ -65,7 +65,7 @@ type (
 		Opens         int   `json:"opens"`
 		ActiveSeconds int64 `json:"active_seconds"`
 		DaysActive    int   `json:"days_active"`
-		// LegacyOpens counts the opens in the range recorded before any read time or scroll existed:
+		// LegacyOpens counts the opens in the range recorded before Kipple timed any reading:
 		// they count as reads (unknowable), so the UI can say how much of items_read rests on them.
 		LegacyOpens int `json:"legacy_opens"`
 	}
@@ -229,7 +229,12 @@ const (
 		UNION ALL SELECT MAX(local_date) FROM stats_events INDEXED BY idx_stats_kind_ts
 			WHERE kind IN ('star', 'unstar', 'open_original', 'share') AND rowid <= ?1)`
 	sqlLegacyCut = `SELECT MIN(ts) FROM stats_events INDEXED BY idx_stats_kind_ts WHERE kind = ?1 AND rowid <= ?2`
-	sqlOpens     = `SELECT rowid, local_date, local_hour, feed_id, item_id, COALESCE(session_key, ''), ts
+	// sqlTimedOpen is the earliest open in a stretch of time whose own session has a read_time or scroll row.
+	sqlTimedOpen = `SELECT o.ts FROM stats_events o INDEXED BY idx_stats_kind_ts
+		WHERE o.kind = 'open' AND o.ts >= ?1 AND o.ts < ?2 AND o.rowid <= ?3
+		 AND EXISTS (SELECT 1 FROM stats_events r WHERE r.session_key = o.session_key AND r.kind IN ('read_time', 'scroll') AND r.id <= ?3)
+		ORDER BY o.ts LIMIT 1`
+	sqlOpens = `SELECT rowid, local_date, local_hour, feed_id, item_id, COALESCE(session_key, ''), ts
 		FROM stats_events INDEXED BY idx_stats_open_cov
 		WHERE kind = 'open' AND inferred <= ?1 AND local_date BETWEEN ?2 AND ?3 AND rowid <= ?4`
 	sqlReadTime = `SELECT local_date, local_hour, feed_id, COALESCE(session_key, ''), SUM(value)
@@ -306,6 +311,8 @@ func statsHinted() []statsHint {
 		{"export count", sqlExportCount, "idx_stats_scroll_cov", 1, []any{max, lo, hi, 0}},
 		{"export count", sqlExportCount, "idx_stats_kind_ts", 1, []any{max, lo, hi, 0}},
 		{"legacy_cut", sqlLegacyCut, "idx_stats_kind_ts", 1, []any{"scroll", max}},
+		{"timed open", sqlTimedOpen, "idx_stats_kind_ts", 1, []any{0, 1 << 40, max}},
+		{"timed open session", sqlTimedOpen, "idx_stats_session", 1, []any{0, 1 << 40, max}},
 		{"opens", sqlOpens, "idx_stats_open_cov", 1, []any{0, lo, hi, max}},
 		{"read_time", sqlReadTime, "idx_stats_rt_cov", 1, []any{lo, hi, max}},
 		{"scroll", sqlScroll, "idx_stats_scroll_cov", 1, []any{lo, hi, max}},
@@ -356,29 +363,59 @@ func statsLastDate(ctx context.Context, q Querier, maxID int64) (string, error) 
 	return d.String, nil
 }
 
-// SettingStatsTimedSince is the hidden setting holding the ts of the earliest read_time or scroll
-// row ever recorded. The summary's legacy-open cutoff reads it, so deleting the earliest timed
+// StatsSessionWindow is how long after an open its read_time and scroll rows are taken.
+const StatsSessionWindow = 12 * time.Hour
+
+// SettingStatsTimedSince is the hidden setting holding the time since which Kipple has timed reading
+// (statsTimedSince). The summary's legacy-open cutoff reads it, so deleting the earliest timed
 // rows never turns kept bounces into legacy reads. Not user-visible, not in settings.json.
 const SettingStatsTimedSince = "sys.stats_timed_since"
 
 // EnsureStatsTimedSince stores SettingStatsTimedSince from the rows when it is absent (a database
-// from before it existed, or the first timed row). It runs inside the caller's write transaction:
-// InsertStat calls it after a timed row goes in, and a delete calls it before removing anything.
+// from before it existed). It runs inside the caller's write transaction: InsertStat calls it after
+// a timed row goes in, and a delete calls it before removing anything.
 func EnsureStatsTimedSince(ctx context.Context, q Querier, now int64) error {
-	var one int
-	err := q.QueryRowContext(ctx, `SELECT 1 FROM settings WHERE key = ?`, SettingStatsTimedSince).Scan(&one)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if _, stored, err := settingRawErr(ctx, q, SettingStatsTimedSince); err != nil || stored {
 		return err
 	}
-	_, err = q.ExecContext(ctx, `INSERT INTO settings(key, value, updated_at)
-		SELECT ?1, CAST(t AS TEXT), ?2 FROM (SELECT MIN(t) AS t FROM (
-			SELECT MIN(ts) AS t FROM stats_events INDEXED BY idx_stats_kind_ts WHERE kind = 'read_time'
-			UNION ALL SELECT MIN(ts) FROM stats_events INDEXED BY idx_stats_kind_ts WHERE kind = 'scroll')) WHERE t IS NOT NULL
-		ON CONFLICT(key) DO NOTHING`, SettingStatsTimedSince, now)
+	since, err := statsTimedSince(ctx, q, math.MaxInt64, math.MaxInt64)
+	if err != nil || since == math.MaxInt64 {
+		return err
+	}
+	return storeStatsTimedSince(ctx, q, since, now)
+}
+
+// storeStatsTimedSince stores the time unless one is stored already.
+func storeStatsTimedSince(ctx context.Context, q Querier, since, now int64) error {
+	_, err := q.ExecContext(ctx, `INSERT INTO settings(key, value, updated_at) VALUES(?1, CAST(?2 AS TEXT), ?3)
+		ON CONFLICT(key) DO NOTHING`, SettingStatsTimedSince, since, now)
 	return err
+}
+
+// statsTimedSince is the earlier of known and what the rows say: the ts of the first read_time or
+// scroll row, or of the open it belongs to. An open is stored some seconds before the first time its
+// own session sends, so the first row's ts alone would call the opening that was timed first one from
+// before time was recorded. MaxInt64 when nothing was timed.
+func statsTimedSince(ctx context.Context, q Querier, known, maxID int64) (int64, error) {
+	since := known
+	for _, k := range []string{"read_time", "scroll"} {
+		var ts sql.NullInt64
+		if err := q.QueryRowContext(ctx, sqlLegacyCut, k, maxID).Scan(&ts); err != nil {
+			return 0, err
+		}
+		if ts.Valid {
+			since = min(since, ts.Int64)
+		}
+	}
+	if since == math.MaxInt64 {
+		return since, nil
+	}
+	var open int64
+	err := q.QueryRowContext(ctx, sqlTimedOpen, since-int64(StatsSessionWindow/time.Second), since, maxID).Scan(&open)
+	if errors.Is(err, sql.ErrNoRows) {
+		return since, nil
+	}
+	return open, err
 }
 
 // SettingStatsGapEnd is the hidden setting holding the last local date (a JSON string) that may be
@@ -427,7 +464,7 @@ func statsCoverage(ctx context.Context, q Querier, loc *time.Location, first str
 	}
 	covered = &c
 	if cut != math.MaxInt64 {
-		// The day of the first timed event may hold earlier opens without time: count from the next day.
+		// The day timing began may hold earlier opens without time: count from the next day.
 		t := time.Unix(cut, 0).In(loc)
 		d := max(time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, time.UTC).Format(dateLayout), c)
 		timed = &d
@@ -557,28 +594,20 @@ func readRate(read, arrived int) StatsReadRate {
 	return r
 }
 
-// statsLegacyCutoff is the ts of the earliest read_time or scroll event ever recorded (the stored
-// setting, which outlives deleted rows, or else the earliest row); opens before it predate the
-// sender and count as reads. MaxInt64 when there is none (every open is legacy).
+// statsLegacyCutoff is the time since which Kipple has timed reading: the stored setting, which
+// outlives deleted rows, or else what the rows say (statsTimedSince, which also corrects a setting
+// stored as the first timed row's ts). Opens before it predate the sender and count as reads.
+// MaxInt64 when there is none (every open is legacy).
 func statsLegacyCutoff(ctx context.Context, q Querier, maxID int64) (int64, error) {
-	cut := int64(math.MaxInt64)
-	for _, k := range []string{"read_time", "scroll"} {
-		var ts sql.NullInt64
-		if err := q.QueryRowContext(ctx, sqlLegacyCut, k, maxID).Scan(&ts); err != nil {
-			return 0, err
-		}
-		if ts.Valid && ts.Int64 < cut {
-			cut = ts.Int64
-		}
-	}
+	stored := int64(math.MaxInt64)
 	if raw, ok, err := settingRawErr(ctx, q, SettingStatsTimedSince); err != nil {
 		return 0, err
 	} else if ok {
-		if n, ok := jsonInt(raw); ok && int64(n) < cut {
-			cut = int64(n)
+		if n, ok := jsonInt(raw); ok {
+			stored = int64(n)
 		}
 	}
-	return cut, nil
+	return statsTimedSince(ctx, q, stored, maxID)
 }
 
 type starAgg struct {

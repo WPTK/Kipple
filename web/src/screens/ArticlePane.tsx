@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { focusFromScript } from "@/lib/lastInput";
 import { browserOnlineStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
@@ -32,7 +32,7 @@ import { cn } from "@/lib/cn";
 import { announce, toast, useRoomUnderToast } from "@/shell/toasts";
 import { EmptyState } from "@/ui/EmptyState";
 import { NotFoundBlock } from "@/ui/NotFoundBlock";
-import { endCopy, focusListRow, rememberListPlace } from "./ListPane";
+import { endCopy, rememberListPlace } from "./ListPane";
 import type { Scope } from "@/api/types";
 import { ReadingMenu } from "./AppearanceControls";
 import { ListenBar } from "./ListenBar";
@@ -88,7 +88,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   const canNext = canPage && (!!nextId || list.more);
   // The footer names the next article; with none loaded yet its Next loads the next page.
   const nextCard = nextId ? list.cards.find((c) => c.id === nextId) : undefined;
-  const nextLabel = !nextId ? "Next: more articles" : `Next: ${nextCard ? nextCard.title || "Untitled" : "the next article"}`;
+  // Its title keeps its own direction in the English line around it.
+  const nextLabel = <>Next: {!nextId ? "more articles" : nextCard ? <bdi>{nextCard.title || "Untitled"}</bdi> : "the next article"}</>;
 
   // Mark read on open, once per article (design 7.1: POST /open, never a stat elsewhere).
   const opened = useRef<string | null>(null);
@@ -140,12 +141,17 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   const linkTarget = resolveLinkTarget(dp.linkTarget);
   const html = useMemo(() => (content === undefined ? "" : sanitizeArticleHtml(content, linkTarget)), [content, linkTarget]);
 
-  const go = (target: string | undefined) => {
+  const go = (target: string | undefined, from = order) => {
     if (!target) return;
     // A toast for this article (marked read from its row menu beside it) would name no article once the next one is open.
     retireUndoToastFor([id]);
     // Prev/next replaces the history entry so back is always one step to the list.
-    if (!pane) rememberListPlace(scope, target); // a list beside the article follows it itself
+    // A list beside the article follows it itself.
+    if (!pane) {
+      const read = new Set(list.cards.filter((c) => c.read).map((c) => c.id));
+      const after = scope.view === "unread" ? from.slice(from.indexOf(target) + 1).find((i) => i !== id && !read.has(i)) : undefined;
+      rememberListPlace(scope, target, after);
+    }
     navigate(articleTo(target, scope), { replace: true, state: { via: "nav" } });
   };
   const next = () => {
@@ -153,16 +159,17 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     if (canPage && list.more) {
       // A Gazette lays out whole chunks only, so a page that brings no new story asks again while there is more.
       const known = new Set(order);
+      let all = order;
       const more = async (): Promise<string | undefined> => {
         const r = await list.fetchMore();
-        const all = r.ids;
+        all = r.ids;
         // An article that left the list goes on to the first one the new page brought.
         const n = all.includes(id) ? all[all.indexOf(id) + 1] : all.find((x) => !known.has(x));
         return n ?? (r.more ? more() : undefined);
       };
       // The end is said aloud, not in a toast: the switched-off Next and the footer already show it.
       void more().then(
-        (n) => (n ? go(n) : announce(endCopy(scope))),
+        (n) => (n ? go(n, all) : announce(endCopy(scope))),
         (e) => toast(failedToast("load more articles", e), "error"),
       );
       return;
@@ -213,12 +220,10 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     fulltext.mutate({ id, mode: web ? 1 : 0, refresh: web && !!t.error, ...feed });
   };
 
-  // Escape leaves the article and returns to the list at every width; beside the list the row keeps focus. Radix closes a
-  // menu or dialog on Escape first (it prevents the default), so an Escape that did that does not also leave.
-  const leaveRef = useLatestRef(() => {
-    back();
-    if (pane) requestAnimationFrame(() => focusListRow(id)); // after the route change has drawn the list
-  });
+  // Escape leaves the article and returns to the list at every width; beside the article the list gives its row the focus
+  // (ListPane). Radix closes a menu or dialog on Escape first (it prevents the default), so an Escape that did that does
+  // not also leave.
+  const leaveRef = useLatestRef(back);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
@@ -334,7 +339,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
 
   const ftOn = !!a && showsWebPage(a.fulltext);
   // The toolbar is the pane's, not the article's: beside the list it stays mounted while the next article loads or
-  // fails, so the button that was pressed keeps focus, and Next still works from an article that could not open.
+  // fails, so the button that was pressed keeps focus. On a phone too it is there meanwhile, and Next still works from an
+  // article that is gone or could not open.
   const toolbar = (top: boolean) => (
     <Toolbar
       top={top}
@@ -431,6 +437,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
             </div>
           </div>
         )}
+        {/* With no article and no list to go on in, none of its buttons would do anything. */}
+        {!pane && (paging || !failed) && toolbar(false)}
       </div>
     );
   }
@@ -504,7 +512,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
               </Button>
             </p>
           ) : null}
-          {a.trimmed || textless ? null : <ListenBar bodyRef={bodyRef} articleId={id} body={html} />}
+          {a.trimmed || textless ? null : <ListenBar bodyRef={bodyRef} articleId={id} body={html} scroller={scrollerEl} pane={pane} />}
           {a.trimmed ? (
             <EmptyState title="This article was removed" why="Kipple keeps only the newest articles for this feed. Open the original to read it." action={originalButton} />
           ) : textless ? (
@@ -533,7 +541,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
 }
 
 /** The end of an article: where it sits in its list and the next one by name, so a long read ends without a scroll back to the toolbar. */
-function ArticleEnd(p: { at: number; of: number; more: boolean; canNext: boolean; label: string; end: string; onNext: () => void }) {
+function ArticleEnd(p: { at: number; of: number; more: boolean; canNext: boolean; label: ReactNode; end: string; onNext: () => void }) {
   return (
     <footer data-testid="article-end" className="kp-ui mx-auto mt-10 max-w-[min(var(--kp-col),100%)] border-t border-line pt-4 text-sm text-fg2">
       <p>{p.more ? `Article ${p.at} of ${p.of} so far` : `Article ${p.at} of ${p.of}`}</p>

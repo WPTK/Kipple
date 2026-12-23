@@ -43,8 +43,11 @@ what people see.
 - **Article swipe: swipe back to the previous screen** (the article list you came from, not always the feed
   list), i.e. drill-in navigation stack. Keep next/previous **buttons**.
 - Keys: **no single-key shortcuts** (owner decision, final). Keyboard use is Tab order, the list's one Tab stop,
-  arrow keys moving focus between rows (Home, End, PageUp and PageDown too), Enter and Space to activate, Escape to
-  close and return focus. A control that turns off while it may have focus is aria-disabled, never disabled.
+  arrow keys moving focus between rows (Home, End, PageUp and PageDown too; Home and End also show the top and the end of
+  the list), Enter and Space to activate, Escape to close and return focus. A control that turns off while it may have
+  focus is aria-disabled, never disabled (`Button` does this by itself while it holds the focus). One that goes away when
+  pressed hands the focus on: to the list, or to the heading when the address changed with it (the length's chip, Show any
+  length, the place a search is held to).
 - First-run **peek animation** teaches swipe reveal.
 - Mark-read-on-scroll: keep as a setting, **off by default**.
 
@@ -55,6 +58,13 @@ what people see.
   moment it is flipped (Settings, the Filters list). The two never share a form. `web/src/ui/checkbox.test.tsx` scans every
   source file and allows `<Switch>` only in a short list of instant-apply places. A checkbox row is one label (box and text,
   44 px tall, 56 px with Large targets); `web/uat/controls.mjs` measures it.
+- **A message stays with the layer it was sent from.** While a dialog is open its toasts are drawn inside it, at its free edge
+  (the top of a phone's sheet, the bottom of a centred dialog), so they cover none of its fields or buttons and Dismiss does
+  not close it. When it closes, what is left moves to the page. A toast from before the dialog, and the Undo toast, which is
+  about the list, stay with the page under the dimmed layer. `Modal` does this for every dialog (`web/src/shell/toasts.tsx`).
+  Something shown once, such as a new app password, says its failure beside it instead.
+- **A dialog that asks for the web password is one form** (`Modal`'s `onSubmit`): Enter sends it. The password is a
+  `PasswordField`, with Show, everywhere.
 - **Exempt: selecting rows in a list** (`setup/FeedsStep.tsx`, `screens/FeedsScreen.tsx`, `screens/HealthScreen.tsx`). A bare
   checkbox on a list row picks that row for a bulk action; it is not a labelled yes/no option, so it stays a native input in
   the row and is not a `Checkbox`.
@@ -135,7 +145,7 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
   (feed, then its folder, then each folder above, then the device default).
 - Spacing: the owner doubts sliders. Use **named steps in a segmented picker with a live preview**
   (Dense / Snug / Standard / Relaxed / Airy). One "Spacing" choice drives both list rows and reading text, in every layout (#1013). Spacing means space only: padding, gaps and row minimum heights, growing the same way in every layout, and each step is visibly larger than the one before. It never changes a picture's size, the number of title or summary lines (3 and 2 at every step) or the article's width (66 characters at Medium at every step; Article width owns width). The Text spacing choice (Less, Default, More) adds to the step instead of replacing it, so More is never tighter than Default;
-  an "Adjust separately" disclosure splits them. No sliders, no "link" toggle. Must not look messy.
+  an "Adjust separately" disclosure splits them; while the two differ the one choice reads "Spacing: mixed" with no step chosen, and a press sets both. No sliders, no "link" toggle. Must not look messy.
 
 ### Folders (nested, #209)
 - The sidebar shows folders as a **tree** (WAI-ARIA navigation tree: one tab stop, arrow keys move, Right/Left expand
@@ -157,7 +167,9 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
 - In the sidebar trees the item is the only tab stop: the chevron and the star are pointer targets there. From the
   keyboard, favorites are added and taken out on the Feeds screen.
 - A subfolder's or feed's layout menu names where its layout comes from: "Same as Tech (Cards)", or "Same as Settings (Cards)" when no folder sets it: the one phrase every inherited value uses, in the editor's schedule fields too.
-- Deleting a folder says how many subfolders are deleted with it and that its feeds move to the default folder.
+- Deleting a folder says how many subfolders are deleted with it and that its feeds move to the default folder. Every
+  dialog that deletes feeds or a folder says how many filters go with them, and nothing about filters when there are none.
+- A progress bar has one look everywhere (`index.css`): the finished part in the accent color on a pale track.
 - **Delete empty folders** (Feeds menu, Organize group, shown only while the server lists one; also a button under the OPML result's "Folders with no feeds are kept" line, hidden in the setup wizard). A folder is empty when no feed is anywhere under it; filters do not count. The confirmation lists every folder by its full path (` › `), says how many filters go with them and that it can't be undone. The server re-checks inside the delete: a folder that gained a feed is kept and the toast says how many.
 - OPML import has an opt-in switch, off by default: "Move feeds that already exist into the file's folders".
 
@@ -193,7 +205,7 @@ Choices made where the decisions above were silent; the owner may overrule any o
 - **Article length filter:** three lengths, "5 min or less", "6 to 15 min" and "Over 15 min", from the Article length button (a timer) in the
   list header, with a chip under the view pills that clears it. It lives in the list's address: the view pills,
   previous and next feed, and an opened article keep it; another list starts without it; it is not saved. Mark all as
-  read marks only what it shows.
+  read marks only what it shows. A list left empty by it says that no article is of that length, with "Show any length".
 - **Per-feed view** means the view a feed or folder opens in (Unread or All), not the layout (already per feed). No
   device default view: Unread unless the feed or a folder above it says otherwise. Previous and next feed keep the
   current view.
@@ -500,8 +512,9 @@ already get two columns from 600 px.
 ### Closing an article beside the list (#1004)
 
 With an article open beside the list, a 44 px "Close article" button floats over the pane's top-right corner (title "Close
-article (Esc)"). It does what Escape does: back to the list, with focus on the article's row; Cards and Gazette then
-take the full width again. It is not a toolbar control: the toolbar's seven controls set the 316 px article floor and so
+article (Esc)"). It does what Escape does: back to the list, with focus on the row of the article that was open, also when
+Next or Previous reached it (on the list itself when it no longer has that article); Cards and Gazette then take the full
+width again. It is not a toolbar control: the toolbar's seven controls set the 316 px article floor and so
 the 900 px three-pane breakpoint, and an eighth would move it. The article header and the loading skeleton keep 48 px clear
 on the right so no text sits under it. On a phone there is no pane, and the top bar's Back stays.
 ## The Digest (#39, Phase C)
@@ -677,6 +690,14 @@ The hygiene report script is not built. The checks it would have run are three c
 Newest rule wins over the earlier sections it names.
 
 ### A list opens where the reader left it (#965, #966)
+- **The place is an article and how far its top is from the list's top,** in every layout, never a scroll offset. A list
+  drawn anew (a reload, the way back, a turned phone, another text size, layout or cut of the Digest's sections) is held at
+  that place until it has come to rest there; the reader's own input ends that at once. While it is held, nothing is
+  marked read and more is loaded only as far as the place needs.
+- **After a page load the place is an article the new list still has.** Unread drops what was read, so the device keeps
+  the first article from the top still to be read; Starred keeps one that is still starred.
+- **Only the app and the reader scroll the list.** The browser's scroll anchoring is off in every layout, and the list
+  makes up for what changes height above the screen itself.
 - **An open article holds the list's place,** however long the absence, in a living tab and after a reload alike. The
   title bar's count and one press on the title reach the newest.
 - **A list that was not on screen while the page was hidden for 5 minutes or more,** and that no open article covers,
@@ -711,11 +732,10 @@ Newest rule wins over the earlier sections it names.
 ### Feed menu and article links (#968, #969)
 - **Every action on an object is at most two taps from wherever the object is shown,** through one visible menu button
   with the same menu (#969 states this for every object). 1.8.1 applies it to feeds: the Feeds screen rows, the Feed
-  index blocks and a single feed's list. The feed menu: Edit feed, Refresh now, Mark all N as read (while something is
-  unread), Open website (when the feed has a site address and the device is online), Move to folder, a separator, then
-  Delete feed. **Feed health takes the shared menu** (#989, #1006) with its own items in one group before the last
-  separator: Edit feed, Refresh now (only while the feed is on, as the server answers 409 for a paused one), Mark all N
-  as read, Open website, Move to folder, a separator, Fetch log, Pause or Resume this feed, Reset trimmed-unread count
+  index blocks and a single feed's list. The feed menu: Edit feed, Refresh now (only while the feed is
+  on, as the server does not fetch a paused or gone one), Mark all N as read (while something is unread), Open website
+  (when the feed has a site address and the device is online), Move to folder, a separator, then Delete feed. **Feed health takes the shared menu** (#989, #1006) with its own items in one group before the last
+  separator: Edit feed, Refresh now, Mark all N as read, Open website, Move to folder, a separator, Fetch log, Pause or Resume this feed, Reset trimmed-unread count
   (while above zero), a separator, Delete feed, with the same confirmation as elsewhere. Its button keeps the name
   "Actions for <feed>". "Delete this feed" under a moved feed asks the same question.
 - **The destructive item is last,** in the danger style, and its confirmation names the outcome. A long press or a right

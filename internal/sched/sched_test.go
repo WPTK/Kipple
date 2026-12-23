@@ -543,6 +543,107 @@ func TestSingleFeedJoinReportsFeedManualTrigger(t *testing.T) {
 	require.Equal(t, "feed_manual", ev["trigger"], "a scheduled fetch a person's own refresh joined reports feed_manual, not scheduled")
 }
 
+// A login saved while a full fetch of the feed is under way (an earlier save, a resume) is tried when that one ends:
+// the running fetch read the feed before the edit, so its answer says nothing about the new login.
+func TestLoginSavedDuringAFullFetchIsTriedNext(t *testing.T) {
+	t.Parallel()
+	on := true
+	for _, tc := range []struct {
+		name  string
+		first store.FeedPatch
+		seen  []string
+	}{
+		{"after a wrong login", store.FeedPatch{Cols: map[string]any{"http_auth": "bob:wrong"}}, []string{"wrong", "right"}},
+		{"after a resume", store.FeedPatch{Enabled: &on}, []string{"", "right"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, Options{})
+			release := make(chan struct{})
+			var once sync.Once
+			t.Cleanup(func() { once.Do(func() { close(release) }) })
+			var mu sync.Mutex
+			var seen []string
+			srv := newSrv(t, func(p string, w http.ResponseWriter, req *http.Request) {
+				_, password, _ := req.BasicAuth()
+				mu.Lock()
+				seen = append(seen, password)
+				mu.Unlock()
+				select {
+				case <-release:
+				case <-req.Context().Done():
+					return
+				}
+				if password != "right" {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				serveOK(p, w, req)
+			})
+			id := r.add(srv.URL+"/a", func(f *store.NewFeed) { f.NextFetchAt = base.Add(9 * time.Hour).Unix() })
+			if tc.first.Enabled != nil {
+				r.sql("UPDATE feeds SET enabled = 0, disabled_reason = 'user' WHERE id = ?", id)
+			}
+			save := func(p store.FeedPatch) <-chan Reply { // as PATCH /api/feeds/{id} does
+				res, err := r.db.PatchFeed(context.Background(), id, p)
+				require.NoError(t, err)
+				require.True(t, res.NeedsFetch)
+				ch, err := r.s.Submit(Priority{FeedID: id, Full: true})
+				require.NoError(t, err)
+				return ch
+			}
+			save(tc.first)
+			waitFor(t, "the first fetch is in flight", func() bool { return srv.total() == 1 })
+			ch := save(store.FeedPatch{Cols: map[string]any{"http_auth": "bob:right"}})
+			r.barrier()
+			once.Do(func() { close(release) })
+			rep := waitReply(t, ch, "the saved login's fetch")
+			require.NoError(t, rep.Err)
+			require.Equal(t, fetch.OutcomeOK, rep.Outcome)
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, tc.seen, seen)
+			require.Zero(t, r.num("SELECT consecutive_failures FROM feeds WHERE id = ?", id))
+		})
+	}
+}
+
+// Logins saved one after another while a full fetch is running are all in the feed when that fetch ends, so one fetch
+// tries the last of them and answers every save. One for each would ask a site that refuses the login again and again.
+func TestLoginsSavedDuringOneFetchShareTheNext(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, Options{})
+	release := make(chan struct{})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(release) }) })
+	srv := newSrv(t, func(_ string, w http.ResponseWriter, req *http.Request) {
+		select {
+		case <-release:
+			w.WriteHeader(http.StatusUnauthorized)
+		case <-req.Context().Done():
+		}
+	})
+	id := r.add(srv.URL+"/a", func(f *store.NewFeed) { f.NextFetchAt = base.Add(9 * time.Hour).Unix() })
+	save := func(login string) <-chan Reply {
+		_, err := r.db.PatchFeed(context.Background(), id, store.FeedPatch{Cols: map[string]any{"http_auth": login}})
+		require.NoError(t, err)
+		ch, err := r.s.Submit(Priority{FeedID: id, Full: true})
+		require.NoError(t, err)
+		return ch
+	}
+	save("bob:one")
+	waitFor(t, "the first fetch is in flight", func() bool { return srv.total() == 1 })
+	saves := []<-chan Reply{save("bob:two"), save("bob:three"), save("bob:four")}
+	plain, err := r.s.Submit(Priority{FeedID: id, Kind: PriorityTrim})
+	require.NoError(t, err)
+	r.barrier()
+	once.Do(func() { close(release) })
+	for _, ch := range append(saves, plain) {
+		require.NoError(t, waitReply(t, ch, "a request that waited").Err)
+	}
+	require.Equal(t, 2, srv.total(), "one fetch for the three logins saved during the first")
+	require.EqualValues(t, 2, r.num("SELECT consecutive_failures FROM feeds WHERE id = ?", id))
+}
+
 // Only a person's own refresh counts as manual. An OPML import run or a subscribe-time fetch that joins a scheduled
 // fetch already in flight must stay "scheduled", or a client would take the new feed's first items for the result of the
 // reader's refresh (found in an independent review of the fix above).
@@ -684,6 +785,7 @@ func TestRetryAfterFloorHostDeadlineAndSkippedRows(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, info.Total)
 	r.waitEvents("run.done", 1)
+	require.EqualValues(t, 2, r.events("run.done")[0]["skipped"], "the run says how many feeds it left unfetched")
 	require.Equal(t, 0, srv.count("/b"))
 	require.EqualValues(t, 2, r.num("SELECT count(*) FROM fetch_log WHERE outcome='skipped' AND note LIKE 'skipped: host retry-after until %'"))
 	require.EqualValues(t, base.Add(10*time.Minute).Unix(), r.next(b))
@@ -1103,10 +1205,12 @@ func TestPriorityOnHeldHost(t *testing.T) {
 	}
 	rep := reply(Priority{FeedID: b})
 	require.Equal(t, fetch.OutcomeSkipped, rep.Outcome, "a plain refresh skips on a held host, idle queue or not")
+	require.True(t, rep.HostUntil.After(r.clk.Now()), "and says until when the host is held")
 	require.Zero(t, srv.count("/b"))
 
 	rep = reply(Priority{FeedID: c, Full: true})
 	require.Equal(t, fetch.OutcomeOK, rep.Outcome, "a full refresh is not skipped")
+	require.Zero(t, rep.HostUntil)
 	rep = reply(Priority{FeedID: d, Trigger: fetch.TriggerSubscribe})
 	require.Equal(t, fetch.OutcomeOK, rep.Outcome, "subscribe is not skipped")
 	require.Equal(t, 1, srv.count("/c"))

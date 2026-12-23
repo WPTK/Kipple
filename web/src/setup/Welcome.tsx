@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router";
+import { useServerEvents } from "@/api/events";
 import { useBootstrap } from "@/api/queries";
 import { announce, LiveRegion, toast, Toasts } from "@/shell/toasts";
 import { failed } from "@/api/client";
@@ -28,6 +29,9 @@ export function Welcome() {
   useEffect(() => {
     if (over) endRerun();
   }, [over]);
+
+  // The reader's shell is not here yet, and the import shows how its fetch goes.
+  useServerEvents(boot.data !== undefined && !over);
 
   // Nothing pending (finished already, or a bookmark): the reader.
   if (over) return <Navigate to="/l/unread" replace state={{ arrival: true }} />;

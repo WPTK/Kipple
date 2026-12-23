@@ -346,6 +346,8 @@ class SectionObservers {
 
 export interface DigestSource extends ListSource {
   digest: DigestView;
+  /** What its sections are (folders, feeds, reading times) and in which order; empty before the bootstrap says. */
+  arrangement: string;
   /** Every article the sections hold, shown or not, in the page's order. */
   loadedCards: Card[];
   /** Ask for the next sections; resolves once they are in, with the articles shown then and whether sections are still left. Rejects when a section could not be loaded and the page grew by nothing. */
@@ -628,6 +630,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
       return [whole, ...newer];
     },
     digest,
+    arrangement: input ? `${input.sections}|${input.order}` : "",
     loadedCards: allCards,
     // `askedFor` is always a prefix of `defs`; a feed in no section gives -1, so false.
     sectionAhead: (feedId) => !!plan && plan.defs.findIndex((d) => d.feedIds.includes(feedId)) >= plan.askedFor.size,

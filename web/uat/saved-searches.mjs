@@ -12,7 +12,7 @@
 // --allow-remote is given. Exit code: 0 clean, 1 findings, 2 setup error.
 // First time on a machine: `npx playwright install chromium` (webkit, firefox for --browser).
 import { URL } from "node:url";
-import { start } from "./common.mjs";
+import { emulate, start } from "./common.mjs";
 
 const t = await start(import.meta.url, 13);
 const { check, step, textOf } = t;
@@ -27,9 +27,7 @@ await t.eachViewport(async (page, vp) => {
   // second context, signed in with the same session, that does not register it.
   const ctx = await page.context().browser().newContext({
     baseURL: new URL(page.url()).origin,
-    viewport: { width: vp.width, height: vp.height },
-    isMobile: vp.mobile,
-    hasTouch: vp.mobile,
+    ...emulate(vp, t.opt.browser),
     serviceWorkers: "block",
     storageState: await page.context().storageState(),
   });

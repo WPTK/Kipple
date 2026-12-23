@@ -20,8 +20,9 @@ import (
 var patchKeys = []string{"custom_title", "folder_id", "position", "interval_minutes", "retention", "auto_read_days", "fulltext", "fulltext_mode", "dedup_mode",
 	"user_agent", "http_auth", "ignore_http_cache", "disable_http2", "allow_insecure_tls", "allow_private_net", "enabled", "url", "expected_url"}
 
-// parsePatch validates every field of a PATCH body; msg is non-empty on failure.
-func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
+// parsePatch validates every field of a PATCH body; msg is non-empty on failure and field names the key it is about. What
+// can be typed wrong in Edit feed is worded for its reader; the other messages are for a caller of the API.
+func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, field, msg string) {
 	p = store.FeedPatch{Cols: map[string]any{}}
 	for k, raw := range m {
 		null := isNull(raw)
@@ -33,7 +34,7 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 			}
 			t, ok := rawString(raw)
 			if t, ok = titleInput(t, ok); !ok {
-				return p, "custom_title must be null or text up to 200 characters"
+				return p, k, "the title can be at most 200 characters, on one line"
 			}
 			if t == "" {
 				p.Cols[k] = nil
@@ -43,13 +44,13 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 		case "folder_id":
 			id, ok := parseID(raw)
 			if !ok || null {
-				return p, "folder_id must be a folder id"
+				return p, k, "folder_id must be a folder id"
 			}
 			p.Cols[k] = id
 		case "position":
 			n, ok := rawInt(raw)
 			if !ok || n < 0 || n > 1_000_000 {
-				return p, "position must be an integer from 0 to 1000000"
+				return p, k, "position must be an integer from 0 to 1000000"
 			}
 			p.Cols[k] = n
 		case "interval_minutes":
@@ -59,7 +60,7 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 			}
 			n, ok := rawInt(raw)
 			if !ok || n < 5 || n > 10080 {
-				return p, "interval_minutes must be null or 5 to 10080"
+				return p, k, "interval_minutes must be null or 5 to 10080"
 			}
 			p.Cols[k] = n
 		case "auto_read_days":
@@ -69,7 +70,7 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 			}
 			n, ok := rawInt(raw)
 			if !ok || n < 0 || n > 365 {
-				return p, "auto_read_days must be null (use the library setting) or 0 to 365 (0 = off for this feed)"
+				return p, k, "auto_read_days must be null (use the library setting) or 0 to 365 (0 = off for this feed)"
 			}
 			p.Cols[k] = n
 		case "retention":
@@ -79,13 +80,13 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 			}
 			n, ok := rawInt(raw)
 			if !ok || !isRetentionChoice(n) {
-				return p, "retention must be null, 0 (unlimited), " + retentionChoicesText()
+				return p, k, "retention must be null, 0 (unlimited), " + retentionChoicesText()
 			}
 			p.Cols[k] = n
 		case "dedup_mode":
 			v, ok := rawString(raw)
 			if !ok || (v != fetch.DedupAuto && v != "link" && v != "link_title") {
-				return p, "dedup_mode must be auto, link or link_title"
+				return p, k, "dedup_mode must be auto, link or link_title"
 			}
 			p.Cols[k] = v
 		case "user_agent", "http_auth":
@@ -96,10 +97,10 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 			v, ok := rawString(raw)
 			v = strings.TrimSpace(v)
 			if !ok || len(v) > maxUAAuthLen || hasControl(v) {
-				return p, k + " must be null or text up to 500 characters without control characters"
+				return p, k, map[string]string{"user_agent": "the user agent", "http_auth": "the login"}[k] + " can be at most 500 characters, on one line"
 			}
 			if k == "http_auth" && v != "" && !strings.Contains(v, ":") {
-				return p, "http_auth must look like user:password"
+				return p, k, "type the login as user:password"
 			}
 			if v == "" {
 				p.Cols[k] = nil
@@ -109,16 +110,16 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 		case "fulltext_mode":
 			v, ok := rawString(raw)
 			if !ok || !isTextMode(v) {
-				return p, "fulltext_mode must be adapt, web or feed"
+				return p, k, "fulltext_mode must be adapt, web or feed"
 			}
 			p.TextMode = &v
 		case "fulltext": // what earlier pages send: on is the web page, off is no choice
 			b, ok := rawBool(raw)
 			if !ok {
-				return p, "fulltext must be true or false"
+				return p, k, "fulltext must be true or false"
 			}
 			if _, both := m["fulltext_mode"]; both {
-				return p, "send fulltext_mode or fulltext, not both"
+				return p, k, "send fulltext_mode or fulltext, not both"
 			}
 			v := store.TextAdapt
 			if b {
@@ -128,30 +129,30 @@ func parsePatch(m map[string]json.RawMessage) (p store.FeedPatch, msg string) {
 		case "ignore_http_cache", "disable_http2", "allow_insecure_tls", "allow_private_net":
 			b, ok := rawBool(raw)
 			if !ok {
-				return p, k + " must be true or false"
+				return p, k, k + " must be true or false"
 			}
 			p.Cols[k] = boolToInt(b)
 		case "enabled":
 			b, ok := rawBool(raw)
 			if !ok {
-				return p, "enabled must be true or false"
+				return p, k, "enabled must be true or false"
 			}
 			p.Enabled = &b
 		case "url":
 			v, ok := rawString(raw)
 			if !ok || strings.TrimSpace(v) == "" {
-				return p, "url must be a non-empty string"
+				return p, k, "enter the address of the feed"
 			}
 			p.URL = &v
 		case "expected_url":
 			v, ok := rawString(raw)
 			if !ok || v == "" {
-				return p, "expected_url must be a non-empty string"
+				return p, k, "expected_url must be a non-empty string"
 			}
 			p.ExpectURL = &v
 		}
 	}
-	return p, ""
+	return p, "", ""
 }
 
 // isTextMode reports a feed's full text choice.
@@ -176,9 +177,9 @@ func (s *Server) patchFeed(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, msg := parsePatch(m)
+	p, field, msg := parsePatch(m)
 	if msg != "" {
-		writeErrorMsg(w, http.StatusBadRequest, "bad_request", msg)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "field": field, "message": msg})
 		return
 	}
 	if p.URL != nil {
@@ -208,7 +209,12 @@ func (s *Server) patchFeed(w http.ResponseWriter, r *http.Request) {
 		writeErrorMsg(w, http.StatusBadRequest, "folder_not_found", "no such folder")
 		return
 	case errors.As(err, &bad) && bad.Kind == store.URLPrivate:
-		writeErrorMsg(w, http.StatusBadRequest, "invalid_url", msgPrivateAddressEdit)
+		// Why it was refused depends on what the feed may reach now (a read that fails leaves the general advice).
+		fd, _, _ := s.db.FeedDetail(r.Context(), id, s.statusEnv())
+		writeErrorMsg(w, http.StatusBadRequest, "invalid_url", msgPrivateAddress+allowPrivateHow(fd.AllowPrivateNet && p.Cols["allow_private_net"] == nil))
+		return
+	case errors.As(err, &bad) && bad.Kind == store.URLUserinfo:
+		writeErrorMsg(w, http.StatusBadRequest, "invalid_url", "Take the user name and password out of the address and type them under Advanced, in Login for this feed.")
 		return
 	case errors.As(err, &bad):
 		writeErrorMsg(w, http.StatusBadRequest, "invalid_url", bad.Reason)
@@ -337,7 +343,7 @@ func (s *Server) resolveEditedURL(ctx context.Context, id int64, p *store.FeedPa
 			return fetch.ScopedTransport(s.opt.Guard, h, priv, ins, flag("disable_http2", fd.DisableHTTP2)), priv
 		})
 		if oerr == nil && refused != "" {
-			return "private_address", privateRefusal(host, found.Candidates[0].URL, refused, true)
+			return "private_address", privateRefusal(host, found.Candidates[0].URL, refused, allowPrivateHow(fd.AllowPrivateNet && p.Cols["allow_private_net"] == nil))
 		}
 		if oerr == nil && owner != 0 && owner != id {
 			return "url_exists", s.existingFeedMessage(ctx, owner, redirectTail(found.IsFeed))
@@ -477,8 +483,12 @@ func (s *Server) refreshFeed(w http.ResponseWriter, r *http.Request) {
 	case rep.Err != nil:
 		s.serverError(w, "refresh feed", rep.Err)
 	default:
+		var until any // unix seconds for a skipped fetch, under the name the health list uses
+		if !rep.HostUntil.IsZero() {
+			until = rep.HostUntil.Unix()
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"outcome": rep.Outcome, "new_items": rep.NewItems,
-			"error_class": nilIfEmpty(rep.ErrClass), "error": nilIfEmpty(rep.ErrMsg)})
+			"error_class": nilIfEmpty(rep.ErrClass), "error": nilIfEmpty(rep.ErrMsg), "host_throttled_until": until})
 	}
 }
 
@@ -689,6 +699,10 @@ func (s *Server) deleteFeeds(w http.ResponseWriter, r *http.Request) {
 			defer cancel()
 			if _, err := s.db.FinishFeedDeletes(ctx, present, body.DeleteStarred); err != nil && ctx.Err() == nil {
 				s.log.Warn("finishing a bulk feed delete", "err", err)
+			}
+			// Feed health lists a marked feed until now. One event for the set: a second resync would reload open lists.
+			if s.opt.Hub != nil {
+				s.opt.Hub.Publish("feed.changed", map[string]any{})
 			}
 			s.noteCounts()
 		}()

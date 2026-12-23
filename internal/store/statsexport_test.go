@@ -8,22 +8,40 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func (e *env) insertStat(kind, session string, ts int64) {
+	e.t.Helper()
+	require.NoError(e.t, e.db.WithWrite(e.ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return InsertStat(ctx, tx, StatRow{TS: ts, LocalDate: "2026-09-01", Kind: kind, Client: "web", ItemID: 1, FeedID: 1, FeedTitle: "F", SessionKey: session})
+	}))
+}
+
+const timedSinceRow = `FROM settings WHERE key = 'sys.stats_timed_since'`
+
+func TestStatsTimedSinceIsTheFirstOpenOfNewStatistics(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.insertStat("star", "", 50)
+	require.Zero(t, e.count(`SELECT count(*) `+timedSinceRow), "a star is not a reading")
+	for i, k := range []string{"open", "open", "read_time", "scroll"} {
+		e.insertStat(k, "k", int64(100*(i+1)))
+		require.Equal(t, 100, e.count(`SELECT CAST(value AS INTEGER) `+timedSinceRow), "only the first is kept")
+	}
+}
+
+// Opens from before time was recorded do not say when it began: the first timed row does, with the open it belongs to.
 func TestStatsTimedSinceStoredOnFirstTimedRow(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	insert := func(kind string, ts int64) {
-		require.NoError(t, e.db.WithWrite(e.ctx, func(ctx context.Context, tx *sql.Tx) error {
-			return InsertStat(ctx, tx, StatRow{TS: ts, LocalDate: "2026-09-01", Kind: kind, Client: "web", ItemID: 1, FeedID: 1, FeedTitle: "F", SessionKey: "k"})
-		}))
-	}
-	has := func() int { return e.count(`SELECT count(*) FROM settings WHERE key = 'sys.stats_timed_since'`) }
-	insert("open", 100)
-	require.Zero(t, has(), "an open is not a timed event")
-	insert("read_time", 200)
-	require.Equal(t, 1, has())
-	insert("scroll", 300)
-	insert("read_time", 400)
-	require.Equal(t, 200, e.count(`SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'sys.stats_timed_since'`), "only the first is kept")
+	seedOpens(t, e, 2, "2026-08-01") // ts 1001 and 1002
+	e.insertStat("open", "a", 5000)
+	e.insertStat("open", "b", 5001)
+	require.Zero(t, e.count(`SELECT count(*) `+timedSinceRow), "nothing timed yet")
+	e.insertStat("read_time", "b", 5012)
+	require.Equal(t, 5001, e.count(`SELECT CAST(value AS INTEGER) `+timedSinceRow))
+	e.insertStat("read_time", "a", 5020)
+	require.Equal(t, 5001, e.count(`SELECT CAST(value AS INTEGER) `+timedSinceRow), "only the first is kept")
+	// a's own time shows that it was timed too, whatever the setting says; the two before it stay old.
+	require.EqualValues(t, 5000, mustCut(t, e))
 }
 
 // seedOpens inserts n open rows in chunks, each its own WithWrite call: a single 25,000-row insert

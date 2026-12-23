@@ -38,11 +38,11 @@ import { noteServerBuild } from "@/lib/buildInfo";
 import { offlineStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { dismissToast, settleToasts, toast } from "@/shell/toasts";
-import { PAGE_SIZE, itemsParams, keys, patchItems, undoKept } from "./queryKeys";
+import { PAGE_SIZE, enterList, itemsParams, keys, patchItems, undoKept } from "./queryKeys";
 
-export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, undoKept, type ItemPatch } from "./queryKeys";
+export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, type ItemPatch } from "./queryKeys";
 
 /** The toast for a failed change: one made offline that could not be stored says so, not "the server". */
 export function changeError(e: unknown, action: string): string {
@@ -145,6 +145,12 @@ export function useItems(scope: Scope, enabled = true) {
   return useInfiniteQuery({ ...itemsQuery(scope, keys.items(scope)), enabled });
 }
 
+/** The reader is in the list with this scope key, or in none: a list stays as it is until they leave it (enterList). */
+export function useInList(key: string | null): void {
+  const qc = useQueryClient();
+  useEffect(() => (key === null ? undefined : enterList(qc, key)), [qc, key]);
+}
+
 /** How many of each feed's newest articles Latest by feed shows. */
 export const LATEST_PER_FEED = 3;
 
@@ -242,12 +248,6 @@ export function bumpUnread(qc: QueryClient, feedId: string, delta: number): void
       folders: old.folders.map((fo) => (above.has(fo.id) ? { ...fo, unread: Math.max(0, fo.unread + delta) } : fo)),
     };
   });
-}
-
-/** Adjust the muted count locally (a restore) before the `counts` event lands. */
-export function bumpMuted(qc: QueryClient, delta: number): void {
-  markBump();
-  qc.setQueryData<Bootstrap>(keys.bootstrap, (old) => (old ? { ...old, counts: { ...old.counts, muted: Math.max(0, (old.counts.muted ?? 0) + delta) } } : old));
 }
 
 /** The cached card or detail for an id, wherever it is cached. */

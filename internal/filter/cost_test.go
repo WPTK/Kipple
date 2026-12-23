@@ -44,7 +44,7 @@ func TestRegexCostIsCappedPerRuleAndPerSet(t *testing.T) {
 	var fe *Error
 	require.ErrorAs(t, err, &fe)
 	require.Equal(t, "terms", fe.Field)
-	require.Contains(t, fe.Message, "too expensive")
+	require.Contains(t, fe.Message, "too slow to run on every article")
 
 	// The set adds up its enabled regex rules; a disabled one costs nothing.
 	one := NewRule(ScopeGlobal, KindRegex, ActionMute, p+"a", p+"b", p+"c")

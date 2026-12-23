@@ -227,7 +227,7 @@ export function FeedIndexScreen() {
     const next = moved?.to;
     if (!next) return;
     setFocused(next);
-    storyIntoView(scroller.current, next);
+    storyIntoView(scroller.current, next, moved.edge);
     requestAnimationFrame(() => requestAnimationFrame(() => focusRow(scroller.current, next)));
   };
   const onFocus = (e: React.FocusEvent) => {

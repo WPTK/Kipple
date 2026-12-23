@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -77,7 +78,11 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	norm, _, feedHost, err := store.ValidateFeedURL(rawURL, true)
 	if err != nil {
-		writeErrorMsg(w, http.StatusBadRequest, "invalid_url", err.Error())
+		msg := err.Error()
+		if bad, ok := errors.AsType[*store.InvalidURLError](err); ok && bad.Kind == store.URLUserinfo {
+			msg = "Take the user name and password out of the address. If the feed needs them, " + importForLogin
+		}
+		writeErrorMsg(w, http.StatusBadRequest, "invalid_url", msg)
 		return
 	}
 	if enteredHost == "" {
@@ -87,7 +92,7 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 	// refusePrivate refuses link, a private address the request may not reach (refused: the hop the guard
 	// turned away, privateRefusal).
 	refusePrivate := func(status int, link, refused string) {
-		writeErrorMsg(w, status, "private_address", privateRefusal(enteredHost, link, refused, false))
+		writeErrorMsg(w, status, "private_address", privateRefusal(enteredHost, link, refused, allowOnAdd))
 	}
 	if _, _, _, err := store.ValidateFeedURL(norm, privateFor(feedHost)); err != nil {
 		refusePrivate(http.StatusBadRequest, norm, "") // the only refusal left once the address passed above
@@ -117,6 +122,7 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 			refusePrivate(http.StatusUnprocessableEntity, norm, refusedAt(err, norm))
 			return
 		}
+		s.log.Debug("api: add feed: the address gave no feed", "err", err) // the message leaves the technical cause out
 		writeErrorMsg(w, http.StatusUnprocessableEntity, code, msg)
 		return
 	}
@@ -211,33 +217,47 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "feed": fd, "fetch": fo})
 }
 
-// msgPrivateAddress explains a private address refused by the add dialog and how to allow it.
-const msgPrivateAddress = "That address is on a private network (this computer or your local network). Kipple does not " +
-	"fetch from private addresses unless you allow it for the feed. If this feed is on your own network, tick " +
-	"\"Allow addresses on my own network\" and add it again."
+// importForLogin is how a feed that needs a login gets into Kipple: Add feed asks the site before it saves and has no
+// login to send, an import does not ask. It ends a sentence.
+const importForLogin = "import the address on its own from an OPML file on the Feeds page, then open Edit feed and type " +
+	"the login under Advanced."
+
+// How to allow a private address, as the end of a sentence. The boxes are the add dialog's own, the feed editor's under
+// Unsafe options, and the editor's for a feed that already has the option, which a new address on another site loses.
+const (
+	allowOnAdd    = `tick "Allow addresses on my own network" and add it again.`
+	allowOnEdit   = `tick "Allow addresses on my own network" under Unsafe options below and save again.`
+	allowOnEditOn = `tick "Keep for the new address" and save again.`
+)
+
+// msgPrivateAddress refuses the address entered itself; how to turn the option on follows it.
+const msgPrivateAddress = "That address is on a private network (this computer or your local network). Kipple does not fetch from " +
+	"private addresses unless you allow it for the feed. If this feed is on your own network, "
+
+// allowPrivateHow is the box that lets an edited feed reach a private address: on is whether the feed has the option and
+// the edit does not take it away.
+func allowPrivateHow(on bool) string {
+	if on {
+		return allowOnEditOn
+	}
+	return allowOnEdit
+}
 
 // privateRefusal explains why target may not be reached: refused is the address the guard turned
 // away (target itself, or a hop target redirects to; "" means target), enteredHost the host the
-// switch covers (with its site), and edit picks the feed editor's wording, where the option is
-// under Unsafe options.
-func privateRefusal(enteredHost, target, refused string, edit bool) string {
-	turnOn, again := `tick "Allow addresses on my own network"`, " and add it again."
-	if edit {
-		turnOn, again = turnOn+" under Unsafe options below", " and save again."
-	}
+// option covers (with its site), and allow how to turn the option on (allowOnAdd, allowPrivateHow).
+func privateRefusal(enteredHost, target, refused, allow string) string {
 	th := urlHost(target)
 	switch {
 	case refused != "" && urlHost(refused) != th:
 		return "That address (" + target + ") redirects to a private address (" + refused + "). \"Allow addresses on my own " +
 			"network\" covers only the site of the address you enter, not one it redirects to. If the feed is there, " +
-			"enter that address, " + turnOn + again
+			"enter that address, " + allow
 	case !fetch.SameSite(enteredHost, th):
 		return "The page links its feed on another site, at a private address (" + target + "). \"Allow addresses on my own " +
-			"network\" covers only the site of the address you enter. To use that feed, enter its own address, " + turnOn + again
-	case edit:
-		return msgPrivateAddressEdit
+			"network\" covers only the site of the address you enter. To use that feed, enter its own address, " + allow
 	}
-	return msgPrivateAddress
+	return msgPrivateAddress + allow
 }
 
 // urlHost is the lowercase host of a URL, "" when it has none.
@@ -265,12 +285,8 @@ func linkedHost(found discover.Result) string {
 	return h
 }
 
-// msgPrivateAddressEdit is the same refusal for the feed editor, where the option is under Unsafe options.
-const msgPrivateAddressEdit = "That address is on a private network (this computer or your local network). Kipple does not " +
-	"fetch from private addresses unless you allow it for the feed. If this feed is on your own network, tick " +
-	"\"Allow addresses on my own network\" under Unsafe options below and save again."
-
-// discoveryError maps a failed discovery to the add dialog's error code and a plain-language message.
+// discoveryError maps a failed discovery to the add dialog's error code and a plain-language message, without the
+// transport's own words. A private address is the caller's to explain (privateRefusal).
 func discoveryError(err error) (code, msg string) {
 	var se *discover.StatusError
 	switch {
@@ -281,6 +297,8 @@ func discoveryError(err error) (code, msg string) {
 		return "not_feed", "That address does not answer with a feed or a web page. Check the address."
 	case errors.Is(err, discover.ErrTooLarge):
 		return "not_feed", "That address answered with something too large to be a feed (" + err.Error() + ")."
+	case errors.As(err, &se) && se.Code == http.StatusUnauthorized:
+		return "unreachable", "This feed needs a login, which cannot be given here. Instead, " + importForLogin
 	case errors.As(err, &se):
 		return "unreachable", "The site answered, but with an error: HTTP " + strconv.Itoa(se.Code) + " " + http.StatusText(se.Code) +
 			". Check the address, or try again later."
@@ -288,19 +306,29 @@ func discoveryError(err error) (code, msg string) {
 	if errors.Is(err, fetch.ErrRedirectRefused) {
 		return "unreachable", "That address redirects somewhere Kipple does not follow (a move from https to http, or to something other than a web address)."
 	}
-	switch class, detail := fetch.Classify(err); class {
+	switch class, _ := fetch.Classify(err); class {
 	case fetch.ClassSSRF:
-		return "private_address", msgPrivateAddress
+		return "private_address", ""
 	case fetch.ClassTimeout:
 		return "timeout", "The site took too long to answer. Try again later."
 	case fetch.ClassDNS:
+		if !fetch.NoSuchHost(err) {
+			return "unreachable", "Kipple could not look up that address just now. Try again in a few minutes."
+		}
 		return "unreachable", "Kipple could not find that site: its name does not resolve. Check the spelling of the address."
 	case fetch.ClassTLS:
-		return "unreachable", "Kipple could not make a secure connection to that site (" + detail + ")."
+		why := "Its security certificate is not valid. "
+		if _, noTLS := errors.AsType[tls.RecordHeaderError](err); noTLS {
+			why = ""
+		}
+		return "unreachable", "Kipple could not make a secure connection to that site. " + why + "Check the address, or try again later."
 	case fetch.ClassRedirectLoop:
 		return "unreachable", "That address redirects too many times."
 	default:
-		return "unreachable", "Kipple could not reach that site (" + detail + ")."
+		if errors.Is(err, http.ErrSchemeMismatch) {
+			return "unreachable", "That site has no secure connection. Enter its address with http:// in front."
+		}
+		return "unreachable", "Kipple could not connect to that site. Check the address, or try again later."
 	}
 }
 

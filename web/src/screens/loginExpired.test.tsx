@@ -82,7 +82,7 @@ describe("the sign-in screen", () => {
     expect(screen.getByLabelText("Username")).toHaveFocus();
   });
 
-  it("puts a wrong password under the password field, and marks the password invalid", async () => {
+  it("puts a wrong password under the password field, and marks the password invalid until it is edited", async () => {
     mockFetch({ "POST /api/auth/login": () => json({ error: "auth" }, 401) });
     const user = await signIn();
     const alert = await screen.findByRole("alert");
@@ -90,6 +90,7 @@ describe("the sign-in screen", () => {
     expect(screen.getByLabelText("Password", { selector: "input" })).toHaveAccessibleDescription("That username or password didn't match.");
     expect(screen.getByLabelText("Password", { selector: "input" })).toHaveFocus();
     await user.type(screen.getByLabelText("Password", { selector: "input" }), "x");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("tells a forgotten password where to reset it", () => {

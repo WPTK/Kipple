@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, busyMessage, errorMessage, SESSION_EXPIRED, sessionLostStore, setSignedIn, signedOutStore } from "@/api/client";
 import { reloadToSignIn } from "@/lib/reload";
 import { useStore } from "@/lib/store";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { INSTANCE_KEY } from "@/setup/api";
 import { Button } from "@/ui/button";
 import { Notice, PasswordField, inputCls } from "@/ui/kit";
@@ -20,7 +21,7 @@ export function LoginScreen() {
   /** A failure that belongs to the whole form (the network, a pause, an expired proxy sign-in): a note above the fields. */
   const [error, setError] = useState<string | null>(null);
   /** The 401: it is about what was typed, so it sits under the password field and both fields are marked invalid. */
-  const [badCredentials, setBadCredentials] = useState<string | null>(null);
+  const [badCredentials, setBadCredentials] = useErrorAbout([username, password]);
   const passwordRef = useRef<HTMLInputElement>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
   /** The sign-in in front of Kipple (the access proxy) expired: only a reload through it helps, not a password. */

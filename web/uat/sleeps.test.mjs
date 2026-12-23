@@ -7,8 +7,9 @@ import { expect, it } from "vitest";
 // the state instead (the waitFor* helpers in common.mjs, or locator and expect waits). A sleep that measures real time
 // stays, with a one-line comment saying why. The floor is those real-time sleeps: keys.mjs and rotate.mjs sample or pace
 // the page on the clock, stats.mjs lets 12.5 s of active reading pass (a faked page clock delivers nothing, see the comment
-// there), touch-menus.mjs outlasts the sheet's 400 ms focus guard, and scroll-restore.mjs paces wheel steps like a hand.
-const BASELINE = 10;
+// there), touch-menus.mjs outlasts the sheet's 400 ms focus guard, scroll-restore.mjs paces wheel steps like a hand, and
+// list-place.mjs presses Undo so many milliseconds after a mark and paces a finger.
+const BASELINE = 11;
 
 it("the number of fixed sleeps in web/uat does not grow", () => {
   const dir = dirname(fileURLToPath(import.meta.url));

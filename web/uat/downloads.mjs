@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { chromium, firefox, webkit } from "@playwright/test";
+import { emulate } from "./common.mjs";
 
 const setupError = (m) => {
   console.error(m);
@@ -77,7 +78,7 @@ const head = (b) => b.subarray(0, 120).toString("utf8").replace(/\s+/g, " ");
 
 async function run(browser, vp) {
   const tag = vp.id;
-  const context = await browser.newContext({ baseURL: origin, acceptDownloads: true, viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile });
+  const context = await browser.newContext({ baseURL: origin, acceptDownloads: true, ...emulate(vp, opt.browser) });
   try {
     const page = await context.newPage();
     await page.goto("/", { waitUntil: "load" });

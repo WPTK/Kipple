@@ -646,6 +646,11 @@ func convertItem(i int, gi *gofeed.Item, orig any, siteURL, feedTitle string, op
 		bases = []string{it.URL, siteURL, opt.FeedURL}
 	} else {
 		bases = []string{siteURL, opt.FeedURL}
+		// A JSON Feed entry that only points at another page opens that page. It is not the entry's own address, so
+		// neither its keys nor its relative links use it.
+		if i < len(jsonItems) && jsonItems[i] != nil {
+			it.URL = sanitize.ResolveURL(jsonItems[i].ExternalURL, bases...)
+		}
 	}
 
 	raw := gi.Content

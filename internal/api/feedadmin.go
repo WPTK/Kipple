@@ -150,10 +150,11 @@ type fetchOutcome struct {
 	Pending  bool   `json:"pending,omitempty"`
 	Outcome  string `json:"outcome,omitempty"`
 	NewItems int    `json:"new_items"`
+	Trimmed  int64  `json:"trimmed_items,omitempty"` // left out or removed by the feed's retention
 	ErrClass string `json:"error_class,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
 
 func outcomeOf(rep sched.Reply) fetchOutcome {
-	return fetchOutcome{Outcome: rep.Outcome, NewItems: rep.NewItems, ErrClass: rep.ErrClass, Error: rep.ErrMsg}
+	return fetchOutcome{Outcome: rep.Outcome, NewItems: rep.NewItems, Trimmed: rep.Trimmed, ErrClass: rep.ErrClass, Error: rep.ErrMsg}
 }

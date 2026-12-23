@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import { FINISHED_KEEP_MAX, FINISHED_KEEP_MS, isRefreshKind, announcementFor, applyCounts, arrivalsAmong, clearPending, pendingFor, handleServerEvent, initialLive, liveStore, noteArrivals, takesArrivals, parseServerEvent, pollInterval, pollStatus, reduceEvent, resetCountsGuard, seedRun, seedRuns } from "./events";
-import { keys, scopeKey } from "./queries";
+import { dropFromLists, keys, patchItems, scopeKey } from "./queries";
 import { savedSearchesKey } from "./savedSearches";
 import { emptyFoldersKey } from "./admin";
 import { noteFilterTouched, resetFilterTouched } from "./filterEdits";
@@ -398,6 +398,14 @@ describe("announcementFor", () => {
     expect(announcementFor({ type: "run.done", data: { run_id: "1", new_items: 3, errors: 2 } })).toMatch(/Couldn't refresh 2 feeds/);
   });
 
+  it("does not call a feed updated, or empty, that a refresh left alone because its site was busy", () => {
+    const done = (d: { new_items: number; errors: number; skipped: number }) => announcementFor({ type: "run.done", data: { run_id: "1", ...d } }, "manual");
+    expect(done({ new_items: 0, errors: 0, skipped: 2 })).toBe("No new articles. 2 feeds were not fetched because their sites were busy.");
+    expect(done({ new_items: 3, errors: 2, skipped: 1 })).toBe("Couldn't refresh 2 feeds. 1 feed was not fetched because its site was busy.");
+    expect(done({ new_items: 3, errors: 2, skipped: 0 })).toBe("Couldn't refresh 2 feeds. The rest updated.");
+    expect(done({ new_items: 3, errors: 0, skipped: 1 })).toBe("3 new articles");
+  });
+
   it("stays quiet about an empty run whose kind is unknown (run.start missed)", () => {
     expect(announcementFor({ type: "run.done", data: { run_id: "1", new_items: 0, errors: 0 } })).toBeNull();
     expect(announcementFor({ type: "run.done", data: { run_id: "1", new_items: 2, errors: 0 } })).toBe("2 new articles");
@@ -523,6 +531,24 @@ describe("cache reconciliation", () => {
     expect(liveStore.get().refreshes).toBe(1);
   });
 
+  it("a list that is to be read again still is after an article of it, or of another list, is read, starred or taken out", () => {
+    const qc = seeded();
+    const unread = keys.items({ view: "unread" });
+    const other = keys.items({ view: "all", feed: "77" });
+    qc.setQueryData(other, { pages: [pageOf([card(50)])], pageParams: [""] });
+    const marks = () => [unread, other].map((k) => qc.getQueryState(k)?.isInvalidated);
+    patchItems(qc, [card(1).id], { read: true });
+    expect(marks()).toEqual([false, false]);
+    handleServerEvent(qc, { type: "run.done", data: { run_id: "9", kind: "manual", new_items: 1, errors: 0 } });
+    expect(marks()).toEqual([true, true]);
+    patchItems(qc, [card(1).id], { starred: true });
+    expect(qc.getQueryData<InfiniteData<ItemsPage>>(unread)!.pages[0]!.items.find((i) => i.id === card(1).id)!.starred).toBe(true);
+    expect(marks()).toEqual([true, true]);
+    dropFromLists(qc, [card(1).id], () => true);
+    expect(qc.getQueryData<InfiniteData<ItemsPage>>(unread)!.pages[0]!.items.some((i) => i.id === card(1).id)).toBe(false);
+    expect(marks()).toEqual([true, true]);
+  });
+
   it("a list that is on screen is not made stale: it stays the snapshot the reader is in", () => {
     const qc = seeded();
     const unobserve = new QueryObserver(qc, { queryKey: keys.items({ view: "unread" }), enabled: false, staleTime: Infinity }).subscribe(() => {});
@@ -591,7 +617,9 @@ describe("cache reconciliation", () => {
   it("feed.changed refetches the bootstrap and saved searches, so a rename or delete from another tab shows", () => {
     const qc = seeded();
     qc.setQueryData(savedSearchesKey, []);
+    qc.setQueryData(["health"], { feeds: [] });
     handleServerEvent(qc, { type: "feed.changed", data: { feed_id: "1" } });
+    expect(qc.getQueryState(["health"])?.isInvalidated, "Feed health").toBe(true);
     expect(qc.getQueryState(keys.bootstrap)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(savedSearchesKey)?.isInvalidated).toBe(true);
   });

@@ -1,6 +1,6 @@
 import type { Feed, Folder, Scope } from "@/api/types";
 import { feedsInFolder } from "@/lib/folderTree";
-import { whenLabel } from "@/lib/format";
+import { clockLabel, whenLabel } from "@/lib/format";
 import { visibleFeeds } from "@/lib/visibleFeeds";
 
 // Feed health statuses (docs/design.md 4.6) in plain English. The label always carries the state, never
@@ -19,7 +19,7 @@ const T: Record<string, StatusInfo> = {
   ok: { label: "Working", tone: "ok", hint: "Fetching normally." },
   silent: { label: "Quiet for 3 months", tone: "muted", hint: "Working, but nothing new for 90 days." },
   redirecting: { label: "Moved", tone: "warn", hint: "The site says this feed has a new address." },
-  throttled: { label: "Waiting", tone: "warn", hint: "The site asked Kipple to slow down, so this feed is paused for a while." },
+  throttled: { label: "Waiting", tone: "warn", hint: "The site was busy, so Kipple waits before it asks again." },
   erroring: { label: "Having trouble", tone: "warn", hint: "Kipple can't fetch this feed. It keeps trying, with longer waits." },
   failing: { label: "Failing", tone: "bad", hint: "Failed 14 or more times in a row. Check the address." },
   dead: { label: "Gone", tone: "bad", hint: "The site says this feed no longer exists." },
@@ -28,6 +28,22 @@ const T: Record<string, StatusInfo> = {
 };
 
 export const statusInfo = (s: string): StatusInfo => T[s] ?? { label: s, tone: "muted", hint: "" };
+
+/** False for a feed that is switched off (paused, gone, the archive): the server refuses to fetch it. */
+export const canFetch = (feed: { status: string }): boolean => !["disabled", "dead", "archive"].includes(feed.status);
+
+/**
+ * Why a feed waits, and until when (unix seconds): a wait holds every feed on its site. It is never worded as what the
+ * site asked for: a site that names no time gets Kipple's own, and a very long one is cut (ParseRetryAfter).
+ */
+export function waitLine(until: number | null | undefined, nowMs: number = Date.now()): string {
+  return until ? `The site was busy, so Kipple waits until ${clockLabel(until, nowMs)} before it asks again.` : T.throttled!.hint;
+}
+
+/** When a feed is really fetched next: its own time, or the end of its site's wait when that is later. */
+export function nextFetchAt(f: { next_fetch_at: number | null; host_throttled_until: number | null }): number | null {
+  return f.next_fetch_at && Math.max(f.next_fetch_at, f.host_throttled_until ?? 0);
+}
 
 /** Sort rank: worst first. */
 export const STATUS_RANK: Record<string, number> = { dead: 0, failing: 1, erroring: 2, redirecting: 3, throttled: 4, disabled: 5, silent: 6, ok: 7, archive: 8 };
@@ -39,14 +55,15 @@ export const feedName = (feed: { title?: string | null }): string => feed.title 
 
 /**
  * Why a fetch failed, in a reader's words. The server sends the kind of failure (`last_error_class`) with its own text;
- * the text is for Feed health's Details and never shown as the reason. An HTTP failure is told by its status code.
+ * the text is for Feed health's Details and never shown as the reason. A kind with several causes is told apart by that
+ * text (an HTTP failure by its status code; the words are fixed by internal/fetch/errors_test.go).
  */
 export function failureReason(feed: { last_error?: string | null; last_error_class?: string | null }): string {
   switch (feed.last_error_class) {
     case "timeout":
       return "The site took too long to answer";
     case "dns":
-      return "This address does not exist";
+      return feed.last_error?.includes("no such host") ? "This address does not exist" : "Kipple couldn't look up this address";
     case "connect":
       return "Kipple can't connect to this address";
     case "tls":
@@ -62,13 +79,16 @@ export function failureReason(feed: { last_error?: string | null; last_error_cla
     case "ssrf":
       return "Kipple is not allowed to fetch this address";
     case "redirect_loop":
+      if (feed.last_error?.includes("from https to plain http")) return "The address redirects to one without a secure connection, which Kipple doesn't follow";
+      if (feed.last_error?.includes("other than a web address")) return "The address redirects to something that isn't a web address";
       return "The address keeps redirecting";
     case "gone":
       return "The site says this feed no longer exists";
     case "http": {
       const code = Number(/HTTP (\d{3})/.exec(feed.last_error ?? "")?.[1]);
       if (code === 404 || code === 410) return "The site says this feed isn't there";
-      if (code === 401 || code === 403) return "The site won't let Kipple read this feed";
+      if (wantsLogin(feed)) return "The site asks for a login";
+      if (code === 403) return "The site won't let Kipple read this feed";
       if (code === 429) return "The site asked Kipple to slow down";
       if (code >= 500) return "The site had a problem answering";
       return "The site answered with an error";
@@ -77,6 +97,12 @@ export function failureReason(feed: { last_error?: string | null; last_error_cla
       return "Kipple couldn't read this feed";
   }
 }
+
+/** Whether the site refuses the feed for want of a login, or of the right one. */
+export const wantsLogin = (feed: { last_error?: string | null; last_error_class?: string | null }): boolean => feed.last_error_class === "http" && !!feed.last_error?.includes("HTTP 401");
+
+/** A sentence from failureReason after other words: its first letter is small, unless it is Kipple's. */
+export const midSentence = (s: string): string => (s.startsWith("Kipple") ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
 /** "Trying again in 1 hour" for a feed's next fetch time (unix seconds); "" when there is none or the feed is off. */
 export function retryLabel(next: number | null | undefined, nowMs: number = Date.now()): string {

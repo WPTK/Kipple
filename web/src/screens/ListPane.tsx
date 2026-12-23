@@ -1,28 +1,28 @@
-import { memo, useCallback, type ComponentType, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, type ComponentType, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLatestRef } from "@/lib/useLatestRef";
 import { focusFromScript, lastInputWas } from "@/lib/lastInput";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { elementScroll, useVirtualizer } from "@tanstack/react-virtual";
 import { remeasureMounted } from "@/lib/remeasure";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useNavigationType } from "react-router";
 import { RefreshCw, X } from "lucide-react";
 import { ApiError, SESSION_EXPIRED, errorMessage } from "@/api/client";
 import { offlineStore } from "@/lib/offlineState";
 import { feedsInFolder } from "@/lib/folderTree";
 import { listTo } from "@/lib/routes";
-import { applyRead, changeError, scopeKey, useBootstrap, useItem } from "@/api/queries";
+import { applyRead, changeError, scopeKey, useBootstrap } from "@/api/queries";
 import { clearPending, liveStore, pendingFor } from "@/api/events";
 import { CANT_REFRESH_OFFLINE, useRefreshAll, useRefreshing } from "@/api/refresh";
 import type { Card, Feed, Scope } from "@/api/types";
 import { SwipeRow, rowRestsOpen } from "@/gestures/SwipeRow";
 import { openRowMenu } from "@/gestures/rowMenu";
 import { prefersReducedMotion } from "@/gestures/tracking";
-import { COLLAPSE_MS, captureAnchor, compensate, type ScrollAnchor } from "@/lib/collapse";
+import { COLLAPSE_MS } from "@/lib/collapse";
 import { usePullToRefresh } from "@/gestures/usePullToRefresh";
 import { listColumn, pageOf, useResolvedLayout } from "@/layouts";
 import { OneFeed, isOneFeed } from "@/layouts/parts";
 import { RowTabStop } from "@/layouts/rowTabStop";
-import { focusRow, storyIntoView } from "@/layouts/rowKeys";
+import { focusRow } from "@/layouts/rowKeys";
 import type { RowMenuActions } from "@/layouts";
 import type { RowProps } from "@/layouts/types";
 import { resolveList, updateDevicePrefs, useDevicePrefs } from "@/lib/devicePrefs";
@@ -30,7 +30,7 @@ import { prefsStore } from "@/lib/prefs";
 import { useStore, useStoreSelector } from "@/lib/store";
 import { withHeaders, type Row } from "@/lib/format";
 import { useSearchHighlight } from "@/lib/useHighlights";
-import { readIntent, useItemActions } from "@/lib/itemActions";
+import { onBecameUnread, readIntent, useItemActions } from "@/lib/itemActions";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/EmptyState";
 import { Skeleton, focusOrigin, useSkeletonGate } from "@/ui/kit";
@@ -47,18 +47,18 @@ import { visibleFeeds } from "@/lib/visibleFeeds";
 import { failureNoteFeeds } from "@/lib/feedStatus";
 import { FeedFailureNote } from "./FeedFailureNote";
 import { FeedRepair } from "./FeedRepair";
-import { listPlace, rememberListTop, showingPlaceList } from "@/lib/listPlace";
 import { emptyCopy, endCopy, tooBroadMessage } from "./listCopy";
 import { useFeedEmpty } from "./useFeedEmpty";
 import { refreshNow } from "./feeds/feedMenu";
-import { memory, memoryFor, openingMemory, placeState, topItemId } from "./listMemory";
+import { memory, memoryFor, openingMemory } from "./listMemory";
 import { MutedStrip } from "./MutedStrip";
 import { useListSelection, type VRow } from "./useListSelection";
 import { useListKeyboard } from "./useListKeyboard";
 import { useItemsSource, type ListSource } from "./listSource";
 import { useDigestSource } from "./digestSource";
 import { useNewArrivals } from "./useNewArrivals";
-import { firstLook, keepStill, keptStory, lookAgain, measurePage, readerScrolling, SCROLLING_MS, storyInView, type PageLook, type ReaderInput } from "./pageSeen";
+import { usePlace, type Mark } from "./usePlace";
+import { firstLook, keepStill, keptStory, lookAgain, measurePage, pulledUp, readerScrolling, SCROLLING_MS, storyInView, type PageLook, type ReaderInput } from "./pageSeen";
 import { Icon } from "@/ui/Icon";
 import { TOUCH_QUERY } from "@/ui/menu";
 import { mediaMatches, useFingerOnly } from "@/lib/useMedia";
@@ -102,8 +102,6 @@ export async function markScrolledPast(qc: QueryClient, passed: Card[], sent: Se
 
 /** Rows rendered past each end of the visible window. */
 const OVERSCAN = 8;
-/** How far down a list a remembered place is looked for after a reload, in articles. */
-const PLACE_SEARCH_MAX = 1000;
 
 /** How long the one-time "Press and hold" caption of a page layout stays up. */
 const PAGE_TIP_MS = 6000;
@@ -216,6 +214,9 @@ function columnsFor(width: number): number {
 /** Ask for the next page of the list. One that fails says so itself (the list's "Couldn't load more", a Digest section's own retry), so the rejection is not reported twice. */
 const askForMore = (src: ListSource): void => void src.loadMore().catch(() => undefined);
 
+/** What it holds shows only when the wait it stands for has run long. */
+const OnceSlow = ({ children }: { children: ReactNode }) => (useSkeletonGate(true) === "skeleton" ? children : null);
+
 export function ListPane({ scope, activeId, onControls }: Props) {
   const key = scopeKey(scope);
   const qc = useQueryClient();
@@ -251,6 +252,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const cols = layout.grid ? columnsFor(width) : 1;
 
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => memory.get(key)?.hidden ?? new Set());
+  const hiddenRef = useLatestRef(hidden);
   // Rows that are collapsing (COLLAPSE_MS) before they leave the list.
   const [firstAdd, setFirstAdd] = useState(false);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
@@ -288,43 +290,32 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // Once, as the list opens: what it comes back with is settled then, not while it is on screen.
   useState(() => openingMemory(key, !!activeId));
   const saved = memory.get(key);
-  // The first list a page load shows (a reload, the app reopened, Back from an article opened by a reload) goes back to
-  // the article that was at its top, if the reader left it a short while ago (lib/listPlace); a list opened later in the
-  // visit starts at its top as before. Not a search (its results are not a place to come back to). With an article open
-  // beside it, that article is the place: its row is paged in and brought to the top. `id`: the article still to come
-  // back to, null once there, given up on, or the reader moved first. `index`: the row scrolled to, until the visible
-  // range has reached it. `moved`: the reader has moved the list, so its top is theirs to remember (the list's own
-  // scrolling on the way never is). `keep`: what the device is to hold for the list as it opens: the article it comes
-  // back to, nothing for one that starts at its top, and (undefined) what it held for one returned to part-way down.
-  const placeable = !scope.q;
-  const [place] = useState(() => {
-    const id = placeable && !saved && !placeState.restored ? (activeId ?? listPlace(key)) : null;
-    return { id, index: null as number | null, moved: false, keep: (saved?.offset ?? 0) >= 8 ? undefined : id };
-  });
-  useEffect(() => {
-    placeState.restored = true;
-  }, []);
-  // The list whose place the page stamps when the reader leaves it. A place the list did not come back to is forgotten
-  // at once: left in place, leaving again would stamp it as a fresh one.
-  useEffect(() => {
-    showingPlaceList(placeable ? key : null);
-    if (placeable && place.keep !== undefined) rememberListTop(key, place.keep);
-  }, [key, placeable, place]);
-  const { selectedId, setSelectedId, selected, setFocusId, shown, focusId, tabStopId, rangeExtractor } = useListSelection(activeId, saved?.selectedId, items, rows);
+  /** The row the list was left on. Read now: from here on the memory holds the row of this visit. */
+  const [leftOn] = useState(saved?.selectedId);
+  const { selectedId, setSelectedId, selected, setFocusId, shown, focusId, tabStopId, rangeExtractor } = useListSelection(activeId, leftOn, items, rows);
 
-  // The list's measured width and root font size, for layouts whose rows change shape with width (Editorial).
-  const sizeCtx = useRef({ width: 0, rem: 16 });
-  sizeCtx.current.width = width;
   const noteBoxRef = useRef<HTMLDivElement>(null);
   const [noteH, setNoteH] = useState(0);
-  const noteHRef = useRef(0);
-  // The heights from the last visit go with its offset only if the offset was taken over them. A list that unmounts as
-  // another mounts in its place (the phone and desktop layouts swapping at a turn) saves its heights only after the
-  // new one has read them, so the heights can still be from an earlier visit at another width while the offset is
-  // the latest: those heights are dropped, and the rows are measured again and put back on the article (listTop).
-  const savedSizes = saved?.sizes && saved.sizes.sig === saved.offsetSig ? saved.sizes : undefined;
+  const savedSizes = saved?.sizes;
+  // A different layout has different row heights: drop the sizes measured for the old one.
+  // The same goes for a width that moves a row across a breakpoint or changes its image height: re-measure per
+  // 48 px of width rather than per pixel, so dragging the list wider does not thrash the cache.
+  const widthBucket = Math.round(width / 48);
+  // The root font size changes with the text-size preference, so it is re-read (and rows re-measured) then too.
+  const textSize = prefs.textSize;
+  const sizeSig = `${layout.id}|${cols}|${widthBucket}|${textSize}`;
+  // What the heights the virtualizer holds were measured for: the ones restored from the last visit, at first.
+  const measuredSig = useRef(savedSizes?.sig);
+  const unmeasured = width === 0;
+  // The width and root font size the heights are guessed for, for layouts whose rows change shape with them. They change
+  // only with what the heights are measured for: the virtualizer works its guesses out again whenever the rows change
+  // (an article marked read), and a guess that came out differently then would move everything under it.
+  const sizeCtx = useRef(savedSizes?.ctx ?? { width: 0, rem: 16 });
+  if (!unmeasured && measuredSig.current !== sizeSig) sizeCtx.current.width = width;
   // The same function until the rows change: a new one makes the virtualizer rebuild every row's measurement.
   const getItemKey = useCallback((i: number) => rows[i]?.key ?? i, [rows]);
+  /** The virtualizer has scrolled the list; `still`: and nothing on screen has moved (usePlace's notePut, noteOwnScroll). */
+  const scrolledItself = useRef<(el: HTMLElement, still: boolean) => void>(() => {});
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: Page ? 0 : rows.length,
@@ -343,92 +334,43 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     getItemKey,
     overscan: OVERSCAN,
     rangeExtractor,
-    // A page layout restores its own offset once its pages are laid out (below); a jump here would land short.
-    initialOffset: Page ? 0 : (saved?.offset ?? 0),
-    // The heights from the last visit, so the restored offset points at the rows it was taken over.
+    // Where the place was over the heights of the last visit, so the first frame is right already; usePlace puts it right
+    // when the rows are drawn for the list as it is now.
+    initialOffset: () => {
+      const p = saved?.place;
+      const row = p?.index === undefined ? undefined : savedSizes?.items.find((i) => i.index === p.index);
+      return row && !Page ? Math.max(0, row.start - (p?.y ?? 0)) : 0;
+    },
     initialMeasurementsCache: savedSizes?.items,
+    // Making up for a row above the screen that changed height is not a scroll of the reader's.
+    scrollToFn: (offset, options, v) => {
+      elementScroll(offset, options, v);
+      if (v.scrollElement) scrolledItself.current(v.scrollElement, !!options.adjustments);
+    },
   });
 
-  // `as_of` is a global watermark (it moves whenever any feed anywhere gets new items), and `staleTime:
-  // Infinity` means the cache right after mount can still be the stale page from before an invalidation
-  // elsewhere (a mute, mark-all-read, a resync) with its own stale `as_of` — so checking the fingerprint only
-  // once at mount can restore a pixel offset that is about to be pulled out from under it by the pending
-  // refetch. Checking again whenever this scope's own data actually changes catches that: it fires only when
-  // this list's rows really did change since the offset was saved, not on every remount. The check only covers
-  // that first settling: once the query has no fetch in flight and still has the data the offset was saved
-  // against, the offset is known good and the check is switched off, so a later refetch (a resync, a bulk mark)
-  // never throws a reader back to the top mid-visit.
-  const restoredAsOf = useRef(saved?.offsetAsOf);
-  // A page layout's offset waits for its pages (below); a list refetched since then starts at the top instead.
-  const pageRestored = useRef(!saved?.offset && !saved?.reveal);
-  useEffect(() => {
-    if (restoredAsOf.current === undefined) return;
-    if (restoredAsOf.current !== currentAsOf) {
-      restoredAsOf.current = undefined;
-      pageRestored.current = true;
-      virtualizer.scrollToOffset(0);
-      // At its top, the list has no place to come back to: the old one, kept, would be stamped as fresh.
-      if (placeable) rememberListTop(key, null);
-    } else if (!src.fetching) {
-      restoredAsOf.current = undefined;
-    }
-  }, [currentAsOf, virtualizer, src.fetching, key, placeable]);
-
-  // A different layout has different row heights: drop the sizes measured for the old one.
-  // The same goes for a width that moves a row across a breakpoint or changes its image height: re-measure per
-  // 48 px of width rather than per pixel, so dragging the list wider does not thrash the cache.
-  const widthBucket = Math.round(width / 48);
-  // The root font size changes with the text-size preference, so it is re-read (and rows re-measured) then too.
-  const textSize = prefs.textSize;
-  const sizeSig = `${layout.id}|${cols}|${widthBucket}|${textSize}`;
-  // What the heights the virtualizer holds were measured for: the ones restored from the last visit, at first.
-  const measuredSig = useRef(savedSizes?.sig);
-  const unmeasured = width === 0;
-  // The article at the top of the list, as the reader left it, and the list width it was taken at. Rows that change
-  // shape (a turned phone, a resized window, another text size, while here or while away) keep the list's pixel offset
-  // but not what is under it, so the list goes back to this article afterwards: the reader stays where they were, and
-  // mark as read while scrolling (which judges rows by whether they are above the top) finds the same rows above the
-  // top as before.
-  const listTop = useRef<{ id: string | null; width: number }>({ id: saved?.topId ?? null, width: -1 });
   const rowsRef = useLatestRef(rows);
-  useEffect(() => {
+  // Before the list is put on its place, which goes by these heights.
+  useLayoutEffect(() => {
     try {
       sizeCtx.current.rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     } catch {
       /* keep the last */
     }
-    const el = parentRef.current;
     // Nothing is laid out for real before the list has a width, and heights restored for this same layout, width
-    // and text size are still right: dropping them would put the rows above the restored offset back at their
-    // estimates and land the reader rows away from where they were.
-    if (!unmeasured && measuredSig.current !== sizeSig) {
-      measuredSig.current = sizeSig;
-      // measure() drops every cached size. Rows already on screen (the list came back from an article with its
-      // data cached, so it renders at once) will not report again until they resize, so measure them now or they
-      // keep the estimate and overlap the rows below.
-      remeasureMounted(virtualizer, el);
-      const id = listTop.current.id;
-      const i = id ? rowsRef.current.findIndex((r) => (r.kind === "item" ? r.item.id === id : r.kind === "group" && r.items.some((x) => x.id === id))) : -1;
-      if (i >= 0 && !Page) {
-        // Nothing on the way there counts as seen (the place.index gate below), as after a reload's restore.
-        place.index = i;
-        virtualizer.scrollToIndex(i, { align: "start" });
-      }
-    }
-    // Only once the rows were laid out for this width (and put back on the article, above) is the top read again.
-    if (el && !unmeasured) listTop.current.width = el.clientWidth;
-  }, [sizeSig, unmeasured, virtualizer, width, rowsRef, place, Page]);
-  useEffect(
-    () => () => {
-      memoryFor(key).leftAt = Date.now();
-    },
-    [key],
-  );
+    // and text size are still right: dropping them would put the rows above the place back at their estimates.
+    if (unmeasured || measuredSig.current === sizeSig) return;
+    measuredSig.current = sizeSig;
+    // measure() drops every cached size. Rows already on screen (the list came back from an article with its
+    // data cached, so it renders at once) will not report again until they resize, so measure them now or they
+    // keep the estimate and overlap the rows below.
+    remeasureMounted(virtualizer, parentRef.current);
+  }, [sizeSig, unmeasured, virtualizer]);
   // Keep the measured heights for the way back, with what they were measured for.
   useEffect(
     () => () => {
       const sig = measuredSig.current;
-      memoryFor(key).sizes = sig ? { sig, items: virtualizer.takeSnapshot() } : undefined;
+      memoryFor(key).sizes = sig ? { sig, ctx: { ...sizeCtx.current }, items: virtualizer.takeSnapshot() } : undefined;
     },
     [key, virtualizer],
   );
@@ -438,59 +380,48 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     [rows],
   );
 
-  // Remember position and selection for the way back.
-  useEffect(() => {
-    const el = parentRef.current;
-    if (!el) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // A list opening an article on a phone leaves the page before this effect's cleanup clears the timer: a detached
-    // list reads as scrolled to its top, which would forget the place the reader is leaving.
-    const save = () => {
-      if (el.isConnected && place.moved && placeable) rememberListTop(key, el.scrollTop < 8 ? null : topItemId(el));
+  // A first load shows nothing for a moment, then the layout's own row shape (a quick answer never flashes it).
+  const skeletonPhase = useSkeletonGate(src.pending);
+  // The failing-feed note above the rows is part of what the rows' places depend on: its height comes and goes with it.
+  const place = usePlace({
+    key,
+    placeable: !scope.q,
+    activeId,
+    scrollerRef: parentRef,
+    paged: !!Page,
+    virtualizer,
+    rows,
+    rowIndexOf,
+    src,
+    digest: digestOn ? digestSrc : undefined,
+    lists: (a) => (unreadView ? !a.read : scope.view === "starred" && !scope.q ? a.starred : true),
+    shape: Page ? `${layout.id}|${width}|${textSize}` : `${sizeSig}|${group}|${noteH}`,
+    arrangement: digestOn ? digestSrc.arrangement : "",
+    width,
+    leaving: leaving.size > 0,
+    drawn: () => skeletonPhase === "done" && !(src.error != null && !src.hasData) && (!!Page || (noteBoxRef.current?.offsetHeight ?? 0) === noteH),
+    onHeld: (el, atRest) => {
+      if (Page) lookFrom(firstLook(measurePage(el)));
+      else if (atRest) noteSeen();
+    },
+  });
+
+  // A row above the screen that changes height moves nothing on it, whichever way the reader is going: the virtualizer
+  // alone leaves that to the browser's scroll anchoring on the way up, which is off here. A row cut off by the top keeps
+  // its top where it is, except the first time it is measured: its guessed height was above the screen then. And except
+  // when it gets so short that it would be gone (its picture did not load): then what is under it stays where it is.
+  useLayoutEffect(() => {
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, delta, v) => {
+      const top = v.scrollOffset ?? 0;
+      return row.end <= top || (row.start < top && (row.end + delta <= top || !v.takeSnapshot().some((r) => r.key === row.key)));
     };
-    // A position still waiting to be saved is saved as the reader leaves. Nothing after that: what moves in a hidden
-    // page is not the reader, and must not make an old place look new.
-    const leave = (e: Event) => {
-      if (!timer || (e.type === "visibilitychange" && document.visibilityState !== "hidden")) return;
-      clearTimeout(timer);
-      timer = undefined;
-      save();
+    scrolledItself.current = (el, still) => {
+      place.notePut(el);
+      if (still) place.noteOwnScroll(el);
     };
-    const onScroll = () => {
-      const m = memoryFor(key);
-      m.offset = el.scrollTop;
-      m.offsetSig = measuredSig.current;
-      m.offsetNoteH = noteHRef.current;
-      m.offsetAsOf = asOf.current;
-      // And on the device, for the next page load: the article at the top, a few times a second at most, once the
-      // reader has moved the list (a restore landing on estimated row heights must not save a neighbour instead).
-      timer ??= setTimeout(() => {
-        timer = undefined;
-        if (document.visibilityState !== "hidden") save();
-      }, 400);
-    };
-    // The reader moving the list (or the selection, from the keyboard anywhere) before the place came back wins. Only
-    // their own input counts: the list itself scrolls while rows are measured and pages arrive.
-    const byReader = () => {
-      place.id = null;
-      place.index = null;
-      place.moved = true;
-    };
-    const INPUT = ["wheel", "touchstart", "pointerdown"] as const;
-    el.addEventListener("scroll", onScroll, { passive: true });
-    for (const t of INPUT) el.addEventListener(t, byReader, { passive: true });
-    document.addEventListener("keydown", byReader, { passive: true });
-    window.addEventListener("pagehide", leave);
-    document.addEventListener("visibilitychange", leave);
-    return () => {
-      window.removeEventListener("pagehide", leave);
-      document.removeEventListener("visibilitychange", leave);
-      if (timer) clearTimeout(timer);
-      el.removeEventListener("scroll", onScroll);
-      for (const t of INPUT) el.removeEventListener(t, byReader);
-      document.removeEventListener("keydown", byReader);
-    };
-  }, [key, asOf, place, placeable]);
+  }, [virtualizer, place]);
+
+  // Remember the selection for the way back.
   useEffect(() => {
     memoryFor(key).selectedId = selectedId;
   }, [key, selectedId]);
@@ -500,17 +431,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     m.hidden = hidden;
   }, [key, hidden]);
 
-  // A page layout has no virtualizer to restore the offset: its pages appear once the list has a width and enough
-  // articles to plan from, so the offset is put back after the first render that is tall enough to hold it. Any
-  // scroll the restore did not make (the reader's, the article pane's previous and next, find in page) wins: a restore
-  // still waiting must not jump the page later, when more pages load (a page that came back shorter, after a rotation
-  // or a text size change, never reaches the offset).
-  /** Where the restore put the page, so its own scroll event is told apart from every other. */
-  const restoreTarget = useRef<number | null>(null);
   // A page is looked at after every scroll and every change in its size (pageSeen.ts): to keep the story at the top
   // still when the page changes under the reader, and, with mark as read while scrolling on, to find the stories a
-  // scroll carried from in view to above the top. Those start empty on every mount and again whenever a restore puts
-  // the page somewhere the reader did not scroll to.
+  // scroll carried from in view to above the top. Those start empty on every mount.
   const pagePassed = useRef(new Set<string>());
   const markOnScrollPage = prefs.markReadOnScroll && scope.view !== "starred" && !!Page; // never a search: no Page there
   // Written in render on purpose (see markOnScrollRef below): an effect cleanup reads the new value of the setting.
@@ -526,17 +449,14 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const pageScrolling = useRef<ReaderInput>({ at: -Infinity, touch: false, pointer: false });
   /** Lets go of a finger or button held on a story that has left the page (given those that did). */
   const pageRelease = useRef<((gone: Element[]) => void) | null>(null);
-  /** Start again from what is on screen: nothing is passed, and the next look is judged against this one. */
-  const lookFromHere = useCallback((el: HTMLElement) => {
-    pagePassed.current.clear();
+  /** The next look is judged against this one. */
+  const lookFrom = useCallback((look: PageLook | null) => {
     pageOwed.current = 0;
     pageOwedFor.current = undefined;
-    pageLook.current = firstLook(measurePage(el));
+    pageLook.current = look;
   }, []);
   /** The scrolled content (the failing-feed note and the pages), which the pull-to-refresh offset moves. */
   const contentRef = useRef<HTMLDivElement | null>(null);
-  /** Where the list last scrolled itself to keep the story at the top still, so that scroll is not taken for the reader's. */
-  const keptAt = useRef<number | null>(null);
   /**
    * Look at the stories (after a scroll, or when the pages change size) and judge each against the last look. Both the
    * scroll's look and the ResizeObserver's look this way, so the order in which the browser reports them does not
@@ -547,6 +467,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
    */
   const lookAtStories = useCallback((el: HTMLElement) => {
     const was = pageLook.current;
+    const still = place.looked();
     if (!was) return void (pageLook.current = firstLook(measurePage(el)));
     // The stories the look before had in view, and the one an amount is owed for, are measured wherever they are now.
     const keep = new Set(was.inView.keys());
@@ -558,54 +479,34 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       pageOwed.current = 0;
       pageOwedFor.current = undefined;
     }
-    const by = contentRef.current?.style.transform ? 0 : keepStill(was, m, pageOwed.current);
+    // A list at its end that got shorter has been moved up by the browser: that scroll is not the reader's.
+    if (pulledUp(was, m)) place.noteOwnScroll(el);
+    const by = contentRef.current?.style.transform ? 0 : keepStill(was, m, pageOwed.current, still);
     if (Math.abs(by) < 1 || readerScrolling(pageScrolling.current)) {
       pageOwed.current = by;
       // The first story an amount was owed for is the one that counts, whichever story the later looks keep still.
       if (!by) pageOwedFor.current = undefined;
-      else pageOwedFor.current ??= keptStory(was);
+      else pageOwedFor.current ??= keptStory(was, still);
       pageLook.current = lookAgain(was, m, passed);
       return;
     }
     const before = m.scrollTop;
     el.scrollTop = before + by;
-    // A scroll the browser clamped to where the list already was fires no scroll event to clear this.
-    keptAt.current = el.scrollTop === before ? null : el.scrollTop;
+    place.noteOwnScroll(el);
+    // The article the list is at is back where it was, unless the reader has moved it since the page did.
+    if (still === undefined || pageOwed.current) place.capture();
     pageOwed.current = 0;
     pageOwedFor.current = undefined;
     m = measurePage(el, keep);
     pageLook.current = lookAgain({ ...was, scrollTop: was.scrollTop + m.scrollTop - before }, m, passed);
-  }, []);
-  useLayoutEffect(() => {
-    const el = parentRef.current;
-    if (!Page || pageRestored.current || !el) return;
-    // Paging in the article moved the place to read: land on that story instead of the old offset. The stories exist
-    // only once the pages are laid out, so until then the reveal stays pending (and this runs again each render).
-    const reveal = saved?.reveal;
-    if (reveal) {
-      const story = el.querySelector(`[data-item-id="${CSS.escape(reveal)}"]`);
-      if (!story) return;
-      if (saved) saved.reveal = undefined;
-      pageRestored.current = true;
-      story.scrollIntoView?.({ block: "center" });
-      restoreTarget.current = el.scrollTop;
-      lookFromHere(el);
-      return;
-    }
-    if (el.scrollHeight - el.clientHeight < (saved?.offset ?? 0)) return;
-    pageRestored.current = true;
-    el.scrollTop = saved?.offset ?? 0;
-    restoreTarget.current = el.scrollTop;
-    lookFromHere(el);
-  });
+  }, [place]);
   // Turning the setting on or off (here, or from another device) starts again too: nothing found while it was off,
   // or before it was turned off with a settle still pending, is marked later.
   useLayoutEffect(() => {
     pagePassed.current.clear();
-    pageLook.current = null;
     const el = parentRef.current;
-    if (el && pageRestored.current) lookFromHere(el);
-  }, [markOnScrollPage, lookFromHere]);
+    lookFrom(el && !place.holding() ? firstLook(measurePage(el)) : null);
+  }, [markOnScrollPage, lookFrom, place]);
   useEffect(() => {
     const el = parentRef.current;
     if (!Page || !el) return;
@@ -620,19 +521,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
         // A finger or button still down: its release comes back here.
         if (input.touch || input.pointer) return;
         if (readerScrolling(input)) return void whenStopped();
-        if (pageOwed.current && pageRestored.current && el.isConnected) lookAtStories(el);
+        if (pageOwed.current && !place.holding() && el.isConnected) lookAtStories(el);
       }, SCROLLING_MS);
     };
     const onScroll = () => {
-      if (restoreTarget.current !== null && el.scrollTop === restoreTarget.current) {
-        restoreTarget.current = null;
-        return;
-      }
-      restoreTarget.current = null;
-      pageRestored.current = true;
-      if (keptAt.current !== null && el.scrollTop === keptAt.current) keptAt.current = null;
-      else {
-        keptAt.current = null;
+      if (place.holding()) return;
+      if (!place.isOwnScroll(el)) {
         input.at = performance.now();
         whenStopped();
       }
@@ -678,18 +572,19 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       pageRelease.current = null;
       input.touch = input.pointer = false;
     };
-  }, [Page, lookAtStories]);
+  }, [Page, lookAtStories, place]);
   // A change in the size of the scrolled content with no scroll after it (a new plan, more pages, another width, a text
   // size change, a picture that failed, the failing-feed note coming or going, the page taking the place of rows) is
   // looked at here too (lookAtStories), before it is painted. Each story is watched as well as the content: a story
   // that changes height in a column shorter than the tallest moves the stories under it and leaves the content's size
-  // as it was. Not while a restore is pending: the stories at the top are only passing through.
+  // as it was. While the list is held at its place, that is where it goes back to.
   useLayoutEffect(() => {
     const box = contentRef.current;
     if (!Page || !box) return;
     const resize = new ResizeObserver(() => {
       const el = parentRef.current;
-      if (el && pageRestored.current) lookAtStories(el);
+      if (place.holding()) place.settle();
+      else if (el) lookAtStories(el);
     });
     resize.observe(box);
     // The stories on the page change with every plan and every page that loads, and a re-plan recreates nodes without
@@ -718,62 +613,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       resize.disconnect();
       mutations.disconnect();
     };
-  }, [Page, lookAtStories]);
+  }, [Page, lookAtStories, place]);
 
-  // Back to the remembered place after a reload: once its article is loaded, scroll it to the top. Pages are fetched
-  // until it turns up (at most PLACE_SEARCH_MAX articles); a list without it any more starts at the top and forgets it.
-  // The Digest does not count: when its loaded sections do not hold the article, it asks the server for that one article
-  // and loads sections only as far as the one listing its feed; an article read since (Unread) or gone loads none. A read
-  // that fails for another reason (offline, a server error) loads nothing and ends the search for this visit; the device
-  // keeps the place, so the next page load looks again.
-  const out = src.pending || src.fetching || !!src.digest?.sections.some((s) => s.state === "loading" && s.error == null);
-  const seeking = digestOn && src.more && !out && place.id && !digestSrc.loadedCards.some((i) => i.id === place.id) ? place.id : undefined;
-  const sought = useItem(seeking);
-  useLayoutEffect(() => {
-    const id = place.id;
-    const el = parentRef.current;
-    if (!id || !el) return;
-    if (Page) {
-      const story = el.querySelector(`[data-item-id="${CSS.escape(id)}"]`);
-      if (story) {
-        place.id = null;
-        story.scrollIntoView?.({ block: "start" });
-        restoreTarget.current = el.scrollTop;
-        lookFromHere(el);
-        return;
-      }
-      // Loaded but not laid out yet: the pages come in a later render.
-      if (src.cards.some((i) => i.id === id)) return;
-      // The Digest shows a few of a section's articles: one it holds but does not show is not found by loading more.
-      if (digestOn && digestSrc.loadedCards.some((i) => i.id === id)) {
-        place.id = null;
-        rememberListTop(key, null);
-        return;
-      }
-    } else {
-      const i = rowIndexOf(id);
-      if (i >= 0) {
-        place.id = null;
-        place.index = i;
-        virtualizer.scrollToIndex(i, { align: "start" });
-        return;
-      }
-    }
-    if (out || (seeking && sought.isPending)) return;
-    if (sought.isError && !(sought.error instanceof ApiError && sought.error.status === 404)) {
-      place.id = null;
-      return;
-    }
-    const a = sought.data;
-    const goOn = digestOn ? !!a && !(unreadView && a.read) && digestSrc.sectionAhead(a.feed_id) : src.cards.length < PLACE_SEARCH_MAX;
-    if (src.more && !src.loadMoreFailed && goOn) askForMore(src);
-    else {
-      place.id = null;
-      rememberListTop(key, null);
-    }
-  });
-
-  // Restore focus to the anchor row when returning to the list.
+  // Restore focus to the anchor row when returning to the list. Not when a control outside the list has it: the reader
+  // walks the feeds in the sidebar from the item that opened this one, and goes on pressing the header button that did.
+  // The heading has it only because the shell gives it to one on arrival. The Gazette draws no story before the list has
+  // a width, so the row is not there to take it until then.
   const restoredFocus = useRef(false);
   /**
    * The row focus the list itself put back or moved on: on a phone with only a finger nobody is holding it. After a key
@@ -785,30 +630,39 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     givenFocus.current = lastInputWas() === "key" ? null : document.activeElement;
   }, []);
   useEffect(() => {
-    if (restoredFocus.current || !saved?.selectedId || items.length === 0) return;
+    if (restoredFocus.current || !leftOn || items.length === 0 || (Page && unmeasured)) return;
     restoredFocus.current = true;
-    // Paging Next or Previous in the article moved the place to read: come back to that row, not where the list was
-    // when the first article opened.
-    // A page layout does this in its own layout effect, once its stories are laid out.
-    const reveal = saved.reveal;
-    if (reveal && !pagedRef.current) {
-      saved.reveal = undefined;
-      const i = rowIndexOf(reveal);
-      if (i >= 0) virtualizer.scrollToIndex(i, { align: "center" });
-    }
-    requestAnimationFrame(() => giveFocus(saved.selectedId as string));
-  }, [items.length, saved?.selectedId, rowIndexOf, virtualizer, saved, giveFocus]);
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at.matches("body, main, [data-route-heading]") || parentRef.current?.contains(at)) giveFocus(leftOn);
+    });
+  }, [items.length, leftOn, Page, unmeasured, giveFocus]);
+  // And to the row of an article opened, unless the focus went elsewhere: Safari gives none to a link that is clicked.
+  const giveFreeFocus = useCallback(
+    (id: string) =>
+      void requestAnimationFrame(() => {
+        if (document.activeElement === document.body || document.activeElement === parentRef.current) giveFocus(id);
+      }),
+    [giveFocus],
+  );
+  // And to the row of the article closed beside the list (Escape, its button, Back), which this very render draws: it is
+  // the selected row. The list itself takes it when it no longer has that article. Not when a link led here (the sidebar):
+  // the focus is where that link puts it.
+  const linked = useNavigationType() === "PUSH";
+  const wasOpen = useRef(activeId);
+  useLayoutEffect(() => {
+    const closed = wasOpen.current;
+    wasOpen.current = activeId;
+    if (!closed || activeId || linked) return;
+    giveFocus(closed);
+    const el = parentRef.current;
+    if (!el?.contains(document.activeElement)) focusFromScript(el, { preventScroll: true });
+  }, [activeId, linked, giveFocus]);
 
-  // The reader pane (or the arrow keys in it) changed the open item: keep it in view.
-  const lastActive = useRef<string | undefined>(undefined);
+  // The open article is the Tab stop, not a row focused before it changed.
   useEffect(() => {
-    if (!activeId || lastActive.current === activeId) return;
-    lastActive.current = activeId;
-    setFocusId(undefined); // the open article is the Tab stop again, not a row focused before it changed
-    if (pagedRef.current) return storyIntoView(parentRef.current, activeId);
-    const i = rowIndexOf(activeId);
-    if (i >= 0) virtualizer.scrollToIndex(i, { align: "auto" });
-  }, [activeId, rowIndexOf, virtualizer, setFocusId]);
+    if (activeId) setFocusId(undefined);
+  }, [activeId, setFocusId]);
 
   // Infinite scroll: fetch the next page when the tail comes into view.
   // After a failed page the auto-fetch stops (offline would retry every render); the inline Retry row resumes it.
@@ -840,12 +694,15 @@ export function ListPane({ scope, activeId, onControls }: Props) {
 
   // The selection is committed to memory before the route changes: on a phone the list unmounts in the
   // same render, before any effect would have saved it, and "back" must land on this row.
+  const { openedFrom } = place;
   const openItem = useCallback(
     (item: Card) => {
       memoryFor(key).selectedId = item.id;
+      openedFrom(item.id);
       setSelectedId(item.id);
+      giveFreeFocus(item.id);
     },
-    [key, setSelectedId],
+    [key, setSelectedId, openedFrom, giveFreeFocus],
   );
 
   // "Mark as read while scrolling" (Accessibility, off by default): rows that have scrolled past the top of
@@ -863,46 +720,20 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // does not count as scrolled past. Persisted in ListMemory (like sentByScroll) so a quick unmount/remount
   // (opening an article on a phone) does not forget rows that really were seen just before.
   const seenIds = useRef(memoryFor(key).seenByScroll);
-  useEffect(() => {
-    const r = virtualizer.range;
-    // The top rows shown while the place is still coming back were not read there: the list is about to move past them.
-    // Nothing counts until the visible range has reached the row the restore scrolled to. Nor while the list has a
-    // width its rows were not laid out for (listTop): the range is then over rows that moved, not rows on screen.
-    const el = parentRef.current;
-    const laidOutFor = listTop.current.width;
-    if (!r || place.id || (el && laidOutFor >= 0 && el.clientWidth !== laidOutFor)) return;
-    if (place.index !== null) {
-      // The range follows the scroll a frame late: until the virtualizer has seen the restore's scroll, the range is over
-      // the rows from before it, and would count rows the list is moving past as seen.
-      if (el && Math.abs((virtualizer.scrollOffset ?? 0) - el.scrollTop) > 1) return;
-      if (place.index < r.startIndex || place.index > r.endIndex) return;
-      place.index = null;
-    }
-    for (let i = r.startIndex; i <= r.endIndex; i++) {
-      const row = rowsRef.current[i];
-      if (!row) continue;
+  /** The scrolls to an end of the list, asked for by a key, that have yet to come to rest (useListKeyboard). */
+  const keyScrolls = useRef(0);
+  const noteSeen = useCallback(() => {
+    // The rows on screen while the list is still on its way to its place, or to the end a key went to, were not read
+    // there, and at a width the rows were not laid out for the range is over rows that moved, not rows on screen.
+    // Worked out anew: the range of the last render is over the heights guessed for rows it had yet to measure.
+    const r = virtualizer.calculateRange();
+    if (!r || keyScrolls.current || place.holding() || !place.laidOut()) return;
+    for (const row of rowsRef.current.slice(r.startIndex, r.endIndex + 1)) {
       if (row.kind === "item") seenIds.current.add(row.item.id);
       else if (row.kind === "group") for (const it of row.items) seenIds.current.add(it.id);
     }
-  }, [virtualItems, virtualizer, width]);
-  // The article at the top, for rows that change shape (listTop above), read once the rows on screen are measured. Not
-  // while the list has a width it was not rendered for: the rows have already moved under the offset, so the article
-  // there now is not the one the reader saw.
-  useEffect(() => {
-    const el = parentRef.current;
-    if (Page || !el || el.clientWidth !== listTop.current.width) return;
-    // A row scrolled to within a pixel of the top is gone, as the reader sees it: a row's start can be fractional where the
-    // browser rounds the scroll position (a restore aligned on it, another device pixel ratio), and reading the row at
-    // the rounded offset would take the one above.
-    const top = el.scrollTop < 8 ? undefined : virtualizer.getVirtualItemForOffset(el.scrollTop + 1);
-    // A day header at the top stands for the article under it.
-    const all = rowsRef.current;
-    let at = top ? top.index : all.length;
-    while (at < all.length && all[at]!.kind === "header") at++;
-    const row = all[at];
-    listTop.current.id = row?.kind === "item" ? row.item.id : row?.kind === "group" ? (row.items[0]?.id ?? null) : null;
-    memoryFor(key).topId = listTop.current.id;
-  }, [virtualItems, virtualizer, Page, key, rowsRef]);
+  }, [virtualizer, rowsRef, place]);
+  useEffect(noteSeen, [virtualItems, width, noteSeen]);
   // A page layout has no virtual range: its stories are judged by their own boxes (pageSeen.ts and pagePassed above),
   // so a story beside one still on screen, in another column, is judged alone.
   const pageItemsRef = useLatestRef(src.cards);
@@ -918,7 +749,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     // passed is marked: the boxes may be gone or belong to another layout.
     const flush = (settled: boolean) => {
       if (pagedScroll) {
-        if (settled && pageRestored.current && el.isConnected) lookAtStories(el);
+        if (settled && !place.holding() && el.isConnected) lookAtStories(el);
         const byId = new Map(pageItemsRef.current.map((i) => [i.id, i]));
         const passed = [...pagePassed.current].flatMap((id) => byId.get(id) ?? []);
         pagePassed.current.clear();
@@ -951,14 +782,15 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       }
       el.removeEventListener("scroll", onScroll);
     };
-  }, [markOnScroll, qc, virtualizer, pagedScroll, lookAtStories]);
+  }, [markOnScroll, qc, virtualizer, pagedScroll, lookAtStories, place]);
 
-  const { onRowKey, onListFocus } = useListKeyboard({ paged: !!Page, parentRef, items, cols, setFocusId, pageRestored, virtualizer, rowIndexOf });
+  const { onRowKey, onListFocus } = useListKeyboard({ paged: !!Page, parentRef, items, cols, setFocusId, virtualizer, rowIndexOf, keyScrolls, onRest: noteSeen });
 
   // ---- actions -----------------------------------------------------------
 
   const colsRef = useLatestRef(cols);
-  const pendingAnchor = useRef<ScrollAnchor | null>(null);
+  /** Hidden rows are coming back: where the list was when they left, if known, and where it is now. */
+  const pendingReturn = useRef<{ left?: Mark; now: Mark } | null>(null);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const t = timers.current;
@@ -969,13 +801,32 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const allItemsRef = useLatestRef(src.cards);
   const selectionRef = useLatestRef({ selectedId, activeId });
 
+  /** Rows that came back, perhaps before they were gone. */
+  const back = useRef(new Set<string>());
+  /** Bring hidden rows back: undone (`left`: where the list was when they left), or the server did not mark them. */
+  const unhide = useCallback((ids: string[], left?: Mark) => {
+    const m = memoryFor(key);
+    m.hidden = new Set([...m.hidden].filter((x) => !ids.includes(x)));
+    // Back above the screen is not scrolled past: that takes being on screen again.
+    for (const id of ids) {
+      m.seenByScroll.delete(id);
+      back.current.add(id);
+    }
+    // Several can come back at once: the first of them left first.
+    pendingReturn.current ??= { left, now: place.mark() };
+    setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
+    setHidden((h) => new Set([...h].filter((x) => !ids.includes(x))));
+  }, [key, place]);
+
   /** Take rows out of the list: collapse them, then remove; the still-visible rows stay put on screen. */
   const hide = useCallback((ids: string[]): (() => void) => {
     // A page layout keeps every story where it was planned: one marked read fades in place instead.
     if (pagedRef.current) return () => {};
+    const left = place.mark();
+    place.rowsLeave(ids);
+    for (const id of ids) back.current.delete(id);
     const commit = () => {
-      const el = parentRef.current;
-      pendingAnchor.current = el && el.scrollTop > 0 ? captureAnchor(el, ids) : null;
+      place.rowsLeave(ids); // again: the reader may have scrolled since
       // The selected row is leaving (marked read in Unread): the selection moves to the row that takes its place, or
       // the one before it at the end, so focus lands on that row when you return to the list.
       const all = allItemsRef.current;
@@ -994,7 +845,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
           setSelectedId(next.id);
         }
       }
-      setHidden((h) => new Set([...h, ...ids]));
+      const out = ids.filter((id) => !back.current.has(id));
+      setHidden((h) => new Set([...h, ...out]));
       setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1009,20 +861,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     }
     return () => {
       if (timer) clearTimeout(timer);
-      const m2 = memoryFor(key);
-      m2.hidden = new Set([...m2.hidden].filter((x) => !ids.includes(x)));
-      setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
-      setHidden((h) => new Set([...h].filter((x) => !ids.includes(x))));
+      unhide(ids, left);
     };
-  }, [key, setSelectedId]);
-
-  /** Bring some hidden rows back (the server did not mark them). */
-  const unhide = useCallback((ids: string[]) => {
-    const m = memoryFor(key);
-    m.hidden = new Set([...m.hidden].filter((x) => !ids.includes(x)));
-    setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
-    setHidden((h) => new Set([...h].filter((x) => !ids.includes(x))));
-  }, [key]);
+  }, [key, setSelectedId, place, unhide]);
 
   // Coming back to a list: rows remembered as hidden that are loaded, unread and not marked read on purpose are
   // stale (undone or marked unread while this list was not mounted), so they come back. Once per mount.
@@ -1034,6 +875,15 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     if (stale.length) unhide(stale);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src.cards]);
+
+  // Undone after the list was left and opened again: the undo knows only the list it was made in.
+  useEffect(
+    () =>
+      onBecameUnread((ids) => {
+        if (ids.some((id) => hiddenRef.current.has(id))) unhide(ids);
+      }),
+    [hiddenRef, unhide],
+  );
 
   // A row that has focus and leaves the list (marked read in Unread, muted, whatever took it out) hands focus to the row
   // that takes its place, or the one before it at the end, instead of dropping it to the page, where the next Tab would
@@ -1057,13 +907,20 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       requestAnimationFrame(() => requestAnimationFrame(() => giveFocus(next)));
     } else requestAnimationFrame(() => focusFromScript(parentRef.current, { preventScroll: true }));
   }, [shownIds, held, setFocusId, giveFocus]);
-
-  // After rows are removed, put the first visible row back where it was on screen.
+  // A row still in the list can be drawn anew in another place (cards in another number of columns): it keeps the focus.
+  // Anything else in the list that had it and is gone (a button of its empty state) leaves it to the list, not to the page.
+  const within = !!parentRef.current?.contains(document.activeElement);
   useLayoutEffect(() => {
-    const a = pendingAnchor.current;
-    pendingAnchor.current = null;
-    if (a && parentRef.current) compensate(parentRef.current, a);
-  }, [hidden]);
+    if (!within || document.activeElement !== document.body) return;
+    if (held) giveFocus(held);
+    else focusFromScript(parentRef.current, { preventScroll: true });
+  });
+
+  useLayoutEffect(() => {
+    const back = pendingReturn.current;
+    pendingReturn.current = null;
+    if (back) place.rowsBack(back.left, back.now);
+  }, [hidden, place]);
 
   /** Swipe right, `m` in the menu: toggle read. Unread view: a row that became read leaves at once. */
   const mutedView = scope.view === "muted";
@@ -1135,7 +992,6 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   }, [key]);
 
   // Read through refs so a cache patch (a mark-read) does not change `range`, and with it every row's menu actions.
-  const hiddenRef = useLatestRef(hidden);
   const range = useCallback(
     (item: Card, side: "above" | "below") => {
       if (scope.view === "muted") return; // nothing to mark in the muted list: those articles are already read
@@ -1337,7 +1193,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // What arrives while the list is open (useNewArrivals.ts). Where the reader is, and what they hold, is the list's to say.
   const arrivedByFeed = useStoreSelector(liveStore, (s) => s.arrivals);
   const arrivedHere = arrivedIn(arrivedByFeed, scope, boot.data?.feeds ?? [], boot.data?.folders ?? []);
-  const atTop = () => (parentRef.current?.scrollTop ?? 0) < 8 && (memory.get(key)?.offset ?? 0) < 8;
+  const atTop = () => (parentRef.current?.scrollTop ?? 0) < 8 && !place.holding();
   const heldNow = () => rowRestsOpen() || !!document.querySelector('[role="dialog"],[role="menu"]');
   const arrivals = useNewArrivals({
     key,
@@ -1350,8 +1206,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     empty: items.length === 0,
     open: !!activeId,
     hold: `${selected ?? ""}|${leaving.size}`,
-    // Not while a place is still coming back. (Only a page layout puts its offset back late; rows are made at theirs.)
-    idle: () => !!parentRef.current && atTop() && !activeId && !place.id && place.index === null && !(Page && !pageRestored.current) && leaving.size === 0,
+    idle: () => !!parentRef.current && atTop() && !activeId && leaving.size === 0,
     // A row left open by a swipe, a menu or a dialog, a row with the focus or the selection. A phone with only a finger
     // keeps the selection of the row it last opened, and the focus the list gave back: nobody is holding those. Focus on
     // the list itself holds no row.
@@ -1388,22 +1243,15 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       sentByScroll.current = memoryFor(key).sentByScroll;
       seenIds.current = memoryFor(key).seenByScroll;
       asOf.current = undefined;
-      restoredAsOf.current = undefined;
+      place.forget();
       // A page's stories are judged afresh: nothing of the old ones is kept still under the reader, or counted as passed.
-      pageLook.current = null;
+      lookFrom(null);
       pagePassed.current.clear();
-      pageOwed.current = 0;
-      pageOwedFor.current = undefined;
       setHidden(new Set());
       setLeaving(new Set());
     },
     scrollToStart: (smooth) => {
-      place.id = null;
-      place.index = null;
-      if (placeable) rememberListTop(key, null);
-      memoryFor(key).offset = 0;
-      restoredAsOf.current = undefined;
-      pageRestored.current = true;
+      place.forget();
       // Rows: through the virtualizer, which corrects the offset as unmeasured rows above come into view (a smooth
       // scroll around it can be cut short by those corrections). A page layout has no virtual rows.
       if (Page) parentRef.current?.scrollTo({ top: 0, behavior: smooth && !prefersReducedMotion() ? "smooth" : "auto" });
@@ -1416,13 +1264,10 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // and comes back still reads.
   const settledEmpty = items.length === 0 && !src.pending && !src.error;
   // An empty feed list on Unread may be a feed that was never fetched: a look at All and at Muted tells (#999). On All the
-  // list leaves out muted articles, so it is looked at the same way, unless a search, length or date limit narrowed it:
-  // then an empty list says nothing about the feed.
-  const feedProbe = scope.feed ? feedById.get(scope.feed) : undefined;
-  const probeOn =
-    scope.view === "unread" ? !scope.q && !scope.after && pendingNew === 0 : scope.view === "all" && !scope.q && !scope.length && !scope.after;
-  const probed = useFeedEmpty(scope.feed, feedProbe?.unread ?? 0, settledEmpty && probeOn, scope.view === "all" ? "all" : "unread");
-  const feedEmpty = !!scope.feed && probed;
+  // list leaves out muted articles, so it is looked at the same way. The look is never narrowed by the length picked, so
+  // it answers for the feed; after a search or on New an empty list is about something else.
+  const probeOn = !scope.q && !scope.after && (scope.view === "all" || (scope.view === "unread" && pendingNew === 0));
+  const feedEmpty = useFeedEmpty(scope.feed, currentAsOf, settledEmpty && probeOn, scope.view === "all" && !scope.length);
   const [fetching, setFetching] = useState(false);
   const emptyNow = useRef(false);
   emptyNow.current = settledEmpty;
@@ -1462,8 +1307,6 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const onMore = useCallback((item: Card) => openRowMenu(item.id), []);
   // Rows are drawn only where the layout has them; a page layout draws the list itself.
   const Row = layout.Row;
-  // A first load shows nothing for a moment, then the layout's own row shape (a quick answer never flashes it).
-  const skeletonPhase = useSkeletonGate(src.pending);
   const renderRow = (item: Card, swipe: boolean, peek: boolean) =>
     Row ? (
     <ListRow
@@ -1496,17 +1339,19 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       </Button>
     </div>
   ) : null;
+  // Whether the length picked is why the list is empty is not known before the feed has been looked at.
+  const lookingAtFeed = !!scope.length && feedEmpty === undefined;
+  const skeleton = (
+    <Skeleton
+      label="Loading"
+      rows={layout.grid ? 6 : 7}
+      row={layout.Skeleton}
+      className={layout.grid ? "grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3 p-3" : undefined}
+    />
+  );
   const body = (() => {
     if (skeletonPhase === "blank") return null;
-    if (skeletonPhase === "skeleton")
-      return (
-        <Skeleton
-          label="Loading"
-          rows={layout.grid ? 6 : 7}
-          row={layout.Skeleton}
-          className={layout.grid ? "grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3 p-3" : undefined}
-        />
-      );
+    if (skeletonPhase === "skeleton") return skeleton;
     // Only a failed first load replaces the list; a failed later page keeps it (and the scroll position).
     if (src.error != null && !src.hasData) {
       const error = src.error;
@@ -1532,6 +1377,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
           <FirstRun onAdd={() => setFirstAdd(true)} onImport={() => navigate("/feeds", { state: { open: "import" } })} />
         );
       }
+      if (lookingAtFeed) return <OnceSlow>{skeleton}</OnceSlow>;
       const failing = scope.feed ? feedById.get(scope.feed) : undefined;
       const c = emptyCopy(
         scope,
@@ -1551,12 +1397,17 @@ export function ListPane({ scope, activeId, onControls }: Props) {
                   Show all articles
                 </Link>
               ) : null}
+              {c.next === "length" ? (
+                <Link to={listTo({ ...scope, length: undefined })} replace className="text-sm text-link underline underline-offset-2">
+                  Show any length
+                </Link>
+              ) : null}
               {c.next === "add" ? (
                 <Button onClick={() => navigate("/feeds", { state: { open: "add" } })}>Add a feed</Button>
               ) : null}
               {c.next === "refresh" && failing ? (
                 <Button
-                  disabled={fetching}
+                  aria-disabled={fetching || undefined}
                   onClick={() => {
                     setFetching(true);
                     void refreshNow(qc, failing).finally(() => setFetching(false));
@@ -1566,7 +1417,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
                 </Button>
               ) : null}
               {c.health && failing ? <FeedRepair feed={failing} /> : null}
-              {scope.view === "muted" && !scope.q ? (
+              {scope.view === "muted" && !scope.q && !scope.length ? (
                 <Link to="/settings/filters" className="text-sm text-link underline underline-offset-2">
                   Add a filter in Settings
                 </Link>
@@ -1648,10 +1499,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const pulled = pullOffset > 0 && !reduced;
   useLayoutEffect(() => {
     const el = parentRef.current;
-    if (pulled || !Page || !el || !pageLook.current || !pageRestored.current) return;
-    pageOwed.current = 0;
-    pageLook.current = firstLook(measurePage(el));
-  }, [pulled, Page]);
+    if (pulled || !Page || !el || !pageLook.current || place.holding()) return;
+    lookFrom(firstLook(measurePage(el)));
+  }, [pulled, Page, place, lookFrom]);
   // Known to have nothing (not merely still loading): a search with no results has nothing to save or mark.
   const empty = !src.pending && nothingShown && !(src.error != null && !src.hasData);
   const failedText = !src.pending && src.error != null && !src.hasData ? (tooBroadMessage(src.error) ?? errorMessage(src.error)) : null;
@@ -1667,36 +1517,16 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
   }, [view, scopeFeed, scopeFolder, scopeQ, scopeOrder, scopeLength, pendingByFeed, pendingIds, loadedIdSet, feeds, folders, loaded, empty]);
   // The note's height, for the virtualizer: it measures again if the note resizes (a wider or narrower window).
   const noted = noteFeeds.length > 0;
-  // The offset is saved over the note and the rows together. The note may be gone, or another height, when the list comes
-  // back (the feed recovered, or the window changed), which would move the rows under the reader by the difference: on the
-  // first measurement of a list that comes back with its rows, the offset is corrected by that difference. A reader who
-  // had not scrolled past the note keeps the offset as it was.
-  const returning = useRef(!!saved?.offset);
-  const loadedRef = useLatestRef(loaded);
   useLayoutEffect(() => {
     const el = noteBoxRef.current;
-    const h = noted && el ? el.offsetHeight : 0;
-    if (returning.current) {
-      returning.current = false;
-      const m = memory.get(key);
-      const was = m?.offsetNoteH ?? 0;
-      if (loadedRef.current && m && parentRef.current && m.offset > was && h !== was) {
-        m.offset += h - was;
-        if (!Page || pageRestored.current) parentRef.current.scrollTop = m.offset;
-      }
-    }
-    noteHRef.current = h;
     if (!noted || !el) return setNoteH(0);
-    const measure = () => {
-      noteHRef.current = el.offsetHeight;
-      setNoteH(el.offsetHeight);
-    };
+    const measure = () => setNoteH(el.offsetHeight);
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [noted, Page, key, loadedRef]);
+  }, [noted]);
   const controlsRef = useLatestRef(onControls);
   const stopRef = useLatestRef(tabStopId);
   const focusStop = useCallback(() => {
@@ -1743,13 +1573,14 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
           </div>
         ) : null}
         <div
-          aria-hidden={!showPull}
+          // For the eye: a refresh is told of once, by the shared live region (useRefreshAll).
+          aria-hidden="true"
           data-testid="pull-indicator"
           // Opaque: it sits over the top of the list, and rows that have not moved down under it (Reduce Motion) must not show through.
           className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center bg-bg text-fg2"
           style={{ height: reduced ? undefined : pullOffset, overflow: "hidden", display: showPull ? undefined : "none" }}
         >
-          <div className="flex items-center gap-2 self-end pb-2 text-xs font-medium" role={showPull ? "status" : undefined}>
+          <div className="flex items-center gap-2 self-end pb-2 text-xs font-medium">
             <RefreshCw className={holding || refreshing ? "size-4 animate-spin" : "size-4"} aria-hidden="true" style={pull.armed ? { transform: "rotate(180deg)" } : undefined} />
             {pullLabel}
           </div>
@@ -1758,14 +1589,16 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
           ref={parentRef}
           data-testid="list-scroll"
           data-layout={layout.id}
-          aria-busy={src.pending || src.loadingMore}
-          // A page layout's scroll position moves only when something scrolls it (pageSeen.ts): the browser's scroll
-          // anchoring would also move it when a story above the screen changes height.
+          aria-busy={src.pending || src.loadingMore || lookingAtFeed}
+          // The scroll position moves only when something here scrolls it. The virtualizer makes up for a row above the
+          // screen that changes height, and a page layout for a story that does (pageSeen.ts): the browser's scroll
+          // anchoring would make up for it a second time, and pass for a scroll of the reader's.
           data-list-scroller
           // The gutter is always reserved (classic scrollbars): the scroller is the layouts' @container, so its content
           // width must not depend on its height. A picture dropped or restored changes the height, which would show or
           // hide a scrollbar, move the width across a breakpoint and flip the picture again.
-          className={`@container h-full overflow-y-auto overscroll-y-contain [scrollbar-gutter:stable]${Page ? " [overflow-anchor:none]" : ""}`}
+          // Positioned, so what a layout places absolutely (its hidden headings) scrolls in it, not in the app's frame.
+          className="relative @container h-full overflow-y-auto overscroll-y-contain [overflow-anchor:none] [scrollbar-gutter:stable]"
           tabIndex={-1}
           onKeyDownCapture={onRowKey}
           onFocus={onListFocus}
@@ -1860,11 +1693,3 @@ const ListRow = memo(function ListRow(p: ListRowProps) {
 export function windowReach(range: { endIndex: number } | null | undefined, count: number): number {
   return range ? Math.min(count - 1, range.endIndex + OVERSCAN) : 0;
 }
-
-/** Put keyboard focus back on a list row (Esc or u in the reader pane); the list itself when the row is not rendered. */
-export function focusListRow(id: string): void {
-  const list = document.querySelector<HTMLElement>('[data-testid="list-scroll"]');
-  const link = list?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(id)}"] a`);
-  focusFromScript(link ?? list, { preventScroll: true });
-}
-

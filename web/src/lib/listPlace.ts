@@ -1,8 +1,8 @@
 // Where the reader was in each list, kept on the device so a reload or a reopened app comes back to the same article
 // (#481). The in-page list memory (ListPane) handles going back from an article; this is only for the first list a
-// page load shows. Searches are not kept. The place is the article at the top of the list, not a pixel offset: after
-// a reload the rows are measured again and new articles may have arrived above it, so only the article itself still
-// points at the right spot. An article that has since left the list (read in Unread, trimmed) means the list starts
+// page load shows. Searches are not kept. The place is the article at the top of the list and how far its top is from the
+// list's, not a pixel offset: after a reload the rows are measured again and new articles may have arrived above it, so
+// only the article itself still points at the right spot. An article that has since left the list (read in Unread, trimmed) means the list starts
 // at the top, and the place is forgotten. So does a place the reader left AWAY_MS or more before the page loaded
 // (#965), unless the page loaded on an article covering that list: going back from an article keeps the place,
 // however long it was open. The place of the list on screen, or covered by an article, is stamped when the reader
@@ -21,8 +21,15 @@ export const LIST_PLACE_KEY = "kipple.listPlace.v1";
 /** Lists remembered: the most recently scrolled ones. */
 export const LIST_PLACE_CAP = 30;
 
-/** `at`: when the article became the top one. `left`: when the page was last hidden or left with this list on it. */
-type Places = Record<string, { id: string; at: number; left?: number }>;
+/** The article a list is on, and how far its top is below the top of the list (negative: it is partly scrolled out). */
+export interface ListPlace {
+  id: string;
+  y: number;
+}
+
+/** `at`: when the article became the top one. `left`: when the page was last hidden or left with this list on it. `y` is
+ * missing from a place an older version kept: the article is then brought to the top. */
+type Places = Record<string, { id: string; y?: number; at: number; left?: number }>;
 
 /** When this page loaded: how long ago the reader left is judged from here, not from when a list is first shown. */
 let loadedAt = Date.now();
@@ -128,27 +135,36 @@ document.addEventListener("visibilitychange", () => {
   hiddenAt = null;
 });
 
-/** The article at the top of list `key` when the reader left it, if that was less than AWAY_MS before this page loaded,
+/** The place of list `key` when the reader left it, if that was less than AWAY_MS before this page loaded,
  * or at any time when this page loaded on an article covering the list. A stamp later than now (a clock set back since)
  * is of unknown age, and too old. */
-export function listPlace(key: string): string | null {
+export function listPlace(key: string): ListPlace | null {
   const p = read()[key];
   if (!p || typeof p.id !== "string") return null;
-  if (key === coveredAtLoad) return p.id;
   const left = p.left ?? p.at;
-  return left <= Date.now() && loadedAt - left < AWAY_MS ? p.id : null;
+  if (key !== coveredAtLoad && !(left <= Date.now() && loadedAt - left < AWAY_MS)) return null;
+  return { id: p.id, y: typeof p.y === "number" && Number.isFinite(p.y) ? p.y : 0 };
 }
 
-/** Record the article at the top of list `key`; null when the list is at its top (nothing to come back to). */
-export function rememberListTop(key: string, id: string | null): void {
+/** The article the device holds for list `key`, however old; null when it holds none. */
+export const heldArticle = (key: string): string | null => read()[key]?.id ?? null;
+
+/** Record the place of list `key`; null when the list is at its top (nothing to come back to). */
+export function rememberListTop(key: string, place: ListPlace | null): void {
   const p = read();
-  if (id === null) {
+  if (place === null) {
     if (!(key in p)) return;
     delete p[key];
     return write(p);
   }
-  if (p[key]?.id === id) return;
-  p[key] = { id, at: Date.now() };
+  const { id, y } = place;
+  const was = p[key];
+  if (was?.id === id) {
+    if (was.y === y) return;
+    was.y = y;
+    return write(p);
+  }
+  p[key] = { id, y, at: Date.now() };
   const keys = Object.keys(p);
   if (keys.length > LIST_PLACE_CAP) {
     for (const k of keys.sort((a, b) => (p[a]?.at ?? 0) - (p[b]?.at ?? 0)).slice(0, keys.length - LIST_PLACE_CAP)) delete p[k];

@@ -9,13 +9,14 @@
 //   S2  Sync & Feeds has Checking feeds and Storage; Apply retention now says nothing is removed and offers Close; choosing 50 with a 60-article feed present opens "Remove older articles?" with the count, and Cancel keeps the old choice;
 //   S3  Account & Devices has Devices, Sign-in, Sync apps and Backup and data (with the storage figures), shows the address
 //       and username, offers Restore from a backup, and its dialog asks for the phrase and is cancelled without erasing;
-//   S4  Advanced has Address and access, with Other names for this server outside the proxy fold.
+//   S4  Advanced has Address and access, with Other names for this server outside the proxy fold;
+//   S5  Filters & Saved Searches has the same 8 px between the text, the first card and New filter as between the cards.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { createServer } from "node:http";
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 16);
+const t = await start(import.meta.url, 17);
 const { check } = t;
 
 // A feed of 60 articles served on loopback: 10 more than the smallest "articles to keep" choice, so lowering the choice to 50 has
@@ -101,6 +102,27 @@ await t.eachViewport(async (page, vp) => {
   check(hs.includes("Address and access"), `${tag} S4 sections`, "Advanced has Address and access", JSON.stringify(hs));
   check((await page.getByLabel("Other names for this server", { exact: true }).count()) === 1, `${tag} S4 names`, "Other names for this server is not inside the closed fold", "no Other names field");
   await t.shot(page, `${tag}-advanced`);
+
+  const ids = [];
+  try {
+    for (const word of ["one", "two"]) {
+      const made = await page.request.post("/api/filters", { headers: t.WRITE, data: { name: `UAT gap ${word}`, action: "mute", scope: "global", kind: "text", fields: ["title"], terms: [`uatgap${word}`], enabled: true } });
+      if (made.ok()) ids.push((await made.json()).filter.id);
+    }
+    await open("filters");
+    const list = page.getByRole("list", { name: "Your filters" });
+    await list.getByRole("listitem").nth(1).waitFor({ timeout: 10000 });
+    const gaps = await list.evaluate((ul) => {
+      const box = (e) => e.getBoundingClientRect();
+      const cards = [...ul.children].map(box);
+      return { text: box(ul.previousElementSibling).bottom, next: box(ul.nextElementSibling).top, first: cards[0].top, second: cards[1].top, end1: cards[0].bottom, end: cards.at(-1).bottom };
+    });
+    const said = [gaps.first - gaps.text, gaps.second - gaps.end1, gaps.next - gaps.end].map((n) => Math.round(n));
+    check(said.every((n) => n === 8), `${tag} S5 gaps`, "8 px under the text, between the cards and above New filter", `the gaps under the text, between the cards and above New filter are ${said.join(", ")} px`);
+    await t.shot(page, `${tag}-filters`);
+  } finally {
+    for (const id of ids) await page.request.delete(`/api/filters/${id}`, { headers: t.WRITE });
+  }
 });
 
 server.close();

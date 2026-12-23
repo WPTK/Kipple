@@ -25,7 +25,7 @@ function CompactRow({ item, feed, selected, to, onOpen, onToggleStar, actions }:
       <UnreadDot unread={unread} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-[calc(var(--row-py)/3)]">
         <SourceTimeMeta item={item} feed={feed} />
-        <h3 className={cn("line-clamp-2 text-sm leading-snug [overflow-wrap:anywhere]", titleTone(unread))}>
+        <h3 dir="auto" className={cn("line-clamp-2 text-sm leading-snug [overflow-wrap:anywhere]", titleTone(unread))}>
           <Link
             tabIndex={tabIndex}
             to={to}

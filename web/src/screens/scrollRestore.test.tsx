@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore } from "@/api/events";
 import { keys } from "@/api/queries";
+import { updateDevicePrefs } from "@/lib/devicePrefs";
 import { DEFAULT_PREFS, prefsStore, updatePrefs } from "@/lib/prefs";
 import { clearToasts } from "@/shell/toasts";
-import { bootstrap, card, json, mockFetch, pageOf } from "@/test/mockApi";
+import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
 import { LIST_PLACE_KEY } from "@/lib/listPlace";
 import { clearListMemory } from "./ListPane";
 
@@ -30,6 +31,20 @@ function keepProps(names: string[]): () => void {
 }
 
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+/** Animation frames that run only when the test asks for one, so what a frame shows never hangs on the machine's pace. */
+function framesByHand(): () => Promise<void> {
+  const waiting = new Map<number, FrameRequestCallback>();
+  let ids = 0;
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => (waiting.set(++ids, cb), ids));
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => waiting.delete(id));
+  return async () => {
+    const due = [...waiting.values()];
+    waiting.clear();
+    act(() => due.forEach((cb) => cb(performance.now())));
+    await pass(0);
+  };
+}
 
 function go(path: string) {
   window.history.replaceState({ idx: 0 }, "", path);
@@ -121,10 +136,12 @@ describe("mark-read-on-scroll only marks rows actually seen", () => {
     const { container } = go("/l/unread");
     await screen.findByText("Article number 1");
     const scroller = screen.getByTestId("list-scroll");
-    act(() => {
-      scroller.scrollTop = 6000;
-      scroller.dispatchEvent(new Event("scroll"));
-    });
+    // Every row is as tall as the list here: the first article comes on screen, then is scrolled past.
+    for (const top of [900, 6000])
+      act(() => {
+        scroller.scrollTop = top;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
     // Well under the 700ms settle: nothing has been sent yet.
     expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/items/mark-read")).toBe(false);
     // Navigate to an article (on a narrow layout, ListPane unmounts) before the settle timer ever fires. Click
@@ -137,8 +154,25 @@ describe("mark-read-on-scroll only marks rows actually seen", () => {
   });
 });
 
-describe("stale scroll offset over refetched data", () => {
-  it("resets to the top once the list actually refetches, instead of leaving a restored offset over new rows", async () => {
+describe("a place in a list that is fetched again", () => {
+  // jsdom lays nothing out and its scrollTo does nothing: here the list has room to scroll, and does, as in a browser.
+  let restoreProps = () => {};
+  /** Where the list scrolled itself to. */
+  const scrolls: number[] = [];
+  beforeEach(() => {
+    scrolls.length = 0;
+    restoreProps = keepProps(["scrollHeight"]);
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, value: 50_000 });
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      scrolls.push(opts.top);
+      this.scrollTop = opts.top;
+      this.dispatchEvent(new Event("scroll"));
+    });
+  });
+  afterEach(() => restoreProps());
+
+  it("resets to the top once the list actually refetches, instead of holding an old place over new rows", async () => {
     const cards = Array.from({ length: 30 }, (_, i) => card(i + 1));
     let asOf = "100";
     mockFetch({
@@ -157,7 +191,7 @@ describe("stale scroll offset over refetched data", () => {
     });
 
     // Leave the list (in-app navigation, not a full remount — ListPane unmounts, the module-scope memory of the
-    // scroll offset does not) while a background invalidation elsewhere (a mute, mark-all-read, a resync) marks
+    // place does not) while a background invalidation elsewhere (a mute, mark-all-read, a resync) marks
     // it stale without an immediate refetch, the way dropFromLists/invalidateLists do it: the cache keeps the
     // old as_of right up until something remounts the query and its own refetch-on-mount lands.
     const user = userEvent.setup();
@@ -169,19 +203,12 @@ describe("stale scroll offset over refetched data", () => {
     // The place the device holds for the list, as the reader left it.
     localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: cards[9]!.id, at: Date.now() } }));
 
-    // Element.prototype.scrollTo is a no-op stub in jsdom (src/test/setup.ts), so a real scrollTop pixel check
-    // can't tell a restored offset from a reset one; spying on it directly proves whether the list asked to
-    // scroll back to the top.
-    const scrollTo = vi.spyOn(Element.prototype, "scrollTo");
     await user.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /Articles/ }));
-    // First paint still serves the stale cached page (as_of "100", matching what the offset was saved against),
-    // so the pixel offset is restored optimistically: the list comes back scrolled down, not at the top.
-    await screen.findByTestId("list-scroll");
-    // ...but the remount's own refetch-on-mount (the query was marked stale) lands moments later with as_of
-    // "200", which must reset the scroll to the top rather than leaving the old offset over the fresh rows.
-    await waitFor(() => {
-      expect(scrollTo.mock.calls.some((c) => (c[0] as { top?: number })?.top === 0)).toBe(true);
-    });
+    // The first paint still serves the stale cached page (as_of "100", as when the reader left): the list comes back
+    // scrolled down. Its own refetch on mount lands moments later with as_of "200", and the list goes to its top.
+    const back = await screen.findByTestId("list-scroll");
+    await waitFor(() => expect(scrolls).toContain(900));
+    await waitFor(() => expect(back.scrollTop).toBe(0));
     // At its top the list has no place to come back to: one kept would be stamped as fresh when the page is left.
     expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY) ?? "{}").unread).toBeUndefined();
   });
@@ -204,17 +231,17 @@ describe("stale scroll offset over refetched data", () => {
     });
     const user = userEvent.setup();
     await user.click(screen.getByRole("link", { name: /Feeds/ }));
-    // Back with nothing changed: the offset is valid, so it is restored and the check must switch itself off.
-    const scrollTo = vi.spyOn(Element.prototype, "scrollTo");
+    // Back with nothing changed: the place is good, and no later change of the list is judged against it.
     await user.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /Articles/ }));
-    await screen.findByTestId("list-scroll");
+    const back = await screen.findByTestId("list-scroll");
     await pass(50);
+    expect(back.scrollTop).toBe(900);
     // Later in the same visit the list's watermark moves (a resync, a bulk mark elsewhere refetching the list).
     act(() => {
       qc.setQueryData(keys.items({ view: "unread" }), { pageParams: [""], pages: [pageOf(cards, null, "300")] });
     });
     await pass(50);
-    expect(scrollTo.mock.calls.some((c) => (c[0] as { top?: number })?.top === 0)).toBe(false);
+    expect(back.scrollTop).toBe(900);
   });
 });
 
@@ -278,6 +305,181 @@ describe("coming back to a long list (#94)", () => {
     return [...new Set(rows.slice(1).map((r, i) => r.top - (rows[i] as { top: number }).top))];
   };
 
+  it("goes back to where it was when Mark above as read is undone", async () => {
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = Math.max(0, opts.top);
+      this.dispatchEvent(new Event("scroll"));
+    });
+    const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
+    const above = cards.slice(0, 9).map((c) => c.id);
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": () => json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true }),
+    });
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    await screen.findByText("Article number 1");
+    const scroller = screen.getByTestId("list-scroll");
+    for (let y = ROW; y <= 2200; y += ROW) {
+      act(() => {
+        scroller.scrollTop = y;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      await pass(20);
+    }
+    await pass(500);
+    const was = scroller.scrollTop;
+    /** How far below the top of the list the article is. */
+    const placeOf = (id: string) => rowsOf(scroller).find((r) => r.id === id)!.top - scroller.scrollTop;
+    const at = cards[9]!.id;
+    const y = placeOf(at);
+    expect(Math.abs(y)).toBeLessThan(VIEWPORT);
+
+    const user = userEvent.setup();
+    const row = scroller.querySelector<HTMLElement>(`[data-item-id="${at}"]`)!;
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
+    await pass(600);
+    expect(scroller.scrollTop).toBeLessThan(was - 1000);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await pass(600);
+    expect(placeOf(at)).toBe(y);
+    expect(scroller.scrollTop).toBe(was);
+  });
+
+  it("does not take articles brought back above the screen by Undo for scrolled past", async () => {
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = Math.max(0, opts.top);
+      this.dispatchEvent(new Event("scroll"));
+    });
+    updatePrefs({ markReadOnScroll: true });
+    const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
+    const above = cards.slice(0, 2).map((c) => c.id);
+    const { calls } = mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": () => json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true }),
+    });
+    go("/l/unread");
+    await screen.findByText("Article number 1");
+    const scroller = screen.getByTestId("list-scroll");
+    const user = userEvent.setup();
+    const row = scroller.querySelector<HTMLElement>(`[data-item-id="${cards[2]!.id}"]`)!;
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
+    await waitFor(() => expect(rowsOf(scroller).some((r) => above.includes(r.id))).toBe(false));
+    await pass(500);
+    act(() => {
+      scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      scroller.scrollTop = 60;
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    await pass(200);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await pass(2000);
+    expect(scroller.scrollTop).toBeGreaterThan(2 * ROW);
+    const sent = calls.filter((c) => c.url.pathname === "/api/items/mark-read").map((c) => JSON.parse(String(c.init?.body)) as { ids: string[]; reason?: string });
+    expect(sent.filter((b) => b.reason === "scroll" && b.ids.some((id) => above.includes(id)))).toEqual([]);
+  });
+
+  it("shows the articles again when Mark above as read is undone after a look at another screen", async () => {
+    const cards = Array.from({ length: 6 }, (_, i) => card(i + 1));
+    const above = cards.slice(0, 3).map((c) => c.id);
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "GET /api/feeds": () => json([]),
+      "POST /api/items/mark-read": () => json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true }),
+    });
+    go("/l/unread");
+    await screen.findByText("Article number 4");
+    const user = userEvent.setup();
+    const row = document.querySelector<HTMLElement>(`[data-item-id="${cards[3]!.id}"]`)!;
+    await user.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
+    await waitFor(() => expect(screen.queryByText("Article number 1")).toBeNull());
+    await user.click(screen.getByRole("link", { name: /Feeds/ }));
+    await user.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /Articles/ }));
+    await screen.findByText("Article number 4");
+    expect(screen.queryByText("Article number 1")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Article number 1")).toBeInTheDocument();
+  });
+
+  it("is at the article it shows once the one cut off by the top gets so short that it would be gone", async () => {
+    // Its picture does not load: the room kept for it goes.
+    const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
+    const cut = cards[8]!.id;
+    const SHORT = 90;
+    let gone = false;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.dataset.testid === "list-scroll") return VIEWPORT;
+        return gone && this.querySelector(`[data-item-id="${cut}"]`) ? SHORT : ROW;
+      },
+    });
+    const observers = new Set<() => void>();
+    class LiveRO {
+      private readonly els = new Set<HTMLElement>();
+      private readonly look = () => this.els.forEach((el) => this.report(el));
+      constructor(private cb: ResizeObserverCallback) {
+        observers.add(this.look);
+      }
+      private report(el: HTMLElement) {
+        const h = el.offsetHeight;
+        this.cb([{ target: el, contentRect: { width: 375, height: h }, borderBoxSize: [{ inlineSize: 375, blockSize: h }] } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe(el: HTMLElement) {
+        this.els.add(el);
+        this.report(el);
+      }
+      unobserve(el: HTMLElement) {
+        this.els.delete(el);
+      }
+      disconnect() {
+        this.els.clear();
+        observers.delete(this.look);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", LiveRO);
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = opts.top;
+      setTimeout(() => this.dispatchEvent(new Event("scroll"))); // a browser reports it with the next frame
+    });
+    mockFetch({ "GET /api/bootstrap": () => json(bootstrap), "GET /api/items": () => json(pageOf(cards, null, "100")) });
+    localStorage.removeItem(LIST_PLACE_KEY);
+    try {
+      go("/l/unread");
+      await screen.findByText("Article number 1");
+      const scroller = screen.getByTestId("list-scroll");
+      const topOf = (id: string) => rowsOf(scroller).find((r) => r.id === id)!.top - scroller.scrollTop;
+      act(() => {
+        scroller.scrollTop = 9 * ROW + 200; // a day's header is the first row: 32 px of the ninth article are left
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      await pass(500);
+      const under = cards[9]!.id;
+      const [cutAt, underAt] = [topOf(cut), topOf(under)];
+      expect(cutAt).toBe(-200);
+      gone = true;
+      act(() => observers.forEach((look) => look()));
+      await pass(500); // the list has come to rest
+      await pass(500); // and has stayed that way
+      // What is on screen under it has not moved, and the 32 px of it are still there.
+      expect(topOf(under)).toBe(underAt);
+      expect(topOf(cut)).toBe(underAt - SHORT);
+      act(() => void window.dispatchEvent(new Event("pagehide")));
+      expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY)!).unread).toMatchObject({ id: cut, y: underAt - SHORT });
+    } finally {
+      localStorage.removeItem(LIST_PLACE_KEY);
+    }
+  });
+
   /** Read about 2200 px down a 40-row list a row at a time, go to Feeds (`whileAway` runs there), and come back. */
   async function readLeaveAndReturn(whileAway?: () => void) {
     vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
@@ -334,6 +536,125 @@ describe("coming back to a long list (#94)", () => {
     const { leftAt, scroller } = await readLeaveAndReturn(() => updatePrefs({ textSize: 1.25 }));
     expect(steps(scroller)).toEqual([ROW]);
     expect(rowAt(scroller, scroller.scrollTop)).toBe(leftAt);
+  });
+
+  it("after a reload near the end of what the list opens with, waits for the next articles to scroll all the way", async () => {
+    // The list scrolls no further than the articles it has: the one the reader was on is third from the end of them.
+    const shown = Array.from({ length: 20 }, (_, i) => card(i + 1));
+    const next = Array.from({ length: 20 }, (_, i) => card(i + 21));
+    const place = { id: shown[17]!.id, y: -30 };
+    let rows = shown.length + 1; // and the day's header
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = Math.min(opts.top, rows * ROW - VIEWPORT);
+      setTimeout(() => this.dispatchEvent(new Event("scroll"))); // a browser reports it with the next frame
+    });
+    let answer = () => {};
+    const slow = new Promise<void>((done) => (answer = done));
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": async (u) => (u.searchParams.has("cursor") ? slow.then(() => json(pageOf(next, null, "100"))) : json(pageOf(shown, "2", "100"))),
+    });
+    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { ...place, at: Date.now() } }));
+    try {
+      go("/l/unread");
+      await screen.findByText("Article number 18");
+      await pass(500);
+      const scroller = screen.getByTestId("list-scroll");
+      const yOf = () => (rowsOf(scroller).find((r) => r.id === place.id)?.top ?? NaN) - scroller.scrollTop;
+      expect(yOf()).toBeGreaterThan(0); // as far as it goes for now
+      rows += next.length;
+      answer();
+      await pass(500);
+      expect(yOf()).toBe(place.y);
+      expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY)!).unread).toMatchObject(place);
+    } finally {
+      localStorage.removeItem(LIST_PLACE_KEY);
+    }
+  });
+
+  describe("in a list that drops articles, the device keeps one a reload still finds", () => {
+    const N = 40;
+    const held = (key: string): { id: string; y: number } | undefined => JSON.parse(localStorage.getItem(LIST_PLACE_KEY) ?? "{}")[key];
+    /** The list `view` scrolled to 2200 px, 112 px into its ninth article (a day's header is the first row). */
+    async function readDown(view: "unread" | "starred") {
+      vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+        if (typeof opts !== "object" || opts.top === undefined) return;
+        this.scrollTop = opts.top;
+        this.dispatchEvent(new Event("scroll"));
+      });
+      const cards = Array.from({ length: N }, (_, i) => card(i + 1, { starred: view === "starred" }));
+      mockFetch({
+        "GET /api/bootstrap": () => json(bootstrap),
+        "GET /api/items": () => json(pageOf(cards, null, "100")),
+        ...Object.fromEntries(
+          cards.flatMap((c) => [
+            [`GET /api/items/${c.id}`, () => json({ ...c, content_html: "<p>body</p>", fulltext: { mode: null, effective: 0, available: false, error: null }, enclosures: [], feed: { id: "1", title: "Example Feed", site_url: "https://example.com" }, trimmed: false })],
+            [`POST /api/items/${c.id}/open`, () => json({ session_key: "k", item: { ...c, read: true } })],
+            [`PUT /api/items/${c.id}/star`, () => json({ ...c, starred: false })],
+            [`DELETE /api/items/${c.id}/star`, () => json({ ...c, starred: false })],
+          ]),
+        ),
+      });
+      go(`/l/${view}`);
+      await screen.findByText("Article number 1");
+      const scroller = screen.getByTestId("list-scroll");
+      for (const y of [600, 1200, 1800, 2200]) {
+        act(() => {
+          scroller.dispatchEvent(new Event("wheel"));
+          scroller.scrollTop = y;
+          scroller.dispatchEvent(new Event("scroll"));
+        });
+        await pass(20);
+      }
+      await pass(500);
+      expect(held(view)).toMatchObject({ id: "1009", y: 9 * ROW - 2200 });
+    }
+    const open = async (id: string) => {
+      act(() => screen.getByTestId("list-scroll").querySelector<HTMLElement>(`[data-item-id="${id}"] a`)!.click());
+      await screen.findByTestId("article-body");
+      await pass(100);
+    };
+    const next = async () => {
+      act(() => screen.getAllByRole("button", { name: "Next article" })[0]!.click());
+      await pass(100);
+    };
+    const back = async () => {
+      act(() => window.history.back());
+      const list = await screen.findByTestId("list-scroll");
+      await pass(1000);
+      return list;
+    };
+    const yOf = (list: HTMLElement, id: string) => rowsOf(list).find((r) => r.id === id)!.top - list.scrollTop;
+    afterEach(() => localStorage.removeItem(LIST_PLACE_KEY));
+
+    it("after reading on with Next and going back: the first article from the top still to be read, where it is", async () => {
+      await readDown("unread");
+      await open("1010");
+      for (let i = 0; i < 5; i++) await next();
+      const list = await back();
+      // 1010 to 1015 are read, and 1015, the last, is in the middle; 1013 and 1014 are above it.
+      expect(yOf(list, "1014")).toBeGreaterThan(-ROW);
+      expect(held("unread")).toMatchObject({ id: "1016", y: yOf(list, "1016") });
+    });
+
+    it("while the article that was at the top is open, and as Next reads the one the device kept", async () => {
+      await readDown("unread");
+      await open("1009");
+      expect(held("unread")).toMatchObject({ id: "1010", y: 10 * ROW - 2200 });
+      await next();
+      expect(held("unread")).toMatchObject({ id: "1011", y: 10 * ROW - 2200 });
+      await next();
+      expect(held("unread")).toMatchObject({ id: "1012", y: 10 * ROW - 2200 });
+    });
+
+    it("in Starred, an article whose star was taken off since the list came to rest", async () => {
+      await readDown("starred");
+      act(() => screen.getByTestId("list-scroll").querySelector<HTMLElement>('[data-item-id="1009"] button[aria-pressed="true"]')!.click());
+      await pass(100);
+      act(() => window.dispatchEvent(new Event("pagehide")));
+      expect(held("starred")).toMatchObject({ id: "1010" });
+    });
   });
 });
 
@@ -443,6 +764,59 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     expect(marked.filter((id) => cards.findIndex((c) => c.id === id) >= topIndex)).toEqual([]);
   });
 
+  it("keeps the focus on a card drawn anew in another number of columns", async () => {
+    updateDevicePrefs({ layout: "cards" });
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(Array.from({ length: 20 }, (_, i) => card(i + 1)), null, "100")),
+    });
+    try {
+      go("/l/unread");
+      const link = await screen.findByRole("link", { name: /^Article number 3\b/ });
+      act(() => link.focus());
+      width = 812;
+      act(() => [...observed].forEach(report));
+      await pass(250);
+      expect(link.isConnected).toBe(false);
+      expect(screen.getByRole("link", { name: /^Article number 3\b/ })).toHaveFocus();
+    } finally {
+      updateDevicePrefs({ layout: "magazine" });
+    }
+  });
+
+  it("the Gazette gives the focus back to the article closed on a phone, once it knows its width", async () => {
+    // As a browser does: a size is told after the frame in which it was asked for.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private cb: ResizeObserverCallback) {}
+        observe(el: HTMLElement) {
+          setTimeout(() => this.cb([{ target: el, contentRect: { width, height: el.offsetHeight }, borderBoxSize: [{ inlineSize: width, blockSize: el.offsetHeight }] } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver), 50);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    updateDevicePrefs({ layout: "gazette" });
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(Array.from({ length: 12 }, (_, i) => card(i + 1)), null, "100")),
+      "GET /api/items/1003": () => json(detail(3)),
+      "POST /api/items/1003/open": () => json({ session_key: "k", item: detail(3, { read: true }) }),
+    });
+    try {
+      go("/l/unread");
+      const story = await screen.findByRole("link", { name: /^Article number 3\b/ });
+      act(() => story.click());
+      await screen.findByTestId("article-body");
+      act(() => window.history.back());
+      await waitFor(() => expect(window.location.pathname).toBe("/l/unread"));
+      await waitFor(() => expect(screen.getByRole("link", { name: /^Article number 3\b/ })).toHaveFocus());
+    } finally {
+      updateDevicePrefs({ layout: "magazine" });
+    }
+  });
+
   it("marks none of the rows above a place restored within the first screenful", async () => {
     updatePrefs({ markReadOnScroll: true });
     const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
@@ -465,6 +839,91 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
     expect(marked).not.toContain(cards[0]!.id);
     expect(marked).not.toContain(cards[1]!.id);
+  });
+
+  it("marks what was on screen when End is pressed, and nothing below it or drawn on the way to the end", async () => {
+    // Taller than the layout guesses (160 px), by enough that the end guessed at first shows one more article above.
+    row = 210;
+    const frame = framesByHand();
+    updatePrefs({ markReadOnScroll: true });
+    const cards = Array.from({ length: 60 }, (_, i) => card(i + 1));
+    const shown = () => [...document.querySelectorAll<HTMLElement>("[data-index]")];
+    // As a browser does: a row is drawn at the height the layout guesses, and its own height is known a frame later.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private cb: ResizeObserverCallback) {}
+        observe(el: Element) {
+          setTimeout(() => this.cb([{ target: el, contentRect: { width, height: (el as HTMLElement).offsetHeight }, borderBoxSize: [{ inlineSize: width, blockSize: (el as HTMLElement).offsetHeight }] } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver), 16);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = opts.top;
+      setTimeout(() => this.dispatchEvent(new Event("scroll")), 0);
+    });
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return parseFloat(shown()[0]?.parentElement?.style.height ?? "0");
+      },
+    });
+    const { calls } = mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": (_u, init) => json({ changed: JSON.parse(String(init?.body)).ids, restored: [] }),
+    });
+    go("/l/unread");
+    const first = await screen.findByRole("link", { name: /^Article number 1\b/ });
+    await pass(300);
+    act(() => first.focus());
+    const onScreen = shown()
+      .filter((el) => Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1]) < 800)
+      .flatMap((el) => el.querySelector<HTMLElement>("[data-item-id]")?.dataset.itemId ?? []);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).keyboard("{End}");
+    // The end guessed at first is drawn, then the rows there are measured, then the list goes to the end that makes.
+    for (let i = 0; i < 20; i++) {
+      await frame();
+      await pass(16);
+    }
+    await pass(1500);
+    expect(shown().at(-1)).toHaveTextContent("Article number 60");
+    const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
+    expect(onScreen.length).toBeGreaterThan(1);
+    expect(marked).toEqual(onScreen);
+  });
+
+  it("marks the articles a held arrow key passes, however fast it repeats", async () => {
+    updatePrefs({ markReadOnScroll: true });
+    const cards = Array.from({ length: 60 }, (_, i) => card(i + 1));
+    // A press comes with every frame, and a scroll needs two to come to rest, so each press takes over the scroll of the
+    // one before.
+    const frame = framesByHand();
+    const { calls } = mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": (_u, init) => json({ changed: JSON.parse(String(init?.body)).ids, restored: [] }),
+    });
+    go("/l/unread");
+    const first = await screen.findByRole("link", { name: /^Article number 1\b/ });
+    await pass(300);
+    act(() => first.focus());
+    for (let i = 0; i < 60; i++) {
+      fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
+      await frame();
+    }
+    for (let i = 0; i < 5; i++) await frame();
+    await pass(1500);
+    const scroller = screen.getByTestId("list-scroll");
+    // The first article not wholly above the top: a day's header can be what covers it.
+    const top = [...scroller.querySelectorAll<HTMLElement>("[data-index]")].find((el) => el.querySelector("[data-item-id]") && Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1]) + row > scroller.scrollTop);
+    const at = cards.findIndex((c) => c.id === top?.querySelector<HTMLElement>("[data-item-id]")?.dataset.itemId);
+    const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
+    expect(at).toBeGreaterThan(10);
+    expect(marked).toEqual(cards.slice(0, at).map((c) => c.id));
   });
 
   it("comes back to the same article when the list it replaces saves its heights only after the new one mounted", async () => {
@@ -507,7 +966,7 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
       if (typeof opts !== "object" || opts.top === undefined) return;
       this.scrollTop = Math.floor(opts.top);
-      this.dispatchEvent(new Event("scroll"));
+      setTimeout(() => this.dispatchEvent(new Event("scroll"))); // a browser reports it with the next frame
     });
     go("/l/unread");
     await screen.findByText("Article number 1");
@@ -576,7 +1035,8 @@ describe("the remembered place when a list is left (#578)", () => {
       await act(async () => {
         vi.advanceTimersByTime(500);
       });
-      expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY) ?? "{}").unread?.id).toBe("1007");
+      // Rows are 800 px tall here: at 900 px the reader was on the first article, under its day's header.
+      expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY) ?? "{}").unread?.id).toBe("1001");
     } finally {
       vi.useRealTimers();
       localStorage.removeItem(LIST_PLACE_KEY);

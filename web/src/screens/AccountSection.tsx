@@ -15,13 +15,14 @@ import { useSetupActions } from "@/setup/actions";
 import { MIN_PASSWORD_LEN } from "@/setup/api";
 import { ResetSection, RestoreRow } from "./ResetSection";
 import { focusFromScript } from "@/lib/lastInput";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { SettingAnchor } from "./settingsIndex/anchor";
 
 /** Message for a failed account or backup call. */
 export function accountError(e: unknown): string {
   if (e instanceof ApiError) {
     const msg = typeof e.body?.message === "string" ? e.body.message : "";
-    if (e.code === "bad_password") return "The current password isn't right.";
+    if (e.code === "bad_password") return "That web password isn't right.";
     if (e.code === "access_required") return "This needs your Cloudflare Access sign-in. Open Kipple through its Access address and try again.";
     if (e.code === "access_changed")
       return "The Cloudflare Access settings changed while this was being checked. Open Kipple through Access again and try again.";
@@ -46,10 +47,11 @@ export function accountError(e: unknown): string {
 
 /** Change the web password, or set one when the account has none (the server then checks the Access sign-in instead). */
 function ChangePasswordDialog({ hasPassword, onDone, onClose }: { hasPassword: boolean; onDone: () => void; onClose: () => void }) {
+  const username = useBootstrap().data?.user.username ?? "";
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([cur, next]);
   const tooShort = next.length > 0 && next.length < MIN_PASSWORD_LEN;
   const ok = (cur || !hasPassword) && next.length >= MIN_PASSWORD_LEN && next.length <= 256;
   const submit = async () => {
@@ -72,16 +74,19 @@ function ChangePasswordDialog({ hasPassword, onDone, onClose }: { hasPassword: b
       onOpenChange={(o) => !o && onClose()}
       title={hasPassword ? "Change web password" : "Set web password"}
       description="Your sync apps use a separate app password."
+      onSubmit={() => void submit()}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="solid" disabled={!ok || busy} onClick={() => void submit()}>
+          <Button type="submit" variant="solid" disabled={!ok || busy}>
             {hasPassword ? "Change password" : "Set password"}
           </Button>
         </>
       }
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {/* Not shown: a password manager saves the new password under this name. */}
+      <input type="text" autoComplete="username" value={username} readOnly hidden />
       {hasPassword ? (
         <PasswordField label="Current password" autoComplete="current-password" value={cur} onChange={setCur} />
       ) : null}
@@ -94,7 +99,7 @@ function ChangePasswordDialog({ hasPassword, onDone, onClose }: { hasPassword: b
 function RemovePasswordDialog({ email, onDone, onClose }: { email: string; onDone: () => void; onClose: () => void }) {
   const [cur, setCur] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([cur]);
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -115,10 +120,11 @@ function RemovePasswordDialog({ email, onDone, onClose }: { email: string; onDon
       onOpenChange={(o) => !o && onClose()}
       title="Remove web password"
       description={`You will sign in through Cloudflare Access (${email}) with no password. Signing in from an address that skips Access, such as your home network, won't work until you set a password again.`}
+      onSubmit={() => void submit()}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="solid" disabled={!cur || busy} onClick={() => void submit()}>
+          <Button type="submit" variant="solid" disabled={!cur || busy}>
             Remove password
           </Button>
         </>
@@ -139,7 +145,7 @@ function BackupDialog({ ready, onClose }: { ready: BackupInfo | null; onClose: (
   const [info, setInfo] = useState(ready);
   const [cur, setCur] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([cur]);
   // Cancel, Escape or leaving the page stops the polling (the server finishes the build on its own).
   const ctrl = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -156,7 +162,6 @@ function BackupDialog({ ready, onClose }: { ready: BackupInfo | null; onClose: (
     announce("Backup ready to download");
   }, [info]);
   const build = async () => {
-    if (busy || !cur) return;
     const signal = ctrl.current?.signal;
     setBusy(true);
     setError(null);
@@ -178,18 +183,18 @@ function BackupDialog({ ready, onClose }: { ready: BackupInfo | null; onClose: (
         onOpenChange={(o) => !o && onClose()}
         title="Export backup"
         description="The backup holds your account's passwords and sign-in secrets, so Kipple asks for your web password first."
+        onSubmit={() => void build()}
         footer={
           <>
             <Button onClick={onClose}>Cancel</Button>
-            {/* aria-disabled while busy, not disabled: a disabled button drops the keyboard's place in the dialog. */}
-            <Button variant="solid" disabled={!cur} aria-disabled={busy || undefined} onClick={() => void build()}>
+            <Button type="submit" variant="solid" disabled={!cur || busy}>
               {busy ? "Preparing backup" : "Export"}
             </Button>
           </>
         }
       >
         {error ? <Notice tone="error">{error}</Notice> : null}
-        <PasswordField label="Your web password" autoComplete="current-password" value={cur} onChange={setCur} onKeyDown={(e) => e.key === "Enter" && void build()} />
+        <PasswordField label="Your web password" autoComplete="current-password" value={cur} onChange={setCur} />
       </Modal>
     );
   }
@@ -335,7 +340,7 @@ function StorageFigures() {
   const rows: [string, string][] = [
     ["Database", bytesLabel(d.db.db_bytes + (d.db.wal_bytes ?? 0))],
     ["Backups kept on the server", bytesLabel(d.db.backup_bytes)],
-    ...(typeof d.db.imgcache_bytes === "number" ? ([["Image cache", bytesLabel(d.db.imgcache_bytes)]] as [string, string][]) : []),
+    ...(typeof d.db.imgcache_bytes === "number" ? ([["Image cache with its index", bytesLabel(d.db.imgcache_bytes)]] as [string, string][]) : []),
     ["Unread articles", d.unread_total.toLocaleString()],
   ];
   return (

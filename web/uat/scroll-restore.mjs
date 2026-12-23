@@ -93,7 +93,11 @@ await t.eachViewport(async (page, vp) => {
 
   await step(`${tag} P2`, async () => {
     if (!place?.id) return t.fail(`${tag} P2 setup`, "no place from P1");
-    await scroller(page).locator(`[data-item-id="${place.id}"] a.row-link`).first().click();
+    const row = scroller(page).locator(`[data-item-id="${place.id}"]`);
+    const yOf = () => row.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('[data-testid="list-scroll"]').getBoundingClientRect().top));
+    await row.locator("a.row-link").first().click({ trial: true }); // brings the row into view, as the press would
+    const pressedAt = await yOf();
+    await row.locator("a.row-link").first().click();
     await page.getByTestId("article-body").waitFor({ timeout: 15000 });
     await page.reload({ waitUntil: "load" });
     await page.getByTestId("article-body").waitFor({ timeout: 15000 });
@@ -114,8 +118,9 @@ await t.eachViewport(async (page, vp) => {
     }
     await page.goBack({ waitUntil: "load" });
     await ready(page);
-    const back = await waitForTop(page, place.id);
-    check(back.id === place.id, `${tag} P2`, "back from an article reloaded, the list is at its place", `top was ${place.id}, now ${back.id} (scrolled ${back.scrollTop})`);
+    await row.waitFor({ timeout: 8000 }).catch(() => {}); // the check below says if it never came
+    const y = (await row.count()) ? await yOf() : null;
+    check(y !== null && Math.abs(y - pressedAt) <= 2, `${tag} P2`, "back from an article reloaded, the list is at its place", `article ${place.id} was pressed ${pressedAt} px from the top, now ${y === null ? "not drawn" : `${y} px`}`);
   });
 
   await step(`${tag} P3`, async () => {

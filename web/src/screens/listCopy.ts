@@ -1,13 +1,14 @@
 import { ApiError } from "@/api/client";
 import type { Feed, Scope } from "@/api/types";
-import { failureCopy, showsFailure } from "@/lib/feedStatus";
+import { canFetch, failureCopy, failureLine, showsFailure } from "@/lib/feedStatus";
+import { READING_LENGTH_LABELS, type SectionLength } from "@/lib/readingLength";
 
-/** What an empty list says, and the one next step it offers: show everything, or add a feed. */
+/** What an empty list says, and the one next step it offers: show everything, drop the length picked, or add a feed. */
 export interface EmptyCopy {
   title: string;
   body: string;
   health?: boolean;
-  next?: "all" | "add" | "refresh";
+  next?: "all" | "length" | "add" | "refresh";
 }
 
 /**
@@ -28,27 +29,50 @@ export function emptyCopy(
     const narrowed = scope.feed || scope.folder;
     return { title: `No results for "${scope.q}"`, body: narrowed ? "Try fewer words, or search the whole library." : "Try fewer words." };
   }
+  const noFeeds = !!scope.folder && scopeFeeds === 0;
+  const filling = scope.view === "unread" && !scope.after && pendingNew > 0 && !!state.filling;
+  // With no feeds, no article at all or articles about to load, the length picked is not why the list is empty.
+  if (scope.length && !noFeeds && !(scope.feed && state.feedEmpty) && !filling) return lengthCopy(scope, scope.length, pendingNew, feed);
   if (scope.after) return { title: "Nothing new", body: "Nothing has arrived since you last looked." };
   if (scope.view === "muted") return { title: "Nothing muted", body: "No filter has muted an article yet." };
   if (scope.view === "starred") return { title: "No starred articles", body: "Star an article to keep it here." };
-  if (scope.folder && scopeFeeds === 0) return { title: "This folder has no feeds", body: "Move a feed here or add one.", next: "add" };
+  if (noFeeds) return { title: "This folder has no feeds", body: "Move a feed here or add one.", next: "add" };
   // The server sends last_error only while the feed is failing. New articles waiting mean a fetch has worked since.
   const failure = feed && showsFailure(scope.view, pendingNew, feed) ? failureCopy(feed) : null;
   if (failure) return { title: failure.title, body: failure.body, health: true };
-  // A feed that has never given an article has nothing to catch up on, whichever view shows it.
+  // A feed that has never given an article has nothing to catch up on, whichever view shows it. Whether it was fetched and
+  // holds none, or not fetched yet, is not known here: the words are true for both.
   if (scope.feed && state.feedEmpty) {
-    return { title: "No articles yet", body: "Kipple hasn't fetched anything from this feed yet.", next: "refresh" };
+    // A gone feed keeps its error and is told of above, so a feed that is switched off here is a paused one.
+    if (feed && !canFetch(feed)) return { title: "No articles yet", body: "This feed is paused. Resume it in Feed health to fetch its articles." };
+    return { title: "No articles yet", body: "Kipple has found no articles in this feed so far.", next: "refresh" };
   }
   if (scope.view === "unread") {
-    if (pendingNew > 0 && state.filling) {
+    if (filling) {
       return { title: "Loading new articles", body: `${pendingNew} new article${pendingNew === 1 ? "" : "s"} arrived.` };
     }
     return pendingNew > 0
-      ? { title: "All caught up", body: `${pendingNew} new article${pendingNew === 1 ? "" : "s"} arrived. Tap the title to load ${pendingNew === 1 ? "it" : "them"}.` }
+      ? { title: "All caught up", body: waitingText(pendingNew) }
       : { title: "All caught up", body: "No unread articles.", next: "all" };
   }
-  const from = scope.feed ? "this feed" : scope.folder ? "the feeds in this folder" : "your feeds";
-  return { title: "No articles yet", body: `Kipple hasn't fetched anything from ${from} yet.` };
+  const from = scope.feed ? "this feed" : scope.folder ? "the feeds of this folder" : "your feeds";
+  return { title: "No articles yet", body: `Kipple has found no articles in ${from} so far.` };
+}
+
+const waitingText = (n: number): string => `${n} new article${n === 1 ? "" : "s"} arrived. Tap the title to load ${n === 1 ? "it" : "them"}.`;
+
+/** A list with a length picked and nothing of that length: articles of other lengths may well be there, so only the length is blamed. */
+function lengthCopy(scope: Scope, length: SectionLength, pendingNew: number, feed: Feed | undefined): EmptyCopy {
+  const kind = scope.after ? "new " : scope.view === "all" ? "" : `${scope.view} `;
+  const where = scope.feed ? "in this feed" : scope.folder ? "in this folder" : "here";
+  const failing = !!feed && (scope.view === "all" || scope.view === "unread") && showsFailure(scope.view, pendingNew, feed);
+  const also = failing ? failureLine(feed) : scope.view === "unread" && !scope.after && pendingNew > 0 ? waitingText(pendingNew) : "";
+  return {
+    title: "No articles of this length",
+    body: [`No ${kind}article ${where} is ${READING_LENGTH_LABELS[length].toLowerCase()}.`, also].filter(Boolean).join(" "),
+    health: failing || undefined,
+    next: "length",
+  };
 }
 
 /** The line under the last row of a list that has been read to its end. Worded like the empty state: it names the list. */

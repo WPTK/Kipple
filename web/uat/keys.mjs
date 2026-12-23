@@ -13,12 +13,18 @@
 //   R3  Previous onto the first article: the button is switched off (aria-disabled) and keeps focus.
 //   R4  (desktop) After Next the open article is the list's Tab stop, not the row focused before (#390).
 //   H1  (desktop) Oldest first keeps focus when pressed; the order is put back.
-//   L1  The list: End, Home and PageDown move focus to the last, first and a later row on screen; Space opens a row.
+//   A1  Clearing the length picked, by the header's chip, puts focus on the heading: the chip goes, focus does not.
+//   L1  The list: End, Home and PageDown move focus to the last, first and a later row on screen, and Home shows the top
+//       of the list; Space opens a row.
 //   C1  (desktop) Cards: a focused card's ring follows its rounded corners; the layout is put back.
+//   C2  (desktop) Cards and Gazette, which are drawn anew when an article opens or closes beside them: Enter on an article
+//       keeps focus on it and the arrows go on from there; after Next twice, Escape gives focus to the article Next
+//       reached, and the arrows go on from there; Home shows the top of the list.
 //   D1  Feeds > Edit > a feed's pencil: the Edit feed sheet opens with focus on itself or the Title field, and
 //       the first Tab reaches Title (never the footer first). Escape closes it.
 //   T1  (desktop) The sidebar tree: Enter on a feed and Space on a folder open their lists, and focus stays on the
-//       tree item.
+//       tree item. So it does on the way back to a list that an article was opened in: straight from the article, and
+//       from another list.
 //   S1  Search: ArrowDown in the search field moves focus to the first result.
 //   G1  Settings: Home and End on the Reduce motion choices pick the first and last; the choice is put back. (uat-labels: ignore)
 //   P1  (desktop) The Reading appearance panel fits the window: its last line is inside the panel, which is inside the
@@ -28,7 +34,7 @@
 // 1 findings, 2 setup error. First time on a machine: `npx playwright install chromium` (webkit, firefox for --browser).
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 26);
+const t = await start(import.meta.url, 34);
 const { check, step } = t;
 const JSON_ACCEPT = { Accept: "application/json" };
 
@@ -179,6 +185,15 @@ await t.eachViewport(async (page, vp) => {
         check(a1 === 'button "Oldest first"' && a2 === a1 && back === was, `${tag} H1 order`, "Oldest first keeps focus both ways", `focus ${a1}, then ${a2}; pressed ${was} -> ${back}`);
       });
     }
+    await step(`${tag} A1`, async () => {
+      await page.goto(`${listUrl}?len=short`, { waitUntil: "load" });
+      const chip = page.getByRole("link", { name: /^Article length .+ Show any length$/ });
+      await chip.focus({ timeout: 15000 });
+      await page.keyboard.press("Enter");
+      await chip.waitFor({ state: "detached", timeout: 10000 });
+      const at = await settledFocus(page);
+      check(at === "h1", `${tag} A1`, "clearing the length puts focus on the heading", `focus is on ${at}`);
+    });
     await step(`${tag} L1`, async () => {
       await page.goto(listUrl, { waitUntil: "load" });
       const first = page.locator("[data-testid=list-scroll] [data-item-id]").first();
@@ -205,6 +220,8 @@ await t.eachViewport(async (page, vp) => {
       await page.keyboard.press("Home");
       const home = await settledFocus(page);
       check(home === `row ${ids[0]}` && (await inView()), `${tag} L1 Home`, "Home focuses the first row", `Home: focus on ${home}`);
+      const homeAt = await page.getByTestId("list-scroll").evaluate((el) => el.scrollTop);
+      check(homeAt === 0, `${tag} L1 Home top`, "Home shows the top of the list", `Home: the list is scrolled ${homeAt} px`);
       await page.keyboard.press("PageDown");
       const pd = await settledFocus(page);
       check(pd.startsWith("row ") && pd !== home && (await inView()), `${tag} L1 PageDown`, `PageDown focuses a later row on screen (${pd})`, `PageDown: focus on ${pd}`);
@@ -236,6 +253,60 @@ await t.eachViewport(async (page, vp) => {
         check(!!ring && ring.outline === "solid" && ring.radius !== "0px" && ring.radius === ring.host, `${tag} C1`, `the card's ring is rounded like the card (${ring?.radius})`, `ring ${JSON.stringify(ring)}`);
         await t.shot(page, `${tag}-C1`);
       });
+      for (const layout of ["Cards", "Gazette"]) {
+        await step(`${tag} C2 ${layout}`, async () => {
+          const name = `${tag} C2 ${layout}`;
+          await page.goto(listUrl, { waitUntil: "load" });
+          await layoutButton(page).waitFor({ timeout: 15000 });
+          await pickLayout(page, layout);
+          await page.reload({ waitUntil: "load" });
+          const list = page.getByTestId("list-scroll");
+          await list.locator("[data-item-id] a").first().waitFor({ timeout: 15000 });
+          // What has focus, where its article is and how the list stands, once all of that holds still.
+          const settled = () =>
+            waitForStillFor(page, 400, () =>
+              list.evaluate((el) => {
+                const row = document.activeElement?.closest("[data-item-id]");
+                const top = el.getBoundingClientRect().top;
+                const r = row?.getBoundingClientRect();
+                return { id: el.contains(row) ? row?.getAttribute("data-item-id") : null, y: r ? Math.round(r.top - top) : null, end: r ? Math.round(r.bottom - top) : null, room: el.clientHeight, width: el.clientWidth, scrollTop: el.scrollTop };
+              }),
+            { label: "focus and the list to stop moving" });
+          const alive = async (what, id) => {
+            await page.keyboard.press("ArrowDown");
+            const on = await settled();
+            check(on.id !== null && on.id !== id, `${name} ${what} arrows`, "the arrow key goes on from there", `focus on ${on.id ?? (await focusOf(page))} after an arrow key from ${id}`);
+          };
+          await list.locator("[data-item-id] a").first().focus();
+          for (let i = 0; i < 2; i++) {
+            await page.keyboard.press("ArrowDown");
+            await settled();
+          }
+          const from = await settled();
+          await page.keyboard.press("Enter");
+          await page.locator("#article-title").waitFor({ timeout: 10000 });
+          const open = await settled();
+          check(open.width < from.width && open.id === from.id, `${name} open`, "an article opened keeps focus on it in the list", `focus was on ${from.id}, now ${open.id ?? (await focusOf(page))}; the list is ${open.width} px wide, was ${from.width}`);
+          await alive("open", from.id);
+          await toolbarButton(page, "Next article").focus();
+          for (let i = 0; i < 2; i++) {
+            const was = await page.title();
+            await page.keyboard.press("Enter");
+            // The address changes before the article does; every article has a title of its own.
+            await page.waitForFunction((w) => document.title !== w && !document.title.startsWith("Loading article"), was, { timeout: 10000 });
+          }
+          const reached = decodeURIComponent(new URL(page.url()).pathname.split("/").pop());
+          await page.keyboard.press("Escape");
+          await page.locator("#article-title").waitFor({ state: "detached", timeout: 10000 });
+          const closed = await settled();
+          check(closed.id === reached, `${name} Escape`, "Escape gives focus to the article that was open", `focus on ${closed.id ?? (await focusOf(page))}, the article was ${reached}, opened from ${from.id}`);
+          await t.shot(page, `${tag}-C2-${layout}`);
+          await alive("Escape", reached);
+          await page.keyboard.press("Home");
+          const home = await settled();
+          check(home.scrollTop === 0 && home.id !== null && home.y >= 0, `${name} Home`, "Home shows the top of the list, with focus on its first article", JSON.stringify(home));
+        });
+      }
     }
     await step(`${tag} D1`, async () => {
       await page.goto("/feeds", { waitUntil: "load" });
@@ -272,8 +343,10 @@ await t.eachViewport(async (page, vp) => {
       await step(`${tag} T1`, async () => {
         await page.goto(listUrl, { waitUntil: "load" });
         const tree = page.getByRole("tree", { name: "Feeds" });
-        const feed = tree.locator('[role=treeitem]:not([data-folder-id])').first();
-        await feed.waitFor({ timeout: 15000 });
+        // A feed with something to read, by its key: its name changes as its articles are read.
+        const unread = tree.locator("[role=treeitem]:not([data-folder-id])").and(tree.getByRole("treeitem", { name: /, [\d,]+ unread$/ })).first();
+        await unread.waitFor({ timeout: 15000 });
+        const feed = tree.locator(`[data-tree-key="${await unread.getAttribute("data-tree-key")}"]`);
         const name = await feed.getAttribute("aria-label");
         await feed.focus();
         await page.keyboard.press("Enter");
@@ -287,6 +360,33 @@ await t.eachViewport(async (page, vp) => {
         await page.waitForURL(/folder=/, { timeout: 10000 });
         const a2 = await settledFocus(page);
         check(a2 === `treeitem ${fname}`, `${tag} T1 Space`, "Space on a folder opens it and focus stays on the folder", `focus is on ${a2}`);
+        // The list of a feed comes back to the article opened in it, but the focus is the tree's.
+        const openFeed = async () => {
+          await feed.focus();
+          await page.keyboard.press("Enter");
+          await page.waitForURL((u) => u.pathname.startsWith("/l/") && u.searchParams.has("feed"), { timeout: 10000 });
+          // Its own list, not the one before, which stays until this one is drawn (beside an article the title is an h2).
+          await page.locator("h1[data-route-heading]", { hasText: name.replace(/, [\d,]+ unread$/, "") }).waitFor({ timeout: 10000 });
+        };
+        const again = async (from) => {
+          await openFeed();
+          await page.locator(`[data-testid=list-scroll] [data-item-id="${opened}"]`).waitFor({ timeout: 15000 });
+          const at = await settledFocus(page);
+          check(at === `treeitem ${await feed.getAttribute("aria-label")}`, `${tag} T1 back from ${from}`, `Enter on a feed whose article was open, from ${from}, leaves focus on the feed`, `focus is on ${at}`);
+        };
+        await openFeed();
+        const row = page.locator("[data-testid=list-scroll] [data-item-id]").first();
+        await row.waitFor({ timeout: 15000 });
+        const opened = await row.getAttribute("data-item-id");
+        await row.locator("a").first().click();
+        await page.waitForURL(/\/i\/\d+/, { timeout: 10000 });
+        await page.locator("#article-title").waitFor({ timeout: 10000 });
+        await again("the article");
+        await folder.focus();
+        await page.keyboard.press("Space");
+        await page.waitForURL(/folder=/, { timeout: 10000 });
+        await settledFocus(page);
+        await again("another list");
         // A click is not walking the tree: focus goes to the new list's heading, as for any arrival.
         await tree.locator("[role=treeitem]:not([data-folder-id]) a").last().click();
         await page.waitForURL(/feed=/, { timeout: 10000 });

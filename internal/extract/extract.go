@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -292,8 +291,7 @@ func transientTransport(err error) bool {
 	case fetch.ClassSSRF, fetch.ClassTLS, fetch.ClassRedirectLoop:
 		return false
 	case fetch.ClassDNS:
-		var dnsErr *net.DNSError
-		return !(errors.As(err, &dnsErr) && dnsErr.IsNotFound)
+		return !fetch.NoSuchHost(err)
 	}
 	return true
 }

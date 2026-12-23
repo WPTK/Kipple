@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage } from "@/api/client";
 import { importOpml, invalidateFeeds, patchFeed, type OpmlResult, type PrivateFeed } from "@/api/admin";
 import { liveStore, seedRun } from "@/api/events";
+import { heldFeeds } from "@/lib/refreshResult";
 import { useStoreSelector } from "@/lib/store";
 import { Button } from "@/ui/button";
 import { Checkbox, Field, Modal, Notice, inputCls } from "@/ui/kit";
@@ -143,8 +144,10 @@ function attrNote(s: string): { url: string; note: string } {
 /**
  * How the fetch of the new feeds is going: a bar while the import run goes, then how it ended. The run is shown from
  * the import's answer at once, so this works while the live stream is down; without either it says the fetch started.
+ * `ownNetwork` of the feeds wait for a permission: PrivateFeeds speaks for them, before and after it is given, so this
+ * counts none of them.
  */
-function ImportProgress({ runId, total, eventId }: { runId: string; total: number; eventId?: string }) {
+function ImportProgress({ runId, total, ownNetwork, eventId }: { runId: string; total: number; ownNetwork: number; eventId?: string }) {
   useEffect(() => seedRun({ id: runId, kind: "import", done: 0, total, new_items: 0, errors: 0 }, eventId), [runId, total, eventId]);
   const run = useStoreSelector(liveStore, (s) => s.runs[runId]);
   const finished = useStoreSelector(liveStore, (s) => s.finished?.[runId]);
@@ -157,22 +160,30 @@ function ImportProgress({ runId, total, eventId }: { runId: string; total: numbe
         <p>
           Fetching the new feeds: {run.done.toLocaleString()} of {run.total.toLocaleString()}
         </p>
-        <progress className="h-2 w-full accent-[var(--kp-accent)]" value={run.done} max={Math.max(1, run.total)} aria-label="Fetching the new feeds" />
+        <progress className="h-2 w-full" value={run.done} max={Math.max(1, run.total)} aria-label="Fetching the new feeds" />
       </div>
     );
   }
+  const unsure = "A feed that can't be fetched says why on its row in Feeds.";
+  if (ownNetwork) {
+    if (ownNetwork >= total) return null;
+    return <p className="text-sm text-fg2">{finished || seen ? `The fetch of the other new feeds has ended. ${unsure}` : `Kipple is fetching the other new feeds now. ${unsure}`}</p>;
+  }
   // A run a status poll stopped listing, with no result heard: it is over, but how it went is not known.
   if (finished && !finished.inferred) {
-    return (
-      <p className="text-sm text-fg2">
-        {finished.errors > 0
-          ? `Kipple fetched the new feeds. ${finished.errors.toLocaleString()} couldn't be fetched; each says why on its row in Feeds.`
-          : "Kipple fetched the new feeds."}
-      </p>
-    );
+    const { errors, skipped = 0 } = finished;
+    if (errors >= total) {
+      return <p className="text-sm text-fg2">{total === 1 ? "The new feed couldn't be fetched; it" : `None of the ${total.toLocaleString()} new feeds could be fetched; each`} says why on its row in Feeds.</p>;
+    }
+    const text = [
+      errors || skipped ? "The fetch of the new feeds has ended." : "Kipple fetched the new feeds.",
+      errors ? `${errors.toLocaleString()} feed${errors === 1 ? "" : "s"} couldn't be fetched; ${errors === 1 ? "it" : "each"} says why on its row in Feeds.` : "",
+      skipped ? `${heldFeeds(skipped)} Kipple fetches ${skipped === 1 ? "it" : "them"} later.` : "",
+    ];
+    return <p className="text-sm text-fg2">{text.filter(Boolean).join(" ")}</p>;
   }
-  if (finished || seen) return <p className="text-sm text-fg2">The fetch of the new feeds has ended. A feed that can't be fetched says why on its row in Feeds.</p>;
-  return <p className="text-sm text-fg2">Kipple is fetching the new feeds now. A feed that can't be fetched says why on its row in Feeds.</p>;
+  if (finished || seen) return <p className="text-sm text-fg2">The fetch of the new feeds has ended. {unsure}</p>;
+  return <p className="text-sm text-fg2">Kipple is fetching the new feeds now. {unsure}</p>;
 }
 
 /**
@@ -282,11 +293,11 @@ export function OpmlResultSummary({ result, inWizard = false }: { result: OpmlRe
       <li>
         {result.folders_created} folder{result.folders_created === 1 ? "" : "s"} created
       </li>
-      {result.feeds_repeated ? (
+      {result.feeds_listed_twice ? (
         <li>
-          {result.feeds_repeated === 1
+          {result.feeds_listed_twice === 1
             ? "1 feed was listed again under the same address; the repeat was left out"
-            : `${result.feeds_repeated} feeds were listed again under the same address; the repeats were left out`}
+            : `${result.feeds_listed_twice} feeds were listed again under the same address; the repeats were left out`}
         </li>
       ) : null}
       {existing - moved > 0 ? (
@@ -386,13 +397,13 @@ export function OpmlResultSummary({ result, inWizard = false }: { result: OpmlRe
         </ul>
       </div>
     ) : null}
-    {result.run_id ? <ImportProgress runId={result.run_id} total={result.feeds_added} eventId={result.event_id} /> : null}
+    {result.run_id ? <ImportProgress runId={result.run_id} total={result.feeds_added} ownNetwork={priv.length} eventId={result.event_id} /> : null}
     </>
   );
 }
 
 /** Import an OPML file: file picker, the mark-older-as-read option, then the result summary. */
-export function OpmlImportDialog({ onClose, inWizard = false }: { onClose: () => void; inWizard?: boolean }) {
+export function OpmlImportDialog({ onClose, onImported, inWizard = false }: { onClose: () => void; onImported?: (r: OpmlResult) => void; inWizard?: boolean }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const pick = useRef(0); // which selection an async step belongs to: a slower earlier file never overwrites a newer one
@@ -414,6 +425,7 @@ export function OpmlImportDialog({ onClose, inWizard = false }: { onClose: () =>
     try {
       const r = await importOpml(file, { markReadOlderThanDays: daysNum, moveExisting });
       setResult(r);
+      onImported?.(r);
       invalidateFeeds(qc);
       announce(`Imported ${r.feeds_added} feed${r.feeds_added === 1 ? "" : "s"}`);
     } catch (e) {

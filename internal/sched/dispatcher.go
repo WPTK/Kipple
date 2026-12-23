@@ -222,12 +222,26 @@ func (s *Scheduler) replayDropped() {
 	for len(s.replays) > 0 {
 		f := s.replays[0]
 		s.replays = s.replays[1:]
-		for _, req := range f.followups {
-			s.handlePriority(req)
+		s.replay(f)
+	}
+}
+
+// replay runs what waited behind the job f, now gone. A fetch it starts reads
+// the feed after all of these requests were made, so unlike a fetch that was
+// already running (satisfies) it answers every refresh among them that asks for
+// no more than it does: several edits saved during one fetch cost one more, not
+// one each.
+func (s *Scheduler) replay(f *flight) {
+	for _, req := range f.followups {
+		if next, busy := s.flights[req.p.FeedID]; busy && next.kind == kindFetch && req.p.Kind == PriorityRefresh && (next.snap.Full || !req.p.Full) {
+			next.replies = append(next.replies, req.reply)
+			next.personRefresh = next.personRefresh || isPersonRefresh(req.p)
+			continue
 		}
-		for _, rf := range f.runFollows {
-			s.runFollowup(rf)
-		}
+		s.handlePriority(req)
+	}
+	for _, rf := range f.runFollows {
+		s.runFollowup(rf)
 	}
 }
 
@@ -303,14 +317,7 @@ func (s *Scheduler) handleDone(r result) {
 	if f != nil {
 		// Replayed last, on every exit path (including a cancelled job, where
 		// stopping is set and each request is answered ErrStopped).
-		defer func() {
-			for _, req := range f.followups {
-				s.handlePriority(req)
-			}
-			for _, rf := range f.runFollows {
-				s.runFollowup(rf)
-			}
-		}()
+		defer s.replay(f)
 	}
 	if f != nil && f.started {
 		s.running--
@@ -362,18 +369,21 @@ func (s *Scheduler) handleDone(r result) {
 		runIDs = append(runIDs, strconv.FormatInt(run.ID, 10))
 		run.Done++
 		run.NewItems += r.newItems
-		if r.outcome == fetch.OutcomeError {
+		switch r.outcome {
+		case fetch.OutcomeError:
 			run.Errors++
+		case fetch.OutcomeSkipped:
+			run.Skipped++
 		}
 		run.Outstanding--
 		if run.Outstanding <= 0 {
 			s.endRun(run)
-			s.hub.Publish("run.done", map[string]any{"run_id": idStr(run.ID), "kind": run.Kind, "new_items": run.NewItems, "errors": run.Errors})
+			s.publishRunDone(run)
 		}
 	}
 
 	rep := Reply{FeedID: r.feedID, Outcome: r.outcome, NewItems: r.newItems, Updated: r.updated,
-		Trimmed: r.trimmed, MergedInto: r.mergedInto, ErrClass: r.errClass, ErrMsg: r.errMsg}
+		Trimmed: r.trimmed, MergedInto: r.mergedInto, ErrClass: r.errClass, ErrMsg: r.errMsg, HostUntil: r.hostUntil}
 	for _, ch := range f.replies {
 		select {
 		case ch <- rep:
@@ -412,6 +422,11 @@ func (s *Scheduler) handleDone(r result) {
 	}
 
 	s.drainPending()
+}
+
+func (s *Scheduler) publishRunDone(run *Run) {
+	s.hub.Publish("run.done", map[string]any{"run_id": idStr(run.ID), "kind": run.Kind, "new_items": run.NewItems,
+		"errors": run.Errors, "skipped": run.Skipped})
 }
 
 // handleRun creates (or joins) a run over a set of feeds (design §4.9).
@@ -495,7 +510,7 @@ func (s *Scheduler) handleRun(req runReq) {
 	}
 	run.Total = run.Outstanding
 	if run.Total == 0 {
-		s.hub.Publish("run.done", map[string]any{"run_id": idStr(run.ID), "kind": run.Kind, "new_items": 0, "errors": 0})
+		s.publishRunDone(run)
 		reply(runReply{info: RunInfo{RunID: run.ID, Kind: run.Kind}})
 		return
 	}
@@ -596,14 +611,15 @@ func (s *Scheduler) queueTrimLater(feedID int64) {
 }
 
 // satisfies reports whether the in-flight job f already does what p asks: a
-// plain refresh is covered by any fetch, a full refresh only by a full fetch,
-// a trim only by a trim.
+// plain refresh is covered by any fetch, a full refresh only by a full fetch
+// that has not started (a running one read the feed before this request, so it
+// knows nothing of the edit that asks for it), a trim only by a trim.
 func satisfies(f *flight, p Priority) bool {
 	switch p.Kind {
 	case PriorityTrim:
 		return f.kind == kindTrim
 	default:
-		return f.kind == kindFetch && (!p.Full || f.snap.Full)
+		return f.kind == kindFetch && (!p.Full || f.snap.Full && !f.started)
 	}
 }
 
@@ -706,7 +722,7 @@ func (s *Scheduler) settleRunFeed(run *Run, isErr bool) {
 	run.Outstanding--
 	if run.Outstanding <= 0 {
 		s.endRun(run)
-		s.hub.Publish("run.done", map[string]any{"run_id": idStr(run.ID), "kind": run.Kind, "new_items": run.NewItems, "errors": run.Errors})
+		s.publishRunDone(run)
 	}
 }
 

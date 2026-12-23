@@ -99,10 +99,19 @@ func InsertStat(ctx context.Context, q Querier, r StatRow) error {
 	if err != nil {
 		return err
 	}
-	if r.Kind == "read_time" || r.Kind == "scroll" {
+	switch r.Kind {
+	case "read_time", "scroll":
 		// The first timed row ever recorded fixes the summary's legacy cutoff for good, in this same
 		// transaction (a no-op once stored).
 		return EnsureStatsTimedSince(ctx, q, r.TS)
+	case "open":
+		// Opens that start here have been timed from the first one on, whether or not it stays long
+		// enough to send any time.
+		var opens int
+		if err := q.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM stats_events WHERE kind = 'open' LIMIT 2)`).Scan(&opens); err != nil || opens != 1 {
+			return err
+		}
+		return storeStatsTimedSince(ctx, q, r.TS, r.TS)
 	}
 	return nil
 }

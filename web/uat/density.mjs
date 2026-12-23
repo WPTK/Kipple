@@ -7,7 +7,8 @@
 // For each width (desktop 1280x800, phone 375x812) and each layout (Editorial, Cards, Compact, Inbox, Headlines,
 // Gazette, Digest), the list is drawn at Dense, Snug, Standard, Relaxed and Airy and the distance from one story's top
 // to the next one's (in the same column) is read:
-//   D1  the distance is larger at every step than at the step before.
+//   D1  the distance is larger at every step than at the step before;
+//   D2  in the Aa panel the five steps stand on one row, for lists and reading together and for each of the two, also in a wide font.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start, waitForFrames } from "./common.mjs";
 
@@ -23,7 +24,8 @@ const measure = (page) =>
     const boxes = [...el.querySelectorAll("[data-item-id]")].map((a) => a.getBoundingClientRect());
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
-        if (Math.abs(boxes[j].left - boxes[i].left) < 1 && boxes[j].top > boxes[i].top) return { pitch: boxes[j].top - boxes[i].top, n: boxes.length };
+        // Not to the pixel: on a touch screen the swipe hint slides the first row a little to the side.
+        if (Math.abs(boxes[j].left - boxes[i].left) < boxes[i].width / 2 && boxes[j].top > boxes[i].top) return { pitch: boxes[j].top - boxes[i].top, n: boxes.length };
       }
     }
     return { pitch: null, n: boxes.length };
@@ -41,14 +43,34 @@ await t.eachViewport(async (page, vp) => {
       const pitches = [];
       for (const s of STEPS) {
         await page.evaluate((v) => { document.documentElement.dataset.listDensity = v; }, s);
-        await waitForFrames(page);
-        pitches.push((await measure(page)).pitch);
+        // The list moves its rows a few frames after they have grown, later on a busy machine: look until the step shows.
+        let pitch = null;
+        for (let look = 0; look < 60 && !(pitch > (pitches.at(-1) ?? 0)); look++) {
+          await waitForFrames(page);
+          pitch = (await measure(page)).pitch;
+        }
+        pitches.push(pitch);
       }
       const grows = pitches.every((p, i) => p !== null && (i === 0 || p > pitches[i - 1]));
       check(grows, `${tag} D1 ${layout}`, "each step is taller than the step before", `distances: ${pitches.map((p) => (p === null ? "none" : p.toFixed(1))).join(", ")}`);
       await t.shot(page, `${tag}-density-${layout}`);
     });
   }
+  await step(`${tag} D2`, async () => {
+    await page.getByRole("button", { name: "Reading appearance" }).first().click();
+    const panel = page.getByRole("dialog", { name: "Reading appearance" });
+    await panel.getByRole("button", { name: "Adjust separately" }).click();
+    await panel.getByRole("group", { name: "Lists" }).waitFor();
+    // Windows and Apple system fonts are narrow; many other devices have one as wide as Verdana.
+    for (const font of ["system", "wide"]) {
+      if (font === "wide") await page.addStyleTag({ content: '[role="dialog"] * { font-family: Verdana, "DejaVu Sans", sans-serif !important; }' });
+      for (const name of [/^Spacing/, "Lists", "Reading"]) {
+        const rows = await panel.getByRole("group", { name, exact: true }).locator("label").evaluateAll((ls) => ls.map((l) => Math.round(l.getBoundingClientRect().top)));
+        check(rows.length === 5 && new Set(rows).size === 1, `${tag} D2 ${font} ${name}`, "the five steps stand on one row", `tops: ${rows.join(", ")}`);
+      }
+      await t.shot(page, `${tag}-spacing-panel-${font}`);
+    }
+  });
 });
 
 await t.finish("density");

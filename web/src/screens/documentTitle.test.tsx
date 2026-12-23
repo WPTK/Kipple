@@ -37,25 +37,25 @@ describe("the document title", () => {
   it("names the list", async () => {
     go("/l/starred");
     await screen.findByRole("heading", { level: 1, name: "Starred" });
-    expect(document.title).toBe("Starred - Kipple");
+    await waitFor(() => expect(document.title).toBe("Starred - Kipple"));
   });
 
   it("names Search", async () => {
     go("/search");
     await screen.findByRole("heading", { level: 1, name: "Search" });
-    expect(document.title).toBe("Search - Kipple");
+    await waitFor(() => expect(document.title).toBe("Search - Kipple"));
   });
 
   it("names a Settings section", async () => {
     go("/settings/about");
     await screen.findByRole("heading", { level: 1, name: "About" });
-    expect(document.title).toBe("About - Settings - Kipple");
+    await waitFor(() => expect(document.title).toBe("About - Settings - Kipple"));
   });
 
   it("names the Feeds screen", async () => {
     go("/feeds");
     await screen.findByRole("heading", { level: 1, name: "Feeds" });
-    expect(document.title).toBe("Feeds - Kipple");
+    await waitFor(() => expect(document.title).toBe("Feeds - Kipple"));
   });
 
   it("names the article by its title", async () => {
@@ -84,7 +84,7 @@ describe("the document title", () => {
     });
     go("/i/7");
     await screen.findByRole("heading", { level: 1, name: "Couldn't open this article" });
-    expect(document.title).toBe("Couldn't open this article - Kipple");
+    await waitFor(() => expect(document.title).toBe("Couldn't open this article - Kipple"));
     // The failure heading takes focus when it appears.
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   });
@@ -92,6 +92,6 @@ describe("the document title", () => {
   it("names the not-found page, with an h1", async () => {
     go("/nowhere");
     await screen.findByRole("heading", { level: 1, name: "Page not found" });
-    expect(document.title).toBe("Page not found - Kipple");
+    await waitFor(() => expect(document.title).toBe("Page not found - Kipple"));
   });
 });

@@ -37,7 +37,7 @@ function CardRow({ item, feed, selected, to, onOpen, onToggleStar, actions, swip
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-[calc(var(--row-gap)*1.5)] px-3 py-[var(--row-py)]">
         <SourceTimeMeta item={item} feed={feed} dot={<UnreadDot unread={unread} />} end={<RowActions item={item} onToggleStar={onToggleStar} actions={actions} swipe={swipe} />} />
-        <h3 className={cn("clamp-title text-base leading-snug", titleTone(unread))}>
+        <h3 dir="auto" className={cn("clamp-title text-base leading-snug", titleTone(unread))}>
           <Link
             tabIndex={tabIndex}
             to={to}
@@ -48,7 +48,7 @@ function CardRow({ item, feed, selected, to, onOpen, onToggleStar, actions, swip
             <Hl text={item.title || "Untitled"} field="title" feedId={item.feed_id} />
           </Link>
         </h3>
-        {item.excerpt ? <p className="line-clamp-3 text-sm leading-snug text-fg2"><Hl text={item.excerpt} field="content" feedId={item.feed_id} /></p> : null}
+        {item.excerpt ? <p dir="auto" className="line-clamp-3 text-sm leading-snug text-fg2"><Hl text={item.excerpt} field="content" feedId={item.feed_id} /></p> : null}
       </div>
       {item.image && !failure.failed ? <FrameProbe failure={failure} layers={[inset, shape]} /> : null}
     </article>

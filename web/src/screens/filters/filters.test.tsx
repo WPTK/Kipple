@@ -476,6 +476,7 @@ describe("deleting a filter", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Delete No giveaways" }));
     let w = within(await screen.findByRole("dialog", { name: "Delete “No giveaways”?" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Articles it already changed are not touched unless you choose so below.");
     await user.click(w.getByRole("radio", { name: /Leave them muted/ }));
     await user.click(w.getByRole("button", { name: "Delete filter" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(1));
@@ -484,6 +485,7 @@ describe("deleting a filter", () => {
     await user.click(await screen.findByRole("button", { name: "Delete Plain" }));
     w = within(await screen.findByRole("dialog", { name: "Delete “Plain”?" }));
     expect(w.queryByRole("radio")).toBeNull();
+    expect(screen.getByRole("dialog")).toHaveTextContent("It stops running. Articles it already changed are not touched.");
   });
 });
 

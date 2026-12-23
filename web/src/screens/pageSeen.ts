@@ -35,11 +35,12 @@ export interface ReaderInput {
 
 export const readerScrolling = (s: ReaderInput, now = performance.now()) => s.touch || s.pointer || now - s.at < SCROLLING_MS;
 
-/** One measurement of a page layout: the list's box, how far it is scrolled, and each story's box on screen. */
+/** One measurement of a page layout: the list's box, how far it is scrolled and can be, and each story's box on screen. */
 export interface PageMeasure {
   listTop: number;
   listBottom: number;
   scrollTop: number;
+  scrollEnd: number;
   stories: { id: string; top: number; bottom: number }[];
 }
 
@@ -67,7 +68,7 @@ export function measurePage(container: HTMLElement, keep?: ReadonlySet<string>):
     const r = a.getBoundingClientRect();
     stories.push({ id, top: r.top, bottom: r.bottom });
   }
-  return { listTop: list.top, listBottom: list.bottom, scrollTop: container.scrollTop, stories };
+  return { listTop: list.top, listBottom: list.bottom, scrollTop: container.scrollTop, scrollEnd: container.scrollHeight - container.clientHeight, stories };
 }
 
 /** What a look found: how far the list was scrolled, and the stories in view, their boxes measured from its top. */
@@ -108,27 +109,37 @@ export function lookAgain(was: PageLook, m: PageMeasure, passed: Set<string>): P
 }
 
 /**
+ * The list was scrolled further down than the page now goes, and is at its end: the browser moved it there when the page
+ * got shorter. It is the one change in scroll position that is not the reader's and can be told apart from theirs.
+ */
+export const pulledUp = (was: PageLook, m: PageMeasure): boolean => was.scrollTop > m.scrollEnd + ROUNDING && Math.abs(m.scrollTop - m.scrollEnd) <= ROUNDING;
+
+/**
  * How far to scroll so the story at the top stays where it was: how far the page moved it since `was`, plus `owed`,
  * what earlier looks found but could not scroll (the reader was scrolling then). A story is measured by its place on
  * the page (its top plus the scroll position), which a scroll does not change, so a change and a scroll in the same
- * frame are told apart. The story kept still is the highest one in `was` whose top was in view, where the reader's
- * eye is: keeping still the top of one cut off by the top would move the part of it the reader sees when it changes
- * height (its own picture failing). Only when no story's top was in view (one story fills the screen), the one cut off
- * by the top. A story's own height never moves its top, so the one kept still may have changed height too (a text size
- * change changes them all). Nothing is kept still when that story is gone (removed from the page; the reader is looking
- * at what took its place) or the list is at its top: a reader at the top stays there, and sees what appears above.
+ * frame are told apart; only when the browser pulled the list up to the end of a shorter page (pulledUp) is that scroll
+ * part of what moved the story on screen. The story kept still is `still` (the one the list is at, when the reader has
+ * not moved it since the look before), or, when that was not in view, the highest one in `was` whose top was in view,
+ * where the reader's eye is: keeping still the top of one cut off by the top would move the part of it the reader sees
+ * when it changes height (its own picture failing). Only when no story's top was in view (one story fills the screen),
+ * the one cut off by the top. A story's own height never moves its top, so the one kept still may have changed height
+ * too (a text size change changes them all). Nothing is kept still when that story is gone (removed from the page; the
+ * reader is looking at what took its place) or the list is at its top: a reader at the top stays there, and sees what
+ * appears above.
  */
-export function keepStill(was: PageLook, m: PageMeasure, owed = 0): number {
+export function keepStill(was: PageLook, m: PageMeasure, owed = 0, still?: string): number {
   if (m.scrollTop < 1) return 0;
-  const id = keptStory(was);
+  const id = keptStory(was, still);
   const pick = id === undefined ? undefined : was.inView.get(id);
   const story = id === undefined ? undefined : m.stories.find((s) => s.id === id);
   if (!pick || !story) return owed;
-  return owed + story.top - m.listTop + m.scrollTop - (pick.top + was.scrollTop);
+  return owed + story.top - m.listTop - pick.top + (pulledUp(was, m) ? 0 : m.scrollTop - was.scrollTop);
 }
 
 /** The story keepStill holds still for a look: see there. */
-export function keptStory(was: PageLook): string | undefined {
+export function keptStory(was: PageLook, still?: string): string | undefined {
+  if (still !== undefined && was.inView.has(still)) return still;
   const candidates = [...was.inView].sort(([, a], [, b]) => a.top - b.top);
   return (candidates.find(([, b]) => b.top >= -ROUNDING) ?? candidates[0])?.[0];
 }

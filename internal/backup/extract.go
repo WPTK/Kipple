@@ -96,19 +96,19 @@ func Extract(ctx context.Context, src, dst string, free func(string) (uint64, er
 		// so a path is harmless here, but it means the zip was not made by Kipple
 		// (or was tampered with): refuse it rather than restore from it.
 		if !flatName(f.Name) {
-			return Extracted{}, fmt.Errorf("the zip contains the entry %q, which is not a plain file name: it is not a Kipple backup", f.Name)
+			return Extracted{}, notKipple("the zip contains the entry %q, which is not a plain file name: it is not a Kipple backup", f.Name)
 		}
 		if _, dup := byName[f.Name]; dup {
-			return Extracted{}, fmt.Errorf("the zip lists %s twice", f.Name)
+			return Extracted{}, notKipple("the zip lists %s twice", f.Name)
 		}
 		if !slices.Contains(backupFiles, f.Name) {
-			return Extracted{}, fmt.Errorf("the zip contains %s, which is not part of a Kipple backup", f.Name)
+			return Extracted{}, notKipple("the zip contains %s, which is not part of a Kipple backup", f.Name)
 		}
 		byName[f.Name] = f
 	}
 	mfile, ok := byName[ManifestFile]
 	if !ok {
-		return Extracted{}, errors.New("this zip has no manifest.json: it is not a Kipple backup")
+		return Extracted{}, notKipple("this zip has no manifest.json: it is not a Kipple backup")
 	}
 	mb, err := readEntry(ctx, mfile, maxManifestBytes)
 	if err != nil {
@@ -118,19 +118,19 @@ func Extract(ctx context.Context, src, dst string, free func(string) (uint64, er
 	if err := json.Unmarshal(mb, mf); err != nil {
 		return Extracted{}, fmt.Errorf("manifest.json is not valid: %w", err)
 	}
-	if mf.App != "kipple" || mf.Format != ManifestFormat {
-		return Extracted{}, fmt.Errorf("unsupported backup (app %q, format %d)", mf.App, mf.Format)
+	if mf.App != "kipple" || mf.Format < ManifestFormat {
+		return Extracted{}, notKipple("unsupported backup (app %q, format %d)", mf.App, mf.Format)
 	}
 	// Refused before anything is extracted. Inspect checks the database itself
 	// again, so a manifest that understates this changes nothing.
-	if mf.SchemaVersion > store.LatestVersion() {
+	if mf.Format > ManifestFormat || mf.SchemaVersion > store.LatestVersion() {
 		return Extracted{}, &NewerError{KippleVersion: mf.KippleVersion}
 	}
 	// The declared size is checked (and later matched against the zip entry and
 	// the bytes actually written) before anything is extracted: a crafted or
 	// damaged zip must not fill the disk under the live database.
 	if mf.DBBytes < 0 || mf.DBBytes > DefaultMaxDBBytes {
-		return Extracted{}, fmt.Errorf("kipple.db is declared as %d bytes, over the %d a restore accepts", mf.DBBytes, int64(DefaultMaxDBBytes))
+		return Extracted{}, notKipple("kipple.db is declared as %d bytes, over the %d a restore accepts", mf.DBBytes, int64(DefaultMaxDBBytes))
 	}
 	if free != nil {
 		if f, ferr := free(filepath.Dir(dst)); ferr == nil && uint64(mf.DBBytes) > f {
@@ -141,12 +141,12 @@ func Extract(ctx context.Context, src, dst string, free func(string) (uint64, er
 	listed := map[string]bool{}
 	for _, e := range mf.Files {
 		if listed[e.Name] || e.Name == ManifestFile {
-			return Extracted{}, fmt.Errorf("manifest.json lists %s twice", e.Name)
+			return Extracted{}, notKipple("manifest.json lists %s twice", e.Name)
 		}
 		listed[e.Name] = true
 		f, ok := byName[e.Name]
 		if !ok {
-			return Extracted{}, fmt.Errorf("the manifest lists %s but the zip does not contain it", e.Name)
+			return Extracted{}, notKipple("the manifest lists %s but the zip does not contain it", e.Name)
 		}
 		if int64(f.UncompressedSize64) != e.Bytes {
 			return Extracted{}, fmt.Errorf("%s has the wrong size (manifest %d, zip %d)", e.Name, e.Bytes, f.UncompressedSize64)
@@ -177,7 +177,7 @@ func Extract(ctx context.Context, src, dst string, free func(string) (uint64, er
 		}
 	}
 	if !sawDB {
-		return Extracted{}, errors.New("the manifest does not list kipple.db")
+		return Extracted{}, notKipple("the manifest does not list kipple.db")
 	}
 	return x, nil
 }
@@ -210,7 +210,7 @@ func checkSum(e FileEntry, r io.Reader) error {
 }
 
 func tooManyEntries(n uint64) error {
-	return fmt.Errorf("the zip holds %d files; a Kipple backup holds %d: it is not a Kipple backup", n, len(backupFiles))
+	return notKipple("the zip holds %d files; a Kipple backup holds %d: it is not a Kipple backup", n, len(backupFiles))
 }
 
 // The zip end records (APPNOTE 4.3.14 to 4.3.16).
@@ -307,7 +307,7 @@ func checkZipDirectory(path string) error {
 		return tooManyEntries(count)
 	}
 	if dirSize > maxZipDirectory {
-		return fmt.Errorf("the zip's directory is %d bytes, far more than a Kipple backup's: it is not a Kipple backup", dirSize)
+		return notKipple("the zip's directory is %d bytes, far more than a Kipple backup's: it is not a Kipple backup", dirSize)
 	}
 	if dirOff > math.MaxInt64-dirSize || !slices.Contains(ends, dirOff+dirSize) {
 		return errors.New("the zip's directory is not where its end record says: it is not a Kipple backup")

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WIDE_QUERY } from "@/lib/useMedia";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager } from "@tanstack/react-query";
 import App, { makeQueryClient } from "@/App";
@@ -123,6 +123,37 @@ describe("Next on the last loaded article", () => {
   });
 });
 
+describe("on a phone, an article that cannot be shown", () => {
+  it.each([
+    ["is gone", () => json({ error: { code: "not_found", message: "gone" } }, 404), "Article not found"],
+    ["fails to load", () => json({ error: { code: "internal", message: "down" } }, 500), "Couldn't open this article"],
+  ])("%s: Next and Previous stay, so the reader can go on", async (_what, answer, heading) => {
+    media();
+    routes({ "GET /api/items/1002": answer });
+    go("/i/1001?from=unread");
+    await screen.findByTestId("article-body");
+    const user = userEvent.setup();
+    const next = () => screen.getByRole("button", { name: "Next article" });
+    await user.click(next());
+    expect(next()).toBeInTheDocument(); // while it loads too: the bar does not flash away between two articles
+    await screen.findByRole("heading", { level: 1, name: heading });
+    await user.click(next());
+    await screen.findByRole("heading", { level: 1, name: "Article number 3" });
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await screen.findByRole("heading", { level: 1, name: heading });
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await screen.findByRole("heading", { level: 1, name: "Article number 1" });
+  });
+
+  it("opened by its address alone has no list to go on in, and no bar of buttons that do nothing", async () => {
+    media();
+    routes({ "GET /api/items/1002": () => json({ error: { code: "not_found", message: "gone" } }, 404) });
+    go("/i/1002");
+    await screen.findByRole("heading", { level: 1, name: "Article not found" });
+    expect(screen.queryByRole("toolbar", { name: "Article actions" })).toBeNull();
+  });
+});
+
 describe("the end of an article (#650)", () => {
   it("names the next article and the position, and Next goes there", async () => {
     media();
@@ -165,6 +196,8 @@ describe("the end of an article (#650)", () => {
     go("/i/1001?from=unread");
     const end = await screen.findByTestId("article-end");
     expect(within(end).getByRole("button", { name: "Next: Untitled" })).toBeInTheDocument();
+    // The title is set apart, so one in a right-to-left script does not turn the words around it.
+    expect(within(end).getByText("Untitled").tagName).toBe("BDI");
   });
 
   it("with more on the server, the last loaded article counts so far and its footer loads the next", async () => {
@@ -196,7 +229,7 @@ describe("addresses from the feed", () => {
     const open = vi.fn();
     vi.stubGlobal("open", open);
     go("/l/unread");
-    await screen.findByText("Article number 2");
+    await screen.findByRole("link", { name: "Article number 2" });
     const user = userEvent.setup();
     await user.click(rowLink(1)); // opens row 1 beside the list
     await screen.findByTestId("article-body");
@@ -273,6 +306,60 @@ describe("reader pane: Escape", () => {
   });
 });
 
+describe("reader pane: closing an article Next reached", () => {
+  const read = async () => {
+    routes();
+    go("/l/unread");
+    await screen.findByText("Article number 5");
+    const user = userEvent.setup();
+    rowLink(1).focus();
+    await user.keyboard("{Enter}");
+    await screen.findByTestId("article-body");
+    screen.getByRole("button", { name: "Next article" }).focus();
+    for (const n of [2, 3]) {
+      await user.keyboard("{Enter}");
+      await screen.findByRole("heading", { level: 1, name: `Article number ${n}` });
+    }
+    return user;
+  };
+  const closed = async () => {
+    await waitFor(() => expect(window.location.pathname).toBe("/l/unread"));
+    // Past the frames in which the shell and the list give focus on the way back.
+    await act(async () => void (await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))));
+    expect(rowLink(3)).toHaveFocus();
+    expect(rowOf(3)).toHaveAttribute("data-selected", "true");
+  };
+
+  it("Esc gives the focus to its row, not to the row it was opened from", async () => {
+    const user = await read();
+    await user.keyboard("{Escape}");
+    await closed();
+  });
+
+  it("so does the browser's Back", async () => {
+    await read();
+    act(() => window.history.back());
+    await closed();
+  });
+
+  it("a link of the sidebar that closes it takes the focus to the heading, past no row", async () => {
+    const user = await read();
+    document.querySelector<HTMLElement>('nav a[href="/l/unread"]')!.focus();
+    const visited: string[] = [];
+    const note = (e: FocusEvent) => visited.push((e.target as Element).tagName);
+    document.addEventListener("focusin", note);
+    try {
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(window.location.pathname).toBe("/l/unread"));
+      await act(async () => void (await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))));
+    } finally {
+      document.removeEventListener("focusin", note);
+    }
+    expect(document.activeElement).toBe(document.querySelector("[data-route-heading]"));
+    expect(visited).toEqual(["H1"]);
+  });
+});
+
 describe("reader pane: Close article", () => {
   it("a click on Close article returns to the list and keeps focus on its row", async () => {
     routes();
@@ -282,6 +369,17 @@ describe("reader pane: Close article", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Close article" }));
     await waitFor(() => expect(document.activeElement?.closest('[data-item-id="1002"]')).not.toBeNull());
     expect(window.location.pathname).not.toMatch(/^\/i\//);
+  });
+
+  it("a row that is clicked takes the focus where the browser gives it none", async () => {
+    routes();
+    go("/l/unread");
+    await waitFor(() => expect(rowOf(1)).not.toBeNull());
+    rowLink(3).focus();
+    rowLink(3).blur();
+    act(() => rowLink(2).click()); // a click made by script focuses nothing, as a real one does in Safari
+    await waitFor(() => expect(window.location.pathname).toBe("/i/1002"));
+    await waitFor(() => expect(document.activeElement?.closest('[data-item-id="1002"]')).not.toBeNull());
   });
 
   it("keeps focus on Close article when the article arrives while it has focus", async () => {
@@ -342,7 +440,7 @@ describe("reader pane: sort order", () => {
     const { calls } = routes();
     go("/i/1001?from=unread");
     await screen.findByTestId("article-body");
-    await screen.findByText("Article number 2");
+    await screen.findByRole("link", { name: "Article number 2" });
     await userEvent.setup().click(screen.getByRole("button", { name: "Oldest first" }));
     await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/items" && c.url.searchParams.get("order") === "oldest")).toBe(true));
     expect(screen.getByRole("button", { name: "Oldest first" })).toHaveAttribute("aria-pressed", "true");

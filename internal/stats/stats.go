@@ -42,10 +42,7 @@ var clients = map[string]bool{ClientWeb: true, ClientPWA: true, ClientAPI: true}
 // a database failure: the transaction may continue.
 var ErrDropped = errors.New("stats: event dropped")
 
-const (
-	sessionWindow = 12 * time.Hour
-	maxReadTime   = 3600
-)
+const maxReadTime = 3600
 
 // Event is one stat to record.
 type Event struct {
@@ -174,7 +171,7 @@ func (r *SQL) record(ctx context.Context, tx *sql.Tx, ev Event, loc *time.Locati
 		if ev.SessionKey == "" || !ev.HasValue {
 			return ErrDropped
 		}
-		openTS, ok, err := store.StatOpenTS(ctx, tx, ev.SessionKey, ev.ItemID, now.Add(-sessionWindow).Unix())
+		openTS, ok, err := store.StatOpenTS(ctx, tx, ev.SessionKey, ev.ItemID, now.Add(-store.StatsSessionWindow).Unix())
 		if err != nil {
 			return err
 		}

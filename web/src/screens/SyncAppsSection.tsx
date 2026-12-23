@@ -1,9 +1,10 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { generateApiPassword, useSettings } from "@/api/admin";
 import { useBootstrap } from "@/api/queries";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { announce, toast } from "@/shell/toasts";
 import { Button } from "@/ui/button";
-import { Field, Modal, Notice, inputCls } from "@/ui/kit";
+import { Modal, Notice, PasswordField } from "@/ui/kit";
 import { accountError } from "./AccountSection";
 import { SettingAnchor } from "./settingsIndex/anchor";
 
@@ -29,6 +30,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
       setCopied(true);
       announce(`${label} copied`);
     } catch {
+      setCopied(false);
       toast(`Couldn't copy. Select the ${label.toLowerCase()} and copy it by hand.`, "error");
     }
   };
@@ -52,8 +54,10 @@ function AppPasswordDialog({ hasPassword, onClose }: { hasPassword: boolean; onC
   const [cur, setCur] = useState("");
   const [pw, setPw] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([cur]);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const shown = useRef<HTMLElement>(null);
   const generate = async () => {
     setBusy(true);
     setError(null);
@@ -69,9 +73,13 @@ function AppPasswordDialog({ hasPassword, onClose }: { hasPassword: boolean; onC
     try {
       await navigator.clipboard.writeText(pw ?? "");
       setCopied(true);
+      setCopyFailed(false);
       announce("App password copied");
     } catch {
-      toast("Couldn't copy. Select the password and copy it by hand.", "error");
+      // Said beside the password, which is on screen this once, with the password selected.
+      setCopied(false);
+      setCopyFailed(true);
+      if (shown.current) document.getSelection()?.selectAllChildren(shown.current);
     }
   };
   return (
@@ -80,6 +88,7 @@ function AppPasswordDialog({ hasPassword, onClose }: { hasPassword: boolean; onC
       onOpenChange={(o) => !o && onClose()}
       title={pw ? "Your new app password" : "Generate a new app password"}
       description={pw ? "Copy it now. Kipple can't show it again." : "Your sync apps are signed out until you enter the new one."}
+      onSubmit={pw ? undefined : () => void generate()}
       footer={
         pw ? (
           <Button variant="solid" onClick={onClose}>
@@ -88,7 +97,7 @@ function AppPasswordDialog({ hasPassword, onClose }: { hasPassword: boolean; onC
         ) : (
           <>
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="solid" disabled={(hasPassword && !cur) || busy} onClick={() => void generate()}>
+            <Button type="submit" variant="solid" disabled={(hasPassword && !cur) || busy}>
               Generate
             </Button>
           </>
@@ -97,16 +106,17 @@ function AppPasswordDialog({ hasPassword, onClose }: { hasPassword: boolean; onC
     >
       {error ? <Notice tone="error">{error}</Notice> : null}
       {pw ? (
-        <div className="flex items-center gap-2">
-          <code data-testid="api-password" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-sm break-all select-all">
-            {pw}
-          </code>
-          <Button onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
-        </div>
+        <>
+          <div className="flex items-center gap-2">
+            <code ref={shown} data-testid="api-password" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-sm break-all select-all">
+              {pw}
+            </code>
+            <Button onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
+          </div>
+          {copyFailed ? <Notice tone="error">Couldn't copy. Copy the password above by hand before you close this.</Notice> : null}
+        </>
       ) : hasPassword ? (
-        <Field label="Your web password" help="Kipple asks for it before making a new app password.">
-          {(a) => <input {...a} type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} className={inputCls} />}
-        </Field>
+        <PasswordField label="Your web password" help="Kipple asks for it before making a new app password." autoComplete="current-password" value={cur} onChange={setCur} />
       ) : null}
     </Modal>
   );

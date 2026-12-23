@@ -1,15 +1,16 @@
 import { useEffect } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { emptyFoldersKey } from "./admin";
+import { emptyFoldersKey, refetchFeeds } from "./admin";
 import { api, authStore } from "./client";
 import { filtersKey } from "./filters";
 import { wasFilterTouched } from "./filterEdits";
-import { countsBumps, countsGuardLeft, dropFromLists, invalidateLists, keys, patchItems, resetCountsGuard as resetBumpWindow, type BootstrapAnswer, type ItemPatch } from "./queries";
-import { SECTION_SUFFIX } from "./queryKeys";
+import { countsBumps, countsGuardLeft, dropFromLists, invalidateLists, isMutedList, isNotMutedList, keys, patchItems, resetCountsGuard as resetBumpWindow, type BootstrapAnswer, type ItemPatch } from "./queries";
+import { invalidateGoneFeeds, SECTION_SUFFIX } from "./queryKeys";
 import { SAVED_COUNTS_MIN_MS, invalidateSavedSearches, refreshSavedSearchCounts, resetSavedSearchCounts } from "./savedSearches";
 import { offlineStore } from "@/lib/offlineState";
 import { announce } from "@/shell/toasts";
+import { heldFeeds } from "@/lib/refreshResult";
 import { createStore } from "@/lib/store";
 import { feedsInFolder, folderTree, rollUp } from "@/lib/folderTree";
 import {
@@ -45,7 +46,7 @@ export interface LiveState {
   /** The id of the newest stream event seen. A `resync` below it means the server's ids restarted (see `resetOrdering`). */
   lastId: number;
   /**
-   * How recent runs ended, by run id: the `run.done` numbers (`changed`, `scanned`, `error`) that the last progress
+   * How recent runs ended, by run id: the `run.done` numbers (`changed`, `scanned`, `skipped`, `error`) that the last progress
    * event does not have (the server throttles those to one per 500 ms). Bounded and short lived.
    */
   finished: Record<string, FinishedRun>;
@@ -71,10 +72,12 @@ export interface FinishedRun {
   changed?: number;
   scanned?: number;
   errors: number;
+  /** The feeds a fetch run left alone because their sites are to be given a rest: neither fetched nor failed. */
+  skipped?: number;
   error?: string;
   /**
    * True when no `run.done` was heard: a status answer stopped listing the run. `errors` is then the last progress's
-   * and `changed`, `scanned` and `error` are unknown, so what it says is not an exact result. A `run.done` replaces it.
+   * and `changed`, `scanned`, `skipped` and `error` are unknown, so what it says is not an exact result. A `run.done` replaces it.
    */
   inferred?: boolean;
   /** The event id the run was known to be over at: its `run.done`, or the answer that stopped listing it. */
@@ -203,6 +206,7 @@ function reduceRun(s: LiveState, ev: ServerEvent, at: number): LiveState {
           ...(d.changed !== undefined ? { changed: d.changed } : {}),
           ...(d.scanned !== undefined ? { scanned: d.scanned } : {}),
           errors: d.errors,
+          ...(d.skipped !== undefined ? { skipped: d.skipped } : {}),
           ...(d.error ? { error: d.error } : {}),
         },
         at,
@@ -326,10 +330,12 @@ export function announcementFor(ev: ServerEvent, runKind?: string): string | nul
     // An OPML import run spins the refresh icon but is not a refresh the person asked for: its new feeds' first
     // items arrive silently, like a new feed's first fetch (the import dialog has already said it is fetching them).
     if (kind === "import") return null;
-    if (ev.data.errors > 0) return `Couldn't refresh ${ev.data.errors} feed${ev.data.errors === 1 ? "" : "s"}. The rest updated.`;
+    const held = heldFeeds(ev.data.skipped ?? 0);
+    if (ev.data.errors > 0) return `Couldn't refresh ${ev.data.errors} feed${ev.data.errors === 1 ? "" : "s"}. ${held || "The rest updated."}`;
     if (ev.data.new_items > 0) return plural(ev.data.new_items);
     // Kind unknown (its run.start was missed): an empty result is not worth a toast.
-    return kind === undefined ? null : "No new articles";
+    if (kind === undefined) return null;
+    return held ? `No new articles. ${held}` : "No new articles";
   }
   // A person's own single-feed refresh: announce the new items, even if a run happens to attach to the same
   // fetch too (its run_ids is not empty). A "Refresh all" run's own per-feed fetches ("manual", never
@@ -484,11 +490,11 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
       if (muted === true) {
         // A mute leaves All and search (the item is read now); the Muted list loads it next time it is shown.
         dropFromLists(qc, ids, (k) => k.startsWith("all") || k.includes("|q:"));
-        invalidateLists(qc, (k) => k.startsWith("muted"));
+        invalidateLists(qc, isMutedList);
       } else if (muted === false) {
         // Un-muted: gone from Muted, and back in All, Unread and search the next time those are shown.
-        dropFromLists(qc, ids, (k) => k.startsWith("muted"));
-        invalidateLists(qc, (k) => !k.startsWith("muted"));
+        dropFromLists(qc, ids, isMutedList);
+        invalidateLists(qc, isNotMutedList);
       }
       break;
     }
@@ -522,8 +528,7 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
       invalidateSavedSearches(qc);
       break;
     case "feed.changed":
-      void qc.invalidateQueries({ queryKey: keys.bootstrap });
-      void qc.invalidateQueries({ queryKey: emptyFoldersKey });
+      void feedsChanged(qc);
       // Deleting a feed drops it as the scope of a saved search on the server, silently.
       invalidateSavedSearches(qc);
       break;
@@ -626,6 +631,12 @@ function staleOffScreenLists(qc: QueryClient): void {
   });
 }
 
+/** A feed was added, edited or deleted: lists with articles of one that is gone reload when they are next opened. */
+async function feedsChanged(qc: QueryClient): Promise<void> {
+  await refetchFeeds(qc);
+  invalidateGoneFeeds(qc);
+}
+
 /**
  * Whether what is fetched can be new to a list of this scope. Not to Starred or Muted (their membership is not new
  * arrivals), a search or an article length filter (a new article may not belong), or an oldest-first list (new articles
@@ -688,7 +699,7 @@ export async function pollStatus(qc: QueryClient): Promise<StatusResponse> {
  */
 async function reconcile(qc: QueryClient): Promise<void> {
   await pollStatus(qc);
-  void qc.invalidateQueries({ queryKey: keys.bootstrap });
+  void feedsChanged(qc); // a feed.changed may be among the missed events
 }
 
 /**

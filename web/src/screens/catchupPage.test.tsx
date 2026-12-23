@@ -8,6 +8,7 @@ import { initialLive, liveStore, reduceEvent } from "@/api/events";
 import type { Bootstrap, Card, Feed } from "@/api/types";
 import { resetCatchup, catchupGroups, withinVisit } from "@/lib/catchup";
 import { devicePrefsStore, resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
+import { setBrowserOnline } from "@/lib/offlineState";
 import { resetUndo } from "@/lib/undo";
 import { clearToasts } from "@/shell/toasts";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
@@ -105,6 +106,7 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", NoES);
 });
 afterEach(() => {
+  setBrowserOnline(true);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -316,6 +318,18 @@ describe("the page's loading, failure and edges", () => {
     go("/l/new");
     expect(await screen.findByText("Couldn't load what is new")).toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "Show" })).getByRole("link", { name: "New" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("gives the reason every other list gives: the server's trouble, or no connection", async () => {
+    let up = true;
+    routes([3], { "GET /api/catchup": () => (up ? json({ error: "gone" }, 500) : Promise.reject(new TypeError("Failed to fetch"))) });
+    go("/l/new");
+    expect(await screen.findByText("Kipple's server had a problem.")).toBeInTheDocument();
+    up = false;
+    setBrowserOnline(false);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("You're offline.")).toBeInTheDocument();
+    expect(screen.queryByText(/couldn't reach the server/)).toBeNull();
   });
 
   it("forgets an earlier failure when the page is opened again", async () => {

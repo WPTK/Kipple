@@ -161,7 +161,7 @@ func TestAddFeedCreatesAndWaitsForFirstFetch(t *testing.T) {
 	h := newHarness(t, func(o *Options) { o.Guard = openGuard })
 	c := h.login()
 	folder := h.addFolder("News")
-	h.sched.reply = sched.Reply{Outcome: fetch.OutcomeOK, NewItems: 3}
+	h.sched.reply = sched.Reply{Outcome: fetch.OutcomeOK, NewItems: 3, Trimmed: 1}
 	sub := h.events()
 
 	code, body, _ := h.api(c, "POST", "/api/feeds", jsonStr(map[string]any{"url": srv + "/feed.xml", "folder_id": sid(folder), "title": "  My Feed "}))
@@ -176,6 +176,7 @@ func TestAddFeedCreatesAndWaitsForFirstFetch(t *testing.T) {
 	fo := body["fetch"].(map[string]any)
 	require.Equal(t, "ok", fo["outcome"])
 	require.EqualValues(t, 3, fo["new_items"])
+	require.EqualValues(t, 1, fo["trimmed_items"])
 
 	subs := h.sched.submitted()
 	require.Len(t, subs, 1)

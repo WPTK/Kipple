@@ -11,6 +11,7 @@ type Run struct {
 	Done        int
 	NewItems    int
 	Errors      int
+	Skipped     int // feeds left unfetched because their host is held
 	Outstanding int
 
 	lastProgress time.Time

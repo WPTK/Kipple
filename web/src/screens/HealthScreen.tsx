@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import { useNavigate } from "react-router";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,7 +16,9 @@ import {
 import { ApiError, api, failed } from "@/api/client";
 import { invalidateLists, keys, useBootstrap } from "@/api/queries";
 import type { Feed } from "@/api/types";
-import { STATUS_RANK, failureReason, statusInfo } from "@/lib/feedStatus";
+import { STATUS_RANK, canFetch, failureReason, nextFetchAt, statusInfo, waitLine } from "@/lib/feedStatus";
+import { fetchNotes } from "@/lib/fetchNote";
+import { heldFeeds, fetchAfterSave, refreshState } from "@/lib/refreshResult";
 import { groupState, toggleGroup, toggleIn } from "@/lib/selection";
 import { bytesLabel, fullDate, whenLabel } from "@/lib/format";
 import { useWide } from "@/lib/useMedia";
@@ -24,7 +26,9 @@ import { BackButton } from "@/ui/BackButton";
 import { Button } from "@/ui/button";
 import { CheckboxBox, Disclosure, Modal, Notice, Skeleton, inputCls } from "@/ui/kit";
 import { EmptyState } from "@/ui/EmptyState";
+import { TitleRow } from "@/ui/TitleRow";
 import { cn } from "@/lib/cn";
+import { focusFromScript } from "@/lib/lastInput";
 import { announce, toast } from "@/shell/toasts";
 import { RevealMore, useReveal } from "@/lib/reveal";
 import { StatusChip } from "./StatusChip";
@@ -38,6 +42,20 @@ import { Icon } from "@/ui/Icon";
 const FeedEditor = lazyScreen(() => import("./feeds/FeedEditor").then((m) => ({ default: m.FeedEditor })));
 
 
+/**
+ * A tick box in the table, level with a row's first line of text. Its hit area (44 px on a touch screen) reaches over the
+ * padding around it, so it takes no room from the other columns and the table is as wide with it as without.
+ */
+function TableTick({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
+  return (
+    <div className="flex h-5 items-center justify-center">
+      <label className="hit-row relative -mx-3 flex shrink-0 items-center justify-center">
+        <CheckboxBox aria-label={label} checked={checked} onChange={onChange} />
+      </label>
+    </div>
+  );
+}
+
 type SortKey = "status" | "title" | "last_success_at" | "next_fetch_at";
 type Filter = "all" | "attention" | "redirects" | "off";
 
@@ -47,7 +65,7 @@ export function healthSort(feeds: HealthFeed[], key: SortKey, dir: 1 | -1): Heal
   const val = (f: HealthFeed): number | string => {
     if (key === "status") return STATUS_RANK[f.status] ?? 9;
     if (key === "title") return f.title.toLowerCase();
-    return f[key] ?? 0;
+    return (key === "next_fetch_at" ? nextFetchAt(f) : f[key]) ?? 0;
   };
   return [...feeds].sort((a, b) => {
     const x = val(a);
@@ -120,7 +138,11 @@ function LogDialog({ feed, onClose }: { feed: HealthFeed; onClose: () => void })
                 .join(" · ")}
             </p>
             {r.error ? <p className="mt-1 break-words text-danger">{r.error}</p> : null}
-            {r.note ? <p className="mt-1 break-words text-fg2">{r.note}</p> : null}
+            {fetchNotes(r.note, r.started_at).map((n) => (
+              <p key={n} className="mt-1 break-words text-fg2">
+                {n}
+              </p>
+            ))}
             {r.first_item_id && r.last_item_id && r.new_items > 0 ? (
               <Button className="mt-2" onClick={() => void markRead(r.id)}>
                 Mark this fetch read
@@ -180,22 +202,7 @@ function Actions({ f, feed, actions, revealKey, onLog }: { f: HealthFeed; feed: 
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="end" sideOffset={4} popoverWidth="min-w-56">
-              {f.enabled ? (
-                <DropdownMenu.Item
-                  onSelect={() =>
-                    void run(
-                      async () => {
-                        const r = await refreshFeed(f.id);
-                        if (r.error) throw new Error(`${failureReason({ last_error: r.error, last_error_class: r.error_class })}.`);
-                      },
-                      `Refreshed ${f.title}`,
-                      "refresh the feed",
-                    )
-                  }
-                >
-                  Refresh now
-                </DropdownMenu.Item>
-              ) : null}
+              {canFetch(f) ? <DropdownMenu.Item onSelect={() => actions.refresh(f)}>Refresh now</DropdownMenu.Item> : null}
               {own}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
@@ -205,15 +212,14 @@ function Actions({ f, feed, actions, revealKey, onLog }: { f: HealthFeed; feed: 
   }
   return (
     <span ref={slot} className="contents">
-      {/* Refresh now is only for a feed that is switched on: the server answers 409 for a paused one. */}
-      <FeedRowMenu feed={feed} actions={actions} from={`health-${f.id}`} refresh={f.enabled} extra={own} triggerLabel={`Actions for ${f.title}`} />
+      <FeedRowMenu feed={feed} actions={actions} from={`health-${f.id}`} extra={own} triggerLabel={`Actions for ${f.title}`} />
     </span>
   );
 }
 
-/** Whether a feed has a redirect notice or an error to show under its row (what RedirectNotice and ErrorLine draw). */
+/** Whether a feed has something to show under its row: why it waits, a redirect notice or an error (what RedirectNotice and ErrorLine draw). */
 function hasRowDetail(f: HealthFeed): boolean {
-  return Boolean(f.last_error) || Boolean(f.redirect_pending && f.redirect_to) || f.notices.length > 0;
+  return f.status === "throttled" || Boolean(f.last_error) || Boolean(f.redirect_pending && f.redirect_to) || f.notices.length > 0;
 }
 
 /** The one-tap fix for a permanent redirect. */
@@ -232,9 +238,9 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
   const update = async () => {
     setBusy(true);
     try {
-      await patchFeed(f.id, { url: f.redirect_to });
+      const saved = await patchFeed(f.id, { url: f.redirect_to });
       invalidateFeeds(qc);
-      toast("Feed address updated. Kipple is fetching it now.");
+      toast(`Feed address updated. ${fetchAfterSave(saved)}`);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
       const msg = e instanceof ApiError && typeof e.body?.message === "string" ? e.body.message : "";
@@ -260,6 +266,7 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
       setBusy(false);
     }
   };
+  // aria-disabled while busy, not disabled: a disabled button drops the keyboard's place on the page.
   if (f.redirect_owner) {
     return (
       <div className="mt-2 rounded-lg border border-line bg-bg p-2 text-xs">
@@ -267,10 +274,10 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
           This address redirects to <span className="font-semibold">{f.redirect_owner}</span>, which you already have.
         </p>
         <div className="mt-1 flex flex-wrap gap-2">
-          <Button variant="danger" disabled={busy} onClick={onDelete}>
+          <Button variant="danger" aria-disabled={busy || undefined} onClick={onDelete}>
             Delete this feed
           </Button>
-          <Button disabled={busy} onClick={() => void keepBoth()}>
+          <Button aria-disabled={busy || undefined} onClick={() => void keepBoth()}>
             Keep both
           </Button>
         </div>
@@ -282,7 +289,7 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
       <p className="break-all">
         This feed moved to <span className="font-semibold">{f.redirect_to}</span>.
       </p>
-      <Button className="mt-1" disabled={busy} onClick={() => void update()}>
+      <Button className="mt-1" aria-disabled={busy || undefined} onClick={() => void update()}>
         Update to new URL
       </Button>
     </div>
@@ -292,22 +299,23 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
 /**
  * Why a feed fails, in words, and the two ways to repair it; when it last worked and when Kipple tries again are the
  * row's own columns. The server's own text is behind Details, because it is for a person who has to look the cause up.
- * A feed that works again keeps its earlier error greyed (design 4.6), without the buttons.
+ * A feed that does not fail now keeps its earlier error greyed (design 4.6), without the buttons, whatever else its
+ * status says. A gone feed fails until its address is changed.
  */
 function ErrorLine({ f, onEdit }: { f: HealthFeed; onEdit: () => void }) {
   if (!f.last_error) return null;
-  const resolved = f.status === "ok" || f.status === "silent";
+  const resolved = f.consecutive_failures === 0 && f.status !== "dead";
   const reason = failureReason(f);
   return (
     <div className="mt-1 flex flex-col gap-2 text-xs font-normal">
       {resolved ? (
         <p className="break-words text-fg2">
-          Earlier error {whenLabel(f.last_error_at)}: {reason}.
+          Earlier error {whenLabel(f.last_error_at).toLowerCase()}: {reason}.
         </p>
       ) : (
         <>
           <p className="break-words text-danger">{reason}.</p>
-          <RepairButtons feedId={f.id} title={f.title} canTry={f.enabled} onEdit={onEdit} />
+          <RepairButtons feed={f} onEdit={onEdit} />
         </>
       )}
       <Disclosure label="Details">
@@ -333,6 +341,40 @@ function SummaryPart({ n, label, on, onToggle, urgent }: { n: number; label: str
       .{" "}
     </span>
   );
+}
+
+/**
+ * The keyboard's place in the rows (marked `data-health-row`). A repair takes the pressed button off the page, and can
+ * take its row out of the filter: focus then goes to the row's own menu button, else to that of the feed now in its
+ * place, else to Show all. `ids` are the rows drawn, in order.
+ */
+function useRowFocus(ids: readonly string[]) {
+  const root = useRef<HTMLDivElement>(null);
+  const held = useRef<{ el: HTMLElement; id: string } | null>(null);
+  const before = useRef(ids);
+  // After every render, not on a dependency: any change to a row can take the focused control away.
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = ids;
+    const h = held.current;
+    if (!h || h.el.isConnected) return;
+    held.current = null;
+    const now = document.activeElement;
+    if (now && now !== document.body) return;
+    const id = ids.includes(h.id) ? h.id : ids[Math.min(was.indexOf(h.id), ids.length - 1)];
+    focusFromScript(root.current?.querySelector<HTMLElement>(id === undefined ? "[data-show-all]" : `[data-reveal-key="${CSS.escape(id)}"]`));
+  });
+  return {
+    ref: root,
+    onFocus: (e: FocusEvent<HTMLElement>) => {
+      const id = e.target.closest<HTMLElement>("[data-health-row]")?.dataset.healthRow;
+      held.current = id === undefined ? null : { el: e.target, id };
+    },
+    // The person moved it away. React sends no blur for a control that its own render removes.
+    onBlur: () => {
+      held.current = null;
+    },
+  };
 }
 
 /** Feed health: every feed, sortable and filterable, with the actions that fix common problems. */
@@ -387,6 +429,7 @@ export function HealthScreen() {
   // they act on are not drawn yet.
   const reveal = useReveal(shownIds);
   const drawn = useMemo(() => feeds.filter((f) => reveal.shown(f.id)), [feeds, reveal]);
+  const rowFocus = useRowFocus(useMemo(() => drawn.map((f) => f.id), [drawn]));
   // A filter or search can hide feeds that are still ticked. Everything that counts or acts on the selection
   // uses only the ticked feeds that match the filter, drawn or not, so a bulk Delete or Pause never touches a feed the
   // filter has hidden.
@@ -397,10 +440,16 @@ export function HealthScreen() {
   const selectedFeeds: Feed[] = useMemo(() => (boot.data?.feeds ?? []).filter((f) => shownSel.has(f.id)), [boot.data?.feeds, shownSel]);
   const notDrawn = selectedFeeds.filter((f) => !reveal.shown(f.id)).length;
   // Retry now fetches the selected feeds that are not paused, one at a time (a paused feed is resumed, not retried),
-  // and says how many still fail, are still fetching, or were skipped for being paused. One toast at the end, not one
+  // and says how many still fail, are still fetching, were left alone because their site was busy, or were skipped for being paused or deleted. One toast at the end, not one
   // per feed.
   const [retry, setRetry] = useState<{ done: number; total: number } | null>(null);
   const retrying = retry !== null;
+  const summary = useRef<HTMLParagraphElement>(null);
+  // Show all goes with the filter it ends: the focus moves to that filter's own button, else to the line they stand in.
+  const showAll = () => {
+    focusFromScript(summary.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? summary.current);
+    setFilter("all");
+  };
   const [stopping, setStopping] = useState(false);
   // Stop and leaving the screen both abort the run; `mounted` tells them apart (only Stop reports back).
   const stop = useRef<AbortController | null>(null);
@@ -422,20 +471,26 @@ export function HealthScreen() {
     let done = 0;
     let stillFailing = 0;
     let stillFetching = 0;
+    let held = 0;
+    let turnedOff = 0; // paused, or its site gone, since the run started
+    let deleted = 0;
     let unreached: unknown = null;
     try {
       for (const f of list) {
         if (run.signal.aborted) break;
         try {
-          const r = await refreshFeed(f.id);
-          if (r.pending) stillFetching++;
-          else if (r.error) stillFailing++;
+          const state = refreshState(await refreshFeed(f.id));
+          if (state === "pending") stillFetching++;
+          else if (state === "failed") stillFailing++;
+          else if (state === "held") held++;
         } catch (e) {
           // A feed's own failure comes back as an outcome. An error instead (the request never reached Kipple, the
           // session expired, Kipple is busy or down) says nothing about the feed: end the run, do not blame the rest.
-          // Only a feed deleted meanwhile (404) is skipped.
+          // Only a feed deleted (404) or switched off meanwhile is passed over.
           if (e instanceof ApiError && e.status === 404) {
-            stillFailing++;
+            deleted++;
+          } else if (e instanceof ApiError && e.code === "disabled") {
+            turnedOff++;
           } else {
             unreached = e;
             break;
@@ -452,13 +507,17 @@ export function HealthScreen() {
     setRetry(null);
     setStopping(false);
     const n = list.length;
+    const tried = done - held - turnedOff - deleted;
+    const paused = pausedTicked + turnedOff;
     const text = [
         unreached ? failed(`retry the other ${n - done} feed${n - done === 1 ? "" : "s"}`, unreached) : "",
         run.signal.aborted && done < n ? "Stopped." : "",
-        done === n ? `Retried ${n} feed${n === 1 ? "" : "s"}.` : `Retried ${done} of ${n} feeds.`,
+        done < n ? `Retried ${tried} of ${n} feeds.` : tried > 0 ? `Retried ${tried} feed${tried === 1 ? "" : "s"}.` : "",
+        heldFeeds(held),
         stillFailing > 0 ? `${stillFailing} still can't be fetched.` : "",
         stillFetching > 0 ? `${stillFetching} still fetching.` : "",
-        pausedTicked > 0 ? `${pausedTicked} paused feed${pausedTicked === 1 ? "" : "s"} skipped.` : "",
+        paused > 0 ? `${paused} paused feed${paused === 1 ? "" : "s"} skipped.` : "",
+        deleted > 0 ? `${deleted} deleted feed${deleted === 1 ? "" : "s"} skipped.` : "",
       ]
       .filter(Boolean)
       .join(" ");
@@ -494,11 +553,7 @@ export function HealthScreen() {
   return (
     <div className="ui-font flex h-full min-h-0 flex-col">
       <header className="pt-safe shrink-0 border-b border-line px-4 pb-2">
-        <div className="flex items-center gap-1 pt-2">
-          {!wide ? <BackButton to="/feeds" ariaLabel="Back to Feeds" /> : null}
-          <h1 className="min-w-0 flex-1 truncate text-xl font-bold" tabIndex={-1} data-route-heading>
-            Feed health
-          </h1>
+        <TitleRow title="Feed health" leading={wide ? undefined : <BackButton to="/feeds" ariaLabel="Back to Feeds" />}>
           <Button
             variant="ghost"
             aria-label="Update list"
@@ -516,9 +571,9 @@ export function HealthScreen() {
               <span className={selecting ? "hidden min-[380px]:inline" : "hidden min-[560px]:inline"}>{selecting ? "Done" : "Select"}</span>
             </Button>
           )}
-        </div>
+        </TitleRow>
       </header>
-      <div data-reveal-root="" className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div data-reveal-root="" {...rowFocus} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {h.isPending ? <Skeleton rows={5} label="Loading feed health" /> : null}
         {h.isError ? (
           <Notice tone="error">
@@ -547,14 +602,15 @@ export function HealthScreen() {
               />
             ) : (
               <>
-            <div className="mb-2 flex items-center gap-2">
+            {/* The field takes the whole row, and the sort controls the next, where it would be left under 8rem (a large text size, a narrow phone). */}
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               <input
                 type="search"
                 aria-label="Search feeds"
                 placeholder="Search feeds"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                className={cn(inputCls, "min-w-0 flex-1")}
+                className={cn(inputCls, "min-w-0 flex-[1_1_8rem]")}
                 autoComplete="off"
               />
               {!wide ? (
@@ -572,13 +628,13 @@ export function HealthScreen() {
                 </>
               ) : null}
             </div>
-            <p className="mb-2 text-sm text-fg2" data-testid="health-summary">
+            <p ref={summary} tabIndex={-1} className="mb-2 text-sm text-fg2" data-testid="health-summary">
               <SummaryPart n={tally.attention} label={tally.attention === 1 ? "feed needs attention" : "feeds need attention"} on={filter === "attention"} onToggle={() => setFilter(filter === "attention" ? "all" : "attention")} urgent />
               <SummaryPart n={tally.moved} label="moved" on={filter === "redirects"} onToggle={() => setFilter(filter === "redirects" ? "all" : "redirects")} />
               <SummaryPart n={tally.off} label="paused" on={filter === "off"} onToggle={() => setFilter(filter === "off" ? "all" : "off")} />
               <span>{tally.attention + tally.moved + tally.off === 0 ? `All ${tally.working} feeds working.` : `${tally.working} working.`} </span>
               {filter !== "all" ? (
-                <button type="button" className="hit-row inline-flex items-center text-link underline underline-offset-2" onClick={() => setFilter("all")}>
+                <button type="button" data-show-all="" className="hit-row inline-flex items-center text-link underline underline-offset-2" onClick={showAll}>
                   Show all
                 </button>
               ) : null}
@@ -596,11 +652,11 @@ export function HealthScreen() {
                     {/* The column is always there, at a fixed width, so the titles do not move when Select is turned on. With
                         Select off it holds no checkboxes, so its header is an empty cell, not a "Select" header over nothing. */}
                     {selecting ? (
-                      <th scope="col" className="w-9 py-2 pr-1">
-                        <CheckboxBox aria-label="Select all feeds" checked={allShownSelected} onChange={() => setSel(toggleGroup(shownIds, sel))} />
+                      <th scope="col" className="w-9 min-w-9">
+                        <TableTick label="Select all feeds" checked={allShownSelected} onChange={() => setSel(toggleGroup(shownIds, sel))} />
                       </th>
                     ) : (
-                      <td className="w-9 py-2 pr-1" />
+                      <td className="w-9 min-w-9" />
                     )}
                     {th("title")}
                     {th("status")}
@@ -614,24 +670,24 @@ export function HealthScreen() {
                 {/* One body per feed: its row, then (when there is something to repair or read) a second row under it. The
                     repair buttons and Details come after the row's Actions menu in the tab order, as they do on the page. */}
                 {drawn.map((f) => (
-                  <tbody key={f.id} className="border-b border-line">
+                  <tbody key={f.id} data-health-row={f.id} className="border-b border-line">
                     <tr className="align-top">
-                      <td className="w-9 py-2 pr-1">
-                        {selecting ? (
-                          <CheckboxBox aria-label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} />
-                        ) : null}
+                      <td className="py-2">
+                        {selecting ? <TableTick label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} /> : null}
                       </td>
-                      <th scope="row" className="max-w-[24rem] px-3 py-2 text-left font-medium">
-                        <span className="block truncate">{f.title}</span>
+                      <th scope="row" className="min-w-[7rem] max-w-[24rem] px-3 py-2 text-left font-medium">
+                        {/* The name wraps: a line that cannot break keeps this column as wide as the name, and pushes the last one off the page.
+                            The times wrap too, and this column has a least width, so that large text does not squeeze the name to a few letters. */}
+                        <span className="line-clamp-2 [overflow-wrap:anywhere]">{f.title}</span>
                         <span className="block text-xs font-normal text-fg2 [overflow-wrap:anywhere]">{f.url}</span>
                       </th>
                       <td className="px-3 py-2">
                         <StatusChip status={f.status} />
                         {f.consecutive_failures > 0 ? <span className="block text-xs text-fg2">{f.consecutive_failures} failed in a row</span> : null}
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap">{whenLabel(f.last_success_at)}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{f.enabled ? whenLabel(f.next_fetch_at) : "Paused"}</td>
-                      <td className="px-3 py-1">
+                      <td className="px-3 py-2">{whenLabel(f.last_success_at)}</td>
+                      <td className="px-3 py-2">{f.enabled ? whenLabel(nextFetchAt(f)) : "Paused"}</td>
+                      <td className="p-1">
                         <Actions f={f} feed={feedsById.get(f.id)} actions={menuActions} revealKey={f.id} onLog={() => setLog(f)} />
                       </td>
                     </tr>
@@ -642,6 +698,7 @@ export function HealthScreen() {
                           <span className="sr-only">{f.title}</span>
                         </th>
                         <td colSpan={5} className="px-3 pb-2">
+                          {f.status === "throttled" ? <p className="mt-1 text-xs text-fg2">{waitLine(f.host_throttled_until)}</p> : null}
                           <RedirectNotice f={f} onDelete={() => askDelete(f.id)} />
                           <ErrorLine f={f} onEdit={() => setEdit({ id: f.id, address: true })} />
                         </td>
@@ -653,7 +710,7 @@ export function HealthScreen() {
             ) : (
               <ul className="flex flex-col gap-2">
                 {drawn.map((f) => (
-                  <li key={f.id} className="rounded-xl border border-line bg-surface p-3">
+                  <li key={f.id} data-health-row={f.id} className="rounded-xl border border-line bg-surface p-3">
                     <div className="flex items-start gap-2">
                       {/* The slot is there with Select off too, so the names do not move when it is turned on. */}
                       <div aria-hidden={selecting ? undefined : true} className="-my-1 -ml-2 flex w-11 shrink-0 justify-center">
@@ -673,12 +730,12 @@ export function HealthScreen() {
                       </div>
                       <Actions f={f} feed={feedsById.get(f.id)} actions={menuActions} revealKey={f.id} onLog={() => setLog(f)} />
                     </div>
-                    <p className="mt-1 text-xs text-fg2">{statusInfo(f.status).hint}</p>
+                    <p className="mt-1 text-xs text-fg2">{f.status === "throttled" ? waitLine(f.host_throttled_until) : statusInfo(f.status).hint}</p>
                     <dl className="mt-2 grid grid-cols-2 gap-x-3 text-xs">
                       <dt className="text-fg2">Last success</dt>
                       <dd>{whenLabel(f.last_success_at)}</dd>
                       <dt className="text-fg2">Next fetch</dt>
-                      <dd>{f.enabled ? whenLabel(f.next_fetch_at) : "Paused"}</dd>
+                      <dd>{f.enabled ? whenLabel(nextFetchAt(f)) : "Paused"}</dd>
                     </dl>
                     <RedirectNotice f={f} onDelete={() => askDelete(f.id)} />
                     <ErrorLine f={f} onEdit={() => setEdit({ id: f.id, address: true })} />
@@ -702,25 +759,25 @@ export function HealthScreen() {
             Select all
           </Button>
           {retry ? (
-            <>
-              <span role="status" className="text-sm">
-                {stopping ? "Stopping" : `Retrying ${Math.min(retry.done + 1, retry.total)} of ${retry.total}`}
-              </span>
-              <Button
-                disabled={stopping}
-                onClick={() => {
-                  setStopping(true);
-                  stop.current?.abort();
-                }}
-              >
-                {stopping ? "Stopping" : "Stop"}
-              </Button>
-            </>
-          ) : (
-            <Button onClick={() => void retrySelected()} disabled={retryable.length === 0} aria-describedby={retryable.length === 0 && pausedTicked > 0 ? "retry-why" : undefined}>
-              Retry now
-            </Button>
-          )}
+            <span role="status" className="text-sm">
+              {stopping ? "Stopping" : `Retrying ${Math.min(retry.done + 1, retry.total)} of ${retry.total}`}
+            </span>
+          ) : null}
+          {/* One button in both states, so the keyboard's place stays on it; a held Enter must not go on to press Stop. */}
+          <Button
+            onKeyDown={(e) => {
+              if (e.repeat && e.key === "Enter") e.preventDefault();
+            }}
+            onClick={() => {
+              if (!retry) return void retrySelected();
+              setStopping(true);
+              stop.current?.abort();
+            }}
+            disabled={retry ? stopping : retryable.length === 0}
+            aria-describedby={!retry && retryable.length === 0 && pausedTicked > 0 ? "retry-why" : undefined}
+          >
+            {!retry ? "Retry now" : stopping ? "Stopping" : "Stop"}
+          </Button>
           <Button onClick={() => setBulk("enable")} disabled={shownSel.size === 0 || retrying}>
             Resume
           </Button>
