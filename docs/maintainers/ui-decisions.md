@@ -45,7 +45,8 @@ what people see.
 - Keys: **no single-key shortcuts** (owner decision, final). Keyboard use is Tab order, the list's one Tab stop,
   arrow keys moving focus between rows (Home, End, PageUp and PageDown too; Home and End also show the top and the end of
   the list), Enter and Space to activate, Escape to close and return focus. A control that turns off while it may have
-  focus is aria-disabled, never disabled.
+  focus is aria-disabled, never disabled. One that goes away when pressed leaves focus on the list, or on the heading when
+  the address changed with it (the length's chip, Show any length, the place a search is held to).
 - First-run **peek animation** teaches swipe reveal.
 - Mark-read-on-scroll: keep as a setting, **off by default**.
 

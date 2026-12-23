@@ -13,6 +13,7 @@
 //   R3  Previous onto the first article: the button is switched off (aria-disabled) and keeps focus.
 //   R4  (desktop) After Next the open article is the list's Tab stop, not the row focused before (#390).
 //   H1  (desktop) Oldest first keeps focus when pressed; the order is put back.
+//   A1  Clearing the length picked, by the header's chip, puts focus on the heading: the chip goes, focus does not.
 //   L1  The list: End, Home and PageDown move focus to the last, first and a later row on screen, and Home shows the top
 //       of the list; Space opens a row.
 //   C1  (desktop) Cards: a focused card's ring follows its rounded corners; the layout is put back.
@@ -32,7 +33,7 @@
 // 1 findings, 2 setup error. First time on a machine: `npx playwright install chromium` (webkit, firefox for --browser).
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 30);
+const t = await start(import.meta.url, 33);
 const { check, step } = t;
 const JSON_ACCEPT = { Accept: "application/json" };
 
@@ -183,6 +184,15 @@ await t.eachViewport(async (page, vp) => {
         check(a1 === 'button "Oldest first"' && a2 === a1 && back === was, `${tag} H1 order`, "Oldest first keeps focus both ways", `focus ${a1}, then ${a2}; pressed ${was} -> ${back}`);
       });
     }
+    await step(`${tag} A1`, async () => {
+      await page.goto(`${listUrl}?len=short`, { waitUntil: "load" });
+      const chip = page.getByRole("link", { name: /^Article length .+ Show any length$/ });
+      await chip.focus({ timeout: 15000 });
+      await page.keyboard.press("Enter");
+      await chip.waitFor({ state: "detached", timeout: 10000 });
+      const at = await settledFocus(page);
+      check(at === "h1", `${tag} A1`, "clearing the length puts focus on the heading", `focus is on ${at}`);
+    });
     await step(`${tag} L1`, async () => {
       await page.goto(listUrl, { waitUntil: "load" });
       const first = page.locator("[data-testid=list-scroll] [data-item-id]").first();

@@ -199,6 +199,35 @@ describe("the list header keeps focus", () => {
   });
 });
 
+describe("a control that goes with the old address hands the focus to the heading", () => {
+  const atHeading = () => waitFor(() => expect(document.activeElement).toBe(document.querySelector("[data-route-heading]")));
+  const short = { "GET /api/items": (url: URL) => json(pageOf(url.searchParams.has("min_minutes") ? [] : items(), null, "2000")) };
+
+  it.each([
+    ["the empty list's link", "Show any length"],
+    ["the header's chip", "Article length Over 15 min. Show any length"],
+  ])("Show any length: %s", async (_what, name) => {
+    routes(short);
+    go("/l/starred?len=long");
+    await screen.findByText("No articles of this length");
+    screen.getByRole("link", { name }).focus();
+    await userEvent.setup().keyboard("{Enter}");
+    await screen.findByText("Article number 5");
+    expect(screen.queryByRole("link", { name })).toBeNull();
+    await atHeading();
+  });
+
+  it("the search's place chip", async () => {
+    routes();
+    go("/search?q=article&feed=1");
+    const chip = await screen.findByRole("button", { name: "Search the whole library instead" });
+    chip.focus();
+    await userEvent.setup().keyboard("{Enter}");
+    await waitFor(() => expect(chip.isConnected).toBe(false));
+    await atHeading();
+  });
+});
+
 describe("list keys (#494)", () => {
   it("End, Home and PageDown move focus between rows; Space opens the focused row", async () => {
     routes();

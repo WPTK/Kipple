@@ -344,6 +344,18 @@ export function AppShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once, at the shell's first screen
   }, [section, pathname, stepKey]);
 
+  // Another address of the same screen (the list of another length, a search of the whole library) leaves the focus where
+  // it is. What had it can go with the old address, though (the length's chip, a link in the empty list): then the heading
+  // takes it. Whether the screen has the focus is read while rendering, before the commit takes anything away.
+  const shown = `${pathname} ${stepKey}`;
+  const shownBefore = useRef(shown);
+  const within = !!document.activeElement?.closest("main");
+  useLayoutEffect(() => {
+    const same = shownBefore.current === shown;
+    shownBefore.current = shown;
+    if (same && within && document.activeElement === document.body) focusFromScript(mainRef.current?.querySelector<HTMLElement>("[data-route-heading]"), { preventScroll: true });
+  });
+
   const inArticle = pathname.startsWith("/i/");
   const showTabs = !wide && !inArticle;
 
