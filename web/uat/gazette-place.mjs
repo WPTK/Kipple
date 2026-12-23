@@ -10,7 +10,8 @@
 //   G1  the text gets smaller (the root font size, which is what the text size setting changes): the story the reader
 //       was on is where it was (smaller text can bring another column's cut-off story into view above it, so the check
 //       follows that story, not "whoever is at the top");
-//   G2  the text goes back to its size: the story that was at the top after the shrink is where it was;
+//   G2  the text goes back to its size: the story of G1 is where it first was, or the story that was at the top after the
+//       shrink is where that was;
 //   G3  a story above the screen gets shorter (as when its picture fails and its box goes): the same story is at the
 //       top, where it was; and none of G1 to G3 marked anything read (mark as read while scrolling is on);
 //   G4  desktop: a story gets shorter above the story at the top, in a column shorter than the tallest in its block (the
@@ -121,7 +122,8 @@ await t.eachViewport(async (page, vp) => {
 
       // The page keeps the story it anchored on in place; it is not always the one topOf reports afterwards (smaller
       // text can bring a story cut off by the top edge in another column into view above it). So G1 follows the same
-      // story, and G2 the one that was at the top after the shrink.
+      // story. For G2 that is the same story again where the text size changes the list's width too (the desktop's
+      // sidebar), which draws the list anew at the place the reader left it, and else the one at the top after the shrink.
       const height0 = (await settled(page)).height;
       await page.evaluate(() => (document.documentElement.style.fontSize = "13px"));
       await settleAfterHeightChange(page, height0, "the text got smaller");
@@ -132,10 +134,9 @@ await t.eachViewport(async (page, vp) => {
       await page.evaluate(() => (document.documentElement.style.fontSize = ""));
       await settleAfterHeightChange(page, height1, "the text went back to its size");
       const smallerNow = await yOf(page, smaller.id);
-      check(smallerNow !== null && Math.abs(smallerNow - smaller.y) <= 2, `${tag} G2`, "the text back to its size keeps the story at the top where it was", `story ${smaller.id} was ${smaller.y} px from the top, now ${smallerNow}`);
-      // Not checked: that the story the reader started on (`here`) is back at its first y. After the shrink the page
-      // holds the story that was then at the top, which can be one cut off by the top edge before, so `here` comes back
-      // a few dozen px off on Chromium and Firefox (it is where the app puts it, not a lost place).
+      const hereAgain = await yOf(page, here.id);
+      const near = (now, was) => now !== null && Math.abs(now - was) <= 2;
+      check(near(hereAgain, here.y) || near(smallerNow, smaller.y), `${tag} G2`, "the text back to its size keeps the story at the top where it was", `story ${here.id} was ${here.y} px from the top at first, now ${hereAgain}; story ${smaller.id} was ${smaller.y} px from it in smaller text, now ${smallerNow}`);
       const back = await topOf(page);
 
       // A story above the screen, in the column of the story at the top, gets half as tall, as one does when its

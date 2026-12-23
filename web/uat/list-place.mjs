@@ -1,0 +1,290 @@
+// UAT: a list comes back to the article it was left at, where that article was, in every layout.
+//
+//   npm run seed                       in one terminal (builds the web app if needed, serves it on 127.0.0.1:1919)
+//   node uat/list-place.mjs            in another (from web/)
+//   node uat/list-place.mjs --url http://127.0.0.1:7091 --screenshots <dir> --browser webkit --headed
+//
+// The flow serves twelve feeds of fourteen stories each on a loopback port and puts each in a folder of its own inside
+// "UAT list place": more than one page of articles, more than the Gazette plans at once, and more than the six sections
+// the Digest opens with. For each width (desktop 1280x800, phone 375x812), in All of that folder, in every layout:
+//   L1  scrolled to just before the end of what the list opened with, then reloaded: the article at the top is where it
+//       was, to the pixel (the list has to load more to be able to scroll there);
+//   L2  the same from further down than the list opened with;
+//   L3  from there to Feeds and back, and to Settings and back: the article is where it was, both times;
+//   L4  a story opened from the middle of the screen and closed again (Esc beside the list, Back on a phone): it is where
+//       it was, and beside the list it has the focus;
+//   L5  Next pressed nine times in an article opened from the top, then Back (phone) or Esc: the article reached is whole
+//       in view;
+//   L6  left at its top and reloaded, the list asks for no more than it did when it first opened;
+//   L7  the Digest: Sections changed to Feeds and back to Folders, the list left alone: the article stays where it was,
+//       and a reload finds it there too.
+// After each of these nothing around the list has scrolled: the header and the tab bar are where they belong.
+// Turning the device is rotate.mjs.
+// It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
+// Exit code: 0 clean, 1 findings, 2 setup error.
+import { createServer } from "node:http";
+import { poll, start, waitForFrames, waitForStillFor } from "./common.mjs";
+
+const t = await start(import.meta.url, 26);
+const { check, step } = t;
+
+const PARENT = "UAT list place";
+const FEEDS = 12;
+const STORIES = 14;
+const LAYOUTS = ["magazine", "cards", "headlines", "compact", "inbox", "gazette", "digest"];
+/** An article counts as where it was within this many px: a browser rounds the scroll position. */
+const CLOSE = 2;
+
+const server = createServer((req, res) => {
+  const n = Number(/^\/(\d+)\.xml$/.exec(req.url ?? "")?.[1] ?? 0);
+  if (!n) return void res.writeHead(404).end();
+  // Titles and texts of different lengths, so the rows have different heights.
+  const item = (i) =>
+    `<item><title>Place ${n}-${i} ${"a title that goes on ".repeat((n + i) % 5)}</title><link>http://127.0.0.1/${n}/${i}</link><guid isPermaLink="false">uat-place-${n}-${i}</guid><pubDate>${new Date(Date.now() - (i * FEEDS + n) * 1200_000).toUTCString()}</pubDate><description>${"Some words of the story. ".repeat(1 + ((n * i) % 9))}</description></item>`;
+  res
+    .writeHead(200, { "Content-Type": "application/rss+xml; charset=utf-8" })
+    .end(`<?xml version="1.0"?><rss version="2.0"><channel><title>UAT feed place ${n}</title><link>http://127.0.0.1/</link><description>t</description>${Array.from({ length: STORIES }, (_, i) => item(i + 1)).join("")}</channel></rss>`);
+});
+await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+/** The folder with everything in it, made anew; returns its id. */
+async function library(page) {
+  const folder = async (data) => {
+    const made = await page.request.post("/api/folders", { data, headers: t.WRITE });
+    if (!made.ok()) throw new Error(`the folder ${data.name} was not made: ${made.status()} ${await made.text()}`);
+    return (await made.json()).id;
+  };
+  const parent = await folder({ name: PARENT });
+  for (let n = 1; n <= FEEDS; n++) {
+    const folderId = await folder({ name: `UAT place ${n}`, parent_id: parent });
+    const add = await page.request.post("/api/feeds", { headers: t.WRITE, data: { url: `${base}/${n}.xml`, title: `UAT feed place ${n}`, folder_id: folderId, allow_private_net: true } });
+    if (!add.ok()) throw new Error(`feed ${n} was not added: ${add.status()} ${await add.text()}`);
+  }
+  await page.request.post("/api/refresh", { headers: t.WRITE, data: {} });
+  const count = async () => {
+    let n = 0;
+    let cursor = null;
+    do {
+      const q = new URLSearchParams({ view: "all", folder: parent, limit: "100", ...(cursor ? { cursor } : {}) });
+      const body = await (await page.request.get(`/api/items?${q}`, { headers: { Accept: "application/json" } })).json();
+      n += body.items?.length ?? 0;
+      cursor = body.next_cursor;
+    } while (cursor);
+    return n;
+  };
+  const end = Date.now() + 60_000;
+  while ((await count()) < FEEDS * STORIES) {
+    if (Date.now() > end) throw new Error(`${await count()} of ${FEEDS * STORIES} articles arrived in 60 s`);
+    await poll(500);
+  }
+  return parent;
+}
+
+const scroller = (page) => page.getByTestId("list-scroll");
+/** The article highest in view and how far its top is from the list's, and what is scrolled where. */
+const look = (page) =>
+  scroller(page).evaluate((el) => {
+    const list = el.getBoundingClientRect();
+    let best = null;
+    for (const a of el.querySelectorAll("[data-item-id]")) {
+      const r = a.getBoundingClientRect();
+      if (r.bottom <= list.top + 1) continue;
+      if (!best || r.top < best.top) best = { id: a.dataset.itemId, top: r.top };
+    }
+    // Everything around the list that could scroll and must not: the app's frame, the page.
+    let around = 0;
+    for (let p = el.parentElement; p; p = p.parentElement) around += Math.abs(p.scrollTop);
+    return { id: best?.id ?? null, y: best ? Math.round(best.top - list.top) : null, scrollTop: Math.round(el.scrollTop), height: el.scrollHeight, end: el.scrollHeight - el.clientHeight, busy: el.getAttribute("aria-busy"), around, listAt: Math.round(list.top) };
+  });
+const yOf = (page, id) =>
+  scroller(page).evaluate((el, want) => {
+    const a = el.querySelector(`[data-item-id="${CSS.escape(want)}"]`);
+    return a ? Math.round(a.getBoundingClientRect().top - el.getBoundingClientRect().top) : null;
+  }, id);
+/** The list has articles and has stopped moving and loading. */
+const ready = async (page) => {
+  await scroller(page).locator("[data-item-id]").first().waitFor({ timeout: 15000 });
+  await waitForFrames(page);
+  await page.waitForFunction(() => document.querySelector('[data-testid="list-scroll"]')?.getAttribute("aria-busy") !== "true", null, { timeout: 15000 });
+  return waitForStillFor(page, 400, () => look(page), { label: "the list to stop moving and loading" });
+};
+/** Scrolls the list to `px` as a reader would, a wheel event before each step, and lets the place be recorded (at most 400 ms later). */
+const readerScroll = async (page, px) => {
+  for (let i = 0; i < 100; i++) {
+    const left = await scroller(page).evaluate((el, to) => {
+      const by = Math.max(-500, Math.min(500, to - el.scrollTop));
+      el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: by }));
+      el.scrollTop += by;
+      return new Promise((r) => requestAnimationFrame(() => r(to - el.scrollTop)));
+    }, px);
+    if (Math.abs(left) < 2) break;
+    // At the end of what is loaded: more is on its way.
+    if (left > 0) await waitForFrames(page);
+  }
+  return ready(page);
+};
+
+await t.eachViewport(async (page, vp) => {
+  const patch = (b) =>
+    page.evaluate((x) => fetch("/api/device", { method: "PATCH", headers: { "Content-Type": "application/json", "X-Kipple-Client": "web" }, body: JSON.stringify(x) }).then((r) => r.status), b);
+  let asked = 0;
+  page.on("request", (r) => (asked += r.method() === "GET" && new URL(r.url()).pathname === "/api/items" ? 1 : 0));
+
+  let folder = "";
+  await step(`${vp.id} setup`, async () => {
+    folder = await library(page);
+  });
+  if (!folder) return;
+  const list = `/l/all?folder=${folder}`;
+
+  for (const layout of LAYOUTS) {
+    const tag = `${vp.id} ${layout}`;
+    let listAt = null;
+    /** `id` is where it was, and nothing but the list has scrolled. */
+    const held = async (name, what, id, y) => {
+      const now = await yOf(page, id);
+      const at = await look(page);
+      const near = now !== null && Math.abs(now - y) <= CLOSE;
+      await check(near, `${tag} ${name}`, `${what}: the article is where it was`, `article ${id} was ${y} px from the top, now ${now === null ? "not drawn" : `${now} px`}; the list is at ${at.scrollTop} of ${at.end}, with ${at.id} at ${at.y} px`);
+      await framed(name, what, at);
+    };
+    const framed = (name, what, at) =>
+      check(at.around === 0 && at.listAt === listAt, `${tag} ${name} frame`, `${what}: nothing around the list has scrolled`, `the app is scrolled ${at.around} px and the list starts at ${at.listAt} px, not ${listAt} px`);
+    const reload = async () => {
+      await page.reload({ waitUntil: "load" });
+      await ready(page);
+    };
+
+    let from = null;
+    await step(`${tag} L1`, async () => {
+      const on = await patch({ "client.layout": layout, "client.digest_sections": "folder" });
+      if (on !== 200) return t.fail(`${tag} setup`, `the layout was not set (${on})`);
+      await page.goto(list, { waitUntil: "load" });
+      await page.evaluate(() => localStorage.removeItem("kipple.listPlace.v1"));
+      // Twice: a list opened from a cached layout may load for the old one first.
+      await reload();
+      const tip = page.getByRole("button", { name: "Dismiss tip" }); // it takes room above the list on a first visit
+      if (await tip.isVisible()) await tip.click();
+      asked = 0;
+      await reload();
+      const opened = await look(page);
+      listAt = opened.listAt;
+      const first = asked;
+      asked = 0;
+      await reload();
+      check(asked <= first, `${tag} L6`, "left at its top, the list loads no more when it comes back", `it asked ${asked} times, and ${first} when it opened`);
+      from = opened.end;
+      const here = await readerScroll(page, from - 60);
+      if (here.scrollTop < 400) return t.fail(`${tag} L1 setup`, `the list did not scroll far enough: ${JSON.stringify(here)}`);
+      await reload();
+      await held("L1", "reloaded near the end of what it opened with", here.id, here.y);
+      await t.shot(page, `${vp.id}-${layout}-L1`);
+    });
+
+    let place = null;
+    await step(`${tag} L2`, async () => {
+      if (from === null) return;
+      place = await readerScroll(page, from + 900);
+      await reload();
+      await held("L2", "reloaded further down", place.id, place.y);
+    });
+
+    await step(`${tag} L3`, async () => {
+      if (!place) return;
+      for (const [where, what] of [["/feeds", "Feeds"], ["/settings", "Settings"]]) {
+        await page.locator(`a[href="${where}"]`).first().click();
+        await scroller(page).waitFor({ state: "detached", timeout: 15000 });
+        await page.goBack();
+        await ready(page);
+        await held(`L3 ${what}`, `back from ${what}`, place.id, place.y);
+      }
+    });
+
+    /** Back to the list from an article: Esc beside it, Back on a phone. */
+    const close = async () => {
+      if (vp.mobile) await page.goBack();
+      else await page.keyboard.press("Escape");
+      await page.getByTestId("article-body").waitFor({ state: "detached", timeout: 15000 });
+      await ready(page);
+    };
+    await step(`${tag} L4`, async () => {
+      if (!place) return;
+      const pick = await scroller(page).evaluate((el) => {
+        const v = el.getBoundingClientRect();
+        for (const a of el.querySelectorAll("[data-item-id]")) {
+          const r = a.getBoundingClientRect();
+          if (r.top > v.top + 80 && r.bottom < v.bottom - 80) return a.dataset.itemId;
+        }
+        return null;
+      });
+      if (!pick) return t.fail(`${tag} L4 setup`, "no article is whole in the middle of the list");
+      const y = await yOf(page, pick);
+      await scroller(page).locator(`[data-item-id="${pick}"] a`).first().click();
+      await page.getByTestId("article-body").waitFor({ timeout: 15000 });
+      if (!vp.mobile) await ready(page);
+      await close();
+      await held("L4", "an article opened and closed", pick, y);
+      if (!vp.mobile) {
+        const focus = await page.evaluate(() => document.activeElement?.closest("[data-item-id]")?.getAttribute("data-item-id") ?? document.activeElement?.tagName);
+        check(focus === pick, `${tag} L4 focus`, "the article closed has the focus", `the focus is on ${focus}, not ${pick}`);
+      }
+    });
+
+    await step(`${tag} L5`, async () => {
+      if (!place) return;
+      await readerScroll(page, 0);
+      await scroller(page).locator("[data-item-id] a").first().click();
+      await page.getByTestId("article-body").waitFor({ timeout: 15000 });
+      const next = page.getByRole("button", { name: "Next article", exact: true }).first();
+      for (let i = 0; i < 9; i++) {
+        const was = await page.title();
+        await next.click();
+        // The address changes before the article does; every article has a title of its own.
+        await page.waitForFunction((t) => document.title !== t && !document.title.startsWith("Loading article"), was, { timeout: 15000 });
+        await page.getByTestId("article-body").waitFor({ timeout: 15000 });
+      }
+      const id = decodeURIComponent(new URL(page.url()).pathname.split("/").pop());
+      await close();
+      const [y, h, room] = await scroller(page).evaluate((el, want) => {
+        const r = el.querySelector(`[data-item-id="${CSS.escape(want)}"]`)?.getBoundingClientRect();
+        return [r ? Math.round(r.top - el.getBoundingClientRect().top) : null, Math.round(r?.height ?? 0), el.clientHeight];
+      }, id);
+      check(y !== null && y >= -CLOSE && (y + h <= room + CLOSE || h > room), `${tag} L5`, "back from the article Next reached, it is whole in view", `article ${id} is at ${y} px, ${h} px tall, in a list ${room} px tall`);
+      await framed("L5", "back from the article Next reached", await look(page));
+      await t.shot(page, `${vp.id}-${layout}-L5`);
+    });
+  }
+
+  await step(`${vp.id} digest L7`, async () => {
+    const tag = `${vp.id} digest`;
+    await page.goto(list, { waitUntil: "load" });
+    await ready(page);
+    const at = await readerScroll(page, 1500);
+    if (at.scrollTop < 400) return t.fail(`${tag} L7 setup`, `the Digest did not scroll far enough: ${JSON.stringify(at)}`);
+    // Other sections put other articles around it, so the one that stays is the first whose top is in view.
+    const here = await scroller(page).evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      const all = [...el.querySelectorAll("[data-item-id]")].map((a) => ({ id: a.dataset.itemId, y: Math.round(a.getBoundingClientRect().top - top) }));
+      return all.filter((a) => a.y >= 0).sort((a, b) => a.y - b.y)[0];
+    });
+    await page.reload({ waitUntil: "load" });
+    await ready(page);
+    for (const sections of ["Feeds", "Folders"]) {
+      await page.getByRole("button", { name: /layout/i }).first().click();
+      await page.getByRole("menu").getByRole("menuitemradio", { name: sections, exact: true }).click();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached", timeout: 5000 });
+      for (const when of ["changed", "reloaded"]) {
+        if (when === "reloaded") await page.reload({ waitUntil: "load" });
+        await ready(page);
+        const y = await yOf(page, here.id);
+        check(y !== null && Math.abs(y - here.y) <= CLOSE, `${tag} L7 ${sections} ${when}`, `Sections set to ${sections}, ${when}: the article is where it was`, `article ${here.id} was ${here.y} px from the top, now ${y === null ? "not drawn" : `${y} px`}`);
+      }
+    }
+  });
+  await patch({ "client.layout": null, "client.digest_sections": null });
+});
+
+server.close();
+await t.finish("list place");
