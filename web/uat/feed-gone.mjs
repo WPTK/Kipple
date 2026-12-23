@@ -9,8 +9,12 @@
 //   F1  the list is not read again by the next article, the one before, a dropped connection or, in the Digest, the
 //       sections further down, and Previous goes back to the first article;
 //   F2  the list opened again after another one has the articles of the deleted feed no more;
+// with a search for the feeds' articles, at each width:
+//   F4  the results are not read again by a dropped connection, by an article opened from them or on the way back, and
+//       every row is still there; searched again after another list, they are without the deleted feed;
 // and on the desktop, with the deleted feed's own list beside an open article:
-//   F3  the list says the feed is not found, and the article keeps the tab's title, the focus and the page's only h1.
+//   F3  the list says the feed is not found, and the article keeps the tab's title, the focus and the page's only h1;
+//       focus that was on a row of the list goes to what the list says.
 // Chromium and WebKit: Firefox does not hand over the body of an answer this flow reads. It only runs against a loopback
 // address with the seed's credentials unless --allow-remote is given. Exit code: 0
 // clean, 1 findings, 2 setup error.
@@ -71,6 +75,12 @@ try {
       await heard;
       await waitForFrames(page);
     };
+    const reconnect = async () => {
+      await page.context().setOffline(true);
+      await page.waitForFunction(() => !navigator.onLine);
+      await page.context().setOffline(false);
+      await waitForFrames(page); // what the network's return asks for, it asks for at once
+    };
     const article = (title) => page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor({ timeout: 10000 });
     const press = (name) => page.getByRole("button", { name, exact: true }).first().click({ timeout: 5000 });
     const row = (title) => page.locator("article[data-item-id]").filter({ hasText: title });
@@ -104,10 +114,7 @@ try {
           check(again.length === 0, `${tag} F1 ${what}`, "the list is not read again while the reader is in it", `asked for ${again.join(" and ")}`);
         };
         await deleteElsewhere(lib.goes);
-        await page.context().setOffline(true);
-        await page.waitForFunction(() => !navigator.onLine);
-        await page.context().setOffline(false);
-        await waitForFrames(page); // what the network's return asks for, it asks for at once
+        await reconnect();
         if (digest) {
           await goTo(list);
           await page.locator("section[data-section]").last().scrollIntoViewIfNeeded();
@@ -140,6 +147,37 @@ try {
       });
     }
 
+    await step(`${vp.id} F4`, async () => {
+      const lib = await library([["goes", "stays"]]);
+      const results = `/search?q=story&view=unread&folder=${lib.folder}`;
+      const all = HOURS.goes.length + HOURS.stays.length;
+      const rows = (n) => page.waitForFunction((want) => document.querySelectorAll("article[data-item-id]").length === want, n, { timeout: 15000 }).then(() => "", () => page.locator("article[data-item-id]").count().then((have) => `${have} rows, not ${n}`));
+      await page.goto(results, { waitUntil: "load" });
+      const missing = await rows(all);
+      if (missing) throw new Error(`the search found ${missing}`);
+      const asked = [];
+      const onRequest = (r) => new URL(r.url()).pathname === "/api/items" && asked.push(new URL(r.url()).search);
+      page.on("request", onRequest);
+      await deleteElsewhere(lib.goes);
+      await reconnect();
+      await row("UAT stays story 1").getByRole("link").first().click();
+      await article("UAT stays story 1");
+      await waitForFrames(page);
+      await page.goBack();
+      await page.getByRole("heading", { level: 1, name: "Search", exact: true }).waitFor({ timeout: 10000 });
+      await waitForFrames(page);
+      const lost = await rows(all);
+      await t.shot(page, `${vp.id}-search-back`);
+      page.off("request", onRequest);
+      check(asked.length === 0, `${vp.id} F4 search`, "the results are not read again while the reader is in them", `asked for ${asked.join(" and ")}`);
+      check(lost === "", `${vp.id} F4 rows`, "every result is still there on the way back from an article", lost);
+      await goTo("/l/starred");
+      await page.waitForFunction(() => document.title.startsWith("Starred"), null, { timeout: 10000 });
+      await goTo(results);
+      const kept = await rows(HOURS.stays.length - 1); // without the one that was read
+      check(kept === "", `${vp.id} F4 next time`, "the deleted feed's articles are gone when the search is next opened", kept);
+    });
+
     if (vp.width >= 900)
       await step(`${vp.id} F3`, async () => {
         const lib = await library([["goes"]]);
@@ -155,6 +193,18 @@ try {
         const after = await names();
         await t.shot(page, `${vp.id}-feed-not-found`);
         check(JSON.stringify(after) === JSON.stringify(before), `${vp.id} F3`, "the open article keeps the title, the focus and the only h1", `${JSON.stringify(before)} became ${JSON.stringify(after)}`);
+
+        const own = await library([["goes"]]);
+        await page.goto(`/l/unread?feed=${own.goes}`, { waitUntil: "load" });
+        const link = row("UAT goes story 1").getByRole("link").first();
+        await link.click();
+        await article("UAT goes story 1");
+        await link.focus();
+        await deleteElsewhere(own.goes);
+        await page.getByRole("heading", { name: "Feed not found" }).waitFor({ timeout: 10000 });
+        await waitForFrames(page);
+        const on = await page.evaluate(() => document.activeElement?.closest('[role="status"]')?.textContent ?? document.activeElement?.tagName);
+        check(on.startsWith("Feed not found"), `${vp.id} F3 list focus`, "focus on a row of the list goes to what the list says", `it is on ${on}`);
       });
     await device({ "client.layout": null, "client.digest_sections": null, "client.digest_rows": null });
   });
