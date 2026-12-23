@@ -93,15 +93,22 @@ async function library(page) {
 }
 
 const scroller = (page) => page.getByTestId("list-scroll");
-/** The article highest in view and how far its top is from the list's, and what is scrolled where. */
+/**
+ * The article at the top of the list and how far its top is from the list's, and what is scrolled where. In rows that is
+ * the highest in view. A page (the Gazette, the Digest) has columns, which change height each on their own (a picture
+ * above the list has its room back after a reload, until it fails again), so only one article can stay where it was:
+ * there it is the highest that is not cut off, if there is one.
+ */
 const look = (page) =>
   scroller(page).evaluate((el) => {
     const list = el.getBoundingClientRect();
+    const columns = el.querySelector("[data-page-box]") !== null;
     let best = null;
     for (const a of el.querySelectorAll("[data-item-id]")) {
       const r = a.getBoundingClientRect();
-      if (r.bottom <= list.top + 1) continue;
-      if (!best || r.top < best.top) best = { id: a.dataset.itemId, top: r.top };
+      if (r.bottom <= list.top + 1 || r.top >= list.bottom) continue;
+      const cut = columns && r.top < list.top - 1;
+      if (!best || (cut === best.cut ? r.top < best.top : best.cut)) best = { id: a.dataset.itemId, top: r.top, cut };
     }
     // Everything around the list that could scroll and must not: the app's frame, the page.
     let around = 0;
@@ -412,6 +419,7 @@ await t.eachViewport(async (page, vp) => {
 
   await step(`${vp.id} digest L7`, async () => {
     const tag = `${vp.id} digest`;
+    await patch({ "client.layout": "digest" });
     await page.goto(list, { waitUntil: "load" });
     await ready(page);
     const at = await readerScroll(page, 1500);
@@ -447,7 +455,8 @@ await t.eachViewport(async (page, vp) => {
         await page.goto("/l/all", { waitUntil: "load" });
         await ready(page);
         await readerScroll(page, 1e6);
-        for (const px of [1300, 2876, 5000, 11153]) {
+        // The last of them on the way up.
+        for (const [px, tag] of [[1300, "1300"], [2876, "2876"], [5000, "5000"], [11153, "11153"], [1300, "up to 1300"]]) {
           const at = await readerScroll(page, px);
           for (const how of ["back", "back again", "back a third time", "reloaded"]) {
             if (how === "reloaded") {
@@ -455,7 +464,7 @@ await t.eachViewport(async (page, vp) => {
               await ready(page);
             } else await away("/feeds");
             const y = await yOf(page, at.id);
-            check(y !== null && Math.abs(y - at.y) <= CLOSE, `${vp.id} L11 ${layout} ${px} ${how}`, `sideways, ${how}: the article is where it was`, `article ${at.id} was ${at.y} px from the top, now ${y === null ? "not drawn" : `${y} px`}; the list is at ${(await look(page)).scrollTop}, and was at ${at.scrollTop}`);
+            check(y !== null && Math.abs(y - at.y) <= CLOSE, `${vp.id} L11 ${layout} ${tag} ${how}`, `sideways, ${how}: the article is where it was`, `article ${at.id} was ${at.y} px from the top, now ${y === null ? "not drawn" : `${y} px`}; the list is at ${(await look(page)).scrollTop}, and was at ${at.scrollTop}`);
           }
         }
       }

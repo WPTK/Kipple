@@ -347,7 +347,15 @@ export function usePlace(args: Args) {
   const settle = (aFrameOn = false): void => {
     const h = boxRef.current.hold;
     const el = scrollerRef.current;
-    if (!h || !el || !width || !args.drawn() || el.clientWidth !== boxRef.current.laidOut) return;
+    if (!el || !width || !args.drawn() || el.clientWidth !== boxRef.current.laidOut) return;
+    if (!h) {
+      // The article the reader was at, cut off by the top, has got so short since (its picture did not load) that none
+      // of it would show there: the place is what is at the top now.
+      const p = paged || args.leaving ? null : memory.get(key)?.place;
+      const now = p && find(p.id);
+      if (now && p.y !== undefined && p.y + now.h <= 1) capture();
+      return;
+    }
     if (h.asOf !== undefined && src.asOf !== undefined) {
       if (h.asOf !== src.asOf) {
         forget();

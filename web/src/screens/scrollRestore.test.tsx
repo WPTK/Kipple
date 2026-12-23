@@ -349,6 +349,76 @@ describe("coming back to a long list (#94)", () => {
     expect(scroller.scrollTop).toBe(was);
   });
 
+  it("is at the article it shows once the one cut off by the top gets so short that it would be gone", async () => {
+    // Its picture does not load: the room kept for it goes.
+    const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
+    const cut = cards[8]!.id;
+    const SHORT = 90;
+    let gone = false;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.dataset.testid === "list-scroll") return VIEWPORT;
+        return gone && this.querySelector(`[data-item-id="${cut}"]`) ? SHORT : ROW;
+      },
+    });
+    const observers = new Set<() => void>();
+    class LiveRO {
+      private readonly els = new Set<HTMLElement>();
+      private readonly look = () => this.els.forEach((el) => this.report(el));
+      constructor(private cb: ResizeObserverCallback) {
+        observers.add(this.look);
+      }
+      private report(el: HTMLElement) {
+        const h = el.offsetHeight;
+        this.cb([{ target: el, contentRect: { width: 375, height: h }, borderBoxSize: [{ inlineSize: 375, blockSize: h }] } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe(el: HTMLElement) {
+        this.els.add(el);
+        this.report(el);
+      }
+      unobserve(el: HTMLElement) {
+        this.els.delete(el);
+      }
+      disconnect() {
+        this.els.clear();
+        observers.delete(this.look);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", LiveRO);
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = opts.top;
+      setTimeout(() => this.dispatchEvent(new Event("scroll"))); // a browser reports it with the next frame
+    });
+    mockFetch({ "GET /api/bootstrap": () => json(bootstrap), "GET /api/items": () => json(pageOf(cards, null, "100")) });
+    localStorage.removeItem(LIST_PLACE_KEY);
+    try {
+      go("/l/unread");
+      await screen.findByText("Article number 1");
+      const scroller = screen.getByTestId("list-scroll");
+      const topOf = (id: string) => rowsOf(scroller).find((r) => r.id === id)!.top - scroller.scrollTop;
+      act(() => {
+        scroller.scrollTop = 9 * ROW + 200; // a day's header is the first row: 32 px of the ninth article are left
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      await pass(500);
+      const under = cards[9]!.id;
+      const [cutAt, underAt] = [topOf(cut), topOf(under)];
+      expect(cutAt).toBe(-200);
+      gone = true;
+      act(() => observers.forEach((look) => look()));
+      await pass(500);
+      // What is on screen under it has not moved, and the 32 px of it are still there.
+      expect(topOf(under)).toBe(underAt);
+      expect(topOf(cut)).toBe(underAt - SHORT);
+      act(() => void window.dispatchEvent(new Event("pagehide")));
+      expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY)!).unread).toMatchObject({ id: cut, y: underAt - SHORT });
+    } finally {
+      localStorage.removeItem(LIST_PLACE_KEY);
+    }
+  });
+
   /** Read about 2200 px down a 40-row list a row at a time, go to Feeds (`whileAway` runs there), and come back. */
   async function readLeaveAndReturn(whileAway?: () => void) {
     vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {

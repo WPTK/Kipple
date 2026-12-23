@@ -407,11 +407,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
 
   // A row above the screen that changes height moves nothing on it, whichever way the reader is going: the virtualizer
   // alone leaves that to the browser's scroll anchoring on the way up, which is off here. A row cut off by the top keeps
-  // its top where it is, except the first time it is measured: its guessed height was above the screen then.
+  // its top where it is, except the first time it is measured: its guessed height was above the screen then. And except
+  // when it gets so short that it would be gone (its picture did not load): then what is under it stays where it is.
   useLayoutEffect(() => {
-    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, _delta, v) => {
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, delta, v) => {
       const top = v.scrollOffset ?? 0;
-      return row.end <= top || (row.start < top && !v.takeSnapshot().some((r) => r.key === row.key));
+      return row.end <= top || (row.start < top && (row.end + delta <= top || !v.takeSnapshot().some((r) => r.key === row.key)));
     };
     scrolledItself.current = place.noteOwnScroll;
   }, [virtualizer, place]);
