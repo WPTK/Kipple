@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "./button";
 import { useLatestRef } from "@/lib/useLatestRef";
 import { focusFromScript } from "@/lib/lastInput";
+import { DialogToasts } from "@/shell/toasts";
 import { Icon } from "@/ui/Icon";
 
 /**
@@ -135,6 +136,7 @@ export function Modal({
           ) : (
             sheet
           )}
+          <DialogToasts />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
