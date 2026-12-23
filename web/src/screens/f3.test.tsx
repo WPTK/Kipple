@@ -344,8 +344,10 @@ describe("Add feed", () => {
 
   it.each([
     [{ outcome: "ok", new_items: 1 }, "First fetch finished: 1 article."],
-    [{ outcome: "ok", new_items: 400, trimmed_items: 150 }, "First fetch finished: 250 articles. 150 older ones were left out. Edit feed sets how many to keep."],
-    [{ outcome: "ok", new_items: 251, trimmed_items: 1 }, "First fetch finished: 250 articles. 1 older one was left out. Edit feed sets how many to keep."],
+    [{ outcome: "ok", new_items: 400, trimmed_items: 150 }, "First fetch finished: 250 articles. Older ones were left out. Edit feed sets how many to keep."],
+    [{ outcome: "ok", new_items: 251, trimmed_items: 1 }, "First fetch finished: 250 articles. Older ones were left out. Edit feed sets how many to keep."],
+    // A feed of 5,000 entries: the server reads the newest 2,000, so the number it trimmed is not the number left out.
+    [{ outcome: "ok", new_items: 2000, trimmed_items: 1750 }, "First fetch finished: 250 articles. Older ones were left out. Edit feed sets how many to keep."],
   ])("counts the articles that were kept from the first fetch: %o", async (fetched, text) => {
     base({ "POST /api/feeds": () => json({ status: "ok", feed: feedDetail(), fetch: fetched }) });
     go("/feeds");

@@ -34,11 +34,14 @@ export const sentence = (s: string) => {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".") : t;
 };
 
-/** What the first fetch brought in: the articles that are there now, and those the feed's limit left out. */
+/**
+ * What the first fetch brought in: the articles that are there now, and whether the feed's limit left older ones out.
+ * Not how many: of a very long feed the server reads only the newest entries, and does not count the rest.
+ */
 function firstFetch(r: FetchOutcome): string {
   const left = r.trimmed_items ?? 0;
   const kept = Math.max(0, (r.new_items ?? 0) - left);
-  return `First fetch finished: ${kept.toLocaleString()} article${kept === 1 ? "" : "s"}.${left ? ` ${left.toLocaleString()} older one${left === 1 ? " was" : "s were"} left out. Edit feed sets how many to keep.` : ""}`;
+  return `First fetch finished: ${kept.toLocaleString()} article${kept === 1 ? "" : "s"}.${left ? " Older ones were left out. Edit feed sets how many to keep." : ""}`;
 }
 
 /** Plain-English message for a failed add. */
