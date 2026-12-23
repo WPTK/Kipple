@@ -290,6 +290,7 @@ export function errorMessage(e: unknown): string {
     if (e.code === SESSION_EXPIRED) return "Your sign-in has expired. Reload Kipple to sign in again.";
     if (e.status === 429) return "Too many attempts. Wait a few minutes.";
     if (e.code === "maintenance") return "Kipple is busy rebuilding its search index. Wait a minute.";
+    if (e.code === "disabled") return "The feed is paused or gone. Resume it in Feed health first.";
     if (e.status === 404) return "That item is no longer available.";
   }
   return "Something went wrong.";

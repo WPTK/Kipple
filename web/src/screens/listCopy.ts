@@ -1,6 +1,6 @@
 import { ApiError } from "@/api/client";
 import type { Feed, Scope } from "@/api/types";
-import { failureCopy, failureLine, showsFailure } from "@/lib/feedStatus";
+import { canFetch, failureCopy, failureLine, showsFailure } from "@/lib/feedStatus";
 import { READING_LENGTH_LABELS, type SectionLength } from "@/lib/readingLength";
 
 /** What an empty list says, and the one next step it offers: show everything, drop the length picked, or add a feed. */
@@ -42,6 +42,8 @@ export function emptyCopy(
   if (failure) return { title: failure.title, body: failure.body, health: true };
   // A feed that has never given an article has nothing to catch up on, whichever view shows it.
   if (scope.feed && state.feedEmpty) {
+    // A gone feed keeps its error and is told of above, so a feed that is switched off here is a paused one.
+    if (feed && !canFetch(feed)) return { title: "No articles yet", body: "This feed is paused. Resume it in Feed health to fetch its articles." };
     return { title: "No articles yet", body: "Kipple hasn't fetched anything from this feed yet.", next: "refresh" };
   }
   if (scope.view === "unread") {

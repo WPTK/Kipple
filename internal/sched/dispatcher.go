@@ -362,18 +362,21 @@ func (s *Scheduler) handleDone(r result) {
 		runIDs = append(runIDs, strconv.FormatInt(run.ID, 10))
 		run.Done++
 		run.NewItems += r.newItems
-		if r.outcome == fetch.OutcomeError {
+		switch r.outcome {
+		case fetch.OutcomeError:
 			run.Errors++
+		case fetch.OutcomeSkipped:
+			run.Skipped++
 		}
 		run.Outstanding--
 		if run.Outstanding <= 0 {
 			s.endRun(run)
-			s.hub.Publish("run.done", map[string]any{"run_id": idStr(run.ID), "kind": run.Kind, "new_items": run.NewItems, "errors": run.Errors})
+			s.publishRunDone(run)
 		}
 	}
 
 	rep := Reply{FeedID: r.feedID, Outcome: r.outcome, NewItems: r.newItems, Updated: r.updated,
-		Trimmed: r.trimmed, MergedInto: r.mergedInto, ErrClass: r.errClass, ErrMsg: r.errMsg}
+		Trimmed: r.trimmed, MergedInto: r.mergedInto, ErrClass: r.errClass, ErrMsg: r.errMsg, HostUntil: r.hostUntil}
 	for _, ch := range f.replies {
 		select {
 		case ch <- rep:
@@ -412,6 +415,11 @@ func (s *Scheduler) handleDone(r result) {
 	}
 
 	s.drainPending()
+}
+
+func (s *Scheduler) publishRunDone(run *Run) {
+	s.hub.Publish("run.done", map[string]any{"run_id": idStr(run.ID), "kind": run.Kind, "new_items": run.NewItems,
+		"errors": run.Errors, "skipped": run.Skipped})
 }
 
 // handleRun creates (or joins) a run over a set of feeds (design §4.9).
@@ -495,7 +503,7 @@ func (s *Scheduler) handleRun(req runReq) {
 	}
 	run.Total = run.Outstanding
 	if run.Total == 0 {
-		s.hub.Publish("run.done", map[string]any{"run_id": idStr(run.ID), "kind": run.Kind, "new_items": 0, "errors": 0})
+		s.publishRunDone(run)
 		reply(runReply{info: RunInfo{RunID: run.ID, Kind: run.Kind}})
 		return
 	}
@@ -706,7 +714,7 @@ func (s *Scheduler) settleRunFeed(run *Run, isErr bool) {
 	run.Outstanding--
 	if run.Outstanding <= 0 {
 		s.endRun(run)
-		s.hub.Publish("run.done", map[string]any{"run_id": idStr(run.ID), "kind": run.Kind, "new_items": run.NewItems, "errors": run.Errors})
+		s.publishRunDone(run)
 	}
 }
 
