@@ -440,7 +440,7 @@ export function HealthScreen() {
   const selectedFeeds: Feed[] = useMemo(() => (boot.data?.feeds ?? []).filter((f) => shownSel.has(f.id)), [boot.data?.feeds, shownSel]);
   const notDrawn = selectedFeeds.filter((f) => !reveal.shown(f.id)).length;
   // Retry now fetches the selected feeds that are not paused, one at a time (a paused feed is resumed, not retried),
-  // and says how many still fail, are still fetching, were left alone because their site was busy, or were skipped for being paused. One toast at the end, not one
+  // and says how many still fail, are still fetching, were left alone because their site was busy, or were skipped for being paused or deleted. One toast at the end, not one
   // per feed.
   const [retry, setRetry] = useState<{ done: number; total: number } | null>(null);
   const retrying = retry !== null;
@@ -472,7 +472,8 @@ export function HealthScreen() {
     let stillFailing = 0;
     let stillFetching = 0;
     let held = 0;
-    let turnedOff = 0; // paused or found gone since the run started
+    let turnedOff = 0; // paused, or its site gone, since the run started
+    let deleted = 0;
     let unreached: unknown = null;
     try {
       for (const f of list) {
@@ -487,7 +488,7 @@ export function HealthScreen() {
           // session expired, Kipple is busy or down) says nothing about the feed: end the run, do not blame the rest.
           // Only a feed deleted (404) or switched off meanwhile is passed over.
           if (e instanceof ApiError && e.status === 404) {
-            stillFailing++;
+            deleted++;
           } else if (e instanceof ApiError && e.code === "disabled") {
             turnedOff++;
           } else {
@@ -506,7 +507,7 @@ export function HealthScreen() {
     setRetry(null);
     setStopping(false);
     const n = list.length;
-    const tried = done - held - turnedOff;
+    const tried = done - held - turnedOff - deleted;
     const paused = pausedTicked + turnedOff;
     const text = [
         unreached ? failed(`retry the other ${n - done} feed${n - done === 1 ? "" : "s"}`, unreached) : "",
@@ -516,6 +517,7 @@ export function HealthScreen() {
         stillFailing > 0 ? `${stillFailing} still can't be fetched.` : "",
         stillFetching > 0 ? `${stillFetching} still fetching.` : "",
         paused > 0 ? `${paused} paused feed${paused === 1 ? "" : "s"} skipped.` : "",
+        deleted > 0 ? `${deleted} deleted feed${deleted === 1 ? "" : "s"} skipped.` : "",
       ]
       .filter(Boolean)
       .join(" ");

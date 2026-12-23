@@ -489,6 +489,27 @@ describe("Add feed", () => {
     expect(posts[1]).toEqual({ url: "nas.lan/feed", allow_private_net: true });
   });
 
+  it.each(["feed:http://192.168.1.5/rss", "http:192.168.1.5/rss", "feed:https://nas.example/feed"])("offers the own-network option for %s, an address only the server can read", async (typed) => {
+    const posts: Record<string, unknown>[] = [];
+    base({
+      "POST /api/feeds": (_u, init) => {
+        const b = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        posts.push(b);
+        return b.allow_private_net ? json({ status: "ok", feed: feedDetail({ title: "NAS" }), fetch: { outcome: "ok", new_items: 1 } }) : json({ error: "private_address", message: "That address is on a private network." }, 400);
+      },
+    });
+    go("/feeds");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    const dlg = await screen.findByRole("dialog", { name: "Add feed" });
+    await user.type(within(dlg).getByLabelText("Feed or website address"), typed);
+    await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
+    await user.click(await within(dlg).findByRole("checkbox", { name: /Allow addresses on my own network/ }));
+    await user.click(within(dlg).getByRole("button", { name: "Add feed" }));
+    await screen.findByRole("dialog", { name: "Feed added" });
+    expect(posts).toEqual([{ url: typed }, { url: typed, allow_private_net: true }]);
+  });
+
   it("drops the own-network option when the address changes to another site, and keeps it for another page of the same one", async () => {
     const posts: Record<string, unknown>[] = [];
     base({
@@ -1579,6 +1600,28 @@ describe("Feed health", () => {
     await user.click(screen.getByRole("button", { name: "Retry now" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Retried 2 feeds. 1 paused feed skipped."));
     expect(calls.filter((c) => c.method === "POST").map((c) => c.url.pathname).sort()).toEqual(["/api/feeds/1/refresh", "/api/feeds/2/refresh"]);
+    toast.mockRestore();
+  });
+
+  it.each([
+    ["one of three", [1, 2, 3], "Retried 2 feeds. 1 deleted feed skipped."],
+    ["the only one", [2], "1 deleted feed skipped."],
+  ])("a feed deleted elsewhere during the run is not one that still fails: %s", async (_what, ticked, said) => {
+    const toast = vi.spyOn(toasts, "toast");
+    base({
+      "GET /api/health/feeds": () => json({ ...HEALTH, feeds: HEALTH.feeds.filter((f) => ticked.includes(Number(f.id))) }),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
+      "POST /api/feeds/1/refresh": () => json({ outcome: "ok", new_items: 0 }),
+      "POST /api/feeds/2/refresh": () => json({ error: "not_found" }, 404),
+      "POST /api/feeds/3/refresh": () => json({ outcome: "ok", new_items: 0 }),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    await user.click(screen.getByRole("button", { name: "Select" }));
+    await user.click(screen.getByRole("button", { name: "Select all" }));
+    await user.click(screen.getByRole("button", { name: "Retry now" }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(said));
     toast.mockRestore();
   });
 

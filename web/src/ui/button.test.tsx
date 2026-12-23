@@ -82,6 +82,47 @@ describe("a button that turns off", () => {
     expect(ran).toHaveBeenCalledTimes(1);
   });
 
+  it("acts once for a held Enter, however soon it is on again", async () => {
+    const sent = vi.fn();
+    function Refresh() {
+      const [busy, setBusy] = useState(false);
+      return (
+        <Button
+          disabled={busy}
+          onClick={() => {
+            sent();
+            setBusy(true);
+            setTimeout(() => setBusy(false), 5);
+          }}
+        >
+          Refresh now
+        </Button>
+      );
+    }
+    render(<Refresh />);
+    const user = userEvent.setup({ delay: 20 });
+    await user.tab();
+    await user.keyboard("{Enter>8/}");
+    expect(sent).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Enter}"); // let go and pressed again
+    expect(sent).toHaveBeenCalledTimes(2);
+  });
+
+  it("repeats for a held Enter while it stays on, as Move down and Next article do", async () => {
+    const moved = vi.fn();
+    const heard = vi.fn();
+    render(
+      <Button onClick={moved} onKeyDown={heard}>
+        Move down
+      </Button>,
+    );
+    const user = userEvent.setup();
+    await user.tab();
+    await user.keyboard("{Enter>5/}");
+    expect(moved).toHaveBeenCalledTimes(5);
+    expect(heard).toHaveBeenCalledTimes(5);
+  });
+
   it("does not send its form again", async () => {
     const ran = vi.fn();
     render(<Once type="submit" onRun={ran} />);

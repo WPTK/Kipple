@@ -159,6 +159,23 @@ describe("an error about a field goes away when the field is edited", () => {
     expect(address).not.toHaveAttribute("aria-invalid", "true");
   });
 
+  it("the feed editor: a page whose feed is at a private address says so at the address", async () => {
+    const detail = { ...bootstrap.feeds[0]!, url: "https://example.com/feed.xml", custom_title: null, enabled: true, dedup_mode: "auto", user_agent: null, has_http_auth: false, auto_read_days: null };
+    const why = 'The page links its feed on another site, at a private address (http://192.168.77.5/feed.xml). To use that feed, enter its own address, tick "Keep for the new address" and save again.';
+    const user = go("/feeds", {
+      "GET /api/feeds/1": () => json(detail),
+      "PATCH /api/feeds/1": () => json({ error: "private_address", message: why }, 422),
+    });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: /Edit Example Feed/i }));
+    const address = await screen.findByLabelText("Feed address");
+    await user.type(address, "y");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(address).toHaveAttribute("aria-invalid", "true"));
+    expect(address).toHaveAccessibleDescription(expect.stringContaining(why));
+    expect(screen.queryByText(/Something went wrong/)).toBeNull();
+  });
+
   it.each([
     ["custom_title", "Title", "the title can be at most 200 characters, on one line", "The title can be at most 200 characters, on one line."],
     ["http_auth", "Login for this feed", "type the login as user:password", "Type the login as user:password."],

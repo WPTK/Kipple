@@ -3,9 +3,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { WATCHDOG_MS, handleServerEvent, initialLive, liveStore, pollStatus, reconnectDelay, resetCountsGuard, useServerEvents } from "./events";
-import { bumpUnread, keys } from "./queries";
+import { bumpUnread, enterList, keys } from "./queries";
 import { setPending } from "@/lib/offlineState";
-import type { ServerEvent } from "./types";
+import type { Bootstrap, ServerEvent } from "./types";
 import { authStore } from "./client";
 import { bootstrap, card, json, mockFetch, pageOf } from "@/test/mockApi";
 
@@ -360,7 +360,7 @@ describe("reconnect reconciliation", () => {
     }
   });
 
-  it("a feed deleted elsewhere makes every list with its articles reload when it is next opened, not at once", async () => {
+  it("a feed deleted elsewhere makes every list with its articles reload when it is next opened, not while the reader is in one", async () => {
     let server = twoFeeds;
     mockFetch({ "GET /api/bootstrap": () => json(server) });
     const qc = new QueryClient();
@@ -373,6 +373,7 @@ describe("reconnect reconciliation", () => {
     const stopList = new QueryObserver(qc, { queryKey: shown, staleTime: Infinity, queryFn: () => (reads++, page("1")) }).subscribe(() => undefined);
     qc.setQueryData(keys.items({ view: "all" }), page("2"));
     qc.setQueryData(keys.items({ view: "all", feed: "1" }), page("1"));
+    const leave = enterList(qc, "unread");
     const stale = () => [shown, keys.items({ view: "all" }), keys.items({ view: "all", feed: "1" })].map((k) => qc.getQueryState(k)?.isInvalidated);
     const changed = () => handleServerEvent(qc, { type: "feed.changed", data: {} } as unknown as ServerEvent);
 
@@ -381,6 +382,14 @@ describe("reconnect reconciliation", () => {
     expect(stale()).toEqual([false, false, false]);
 
     server = bootstrap;
+    changed();
+    await vi.waitFor(() => expect(qc.getQueryData<Bootstrap>(keys.bootstrap)!.feeds).toHaveLength(1));
+    expect(stale()).toEqual([false, false, false]);
+    leave();
+    expect(stale()).toEqual([false, true, false]); // the list that was left, once it is not entered again at once
+    await vi.waitFor(() => expect(stale()).toEqual([true, true, false]));
+    // In no list: at once.
+    qc.setQueryData(shown, page("2"));
     changed();
     await vi.waitFor(() => expect(stale()).toEqual([true, true, false]));
     expect(reads).toBe(0);

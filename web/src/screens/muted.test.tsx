@@ -256,7 +256,7 @@ describe("events that carry muted", () => {
   const seed = (scope: string, items: Card[]) =>
     qc.setQueryData<InfiniteData<ItemsPage>>(keys.items({ view: scope as "all" }), { pageParams: [""], pages: [{ items, next_cursor: null }] });
 
-  it("items.state muted:true takes the articles out of All and search and marks the Muted list stale", async () => {
+  it("items.state muted:true takes the articles out of All and search and the Muted list is read again when it is next opened", async () => {
     routes();
     go("/l/unread");
     await screen.findByText("Article number 1");
@@ -267,7 +267,12 @@ describe("events that carry muted", () => {
     const ids = (k: Parameters<typeof keys.items>[0]) => qc.getQueryData<InfiniteData<ItemsPage>>(keys.items(k))?.pages[0]?.items.map((i) => i.id);
     expect(ids({ view: "all" })).toEqual(["1002"]);
     expect(ids({ view: "all", q: "x" })).toEqual(["1002"]);
-    expect(qc.getQueryState(keys.items({ view: "muted" }))?.isInvalidated).toBe(true);
+    // Marked once the reader leaves the list they are in.
+    act(() => {
+      window.history.pushState({ idx: 1 }, "", "/settings");
+      window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
+    });
+    await waitFor(() => expect(qc.getQueryState(keys.items({ view: "muted" }))?.isInvalidated).toBe(true));
   });
 
   it("items.state muted:false (a filter deleted with un-muting) clears the mute and takes them out of Muted", async () => {

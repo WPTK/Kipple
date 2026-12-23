@@ -1,5 +1,5 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
-import type { Card, Headline, ItemDetail, ItemsPage, Scope } from "./types";
+import type { Bootstrap, Card, Headline, ItemDetail, ItemsPage, Scope } from "./types";
 import { READING_LENGTH_QUERY, isReadingLength } from "@/lib/readingLength";
 
 /**
@@ -129,9 +129,75 @@ export function dropFromLists(qc: QueryClient, ids: string[], match: (scopeKey: 
   });
 }
 
-/** Mark the cached lists whose scope key passes `match` stale without refetching: they reload when next shown. */
-export function invalidateLists(qc: QueryClient, match: (scopeKey: string) => boolean): void {
+type ListMatch = (scopeKey: string) => boolean;
+export const isUnreadList: ListMatch = (k) => k.startsWith("unread");
+export const isMutedList: ListMatch = (k) => k.startsWith("muted");
+export const isNotMutedList: ListMatch = (k) => !k.startsWith("muted");
+
+/**
+ * A list is a snapshot from the moment it is opened until the reader leaves it for another list or screen; going from
+ * article to article does not leave it. What makes lists stale therefore waits until then: a stale list that is on
+ * screen is read again by the next thing that looks at it (an article opened from it, the network coming back, a
+ * Digest's next sections). No other list can be opened before that, so all of them can wait.
+ */
+/** The scope key of the list the reader is in; a Digest's ends in SECTION_SUFFIX, as its lists' keys do. */
+let openList: string | null = null;
+/** What waits: lists by name, one entry for each rule however often it is asked for. */
+const waiting = new Set<ListMatch>();
+
+/**
+ * The reader is in the list with this scope key (useInList). Returns the call that leaves it. The other lists are marked
+ * there and then, before one of them is on screen. The list that was left is marked a moment later, and only if the reader
+ * is not in it again: a search's results and an article opened from them are two screens in the same list, and the first
+ * leaves it as the second enters it.
+ */
+export function enterList(qc: QueryClient, key: string): () => void {
+  openList = key;
+  return () => {
+    openList = null;
+    const rules = [...waiting];
+    waiting.clear();
+    const mark = (which: ListMatch) => {
+      for (const match of rules) staleLists(qc, (k) => which(k) && match(k));
+      staleGoneFeeds(qc, which);
+    };
+    mark((k) => k !== key);
+    queueMicrotask(() => {
+      if (openList !== key) mark((k) => k === key);
+      else for (const match of rules) waiting.add(match);
+    });
+  };
+}
+
+/** The cached lists whose scope key passes `match` reload when they are next opened. Pass a constant function: a waiting rule is kept once. */
+export function invalidateLists(qc: QueryClient, match: ListMatch): void {
+  if (openList !== null) waiting.add(match);
+  else staleLists(qc, match);
+}
+
+/** As `invalidateLists`, the list the reader is in too: it takes in what they did as soon as it is looked at again. */
+export function staleLists(qc: QueryClient, match: ListMatch): void {
   void qc.invalidateQueries({ queryKey: keys.itemsAll, predicate: (q) => match(String(q.queryKey[1])), refetchType: "none" });
+}
+
+/**
+ * The cached lists that hold an article of a feed the bootstrap does not list reload when they are next opened: a deleted
+ * feed's articles are gone with it. Asked of the lists themselves each time one is left, so nothing is kept about which
+ * feeds went. A starred article kept from the feed (`origin_title`) is not gone: it is in the archive feed, which the
+ * bootstrap never lists.
+ */
+export function invalidateGoneFeeds(qc: QueryClient): void {
+  if (openList === null) staleGoneFeeds(qc, () => true);
+}
+function staleGoneFeeds(qc: QueryClient, which: ListMatch): void {
+  const feeds = qc.getQueryData<Bootstrap>(keys.bootstrap)?.feeds;
+  if (!feeds) return;
+  const have = new Set(feeds.map((f) => f.id));
+  void qc.invalidateQueries({
+    queryKey: keys.itemsAll,
+    refetchType: "none",
+    predicate: (q) => which(String(q.queryKey[1])) && !!(q.state.data as InfiniteData<ItemsPage> | undefined)?.pages?.some((p) => p.items.some((i) => i.origin_title === null && !have.has(i.feed_id))),
+  });
 }
 
 /**
@@ -143,6 +209,6 @@ export function undoKept(qc: QueryClient, ids: string[] | undefined): void {
   if (!ids?.length) return;
   // The state the server holds (muted, read, unstarred; or gone) is not known here: the open article is read again.
   for (const id of ids) void qc.invalidateQueries({ queryKey: keys.item(id) });
-  dropFromLists(qc, ids, (k) => !k.startsWith("muted"));
-  invalidateLists(qc, (k) => k.startsWith("muted"));
+  dropFromLists(qc, ids, isNotMutedList);
+  invalidateLists(qc, isMutedList);
 }

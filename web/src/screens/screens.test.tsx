@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
@@ -9,7 +9,7 @@ import { feedEditorStore } from "@/lib/feedEditor";
 import { initTheme } from "@/theme/theme";
 import { authStore } from "@/api/client";
 import { scopeKey } from "@/api/queries";
-import { liveStore, initialLive } from "@/api/events";
+import { handleServerEvent, liveStore, initialLive } from "@/api/events";
 import * as toasts from "@/shell/toasts";
 import { wide } from "@/test/media";
 import { bootstrap, card, detail, json, mockFetch, pageOf, setSessionMarker } from "@/test/mockApi";
@@ -421,6 +421,25 @@ describe("Reader: lists and articles that are not there", () => {
     expect(await screen.findByRole("heading", { name: "Feed not found" })).toBeInTheDocument();
     expect(await screen.findByTestId("article-body")).toBeInTheDocument();
     expect(screen.queryByText("No articles yet")).toBeNull();
+  });
+
+  it("a feed deleted while its article is open leaves the article its title, its focus and the page's only h1", async () => {
+    wide();
+    let feeds = bootstrap.feeds;
+    routes({ "GET /api/bootstrap": () => json({ ...bootstrap, feeds }) });
+    window.history.replaceState({ idx: 0 }, "", `/i/1001?${new URLSearchParams({ from: scopeKey({ view: "unread", feed: "1" }) }).toString()}`);
+    const client = makeQueryClient({ retry: false });
+    render(<App client={client} />);
+    await screen.findByTestId("article-body");
+    screen.getByRole("button", { name: "Next article" }).focus();
+    const page = () => ({ title: document.title, focus: document.activeElement?.getAttribute("aria-label"), h1: screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent) });
+    const before = page();
+    expect(before).toMatchObject({ title: "Article number 1 - Kipple", focus: "Next article" });
+    feeds = [];
+    act(() => void handleServerEvent(client, { type: "feed.changed", data: { feed_id: "1" } }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Feed not found" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Unread" })).toBeInTheDocument();
+    expect(page()).toEqual(before);
   });
 
   it("says a malformed folder id is a missing folder, not a connection problem", async () => {
