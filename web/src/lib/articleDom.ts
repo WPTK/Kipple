@@ -254,10 +254,13 @@ export function footnoteTarget(root: ParentNode, href: string): HTMLElement | nu
   return null;
 }
 
-/** Scroll `target` to the top of the article container, inside it (never the page), clear of a bar over its top edge. */
+/** Set on the article's scroller while Listen's controls lie over its top edge: their height. The stylesheet reads it too. */
+export const LISTEN_BAR_H = "--kp-listen-h";
+export const listenBarHeight = (scroller: HTMLElement): number => parseFloat(scroller.style.getPropertyValue(LISTEN_BAR_H)) || 0;
+
+/** Scroll `target` to the top of the article container, inside it (never the page), clear of Listen's controls. */
 function scrollWithin(scroller: HTMLElement, target: HTMLElement, smooth: boolean): void {
-  const bar = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
-  const top = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - bar - 12;
+  const top = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - listenBarHeight(scroller) - 12;
   scroller.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
   if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
   focusFromScript(target, { preventScroll: true });
@@ -302,7 +305,7 @@ export function hasNothingToRead(html: string): boolean {
 
 /** A cell of a table: short text stays on one line, a number also sits on the end edge in tabular figures. */
 const NUMBER = /^[(+\-\u2212$\u20ac\u00a3\u00a5\s]*\d[\d,.\s\u00a0]*(%|[kKmMbB])?\)?$/;
-const SHORT_CELL = 12;
+export const SHORT_CELL = 12;
 
 /** Mark table cells that hold a number, only a few characters, or running text (CSS reads data-kp). Cells with markup other than inline text are left alone. */
 export function enhanceTables(root: ParentNode): void {

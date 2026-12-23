@@ -404,6 +404,9 @@ a.sr-only-live:focus {
 .kp-article { --kp-col: min(var(--kp-measure), 46rem); font-family: var(--kp-reading-font); font-size: 1.0625rem; font-size-adjust: 0.5; }
 /* The parts of an article that are interface, not reading: back in the app font. */
 .kp-ui { font-family: var(--kp-app-font, var(--font-sans)); font-size-adjust: none; }
+/* Listen's controls lie over the top of the window while they are in use (screens/ListenBar.tsx gives their height, and
+   none for themselves): a link that takes focus is scrolled clear of them. */
+.kp-article * { scroll-margin-top: var(--kp-listen-h, 0px); }
 
 .article-body {
   font-family: var(--kp-reading-font);
@@ -590,16 +593,31 @@ a.sr-only-live:focus {
 }
 
 /* Read-aloud: the paragraph being spoken. Not color alone: it also gets a start bar. */
-.article-body .kp-speaking {
-  background: var(--kp-selection);
+.article-body .kp-speaking { background: var(--kp-selection); }
+/* The bar, and the background between it and the text, are drawn beside the block and take no room: the text stays where it
+   was, whatever padding, border or margin its block has. Behind the text (a list item's bullet lies there). */
+.article-body .kp-speaking:where(:not([data-kp-run])) { position: relative; isolation: isolate; }
+.article-body .kp-speaking:where(:not([data-kp-run]))::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  width: var(--lead, 0.6em);
+  box-sizing: content-box;
+  background: inherit;
   border-inline-start: 4px solid var(--kp-accent);
-  padding-inline-start: 0.6em;
-  margin-inline-start: calc(-0.6em - 4px); /* the text stays where it was */
 }
+/* Around a list item's bullet or number, and over a quote's own line. */
+.article-body li.kp-speaking { --lead: 1.5em; }
+.article-body blockquote.kp-speaking { --lead: 0px; }
+/* A table cuts off what is past its edge: the bar is in the cell's padding, and under a caption, which has none. */
+.article-body td .kp-speaking:not(li) { --lead: 0.2em; }
+.article-body :is(td, th).kp-speaking::before { inset-inline: 0 auto; width: 0; }
+.article-body caption.kp-speaking::before { inset: auto 0 0; width: auto; border-inline-start: 0; border-block-end: 4px solid var(--kp-accent); }
 /* A run of text beside other blocks, or between line breaks, has no box to frame: its words are marked, and the bar sits at
    the first of them. */
-.article-body .kp-speaking[data-kp-run] { padding-inline-start: 0; margin-inline-start: -4px; }
-.article-body .kp-speaking[data-kp-run]:not([data-kp-run="first"]) { border-inline-start: 0; margin-inline-start: 0; }
+.article-body .kp-speaking[data-kp-run="first"] { border-inline-start: 4px solid var(--kp-accent); margin-inline-start: -4px; }
 
 /* Reduce motion: follows the OS unless the in-app setting says On (always) or Off (never). */
 @media (prefers-reduced-motion: reduce) {

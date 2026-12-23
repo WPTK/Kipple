@@ -93,6 +93,9 @@ describe("what is read", () => {
     ["nested lists and a definition list", "<ul><li>Fruit<ul><li>Apple</li></ul></li><li>Bread</li></ul><dl><dt>Term</dt><dd>What it means.</dd></dl>", ["Fruit", "Apple", "Bread", "Term", "What it means."]],
     ["a quote with text around a paragraph", "<blockquote>Before <p>inside</p> after</blockquote>", ["Before", "inside", "after"]],
     ["a newsletter laid out with a table", "<table><tr><td><table><tr><td>Hello.</td></tr><tr><td><p>News.</p></td></tr></table></td></tr></table>", ["Hello.", "News."]],
+    ["a newsletter with the date beside its name, over the letter", "<table><tr><td>The Weekly</td><td>May 4</td></tr><tr><td colspan=\"2\"><h1>Big news</h1><p>First.</p><p>Second.</p></td></tr></table>", ["The Weekly", "May 4", "Big news", "First.", "Second."]],
+    ["a newsletter with a note beside its story", "<table><tr><td><h2>Letter</h2><table><tr><td><p>The story of the week.</p><p>It goes on.</p></td><td>A side note.</td></tr></table></td></tr></table>", ["Letter", "The story of the week.", "It goes on.", "A side note."]],
+    ["a newsletter whose cells hold bare text", `<table><tr><td>The Weekly</td><td>May 4</td></tr><tr><td colspan="2">${"A line of news. ".repeat(20).trim()}<br><br>The end.</td></tr></table>`, ["The Weekly", "May 4", "A line of news. ".repeat(15).trim(), "A line of news. ".repeat(5).trim(), "The end."]],
     ["a word without its pronunciation marks", "<p><ruby>\u6f22<rp>(</rp><rt>\u304b\u3093</rt><rp>)</rp></ruby>\u5b57</p>", ["\u6f22\u5b57"]],
   ])("%s", async (_, html, spoken) => {
     const { toTheEnd, host } = await listen(html);
@@ -117,6 +120,13 @@ describe("what is read", () => {
     expect(screen.getByText(note, { selector: "p" })).toBeVisible();
     expect(screen.getByTestId("live-region")).toHaveTextContent(`Reading aloud. ${note}`);
     expect(toTheEnd()).toEqual(["Before.", "Sales", "More", "After."]);
+  });
+
+  it("leaves out a table of values, also when each value has a paragraph of its own", async () => {
+    const cell = (tag: string, text: string) => `<${tag}><p>${text}</p></${tag}>`;
+    const { toTheEnd } = await listen(`<p>Before.</p><table><tr>${cell("th", "Year")}${cell("th", "Length")}</tr><tr>${cell("td", "2025")}${cell("td", "6,650 km")}</tr></table>`);
+    expect(screen.getByText("Not read aloud: tables.", { selector: "p" })).toBeVisible();
+    expect(toTheEnd()).toEqual(["Before."]);
   });
 
   it("says on the screen when there is nothing to read", async () => {
@@ -227,7 +237,7 @@ describe("the page follows the voice", () => {
 
   it("clear of the bar that covers the top of the window", () => {
     const { n, sc, next } = page();
-    sc.style.scrollPaddingTop = "50px";
+    sc.style.setProperty("--kp-listen-h", "50px");
     next();
     n.skip(-1);
     n.skip(1);
@@ -255,17 +265,49 @@ describe("the language spoken", () => {
     expect(env.spoken.map((u) => u.lang)).toEqual(["fr", ""]);
   });
 
-  it("is left to the device, with a word about the voice, when it has none for the language or the letters do not tell", async () => {
+  const chooseOne = "If this sounds wrong, choose a voice for its language in Settings, Appearance.";
+  const addOne = "This device has no voice for this article's language. Add one in the device's settings.";
+
+  it("is left to the device when it has no voice for it, and the reader is told to add one, whatever voice is chosen", async () => {
     env.synth.getVoices = () => [en];
     await listen(kana);
     expect(env.spoken[0]!.lang).toBe("");
-    expect(screen.getByText("If this sounds wrong, choose a voice for its language in Settings, Appearance.")).toBeVisible();
+    expect(screen.getByText(addOne)).toBeVisible();
+    cleanup();
+    prefsStore.set({ ...prefsStore.get(), voice: "en" });
+    await listen('<p lang="fr">Bonjour.</p>');
+    expect(screen.getByText(addOne)).toBeVisible();
+    expect(screen.queryByText(chooseOne)).toBeNull();
+  });
+
+  it("is left to the device when the letters do not tell, with a word about choosing a voice until one is chosen", async () => {
+    env.synth.getVoices = () => [en];
+    const russian = "<p>\u042d\u0442\u043e \u043f\u043e-\u0440\u0443\u0441\u0441\u043a\u0438.</p>";
+    await listen(russian);
+    expect(env.spoken[0]!.lang).toBe("");
+    expect(screen.getByText(chooseOne)).toBeVisible();
+    cleanup();
+    prefsStore.set({ ...prefsStore.get(), voice: "en" });
+    await listen(russian);
+    expect(screen.queryByText(chooseOne)).toBeNull();
+    expect(screen.queryByText(addOne)).toBeNull();
+  });
+
+  it.each([
+    ["no", "nb-NO"],
+    ["iw", "he-IL"],
+    ["zh-Hant", "cmn-Hant-TW"],
+  ])("knows an article in %s and a voice for %s for one language", async (article, voice) => {
+    env.synth.getVoices = () => [en, { ...en, voiceURI: "v", lang: voice }];
+    await listen(`<p lang="${article}">Text.</p>`);
+    expect(env.spoken[0]!.lang).toBe(article);
+    expect(screen.queryByText(addOne)).toBeNull();
   });
 
   it("says nothing about an English article", async () => {
     env.synth.getVoices = () => [en];
     await listen("<p>Plain English.</p>");
-    expect(screen.queryByText(/choose a voice/)).toBeNull();
+    expect(screen.queryByText(/voice/)).toBeNull();
     expect(env.spoken[0]!.lang).toBe("");
   });
 });

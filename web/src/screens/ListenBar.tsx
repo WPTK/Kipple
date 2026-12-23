@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Headphones, Pause, Play, SkipBack, SkipForward, Square } from "lucide-react";
+import { LISTEN_BAR_H } from "@/lib/articleDom";
 import { RATES, prefsStore, updatePrefs } from "@/lib/prefs";
-import { Narrator, narratorStore, needsVoice, readingOf, speechSupported, type Reading } from "@/lib/speech";
+import { Narrator, narratorStore, readingOf, speechSupported, voiceGap, type Reading } from "@/lib/speech";
 import { useStore } from "@/lib/store";
 import { Button } from "@/ui/button";
 import { inputCls } from "@/ui/kit";
@@ -10,12 +11,18 @@ import { announce } from "@/shell/toasts";
 
 const listed = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
-/** What the reader is told about a reading: nothing to read, the parts left out, a voice to choose. "" when there is nothing to say. */
+const VOICE_NOTE = {
+  none: "This device has no voice for this article's language. Add one in the device's settings.",
+  unknown: "If this sounds wrong, choose a voice for its language in Settings, Appearance.",
+};
+
+/** What the reader is told about a reading: nothing to read, the parts left out, a voice to add or choose. "" when there is nothing to say. */
 function noteOf(r: Reading, voiceURI: string): string {
   const parts = listed.format(r.leftOut);
+  const gap = r.paragraphs.length ? voiceGap(r, voiceURI) : null;
   return [
     r.paragraphs.length ? parts && `Not read aloud: ${parts}.` : parts ? `This article has no text to read aloud, only ${parts}.` : "Nothing to read aloud in this article.",
-    r.paragraphs.length && needsVoice(r, voiceURI) ? "If this sounds wrong, choose a voice for its language in Settings, Appearance." : "",
+    gap && VOICE_NOTE[gap],
   ]
     .filter(Boolean)
     .join(" ");
@@ -84,18 +91,19 @@ export function ListenBar({
 
   const idle = st.status === "idle";
   // The bar covers the top of the scroller while it reads: what is scrolled into view (the words being spoken, a link that
-  // takes focus, a footnote) keeps clear of it.
+  // takes focus, a footnote) keeps clear of it. Not by padding on the scroller: the bar's own controls lie in that, so each
+  // of them that took focus would scroll the page.
   useLayoutEffect(() => {
     const bar = groupRef.current;
     if (idle || !bar || !scroller) return;
-    const measure = () => scroller.style.setProperty("scroll-padding-top", `${bar.offsetHeight}px`);
+    const measure = () => scroller.style.setProperty(LISTEN_BAR_H, `${bar.offsetHeight}px`);
     measure();
     n.reveal();
     const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     ro?.observe(bar);
     return () => {
       ro?.disconnect();
-      scroller.style.removeProperty("scroll-padding-top");
+      scroller.style.removeProperty(LISTEN_BAR_H);
     };
   }, [idle, scroller, n]);
 
@@ -133,7 +141,7 @@ export function ListenBar({
         }}
         // Reading: across the article's whole frame (ARTICLE_FRAME's side padding taken back), at whichever edge of the
         // window it would otherwise leave by. One pixel over the top, where its line would double the toolbar's.
-        className={idle ? "kp-ui mb-4" : "kp-ui @container sticky -top-px bottom-0 z-[5] -mx-4 mb-4 border-y border-line bg-bg px-4 md:-mx-6 md:px-6"}
+        className={idle ? "kp-ui mb-4" : "kp-ui @container sticky -top-px bottom-0 z-[5] [--kp-listen-h:0px] -mx-4 mb-4 border-y border-line bg-bg px-4 md:-mx-6 md:px-6"}
       >
         <div className={cn("mx-auto flex max-w-[min(var(--kp-col),100%)] flex-col gap-2", idle ? "rounded-xl border border-line bg-surface px-3 py-2" : ["py-1", pane && "pr-12"])}>
           <div className="flex flex-wrap items-center gap-1">

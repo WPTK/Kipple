@@ -1,4 +1,4 @@
-import { LINE_BREAKERS, NOT_SHOWN_CLASS } from "./articleDom";
+import { LINE_BREAKERS, NOT_SHOWN_CLASS, SHORT_CELL, listenBarHeight } from "./articleDom";
 import { createStore } from "./store";
 
 // Read aloud through the Web Speech API. Client only, no server cost. The article is read paragraph by paragraph: that
@@ -79,9 +79,15 @@ export interface Reading {
   leftOut: string[];
 }
 
-/** A table of values, as opposed to one that only lays out the page (a newsletter's wrapper), whose text is read. */
+/** More than a value: a block of text (a heading, a paragraph, a list), or as much text as one. */
+function holdsText(cell: Element): boolean {
+  const length = (cell.textContent ?? "").trim().length;
+  return length > MAX_PIECE || (length > SHORT_CELL && cell.querySelector("p, h1, h2, h3, h4, h5, h6, ul, ol, dl, blockquote, div") !== null);
+}
+
+/** A table of values, as opposed to one that lays out text (a newsletter's columns), which is read. */
 function isDataTable(table: Element): boolean {
-  if (table.querySelector("table")) return false;
+  if (table.querySelector("table") || [...table.querySelectorAll("td, th")].some(holdsText)) return false;
   return [...table.querySelectorAll("tr")].some((r) => [...r.children].filter((c) => (c.textContent ?? "").trim()).length > 1);
 }
 
@@ -206,17 +212,22 @@ function langOfLetters(text: string): string | null {
 const LETTERS_READ = 4000;
 const articleLang = (paragraphs: readonly Paragraph[]) => langOfLetters(paragraphs.map((p) => p.pieces.join(" ")).join(" ").slice(0, LETTERS_READ));
 
-/** Whether a voice speaks this language (Android writes ja_JP). */
-const speaks = (v: SpeechSynthesisVoice, lang: string) => v.lang.toLowerCase().split(/[-_]/)[0] === lang.toLowerCase().split("-")[0];
+/** The language of a tag, one name for each: Android writes ja_JP, and iw is he, cmn is zh, nb is no. */
+function languageOf(tag: string): string {
+  const name = tag.toLowerCase().split(/[-_]/)[0]!;
+  const lang = /^[a-z]{2,3}$/.test(name) ? new Intl.Locale(name).language : name;
+  return lang === "nb" || lang === "nn" ? "no" : lang;
+}
 
-/** No voice was chosen, and this device has none for the article's language, or the language cannot be told. */
-export function needsVoice(r: Reading, voiceURI: string): boolean {
-  if (voiceURI) return false;
+const speaks = (v: SpeechSynthesisVoice, lang: string) => languageOf(v.lang) === languageOf(lang);
+
+/** Why the voice may be wrong for an article: the device has "none" for its language, or that language is "unknown" and no voice was chosen. */
+export function voiceGap(r: Reading, voiceURI: string): "none" | "unknown" | null {
   const given = r.paragraphs.filter((p) => p.lang);
   const lang = given.length * 2 > r.paragraphs.length ? given[0]!.lang : articleLang(r.paragraphs);
-  if (lang === null) return true;
+  if (lang === null) return voiceURI ? null : "unknown";
   const voices = speechSynthesis.getVoices();
-  return lang !== "" && voices.length > 0 && !voices.some((v) => speaks(v, lang));
+  return lang !== "" && voices.length > 0 && !voices.some((v) => speaks(v, lang)) ? "none" : null;
 }
 
 export interface NarratorState {
@@ -341,9 +352,8 @@ export class Narrator {
     const first = this.marked[0];
     const sc = this.scroller;
     if (!first || !sc) return null;
-    const style = getComputedStyle(sc);
-    const inset = parseFloat(style.scrollPaddingTop) || 0; // the Listen bar over its top edge
-    const room = sc.clientHeight - inset - (parseFloat(style.scrollPaddingBottom) || 0);
+    const inset = listenBarHeight(sc);
+    const room = sc.clientHeight - inset - (parseFloat(getComputedStyle(sc).scrollPaddingBottom) || 0);
     const from = sc.getBoundingClientRect().top + inset;
     let top = first.getBoundingClientRect().top - from;
     let bottom = this.marked.at(-1)!.getBoundingClientRect().bottom - from;
