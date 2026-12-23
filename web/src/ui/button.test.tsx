@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { act, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Button, buttonVariants } from "./button";
 
 describe("buttonVariants", () => {
@@ -13,56 +13,82 @@ describe("buttonVariants", () => {
 });
 
 describe("a button that turns off", () => {
-  function Saver({ press }: { press: () => void }) {
-    const [busy, setBusy] = useState(false);
+  /** Turns itself off when it is pressed, as a Save does while its request is under way. */
+  function Once({ onRun, type }: { onRun?: () => void; type?: "submit" }) {
+    const [off, setOff] = useState(false);
+    const run = () => {
+      onRun?.();
+      setOff(true);
+    };
     return (
-      <>
-        <Button
-          disabled={busy}
-          onClick={() => {
-            press();
-            setBusy(true);
-          }}
-        >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          run();
+        }}
+      >
+        <Button type={type} disabled={off} onClick={type ? undefined : run}>
           Save
         </Button>
-        <Button disabled={busy}>Cancel</Button>
-        <button type="button" onClick={() => setBusy(false)}>
-          Done
-        </button>
-      </>
+        <Button>Next</Button>
+      </form>
     );
   }
 
-  it("keeps the keyboard's focus while it is off, does nothing when pressed, and is on again afterwards", async () => {
-    const press = vi.fn();
+  it("keeps the focus it has, does nothing, and is out of the way once focus moves on", async () => {
+    const ran = vi.fn();
+    render(<Once onRun={ran} />);
     const user = userEvent.setup();
-    render(<Saver press={press} />);
     const save = screen.getByRole("button", { name: "Save" });
-    save.focus();
+    await user.tab();
     await user.keyboard("{Enter}");
     expect(save).toHaveFocus();
+    expect(save).not.toHaveAttribute("disabled");
     expect(save).toHaveAttribute("aria-disabled", "true");
-    expect(save).toBeEnabled(); // not the native attribute, which drops the focus in a browser
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-    await user.keyboard("{Enter} ");
-    expect(press).toHaveBeenCalledTimes(1);
-
-    await user.click(screen.getByRole("button", { name: "Done" }));
-    expect(save).not.toHaveAttribute("aria-disabled");
-    save.focus();
     await user.keyboard("{Enter}");
-    expect(press).toHaveBeenCalledTimes(2);
+    expect(ran).toHaveBeenCalledTimes(1);
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
+    expect(save).toBeDisabled();
   });
 
-  it("is off for the browser too once the focus has left it", async () => {
-    const user = userEvent.setup();
-    render(<Saver press={() => undefined} />);
+  it("keeps the focus while the window is in the background", async () => {
+    render(<Once />);
     const save = screen.getByRole("button", { name: "Save" });
-    await user.click(save);
-    expect(save).toBeEnabled();
-    act(() => save.blur());
-    expect(save).toBeDisabled();
+    await userEvent.setup().click(save);
+    // The window's own blur: the element hears it, and stays the page's focused element.
+    fireEvent.blur(save);
+    expect(save).not.toHaveAttribute("disabled");
+  });
+
+  it("works again once it is turned back on, with the focus where it was", async () => {
+    const ran = vi.fn();
+    const button = (off: boolean) => (
+      <Button disabled={off} onClick={ran}>
+        Save
+      </Button>
+    );
+    const { rerender } = render(button(false));
+    const user = userEvent.setup();
+    await user.tab();
+    rerender(button(true));
+    await user.keyboard("{Enter}");
+    expect(ran).not.toHaveBeenCalled();
+    rerender(button(false));
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toHaveFocus();
     expect(save).not.toHaveAttribute("aria-disabled");
+    await user.keyboard("{Enter}");
+    expect(ran).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send its form again", async () => {
+    const ran = vi.fn();
+    render(<Once type="submit" onRun={ran} />);
+    const user = userEvent.setup();
+    await user.tab();
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Enter}");
+    expect(ran).toHaveBeenCalledTimes(1);
   });
 });

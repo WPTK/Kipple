@@ -2,6 +2,7 @@ package filter
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"regexp/syntax"
 	"slices"
@@ -147,7 +148,7 @@ func compileRule(r Rule) (*Compiled, *Error) {
 		}
 		c.cost = insts * kib
 		if c.cost > MaxRegexCost {
-			return nil, bad("terms", "is too expensive to run on every article (cost %d, the limit is %d): use fewer or simpler patterns, or fewer fields", c.cost, MaxRegexCost)
+			return nil, bad("terms", "These patterns are too slow to run on every article. Use fewer or simpler patterns, or fewer fields.")
 		}
 		return c, nil
 	}
@@ -277,7 +278,7 @@ func regexReason(err error) string {
 		case syntax.ErrInvalidRepeatOp:
 			why = quoted + " repeats a repeat"
 		case syntax.ErrInvalidRepeatSize:
-			why = quoted + " is not a count it can use (1000 at most, the smaller number first)"
+			why = fmt.Sprintf("%s is not a count it can use (%d at most with nested repeats multiplied, and the smaller number first)", quoted, MaxRegexRepeat)
 		case syntax.ErrInvalidCharRange, syntax.ErrInvalidCharClass:
 			why = quoted + " is not a range of characters"
 		case syntax.ErrInvalidEscape, syntax.ErrInvalidPerlOp:
@@ -350,17 +351,17 @@ type setTally struct{ regexN, termN, cost int }
 func (t *setTally) add(c *Compiled) *Error {
 	if c.rule.Kind == KindRegex {
 		if t.regexN+1 > MaxRegexRules {
-			return bad("kind", "more than %d enabled regex filters", MaxRegexRules)
+			return bad("kind", "No more than %d regular expression filters can be on at once. Turn one off first.", MaxRegexRules)
 		}
 		if t.cost+c.cost > MaxRegexSetCost {
-			return bad("terms", "the enabled regex filters together are too expensive to run on every article (cost %d, the limit is %d): use fewer or simpler patterns, fewer fields, or fewer regex filters", t.cost+c.cost, MaxRegexSetCost)
+			return bad("terms", "The regular expression filters that are on are together too slow to run on every article. Use fewer or simpler patterns or fewer fields, or turn one of them off.")
 		}
 		t.regexN++
 		t.cost += c.cost
 		return nil
 	}
 	if t.termN+len(c.rule.Terms) > MaxTextTerms {
-		return bad("terms", "more than %d enabled text terms in all filters", MaxTextTerms)
+		return bad("terms", "The filters that are on can hold %d words in all. Use fewer words, or turn a filter off.", MaxTextTerms)
 	}
 	t.termN += len(c.rule.Terms)
 	return nil

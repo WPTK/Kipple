@@ -160,10 +160,9 @@ if (fresh) {
     log.write(chunk);
   });
 }
-const stop = () => {
-  server.kill();
-  process.exit(0);
-};
+// However this script ends, a failed seed included, the server ends with it.
+process.on("exit", () => server.kill());
+const stop = () => process.exit(0);
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 server.on("exit", (code) => process.exit(code ?? 0));
@@ -214,21 +213,19 @@ async function ensureDevAccount() {
   }
 }
 
-/** Signs in as the seed's account; returns `post(path, body)` and `get(path)` for the API. */
+/** Signs in as the seed's account; returns `post(path, body)`, `put(path, body)` and `get(path)` for the API. A refused request ends the seed. */
 async function apiSession() {
   const login = await fetch(`${origin}/api/auth/login`, { method: "POST", headers: hdr, body: JSON.stringify({ username: DEV_USER, password: DEV_PASSWORD }) });
   const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
   if (!login.ok || !cookie) throw new Error(`seed sign-in failed (${login.status})`);
-  const post = async (path, body) => {
-    const r = await fetch(`${origin}${path}`, { method: "POST", headers: { ...hdr, Cookie: cookie }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+  const call = async (method, path, body) => {
+    const r = await fetch(`${origin}${path}`, { method, headers: { ...hdr, Cookie: cookie, Accept: "application/json" }, body: body && JSON.stringify(body) });
+    if (!r.ok) throw new Error(`seed: ${method} ${path}: ${r.status} ${await r.text()}`);
     return r.json();
   };
-  const get = async (path) => {
-    const r = await fetch(`${origin}${path}`, { headers: { Cookie: cookie, Accept: "application/json" } });
-    if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
-    return r.json();
-  };
+  const post = (path, body) => call("POST", path, body);
+  const put = (path, body) => call("PUT", path, body);
+  const get = (path) => call("GET", path);
   /** Imports an OPML document the way the app does (a multipart upload). */
   const importOpml = async (xml) => {
     const form = new FormData();
@@ -236,7 +233,7 @@ async function apiSession() {
     const r = await fetch(`${origin}/api/opml`, { method: "POST", headers: { "X-Kipple-Client": "web", Origin: origin, Cookie: cookie }, body: form });
     if (!r.ok) throw new Error(`/api/opml: ${r.status} ${await r.text()}`);
   };
-  return { post, get, importOpml };
+  return { post, put, get, importOpml };
 }
 
 // The fixture feeds are on loopback, which a feed may fetch only when it is allowed to, so they go in through the API.
@@ -250,7 +247,7 @@ async function addFixtureFeeds() {
 // The design review's library (design-feeds.mjs) in its folders, then some state: stars, reads, a mute filter and a
 // saved search, so the Starred, Muted and saved-search views are not empty.
 async function addDesignFeeds(base) {
-  const { post, get, importOpml } = await apiSession();
+  const { post, put, get, importOpml } = await apiSession();
   const folders = new Map();
   const folderOf = async (path) => {
     let parent = null;
@@ -275,16 +272,20 @@ async function addDesignFeeds(base) {
   });
   await post("/api/saved-searches", { name: "Bridges", q: "bridges" });
   await post("/api/refresh", {});
-  const items = async (slug) => (await get(`/api/items?view=all&feed=${ids[slug]}&limit=100`)).items ?? [];
-  let ledger = [];
-  for (let i = 0; i < 60 && ledger.length < 100; i++) {
-    await new Promise((r) => setTimeout(r, 500));
-    ledger = await items("ledger");
-  }
-  if (ledger.length === 0) throw new Error("the design feeds were not fetched within 30 s");
+  /** The newest articles of a feed, once it has at least `n`. */
+  const fetched = async (slug, n) => {
+    for (let i = 0; i < 60; i++) {
+      const items = (await get(`/api/items?view=all&feed=${ids[slug]}&limit=100`)).items ?? [];
+      if (items.length >= n) return items;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    throw new Error(`seed: the design feed ${slug} had fewer than ${n} articles after 30 s`);
+  };
+  const ledger = await fetched("ledger", 100);
+  const essays = await fetched("essays", 2);
   // Read the older half of the first page, so a list shows read and unread rows together; star a few of each.
   await post("/api/items/mark-read", { ids: ledger.slice(50).map((it) => it.id), read: true, reason: "bulk" });
-  for (const it of [...ledger.slice(1, 4), ...ledger.slice(60, 62), ...(await items("essays")).slice(0, 2)]) await post(`/api/items/${it.id}/star`, { starred: true }).catch(() => {});
+  for (const it of [...ledger.slice(1, 4), ...ledger.slice(60, 62), ...essays.slice(0, 2)]) await put(`/api/items/${it.id}/star`, { starred: true });
 }
 
 await waitReady();
@@ -297,7 +298,7 @@ if (fresh) {
   else if (fixtureBase) await addFixtureFeeds();
   else {
     const imp = spawnSync(bin, ["import", "--data", kippleData, opmlPath], { stdio: "inherit" });
-    if (imp.status !== 0) console.error("import failed; feeds were not added");
+    if (imp.status !== 0) throw new Error("seed: the import failed, so no feeds were added");
   }
   console.log(`\nKipple is running at http://${addr}  (sign in as ${DEV_USER} / ${DEV_PASSWORD})`);
   console.log("Feeds fetch over the next minute. Run `npm run dev` for the hot-reloading UI. Ctrl-C stops the server.");

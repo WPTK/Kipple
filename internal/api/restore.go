@@ -431,7 +431,7 @@ func restoreErrorInfo(err error) (status int, code, msg string) {
 	case errors.As(err, &newer):
 		return http.StatusUnprocessableEntity, "newer_kipple", err.Error()
 	case errors.As(err, &bad):
-		return http.StatusBadRequest, "bad_backup", err.Error()
+		return http.StatusBadRequest, "bad_backup", bad.Message()
 	}
 	return http.StatusInternalServerError, "", ""
 }

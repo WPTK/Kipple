@@ -44,8 +44,8 @@ what people see.
   list), i.e. drill-in navigation stack. Keep next/previous **buttons**.
 - Keys: **no single-key shortcuts** (owner decision, final). Keyboard use is Tab order, the list's one Tab stop,
   arrow keys moving focus between rows (Home, End, PageUp and PageDown too), Enter and Space to activate, Escape to
-  close and return focus. A control that turns off while it has focus is aria-disabled, never disabled (the shared
-  Button does this by itself), and one that goes away when it is pressed hands the focus on.
+  close and return focus. A control that turns off while it may have focus is aria-disabled, never disabled (`Button` does
+  this by itself while it holds the focus), and one that goes away when it is pressed hands the focus on.
 - First-run **peek animation** teaches swipe reveal.
 - Mark-read-on-scroll: keep as a setting, **off by default**.
 
@@ -56,6 +56,13 @@ what people see.
   moment it is flipped (Settings, the Filters list). The two never share a form. `web/src/ui/checkbox.test.tsx` scans every
   source file and allows `<Switch>` only in a short list of instant-apply places. A checkbox row is one label (box and text,
   44 px tall, 56 px with Large targets); `web/uat/controls.mjs` measures it.
+- **A message stays with the layer it was sent from.** While a dialog is open its toasts are drawn inside it, at its free edge
+  (the top of a phone's sheet, the bottom of a centred dialog), so they cover none of its fields or buttons and Dismiss does
+  not close it. When it closes, what is left moves to the page. A toast from before the dialog, and the Undo toast, which is
+  about the list, stay with the page under the dimmed layer. `Modal` does this for every dialog (`web/src/shell/toasts.tsx`).
+  Something shown once, such as a new app password, says its failure beside it instead.
+- **A dialog that asks for the web password is one form** (`Modal`'s `onSubmit`): Enter sends it. The password is a
+  `PasswordField`, with Show, everywhere.
 - **Exempt: selecting rows in a list** (`setup/FeedsStep.tsx`, `screens/FeedsScreen.tsx`, `screens/HealthScreen.tsx`). A bare
   checkbox on a list row picks that row for a bulk action; it is not a labelled yes/no option, so it stays a native input in
   the row and is not a `Checkbox`.

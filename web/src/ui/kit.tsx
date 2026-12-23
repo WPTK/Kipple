@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "./button";
 import { useLatestRef } from "@/lib/useLatestRef";
 import { focusFromScript } from "@/lib/lastInput";
+import { DialogToasts } from "@/shell/toasts";
 import { Icon } from "@/ui/Icon";
 
 /**
@@ -81,6 +82,7 @@ export function Modal({
   children,
   footer,
   size = "md",
+  onSubmit,
   onClosed,
 }: {
   open: boolean;
@@ -91,10 +93,23 @@ export function Modal({
   footer?: ReactNode;
   /** lg: room for a form with a preview beside its fields (still a bottom sheet on a phone). */
   size?: "md" | "lg";
+  /** Makes the sheet one form, fields and footer: Enter in a field and the footer's `type="submit"` button both run it. */
+  onSubmit?: () => void;
   /** Runs once the sheet has closed and given focus back (useReturnFocus). */
   onClosed?: () => void;
 }) {
   const returnFocus = useReturnFocus(open, onClosed);
+  const sheet = (
+    <>
+      <div data-sheet-body className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-3">
+        <Dialog.Title className="text-lg font-bold">{title}</Dialog.Title>
+        {description ? <Dialog.Description className="mt-1 mb-3 text-sm text-fg2">{description}</Dialog.Description> : <Dialog.Description className="sr-only-live">{title}</Dialog.Description>}
+        {/* With no description, the title needs its own room above the first field. */}
+        <div className={cn("flex flex-col gap-4", !description && "mt-3")}>{children}</div>
+      </div>
+      {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div> : null}
+    </>
+  );
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -108,13 +123,20 @@ export function Modal({
             size === "lg" ? "max-w-2xl sm:top-[3vh]" : "max-w-lg",
           )}
         >
-          <div data-sheet-body className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-3">
-            <Dialog.Title className="text-lg font-bold">{title}</Dialog.Title>
-            {description ? <Dialog.Description className="mt-1 mb-3 text-sm text-fg2">{description}</Dialog.Description> : <Dialog.Description className="sr-only-live">{title}</Dialog.Description>}
-            {/* With no description, the title needs its own room above the first field. */}
-            <div className={cn("flex flex-col gap-4", !description && "mt-3")}>{children}</div>
-          </div>
-          {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div> : null}
+          {onSubmit ? (
+            <form
+              className="contents"
+              onSubmit={(e) => {
+                e.preventDefault();
+                onSubmit();
+              }}
+            >
+              {sheet}
+            </form>
+          ) : (
+            sheet
+          )}
+          <DialogToasts />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

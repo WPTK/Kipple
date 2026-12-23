@@ -6,7 +6,7 @@
 //
 // The flow serves feeds on loopback ports, adds them, then makes them answer HTTP 500 and 410 and refreshes. For each
 // width (desktop 1280x800, phone 375x812) it checks:
-//   X1  the feed's row on Feeds shows its status and the reason the last fetch failed;
+//   X1  the feed's row on Feeds shows its status and the reason the last fetch failed, with room above and below its lines;
 //   X2  the feed's own list says its last fetch failed, with the reason, instead of "All caught up";
 //   X3  the list's Edit address button opens Edit feed with the reason on top and the address field focused, and Try now
 //       fetches the feed at once;
@@ -110,6 +110,14 @@ async function viewport(page, vp, added) {
     await row.waitFor({ timeout: 10000 });
     const text = await t.textOf(row);
     check(text.includes("Having trouble") && text.includes(REASON_500) && !text.includes(feed.last_error), `${tag} X1`, `the row says "${text}"`, `the row says "${text}", without the status and the reason in words "${REASON_500}" (or with the server's own text "${feed.last_error}")`);
+    // The rows stand edge to edge, so the room between one feed's reason and the next feed's name is inside the row.
+    const room = await row.evaluate((el) => {
+      // The boxes, not the text in them: a reason of more than two lines is cut off, and its hidden lines are not in the row.
+      const parts = [...el.children].map((c) => c.getBoundingClientRect());
+      const box = el.getBoundingClientRect();
+      return Math.round(Math.min(...parts.map((r) => Math.min(r.top - box.top, box.bottom - r.bottom))));
+    });
+    check(room >= 6, `${tag} X1 room`, `${room} px above and below the row's lines`, `only ${room} px above or below the row's lines`);
     await t.shot(page, `${tag}-feed-failure-row`);
   });
 

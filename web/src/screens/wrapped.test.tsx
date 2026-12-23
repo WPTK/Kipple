@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
@@ -363,8 +363,16 @@ describe("Wrapped share", () => {
   it("shows the full text to copy by hand when the clipboard refuses", async () => {
     const { user, dlg } = await open(); // user-event installs its own clipboard first
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("no")) } });
+    const seen: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this);
+    };
+    onTestFinished(() => void delete (Element.prototype as Partial<Element>).scrollIntoView);
     await user.click(within(dlg).getByRole("button", { name: "Copy as text" }));
-    expect(await within(dlg).findByRole("alert")).toHaveTextContent(/Couldn't copy/);
+    const alert = await within(dlg).findByRole("alert");
+    expect(alert).toHaveTextContent(/Couldn't copy/);
+    // It is added under the card, out of sight on a phone: the sheet scrolls to it.
+    expect(seen.some((el) => el.contains(alert))).toBe(true);
     const box = within(dlg).getByRole("textbox", { name: /Your year, as text/i }) as HTMLTextAreaElement;
     expect(box.value).toContain("I read 12 articles in 2026.");
   });

@@ -54,6 +54,13 @@ function passwordReason(s: BackupSummary): string {
   return "This backup needs a password to sign in from this page. Choose one.";
 }
 
+/** How the restored account signs in, with what is typed as its new password. */
+function signInText(s: BackupSummary, newPassword: boolean): string {
+  if (newPassword || s.password_state === "password") return `You will sign in as ${s.username}.`;
+  if (s.password_state === "open") return `The account ${s.username} has no password: Kipple opens without signing in.`;
+  return `You will sign in as ${s.username} through Cloudflare Access, with no password.`;
+}
+
 /**
  * Before the account exists: restore a Kipple backup (a zip). The file goes to the server as it is, with a progress
  * bar; the server then checks it, which this page waits for, and shows what is in it. Confirming makes the server replace
@@ -82,6 +89,7 @@ export function RestoreStep({ resume, inWizard, onBack, onConfirmed }: RestoreHa
   useEffect(() => () => abort.current?.abort(), []);
 
   const passwordNeeded = backup?.needs_new_password === true;
+  const hasPassword = backup?.password_state === "password";
 
   /** Shows what the server says about its restore. */
   const apply = (st: RestoreStatus) => {
@@ -292,7 +300,7 @@ export function RestoreStep({ resume, inWizard, onBack, onConfirmed }: RestoreHa
             <p className="font-semibold" role="status">
               Uploading {file.name}
             </p>
-            <progress className="h-3 w-full accent-[var(--kp-accent)]" aria-label="Upload progress" value={progress?.sent ?? 0} max={progress?.total || 1} />
+            <progress className="h-3 w-full" aria-label="Upload progress" value={progress?.sent ?? 0} max={progress?.total || 1} />
             <p className="text-sm text-fg2">
               {sizeText(progress?.sent ?? 0)} of {sizeText(progress?.total ?? 0)}. Keep this page open.
             </p>
@@ -324,7 +332,7 @@ export function RestoreStep({ resume, inWizard, onBack, onConfirmed }: RestoreHa
                 <p className="text-sm text-fg2">
                   Made by Kipple {backup.kipple_version}. {backup.feeds} feeds, {backup.items} items, {backup.starred} starred.
                 </p>
-                <p className="text-sm">You will sign in as {backup.username}.</p>
+                <p className="text-sm">{signInText(backup, passwordNeeded || password !== "")}</p>
               </section>
             ) : null}
             {backup ? (
@@ -335,8 +343,8 @@ export function RestoreStep({ resume, inWizard, onBack, onConfirmed }: RestoreHa
                   </Notice>
                 ) : null}
                 <PasswordField
-                  label={passwordNeeded ? "New password" : "Set a new password (optional)"}
-                  help={passwordNeeded ? `At least ${MIN_PASSWORD_LEN} characters.` : "Leave empty to keep the password in the backup."}
+                  label={passwordNeeded ? "New password" : hasPassword ? "Set a new password (optional)" : "Set a password (optional)"}
+                  help={passwordNeeded ? `At least ${MIN_PASSWORD_LEN} characters.` : hasPassword ? "Leave empty to keep the password in the backup." : "Leave empty to keep the account without a password."}
                   error={pwError}
                   inputRef={pwInput}
                   name="new-password"

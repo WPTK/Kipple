@@ -4,9 +4,9 @@ import { createStore } from "@/lib/store";
 /**
  * A reset was confirmed in Settings and Kipple is restarting: the app shows the waiting page until the instance
  * answers that it is in setup mode. Held here, not in a screen, because the sign-in screen that follows the
- * restart would otherwise replace the page that is waiting.
+ * restart would otherwise replace the page that is waiting. `restoring`: the reset was asked for to restore a backup.
  */
-export const resetting = createStore<{ estimateSeconds: number } | null>(null);
+export const resetting = createStore<{ estimateSeconds: number; restoring?: boolean } | null>(null);
 
 /**
  * "Restore from a backup" in Settings erases the library (keeping a safety copy) and restarts into setup. This remembers, across that restart,

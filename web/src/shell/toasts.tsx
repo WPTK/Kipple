@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CircleAlert, X } from "lucide-react";
 import { createStore, useStore } from "@/lib/store";
 import { dismissUndoToast, holdUndoToast, undoStore, undoToast } from "@/lib/undo";
@@ -58,6 +58,14 @@ export function useRoomUnderToast(el: HTMLElement | null): number {
   return useSyncExternalStore(subscribe, read, read);
 }
 let seq = 0;
+
+/**
+ * The dialogs on screen, oldest first, numbered in one sequence with the messages: a message belongs to the newest dialog
+ * that was open when it was sent, and to the page when there was none. A dialog that closes hands its messages to what is
+ * under it. So a message is never behind the dialog that sent it, and one from before the dialog stays with the page.
+ */
+const dialogs = createStore<{ key: string; n: number }[]>([]);
+const placeOf = (t: ToastItem, open: { key: string; n: number }[]): string | null => open.findLast((d) => d.n < t.id)?.key ?? null;
 
 /** Polite live-region announcement (new items, refresh results, star state). */
 const announcement = createStore<{ n: number; message: string }>({ n: 0, message: "" });
@@ -136,7 +144,8 @@ export const TOAST_SURFACE =
  * (the shell's main column, so beside the sidebar and under the list) instead of centred on the window.
  */
 export function Toasts({ children, inset = "tabbar", anchor = "window" }: { children?: ReactNode; inset?: ToastInset; anchor?: "window" | "column" }) {
-  const list = useStore(toasts);
+  const open = useStore(dialogs);
+  const list = useStore(toasts).filter((t) => placeOf(t, open) === null);
   const region = useRef<HTMLDivElement>(null);
   // The region says where its top edge is (`toastTop`), so what scrolls under it, an open article, pads its end by what the
   // toast covers of it and a line the toast would cover can be scrolled clear. Nothing else ties the two.
@@ -174,7 +183,8 @@ export function Toasts({ children, inset = "tabbar", anchor = "window" }: { chil
   return (
     <div
       ref={region}
-      className={`pointer-events-none inset-x-0 z-50 flex flex-col gap-2 px-4 ${anchor === "column" ? "absolute items-start" : "fixed items-center"}`}
+      // Under a dialog's dimmed layer (z-40) while one is open, with the rest of the page.
+      className={`pointer-events-none inset-x-0 ${open.length ? "z-30" : "z-50"} flex flex-col gap-2 px-4 ${anchor === "column" ? "absolute items-start" : "fixed items-center"}`}
       data-testid="toast-region"
       data-inset={inset}
       data-anchor={anchor}
@@ -184,6 +194,30 @@ export function Toasts({ children, inset = "tabbar", anchor = "window" }: { chil
         <ToastView key={t.id} t={t} />
       ))}
       {children}
+    </div>
+  );
+}
+
+/**
+ * The messages of one dialog, inside it: above the dimmed page, in the dialog's focus order, and part of its height, so
+ * they cover none of its fields or buttons. They stand at the edge the dialog grows from (the top of a phone's sheet, the
+ * bottom of a centred dialog); a dialog that already has its full height gives the room from the part that scrolls, so its
+ * buttons can move by that much. Rendered last in the dialog by `Modal`.
+ */
+export function DialogToasts() {
+  const key = useId();
+  useLayoutEffect(() => {
+    dialogs.set((d) => [...d, { key, n: ++seq }]);
+    return () => dialogs.set((d) => d.filter((x) => x.key !== key));
+  }, [key]);
+  const open = useStore(dialogs);
+  const list = useStore(toasts).filter((t) => placeOf(t, open) === key);
+  if (!list.length) return null;
+  return (
+    <div data-testid="dialog-toasts" className="order-first flex shrink-0 flex-col gap-2 px-5 pt-4 *:max-w-full sm:order-none sm:pt-0 sm:pb-4">
+      {list.map((t) => (
+        <ToastView key={t.id} t={t} />
+      ))}
     </div>
   );
 }

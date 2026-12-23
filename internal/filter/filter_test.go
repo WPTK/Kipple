@@ -374,7 +374,7 @@ func TestPatternErrorsAreForTheirWriter(t *testing.T) {
 		`a\`:         `This pattern is not valid: it ends with a single \.`,
 		"*a":         `This pattern is not valid: "*" has nothing before it to repeat.`,
 		"a**":        `This pattern is not valid: "**" repeats a repeat.`,
-		"a{9999}":    `This pattern is not valid: "{9999}" is not a count it can use (1000 at most, the smaller number first).`,
+		"a{9999}":    `This pattern is not valid: "{9999}" is not a count it can use (50 at most with nested repeats multiplied, and the smaller number first).`,
 		"a[z-a]":     `This pattern is not valid: "z-a" is not a range of characters.`,
 		`(a)\1`:      `This pattern is not valid: "\1" is not supported.`,
 		"a(?=b)":     `This pattern is not valid: "(?=" is not supported.`,

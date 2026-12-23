@@ -677,6 +677,7 @@ describe("Step 2: the feeds", () => {
     await user.click(screen.getByRole("checkbox", { name: /Feed a/ }));
     await user.click(screen.getByRole("button", { name: "Add 1 feed" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Adding" })).toHaveAttribute("aria-disabled", "true"));
+    expect(screen.getByRole("button", { name: "Adding" })).toHaveFocus();
   });
 
   it("imports a feeds file from the link, in the dialog Settings uses, and stays on the step", async () => {

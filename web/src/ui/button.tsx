@@ -30,30 +30,31 @@ export const buttonVariants = cva(
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {}
 
 /**
- * A button that turns off while it has the keyboard's focus keeps it: a native `disabled` button drops focus to the
- * page the moment it turns off, so Enter again does nothing. It is `aria-disabled` instead until focus leaves it: still
- * focusable, announced as unavailable, and activating it does nothing (here, for every caller, and for a caller that
- * sets `aria-disabled` itself).
+ * A native `disabled` button drops keyboard focus to the page the moment it turns off, so Tab starts from the top. A
+ * button that is turned off while it holds the focus is therefore marked `aria-disabled` instead: it keeps its place, is
+ * announced as unavailable, and activating it does nothing. It turns `disabled` once focus has moved on.
+ * Pass `aria-disabled` where focus may arrive while the button is already off.
  */
-export function Button({ className, variant, size, type = "button", onClick, onFocus, onBlur, disabled, "aria-disabled": ariaDisabled, ...props }: ButtonProps) {
+export function Button({ className, variant, size, type = "button", onClick, onFocus, onBlur, disabled, ...props }: ButtonProps) {
   const [focused, setFocused] = useState(false);
-  const off = disabled || ariaDisabled === true || ariaDisabled === "true";
+  const off = props["aria-disabled"] === true || props["aria-disabled"] === "true" || (disabled && focused);
   return (
     <button
       type={type}
       className={cn(buttonVariants({ variant, size }), className)}
+      {...props}
       disabled={disabled && !focused}
-      aria-disabled={(disabled && focused) || ariaDisabled}
+      aria-disabled={off || undefined}
       onClick={off ? (e) => e.preventDefault() : onClick}
       onFocus={(e) => {
         setFocused(true);
         onFocus?.(e);
       }}
       onBlur={(e) => {
-        setFocused(false);
+        // A window that goes to the background blurs the button too, but it is still the page's focused element.
+        if (document.activeElement !== e.currentTarget) setFocused(false);
         onBlur?.(e);
       }}
-      {...props}
     />
   );
 }

@@ -873,6 +873,10 @@ describe("Image cache (Settings)", () => {
     await user.click(within(dlg).getByRole("button", { name: "Clear image cache" }));
     await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/imgcache/clear")).toBe(true));
     await waitFor(() => expect(within(screen.getByTestId("imgcache-card")).getByText(/0 B/)).toBeInTheDocument());
+    // Off now that nothing is stored, and still where the keyboard is.
+    const off = within(screen.getByTestId("imgcache-card")).getByRole("button", { name: "Clear image cache" });
+    expect(off).toHaveAttribute("aria-disabled", "true");
+    expect(off).toHaveFocus();
   });
 });
 
