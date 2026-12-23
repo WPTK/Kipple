@@ -1788,6 +1788,11 @@ describe("Account and backup", () => {
     await user.click(within(shown).getByRole("button", { name: "Copy" }));
     expect(await within(shown).findByRole("button", { name: "Copied" })).toBeInTheDocument();
     expect(within(shown).queryByRole("alert")).toBeNull();
+    // A later copy that fails takes the word Copied back.
+    writeText.mockRejectedValue(new Error("no clipboard"));
+    await user.click(within(shown).getByRole("button", { name: "Copied" }));
+    expect(await within(shown).findByRole("alert")).toBeInTheDocument();
+    expect(within(shown).getByRole("button", { name: "Copy" })).toBeInTheDocument();
   });
 
   it("changes the password with inline validation", async () => {

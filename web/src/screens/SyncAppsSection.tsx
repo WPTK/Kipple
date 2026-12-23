@@ -30,6 +30,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
       setCopied(true);
       announce(`${label} copied`);
     } catch {
+      setCopied(false);
       toast(`Couldn't copy. Select the ${label.toLowerCase()} and copy it by hand.`, "error");
     }
   };
@@ -76,6 +77,7 @@ function AppPasswordDialog({ hasPassword, onClose }: { hasPassword: boolean; onC
       announce("App password copied");
     } catch {
       // Said beside the password, which is on screen this once, with the password selected.
+      setCopied(false);
       setCopyFailed(true);
       if (shown.current) document.getSelection()?.selectAllChildren(shown.current);
     }
