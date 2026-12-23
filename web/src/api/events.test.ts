@@ -398,10 +398,10 @@ describe("announcementFor", () => {
     expect(announcementFor({ type: "run.done", data: { run_id: "1", new_items: 3, errors: 2 } })).toMatch(/Couldn't refresh 2 feeds/);
   });
 
-  it("does not call a feed updated, or empty, that a refresh left alone because its site asked for a wait", () => {
+  it("does not call a feed updated, or empty, that a refresh left alone because its site was busy", () => {
     const done = (d: { new_items: number; errors: number; skipped: number }) => announcementFor({ type: "run.done", data: { run_id: "1", ...d } }, "manual");
-    expect(done({ new_items: 0, errors: 0, skipped: 2 })).toBe("No new articles. 2 feeds were not fetched because their sites asked Kipple to wait.");
-    expect(done({ new_items: 3, errors: 2, skipped: 1 })).toBe("Couldn't refresh 2 feeds. 1 feed was not fetched because its site asked Kipple to wait.");
+    expect(done({ new_items: 0, errors: 0, skipped: 2 })).toBe("No new articles. 2 feeds were not fetched because their sites were busy.");
+    expect(done({ new_items: 3, errors: 2, skipped: 1 })).toBe("Couldn't refresh 2 feeds. 1 feed was not fetched because its site was busy.");
     expect(done({ new_items: 3, errors: 2, skipped: 0 })).toBe("Couldn't refresh 2 feeds. The rest updated.");
     expect(done({ new_items: 3, errors: 0, skipped: 1 })).toBe("3 new articles");
   });

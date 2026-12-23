@@ -19,7 +19,7 @@ const T: Record<string, StatusInfo> = {
   ok: { label: "Working", tone: "ok", hint: "Fetching normally." },
   silent: { label: "Quiet for 3 months", tone: "muted", hint: "Working, but nothing new for 90 days." },
   redirecting: { label: "Moved", tone: "warn", hint: "The site says this feed has a new address." },
-  throttled: { label: "Waiting", tone: "warn", hint: "The site asked Kipple to wait." },
+  throttled: { label: "Waiting", tone: "warn", hint: "The site was busy, so Kipple waits before it asks again." },
   erroring: { label: "Having trouble", tone: "warn", hint: "Kipple can't fetch this feed. It keeps trying, with longer waits." },
   failing: { label: "Failing", tone: "bad", hint: "Failed 14 or more times in a row. Check the address." },
   dead: { label: "Gone", tone: "bad", hint: "The site says this feed no longer exists." },
@@ -32,9 +32,12 @@ export const statusInfo = (s: string): StatusInfo => T[s] ?? { label: s, tone: "
 /** False for a feed that is switched off (paused, gone, the archive): the server refuses to fetch it. */
 export const canFetch = (feed: { status: string }): boolean => !["disabled", "dead", "archive"].includes(feed.status);
 
-/** Why a feed waits, and until when (unix seconds): a site's own wait holds every feed on it. */
+/**
+ * Why a feed waits, and until when (unix seconds): a wait holds every feed on its site. It is never worded as what the
+ * site asked for: a site that names no time gets Kipple's own, and a very long one is cut (ParseRetryAfter).
+ */
 export function waitLine(until: number | null | undefined, nowMs: number = Date.now()): string {
-  return until ? `The site asked Kipple to wait until ${clockLabel(until, nowMs)}.` : T.throttled!.hint;
+  return until ? `The site was busy, so Kipple waits until ${clockLabel(until, nowMs)} before it asks again.` : T.throttled!.hint;
 }
 
 /** When a feed is really fetched next: its own time, or the end of its site's wait when that is later. */

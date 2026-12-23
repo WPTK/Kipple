@@ -3,7 +3,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/api/client";
 import type { OpmlResult } from "@/api/admin";
-import { initialLive, liveStore } from "@/api/events";
+import { initialLive, liveStore, reduceEvent } from "@/api/events";
 import { keys } from "@/api/queries";
 import type { Bootstrap, Feed, Folder } from "@/api/types";
 import { bootstrap } from "@/test/mockApi";
@@ -42,8 +42,25 @@ describe("the fetch after an import", () => {
     expect(screen.getByText("Fetching the new feeds: 2 of 3")).toBeInTheDocument();
 
     act(() => liveStore.set((s) => ({ ...s, runs: {}, finished: { "7": { kind: "import", errors: 1, seq: 9, at: Date.now() } } })));
-    expect(screen.getByText("Kipple fetched the new feeds. 1 couldn't be fetched; each says why on its row in Feeds.")).toBeInTheDocument();
+    expect(screen.getByText("The fetch of the new feeds has ended. 1 feed couldn't be fetched; it says why on its row in Feeds.")).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+});
+
+describe("the end of the fetch after an import, from the server's own numbers", () => {
+  const end = (errors: number, skipped?: number) => {
+    render(<OpmlResultSummary result={result} />);
+    act(() => liveStore.set((s) => reduceEvent(s, { type: "run.done", data: { run_id: "7", kind: "import", new_items: 0, errors, skipped } }, 9)));
+  };
+
+  it.each([
+    [0, 0, "Kipple fetched the new feeds."],
+    [0, undefined, "Kipple fetched the new feeds."],
+    [0, 3, "The fetch of the new feeds has ended. 3 feeds were not fetched because their sites were busy. Kipple fetches them later."],
+    [2, 1, "The fetch of the new feeds has ended. 2 feeds couldn't be fetched; each says why on its row in Feeds. 1 feed was not fetched because its site was busy. Kipple fetches it later."],
+  ])("%s failed and %s left alone", (errors, skipped, text) => {
+    end(errors, skipped);
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 });
 

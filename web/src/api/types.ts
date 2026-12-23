@@ -307,7 +307,7 @@ export type ServerEvent =
   | { type: "items.state"; data: ItemsStateEvent }
   | { type: "fulltext.ready"; data: { ids: string[]; source: string } }
   | { type: "counts"; data: CountsEvent }
-  | { type: "feed.changed"; data: { feed_id: string } }
+  | { type: "feed.changed"; data: { feed_id?: string } }
   | { type: "filters.changed"; data: Record<string, never> }
   | { type: "saved_searches.changed"; data: Record<string, never> }
   | { type: "folder.changed"; data: { folder_id?: string } }

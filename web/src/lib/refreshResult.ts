@@ -4,7 +4,7 @@ import { failureReason, midSentence, waitLine } from "@/lib/feedStatus";
 // What a person who asked for a fetch is told: one reading of the server's answer for every button that asks.
 
 /**
- * What became of the fetch. "held": the site asked Kipple to wait, so nothing was asked of it (`skipped`), which is
+ * What became of the fetch. "held": Kipple leaves the site alone for a while, so nothing was asked of it (`skipped`), which is
  * neither a success nor a failure of the feed.
  */
 export function refreshState(r: FetchOutcome): "pending" | "held" | "failed" | "fetched" {
@@ -34,7 +34,7 @@ export function refreshMessage(name: string, r: FetchOutcome, { repair = false }
 /** The feeds a refresh of several left alone; "" for none. */
 export function heldFeeds(n: number): string {
   if (n === 0) return "";
-  return n === 1 ? "1 feed was not fetched because its site asked Kipple to wait." : `${n} feeds were not fetched because their sites asked Kipple to wait.`;
+  return n === 1 ? "1 feed was not fetched because its site was busy." : `${n.toLocaleString()} feeds were not fetched because their sites were busy.`;
 }
 
 /** What happens after a feed's address is changed: a paused feed is not fetched at its new one either. */

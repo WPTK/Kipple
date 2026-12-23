@@ -46,7 +46,7 @@ export interface LiveState {
   /** The id of the newest stream event seen. A `resync` below it means the server's ids restarted (see `resetOrdering`). */
   lastId: number;
   /**
-   * How recent runs ended, by run id: the `run.done` numbers (`changed`, `scanned`, `error`) that the last progress
+   * How recent runs ended, by run id: the `run.done` numbers (`changed`, `scanned`, `skipped`, `error`) that the last progress
    * event does not have (the server throttles those to one per 500 ms). Bounded and short lived.
    */
   finished: Record<string, FinishedRun>;
@@ -72,10 +72,12 @@ export interface FinishedRun {
   changed?: number;
   scanned?: number;
   errors: number;
+  /** The feeds a fetch run left alone because their sites are to be given a rest: neither fetched nor failed. */
+  skipped?: number;
   error?: string;
   /**
    * True when no `run.done` was heard: a status answer stopped listing the run. `errors` is then the last progress's
-   * and `changed`, `scanned` and `error` are unknown, so what it says is not an exact result. A `run.done` replaces it.
+   * and `changed`, `scanned`, `skipped` and `error` are unknown, so what it says is not an exact result. A `run.done` replaces it.
    */
   inferred?: boolean;
   /** The event id the run was known to be over at: its `run.done`, or the answer that stopped listing it. */
@@ -204,6 +206,7 @@ function reduceRun(s: LiveState, ev: ServerEvent, at: number): LiveState {
           ...(d.changed !== undefined ? { changed: d.changed } : {}),
           ...(d.scanned !== undefined ? { scanned: d.scanned } : {}),
           errors: d.errors,
+          ...(d.skipped !== undefined ? { skipped: d.skipped } : {}),
           ...(d.error ? { error: d.error } : {}),
         },
         at,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { statusInfo } from "./feedStatus";
 import { heldFeeds, refreshMessage } from "./refreshResult";
 
 // 3 pm on a local day, so "today" and "tomorrow" are the same wherever the tests run.
@@ -9,10 +10,15 @@ const time = (unix: number) => new Date(unix * 1000).toLocaleTimeString(undefine
 describe("what is said about a fetch that was asked for", () => {
   it("a feed Kipple did not ask for, because its site is to be left alone, is not called working or empty", () => {
     const held = { outcome: "skipped", new_items: 0, error: null, error_class: null, host_throttled_until: at(17) };
-    const text = `Slow site was not fetched. The site asked Kipple to wait until ${time(at(17))}.`;
+    const text = `Slow site was not fetched. The site was busy, so Kipple waits until ${time(at(17))} before it asks again.`;
     expect(refreshMessage("Slow site", held, {}, now)).toEqual({ text });
     expect(refreshMessage("Slow site", held, { repair: true }, now)).toEqual({ text });
-    expect(refreshMessage("Slow site", { outcome: "skipped" }, {}, now).text).toBe("Slow site was not fetched. The site asked Kipple to wait.");
+    expect(refreshMessage("Slow site", { outcome: "skipped" }, {}, now).text).toBe("Slow site was not fetched. The site was busy, so Kipple waits before it asks again.");
+  });
+
+  // The wait can be Kipple's own choice (no Retry-After, or one it cut short), and the same answer comes for both.
+  it("never says the site asked for the wait", () => {
+    for (const s of [refreshMessage("X", { outcome: "skipped", host_throttled_until: at(17) }, {}, now).text, refreshMessage("X", { outcome: "skipped" }).text, heldFeeds(1), heldFeeds(2), statusInfo("throttled").hint]) expect(s).not.toMatch(/asked/);
   });
 
   it("names the day when the wait does not end today", () => {
@@ -39,7 +45,7 @@ describe("what is said about a fetch that was asked for", () => {
 
   it("counts the feeds left alone, for a refresh of several", () => {
     expect(heldFeeds(0)).toBe("");
-    expect(heldFeeds(1)).toBe("1 feed was not fetched because its site asked Kipple to wait.");
-    expect(heldFeeds(3)).toBe("3 feeds were not fetched because their sites asked Kipple to wait.");
+    expect(heldFeeds(1)).toBe("1 feed was not fetched because its site was busy.");
+    expect(heldFeeds(3)).toBe("3 feeds were not fetched because their sites were busy.");
   });
 });

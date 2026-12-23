@@ -29,7 +29,7 @@ const health = (over: Partial<HealthFeed> = {}): HealthFeed => ({
 const healthBody = (feeds: HealthFeed[]) => ({ feeds, reader_last_seen_at: null, snapshot: { last_at: null, last_error: null }, clock: { ahead_s: 0 }, db: { db_bytes: 1, wal_bytes: 0, backup_bytes: 0, imgcache_bytes: 0 }, unread_total: 0 });
 const detail = { ...failing, url: "https://x.test/feed", url_original: null, custom_title: null, position: 0, enabled: true, disabled_reason: null, dedup_mode: "auto", rekey_pending: false, user_agent: null, has_http_auth: false, ignore_http_cache: false, disable_http2: false, allow_insecure_tls: false, allow_private_net: false, next_fetch_at: nowS + 3600 };
 
-function go(path: string, feeds: HealthFeed[] = [health()], extra: Record<string, () => Response> = {}) {
+function go(path: string, feeds: HealthFeed[] = [health()], extra: Record<string, () => Response | Promise<Response>> = {}) {
   const m = mockFetch({
     "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [failing], counts: { unread: 0, starred: 0 } }),
     "GET /api/items": () => json(pageOf([])),
@@ -118,6 +118,22 @@ describe("the repair surface", () => {
     expect((await screen.findAllByText(/still can't be fetched: this address does not exist\./)).length).toBeGreaterThan(0);
   });
 
+  it("Try now keeps the keyboard's place while it fetches, and a second press does nothing", async () => {
+    let answer = (_: Response) => undefined as void;
+    const m = go("/l?feed=1", [health()], { "POST /api/feeds/1/refresh": () => new Promise<Response>((r) => (answer = r)) });
+    const user = userEvent.setup();
+    const btn = await screen.findByRole("button", { name: /^Try now/ });
+    btn.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(btn).toHaveAttribute("aria-disabled", "true"));
+    expect(btn).not.toHaveAttribute("disabled"); // a disabled button drops the focus in a browser
+    await user.keyboard("{Enter}");
+    answer(json({ outcome: "error", error: "lookup x.test: no such host", error_class: "dns" }));
+    await waitFor(() => expect(btn).not.toHaveAttribute("aria-disabled"));
+    expect(btn).toHaveFocus();
+    expect(m.calls.filter((c) => c.method === "POST" && c.url.pathname === "/api/feeds/1/refresh")).toHaveLength(1);
+  });
+
   it("is on the Feed health row with the server's text behind Details", async () => {
     go("/health");
     const user = userEvent.setup();
@@ -144,17 +160,17 @@ describe("the repair surface", () => {
   });
 });
 
-describe("a site that asked Kipple to wait", () => {
+describe("a site that Kipple leaves alone for a while", () => {
   const until = nowS + 2 * 3600;
   const waiting = (over: Partial<HealthFeed> = {}): HealthFeed =>
     health({ id: "9", title: "Peer feed", status: "throttled", last_error: null, last_error_class: null, last_error_at: null, consecutive_failures: 0, next_fetch_at: nowS + 1800, host_throttled_until: until, ...over });
   const skipped = () => json({ outcome: "skipped", new_items: 0, error_class: null, error: null, host_throttled_until: until });
-  const notFetched = (name: string) => new RegExp(`${name} was not fetched\\. The site asked Kipple to wait until .*\\d`);
+  const notFetched = (name: string) => new RegExp(`${name} was not fetched\\. The site was busy, so Kipple waits until .*\\d.* before it asks again\\.`);
 
   it.each([["wide", true], ["phone", false]])("Feed health says why a feed waits, and the time it is really fetched (%s)", async (_name, wide) => {
     if (wide) stubWide();
     go("/health", [waiting()]);
-    expect(await screen.findByText(/^The site asked Kipple to wait until .*\d/)).toBeInTheDocument();
+    expect(await screen.findByText(/^The site was busy, so Kipple waits until .*\d.* before it asks again\.$/)).toBeInTheDocument();
     expect(screen.getByText("in 2 hours")).toBeInTheDocument();
     expect(screen.queryByText("in 30 minutes")).toBeNull();
   });
@@ -186,10 +202,10 @@ describe("a site that asked Kipple to wait", () => {
     await user.click(await screen.findByRole("button", { name: "Select" }));
     await user.click(screen.getByRole("checkbox", { name: "Select Peer feed" }));
     await user.click(screen.getByRole("button", { name: "Retry now" }));
-    expect((await screen.findAllByText("1 feed was not fetched because its site asked Kipple to wait.")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("1 feed was not fetched because its site was busy.")).length).toBeGreaterThan(0);
     await user.click(screen.getByRole("checkbox", { name: `Select ${failing.title}` }));
     await user.click(await screen.findByRole("button", { name: "Retry now" }));
-    expect((await screen.findAllByText("Retried 1 feed. 1 feed was not fetched because its site asked Kipple to wait.")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Retried 1 feed. 1 feed was not fetched because its site was busy.")).length).toBeGreaterThan(0);
   });
 });
 

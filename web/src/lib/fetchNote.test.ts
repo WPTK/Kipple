@@ -5,9 +5,9 @@ const started = new Date(2026, 8, 24, 15, 50).getTime() / 1000;
 const until = new Date(2026, 8, 24, 17, 47, 45);
 
 describe("the notes of the fetch log, in words", () => {
-  it("tells a wait the site asked for in the reader's own time", () => {
+  it("tells a wait in the reader's own time", () => {
     const note = `skipped: host retry-after until ${until.toISOString().replace(".000", "")}`;
-    expect(fetchNotes(note, started)).toEqual([`The site asked Kipple to wait until ${until.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`]);
+    expect(fetchNotes(note, started)).toEqual([`The site was busy, so Kipple waits until ${until.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} before it asks again.`]);
     expect(fetchNotes("retry_after=7200s", started)).toEqual(["Kipple waits at least 2 hours before it asks this site again."]);
   });
 

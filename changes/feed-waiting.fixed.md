@@ -1,1 +1,1 @@
-Feed health: a feed whose site asked Kipple to wait shows until when, and Try now, Refresh now and Retry now say that it was not fetched.
+Feed health: a waiting feed says until when Kipple waits, and Try now, Refresh now, Retry now and an OPML import say which feeds were not fetched.
