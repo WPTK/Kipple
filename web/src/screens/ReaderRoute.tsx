@@ -631,7 +631,7 @@ export function ReaderRoute() {
         Go to Unread
       </Link>
     );
-    if (!unsure) return <NotFoundBlock noun={missing.kind} action={toUnread} />;
+    if (!unsure) return <NotFoundBlock noun={missing.kind} action={toUnread} beside={isArticle} />;
     return (
       <EmptyState
         title={`Couldn't check this ${missing.kind}`}
