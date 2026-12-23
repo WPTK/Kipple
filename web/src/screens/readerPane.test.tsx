@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WIDE_QUERY } from "@/lib/useMedia";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager } from "@tanstack/react-query";
 import App, { makeQueryClient } from "@/App";
@@ -282,6 +282,17 @@ describe("reader pane: Close article", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Close article" }));
     await waitFor(() => expect(document.activeElement?.closest('[data-item-id="1002"]')).not.toBeNull());
     expect(window.location.pathname).not.toMatch(/^\/i\//);
+  });
+
+  it("a row that is clicked takes the focus where the browser gives it none", async () => {
+    routes();
+    go("/l/unread");
+    await waitFor(() => expect(rowOf(1)).not.toBeNull());
+    rowLink(3).focus();
+    rowLink(3).blur();
+    act(() => rowLink(2).click()); // a click made by script focuses nothing, as a real one does in Safari
+    await waitFor(() => expect(window.location.pathname).toBe("/i/1002"));
+    await waitFor(() => expect(document.activeElement?.closest('[data-item-id="1002"]')).not.toBeNull());
   });
 
   it("keeps focus on Close article when the article arrives while it has focus", async () => {

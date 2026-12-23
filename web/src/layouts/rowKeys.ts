@@ -15,9 +15,26 @@ export function pageOrder(container: HTMLElement | null): string[] {
   return [...els].map((e) => e.dataset.itemId ?? e.dataset.stopId ?? "");
 }
 
-/** Scroll a page's story into view, as little as needed. */
+/**
+ * Where a box `h` px tall, now `y` px below the top of a view `room` px tall, has to be to show in it, moved as little as
+ * needed: whole where it fits, else filling the view.
+ */
+export function nearestY(y: number, h: number, room: number): number {
+  const [low, high] = h <= room ? [0, room - h] : [room - h, 0];
+  return Math.min(high, Math.max(low, y));
+}
+
+/**
+ * Scroll a page's story into view, as little as needed. Only `container` scrolls: the browser's own scrollIntoView
+ * scrolls everything around it that can move, the app's frame too.
+ */
 export function storyIntoView(container: HTMLElement | null, id: string): void {
-  container?.querySelector(`[data-item-id="${CSS.escape(id)}"],[data-stop-id="${CSS.escape(id)}"]`)?.scrollIntoView?.({ block: "nearest" });
+  const el = container?.querySelector(`[data-item-id="${CSS.escape(id)}"],[data-stop-id="${CSS.escape(id)}"]`);
+  if (!container || !el) return;
+  const r = el.getBoundingClientRect();
+  const y = r.top - container.getBoundingClientRect().top;
+  const by = y - nearestY(y, r.height, container.clientHeight);
+  if (by) container.scrollTop += by;
 }
 
 /** Put keyboard focus on a row's link (or a stop's button). */

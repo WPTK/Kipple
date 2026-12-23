@@ -10,8 +10,6 @@ interface Args {
   items: readonly Card[];
   cols: number;
   setFocusId: Dispatch<SetStateAction<string | undefined>>;
-  /** The reader has moved the page, so a pending restore gives up. */
-  pageRestored: { current: boolean };
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   rowIndexOf: (id: string) => number;
 }
@@ -21,7 +19,7 @@ interface Args {
  * looking through the list marks nothing read. The list is one Tab stop (and Safari's Tab skips links), so these keys
  * are how the keyboard reaches the other rows.
  */
-export function useListKeyboard({ paged, parentRef, items, cols, setFocusId, pageRestored, virtualizer, rowIndexOf }: Args) {
+export function useListKeyboard({ paged, parentRef, items, cols, setFocusId, virtualizer, rowIndexOf }: Args) {
   const onRowKey = (e: KeyboardEvent) => {
     // A page's keys visit its stories and its buttons (the Digest's "N more") in the order they are drawn.
     const moved = rowKeyMove(
@@ -32,7 +30,6 @@ export function useListKeyboard({ paged, parentRef, items, cols, setFocusId, pag
     const next = moved?.to;
     if (!next) return;
     if (!next.startsWith(STOP_PREFIX)) setFocusId(next);
-    pageRestored.current = true; // moving by key is the reader moving the page
     if (paged) storyIntoView(parentRef.current, next);
     else virtualizer.scrollToIndex(rowIndexOf(next), { align: "auto" });
     requestAnimationFrame(() => requestAnimationFrame(() => focusRow(parentRef.current, next)));

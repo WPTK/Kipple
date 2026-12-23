@@ -677,6 +677,10 @@ The hygiene report script is not built. The checks it would have run are three c
 Newest rule wins over the earlier sections it names.
 
 ### A list opens where the reader left it (#965, #966)
+- **The place is an article and how far its top is from the list's top,** in every layout, never a scroll offset. A list
+  drawn anew (a reload, the way back, a turned phone, another text size, layout or cut of the Digest's sections) is held at
+  that place until it has come to rest there; the reader's own input ends that at once. While it is held, nothing is
+  marked read and more is loaded only as far as the place needs.
 - **An open article holds the list's place,** however long the absence, in a living tab and after a reload alike. The
   title bar's count and one press on the title reach the newest.
 - **A list that was not on screen while the page was hidden for 5 minutes or more,** and that no open article covers,

@@ -196,21 +196,36 @@ describe("Gazette on the list screen", () => {
 });
 
 describe("coming back to the Gazette", () => {
-  // jsdom has no layout: the page's height is what the test says it is.
+  // jsdom has no layout: here the stories stand STORY px tall one under the other, in a page as tall as the test says,
+  // and the list scrolls no further than that page lets it.
+  const STORY = 700;
+  const VIEW = 800;
   let tall = 20_000;
+  let scrolled = 0;
   beforeEach(() => {
     tall = 20_000;
+    scrolled = 0;
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => tall });
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => VIEW });
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", { configurable: true, get: () => scrolled, set: (y: number) => (scrolled = Math.max(0, Math.min(y, tall - VIEW))) });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const i = [...document.querySelectorAll("article[data-item-id]")].indexOf(this);
+      const top = i < 0 ? 0 : i * STORY - scrolled;
+      const height = i < 0 ? VIEW : STORY;
+      return { x: 0, y: top, top, bottom: top + height, left: 0, right: 375, width: 375, height, toJSON() {} } as DOMRect;
+    });
   });
   afterEach(() => {
     delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
-    delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+    delete (HTMLElement.prototype as { scrollTop?: number }).scrollTop;
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, value: 800 });
   });
 
-  /** Read the paper down to 5000 px, leave, and come back to a page that is only `short` px tall. */
+  /** Read the paper down to 5000 px, leave, and come back to a page that is only `short` px tall until `moreCame`. */
   async function leaveAt5000AndReturn(short: number) {
-    routes();
+    let answer = () => {};
+    const rest = new Promise<void>((done) => (answer = done));
+    routes(undefined, { "GET /api/items": async (u) => (u.searchParams.has("cursor") ? rest.then(() => json(pageOf(many(121, 5)))) : json(pageOf(many(1, 120), "2"))) });
     const first = go("/l/unread");
     await screen.findByRole("heading", { name: DEFAULT_PAPER_NAME });
     const s1 = screen.getByTestId("list-scroll");
@@ -220,43 +235,45 @@ describe("coming back to the Gazette", () => {
     });
     first.unmount();
     tall = short;
+    scrolled = 0;
     go("/l/unread");
     await screen.findByRole("heading", { name: DEFAULT_PAPER_NAME });
-    return screen.getByTestId("list-scroll");
+    /** The next articles arrive, and the page is as tall as before. */
+    const moreCame = async () => {
+      tall = 20_000;
+      answer();
+      await waitFor(() => expect(screen.getByTestId("list-scroll")).toHaveAttribute("aria-busy", "false"));
+      await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    };
+    return { scroller: screen.getByTestId("list-scroll"), moreCame };
   }
 
-  it("puts the offset back once the pages are tall enough to hold it", async () => {
-    const scroller = await leaveAt5000AndReturn(1000);
-    expect(scroller.scrollTop).toBe(0);
-    tall = 20_000; // more pages loaded
-    act(() => updateDevicePrefs({ paperName: "Later" }));
-    await screen.findByRole("heading", { name: "Later" });
+  it("holds the place until the pages are tall enough to scroll there", async () => {
+    const { scroller, moreCame } = await leaveAt5000AndReturn(1000);
+    expect(scroller.scrollTop).toBe(200);
+    await moreCame();
     expect(scroller.scrollTop).toBe(5000);
   });
 
   it("never jumps after a scroll that came from elsewhere (the article's next button, find in page)", async () => {
-    const scroller = await leaveAt5000AndReturn(1000);
+    const { scroller, moreCame } = await leaveAt5000AndReturn(1000);
     act(() => {
-      scroller.scrollTop = 200;
+      scroller.scrollTop = 100;
       scroller.dispatchEvent(new Event("scroll"));
     });
-    tall = 20_000;
-    act(() => updateDevicePrefs({ paperName: "Later" }));
-    await screen.findByRole("heading", { name: "Later" });
-    expect(scroller.scrollTop).toBe(200);
+    await moreCame();
+    expect(scroller.scrollTop).toBe(100);
   });
 
   it("never jumps once the reader has scrolled the shorter page", async () => {
-    const scroller = await leaveAt5000AndReturn(1000);
+    const { scroller, moreCame } = await leaveAt5000AndReturn(1000);
     act(() => {
       fireEvent.wheel(scroller, { deltaY: 300 });
-      scroller.scrollTop = 300;
+      scroller.scrollTop = 150;
       scroller.dispatchEvent(new Event("scroll"));
     });
-    tall = 20_000;
-    act(() => updateDevicePrefs({ paperName: "Later" }));
-    await screen.findByRole("heading", { name: "Later" });
-    expect(scroller.scrollTop).toBe(300);
+    await moreCame();
+    expect(scroller.scrollTop).toBe(150);
   });
 });
 
@@ -376,7 +393,7 @@ describe("mark as read while scrolling in the Gazette", () => {
     expect(new Set(marked(calls)[0]?.ids)).toEqual(new Set(order.slice(0, 8)));
   });
 
-  it("a page that reflowed while away marks nothing when its position comes back", async () => {
+  it("a page that reflowed while away comes back to the same story and marks nothing", async () => {
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 20_000 });
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
     try {
@@ -389,12 +406,12 @@ describe("mark as read while scrolling in the Gazette", () => {
       scrollTo(1000);
       await settle();
       first.unmount();
-      // A rotation or a text size change while away: the stories are half as tall, so 10 to 17 now sit above 1000 px.
+      // A rotation or a text size change while away: the stories are half as tall, so 10 to 17 would sit above 1000 px.
       story = 50;
       go("/l/unread");
       await screen.findByRole("heading", { name: DEFAULT_PAPER_NAME });
       const scroller = screen.getByTestId("list-scroll");
-      expect(scroller.scrollTop).toBe(1000);
+      expect(scroller.scrollTop).toBe(500);
       // The browser reports the restore's own scroll.
       act(() => void scroller.dispatchEvent(new Event("scroll")));
       await settle();
@@ -703,13 +720,7 @@ describe("mark as read while scrolling in the Gazette", () => {
   it("after a reload that returns to the remembered place, scrolling on marks the stories it passes (#560)", async () => {
     const { calls } = routes(() => pageOf(many(1, 20)));
     // The page was left with story 6 at the top; the reload has to bring it back there.
-    rememberListTop("unread", String(card(7).id));
-    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
-      const i = [...document.querySelectorAll("article[data-item-id]")].indexOf(this);
-      const s = screen.getByTestId("list-scroll");
-      s.scrollTop = i * story;
-      s.dispatchEvent(new Event("scroll"));
-    });
+    rememberListTop("unread", { id: String(card(7).id), y: 0 });
     const { container } = go("/l/unread");
     await screen.findByRole("heading", { name: DEFAULT_PAPER_NAME });
     const order = storyIds(container);
