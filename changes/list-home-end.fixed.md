@@ -1,1 +1,1 @@
-Lists: the Home key shows the top of the list. With Mark articles read as I scroll on, End marks read only the articles that were on screen.
+Lists: Home shows the top of the list, and End marks nothing read that was not on screen.

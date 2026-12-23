@@ -12,7 +12,10 @@ interface Args {
   setFocusId: Dispatch<SetStateAction<string | undefined>>;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   rowIndexOf: (id: string) => number;
-  /** Counts the scrolls under way: rows are drawn, for a frame, that the list only passes. `onRest`: one has ended. */
+  /**
+   * Counts the scrolls to an end of the list under way (Home, End): rows are drawn, for a frame, that the list only
+   * passes. Not the other keys: they pass the rows in between on screen. `onRest`: one has ended.
+   */
   keyScrolls: RefObject<number>;
   onRest: () => void;
 }
@@ -33,15 +36,16 @@ export function useListKeyboard({ paged, parentRef, items, cols, setFocusId, vir
     const next = moved?.to;
     if (!next) return;
     if (!next.startsWith(STOP_PREFIX)) setFocusId(next);
-    const onSettled = () => {
-      keyScrolls.current--;
-      onRest();
-    };
     if (paged) storyIntoView(parentRef.current, next, moved.edge);
+    else if (!moved.edge) virtualizer.scrollToIndex(rowIndexOf(next), { align: "auto" });
     else {
       keyScrolls.current++;
+      const onSettled = () => {
+        keyScrolls.current--;
+        onRest();
+      };
       if (moved.edge === "start") virtualizer.scrollToOffset(0, { onSettled });
-      else virtualizer.scrollToIndex(rowIndexOf(next), { align: moved.edge ?? "auto", onSettled });
+      else virtualizer.scrollToIndex(rowIndexOf(next), { align: "end", onSettled });
     }
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {

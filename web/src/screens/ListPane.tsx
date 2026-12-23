@@ -682,10 +682,10 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // does not count as scrolled past. Persisted in ListMemory (like sentByScroll) so a quick unmount/remount
   // (opening an article on a phone) does not forget rows that really were seen just before.
   const seenIds = useRef(memoryFor(key).seenByScroll);
-  /** The scrolls a key asked for that have yet to come to rest (useListKeyboard). */
+  /** The scrolls to an end of the list, asked for by a key, that have yet to come to rest (useListKeyboard). */
   const keyScrolls = useRef(0);
   const noteSeen = useCallback(() => {
-    // The rows on screen while the list is still on its way to its place, or to the row a key went to, were not read
+    // The rows on screen while the list is still on its way to its place, or to the end a key went to, were not read
     // there, and at a width the rows were not laid out for the range is over rows that moved, not rows on screen.
     // Worked out anew: the range of the last render is over the heights guessed for rows it had yet to measure.
     const r = virtualizer.calculateRange();

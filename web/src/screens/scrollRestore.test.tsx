@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
@@ -536,6 +536,8 @@ describe("rows that change shape under the reader (a turned phone)", () => {
   });
 
   it("marks what was on screen when End is pressed, and nothing below it or drawn on the way to the end", async () => {
+    // Taller than the layout guesses (160 px), by enough that the end guessed at first shows one more article above.
+    row = 210;
     updatePrefs({ markReadOnScroll: true });
     const cards = Array.from({ length: 60 }, (_, i) => card(i + 1));
     const shown = () => [...document.querySelectorAll<HTMLElement>("[data-index]")];
@@ -580,6 +582,45 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
     expect(onScreen.length).toBeGreaterThan(1);
     expect(marked).toEqual(onScreen);
+  });
+
+  it("marks the articles a held arrow key passes, however fast it repeats", async () => {
+    updatePrefs({ markReadOnScroll: true });
+    const cards = Array.from({ length: 60 }, (_, i) => card(i + 1));
+    // Frames are run by hand: a press comes with every one, and a scroll needs two to come to rest, so each press takes
+    // over the scroll of the one before.
+    const waiting = new Map<number, FrameRequestCallback>();
+    let ids = 0;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => (waiting.set(++ids, cb), ids));
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => waiting.delete(id));
+    const frame = async () => {
+      const due = [...waiting.values()];
+      waiting.clear();
+      act(() => due.forEach((cb) => cb(performance.now())));
+      await pass(0);
+    };
+    const { calls } = mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": (_u, init) => json({ changed: JSON.parse(String(init?.body)).ids, restored: [] }),
+    });
+    go("/l/unread");
+    const first = await screen.findByRole("link", { name: /^Article number 1\b/ });
+    await pass(300);
+    act(() => first.focus());
+    for (let i = 0; i < 60; i++) {
+      fireEvent.keyDown(document.activeElement as Element, { key: "ArrowDown" });
+      await frame();
+    }
+    for (let i = 0; i < 5; i++) await frame();
+    await pass(1500);
+    const scroller = screen.getByTestId("list-scroll");
+    // The first article not wholly above the top: a day's header can be what covers it.
+    const top = [...scroller.querySelectorAll<HTMLElement>("[data-index]")].find((el) => el.querySelector("[data-item-id]") && Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1]) + row > scroller.scrollTop);
+    const at = cards.findIndex((c) => c.id === top?.querySelector<HTMLElement>("[data-item-id]")?.dataset.itemId);
+    const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
+    expect(at).toBeGreaterThan(10);
+    expect(marked).toEqual(cards.slice(0, at).map((c) => c.id));
   });
 
   it("comes back to the same article when the list it replaces saves its heights only after the new one mounted", async () => {
