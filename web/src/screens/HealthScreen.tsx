@@ -265,6 +265,7 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
       setBusy(false);
     }
   };
+  // aria-disabled while busy, not disabled: a disabled button drops the keyboard's place on the page.
   if (f.redirect_owner) {
     return (
       <div className="mt-2 rounded-lg border border-line bg-bg p-2 text-xs">
@@ -272,10 +273,10 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
           This address redirects to <span className="font-semibold">{f.redirect_owner}</span>, which you already have.
         </p>
         <div className="mt-1 flex flex-wrap gap-2">
-          <Button variant="danger" disabled={busy} onClick={onDelete}>
+          <Button variant="danger" aria-disabled={busy || undefined} onClick={onDelete}>
             Delete this feed
           </Button>
-          <Button disabled={busy} onClick={() => void keepBoth()}>
+          <Button aria-disabled={busy || undefined} onClick={() => void keepBoth()}>
             Keep both
           </Button>
         </div>
@@ -287,7 +288,7 @@ function RedirectNotice({ f, onDelete }: { f: HealthFeed; onDelete: () => void }
       <p className="break-all">
         This feed moved to <span className="font-semibold">{f.redirect_to}</span>.
       </p>
-      <Button className="mt-1" disabled={busy} onClick={() => void update()}>
+      <Button className="mt-1" aria-disabled={busy || undefined} onClick={() => void update()}>
         Update to new URL
       </Button>
     </div>
@@ -403,7 +404,7 @@ export function HealthScreen() {
   const selectedFeeds: Feed[] = useMemo(() => (boot.data?.feeds ?? []).filter((f) => shownSel.has(f.id)), [boot.data?.feeds, shownSel]);
   const notDrawn = selectedFeeds.filter((f) => !reveal.shown(f.id)).length;
   // Retry now fetches the selected feeds that are not paused, one at a time (a paused feed is resumed, not retried),
-  // and says how many still fail, are still fetching, have a site that asked for a wait, or were skipped for being paused. One toast at the end, not one
+  // and says how many still fail, are still fetching, were left alone because their site was busy, or were skipped for being paused. One toast at the end, not one
   // per feed.
   const [retry, setRetry] = useState<{ done: number; total: number } | null>(null);
   const retrying = retry !== null;

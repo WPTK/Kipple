@@ -58,13 +58,14 @@ export function RepairButtons({ feedId, title, canTry = true, onEdit }: { feedId
       setBusy(false);
     }
   };
+  // aria-disabled while busy, not disabled: a disabled button drops the keyboard's place on the page.
   return (
     <div className="flex flex-wrap gap-2">
       <Button onClick={onEdit} aria-label={`Edit address of ${title}`}>
         Edit address
       </Button>
       {canTry ? (
-        <Button disabled={busy} onClick={() => void tryNow()} aria-label={`Try now, ${title}`}>
+        <Button aria-disabled={busy || undefined} onClick={() => void tryNow()} aria-label={`Try now, ${title}`}>
           Try now
         </Button>
       ) : null}
