@@ -583,7 +583,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     };
   }, [Page, lookAtStories, place]);
 
-  // Restore focus to the anchor row when returning to the list.
+  // Restore focus to the anchor row when returning to the list. Not when a control outside the list has it: the reader
+  // walks the feeds in the sidebar from the item that opened this one, and goes on pressing the header button that did.
+  // The heading has it only because the shell gives it to one on arrival.
   const restoredFocus = useRef(false);
   /**
    * The row focus the list itself put back or moved on: on a phone with only a finger nobody is holding it. After a key
@@ -597,7 +599,10 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   useEffect(() => {
     if (restoredFocus.current || !leftOn || items.length === 0) return;
     restoredFocus.current = true;
-    requestAnimationFrame(() => giveFocus(leftOn));
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at.matches("body, main, [data-route-heading]") || parentRef.current?.contains(at)) giveFocus(leftOn);
+    });
   }, [items.length, leftOn, giveFocus]);
   // And to the row of an article opened, unless the focus went elsewhere: Safari gives none to a link that is clicked.
   const giveFreeFocus = useCallback(

@@ -310,6 +310,23 @@ describe("reader pane: closing an article Next reached", () => {
     act(() => window.history.back());
     await closed();
   });
+
+  it("a link of the sidebar that closes it takes the focus to the heading, past no row", async () => {
+    const user = await read();
+    document.querySelector<HTMLElement>('nav a[href="/l/unread"]')!.focus();
+    const visited: string[] = [];
+    const note = (e: FocusEvent) => visited.push((e.target as Element).tagName);
+    document.addEventListener("focusin", note);
+    try {
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(window.location.pathname).toBe("/l/unread"));
+      await act(async () => void (await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))));
+    } finally {
+      document.removeEventListener("focusin", note);
+    }
+    expect(document.activeElement).toBe(document.querySelector("[data-route-heading]"));
+    expect(visited).toEqual(["H1"]);
+  });
 });
 
 describe("reader pane: Close article", () => {

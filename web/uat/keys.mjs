@@ -23,7 +23,8 @@
 //   D1  Feeds > Edit > a feed's pencil: the Edit feed sheet opens with focus on itself or the Title field, and
 //       the first Tab reaches Title (never the footer first). Escape closes it.
 //   T1  (desktop) The sidebar tree: Enter on a feed and Space on a folder open their lists, and focus stays on the
-//       tree item.
+//       tree item. So it does on the way back to a list that an article was opened in: straight from the article, and
+//       from another list.
 //   S1  Search: ArrowDown in the search field moves focus to the first result.
 //   G1  Settings: Home and End on the Reduce motion choices pick the first and last; the choice is put back. (uat-labels: ignore)
 //   P1  (desktop) The Reading appearance panel fits the window: its last line is inside the panel, which is inside the
@@ -33,7 +34,7 @@
 // 1 findings, 2 setup error. First time on a machine: `npx playwright install chromium` (webkit, firefox for --browser).
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 33);
+const t = await start(import.meta.url, 34);
 const { check, step } = t;
 const JSON_ACCEPT = { Accept: "application/json" };
 
@@ -342,8 +343,10 @@ await t.eachViewport(async (page, vp) => {
       await step(`${tag} T1`, async () => {
         await page.goto(listUrl, { waitUntil: "load" });
         const tree = page.getByRole("tree", { name: "Feeds" });
-        const feed = tree.locator('[role=treeitem]:not([data-folder-id])').first();
-        await feed.waitFor({ timeout: 15000 });
+        // A feed with something to read, by its key: its name changes as its articles are read.
+        const unread = tree.locator("[role=treeitem]:not([data-folder-id])").and(tree.getByRole("treeitem", { name: /, [\d,]+ unread$/ })).first();
+        await unread.waitFor({ timeout: 15000 });
+        const feed = tree.locator(`[data-tree-key="${await unread.getAttribute("data-tree-key")}"]`);
         const name = await feed.getAttribute("aria-label");
         await feed.focus();
         await page.keyboard.press("Enter");
@@ -357,6 +360,33 @@ await t.eachViewport(async (page, vp) => {
         await page.waitForURL(/folder=/, { timeout: 10000 });
         const a2 = await settledFocus(page);
         check(a2 === `treeitem ${fname}`, `${tag} T1 Space`, "Space on a folder opens it and focus stays on the folder", `focus is on ${a2}`);
+        // The list of a feed comes back to the article opened in it, but the focus is the tree's.
+        const openFeed = async () => {
+          await feed.focus();
+          await page.keyboard.press("Enter");
+          await page.waitForURL((u) => u.pathname.startsWith("/l/") && u.searchParams.has("feed"), { timeout: 10000 });
+          // Its own list, not the one before, which stays until this one is drawn (beside an article the title is an h2).
+          await page.locator("h1[data-route-heading]", { hasText: name.replace(/, [\d,]+ unread$/, "") }).waitFor({ timeout: 10000 });
+        };
+        const again = async (from) => {
+          await openFeed();
+          await page.locator(`[data-testid=list-scroll] [data-item-id="${opened}"]`).waitFor({ timeout: 15000 });
+          const at = await settledFocus(page);
+          check(at === `treeitem ${await feed.getAttribute("aria-label")}`, `${tag} T1 back from ${from}`, `Enter on a feed whose article was open, from ${from}, leaves focus on the feed`, `focus is on ${at}`);
+        };
+        await openFeed();
+        const row = page.locator("[data-testid=list-scroll] [data-item-id]").first();
+        await row.waitFor({ timeout: 15000 });
+        const opened = await row.getAttribute("data-item-id");
+        await row.locator("a").first().click();
+        await page.waitForURL(/\/i\/\d+/, { timeout: 10000 });
+        await page.locator("#article-title").waitFor({ timeout: 10000 });
+        await again("the article");
+        await folder.focus();
+        await page.keyboard.press("Space");
+        await page.waitForURL(/folder=/, { timeout: 10000 });
+        await settledFocus(page);
+        await again("another list");
         // A click is not walking the tree: focus goes to the new list's heading, as for any arrival.
         await tree.locator("[role=treeitem]:not([data-folder-id]) a").last().click();
         await page.waitForURL(/feed=/, { timeout: 10000 });

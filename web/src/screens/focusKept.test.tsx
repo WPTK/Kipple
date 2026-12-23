@@ -197,6 +197,27 @@ describe("the list header keeps focus", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Oldest first" })).toHaveAttribute("aria-pressed", "true"));
     expect(screen.getByRole("button", { name: "Oldest first" })).toHaveFocus();
   });
+
+  it("Oldest first keeps focus on the way back to an order an article was opened in", async () => {
+    routes();
+    go("/l/unread");
+    await screen.findByText("Article number 2");
+    const user = userEvent.setup();
+    rowLink(2).focus();
+    await user.keyboard("{Enter}");
+    await screen.findByTestId("article-body");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(window.location.pathname).toBe("/l/unread"));
+    await frames();
+    screen.getByRole("button", { name: "Oldest first" }).focus();
+    for (const pressed of ["true", "false"]) {
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(screen.getByRole("button", { name: "Oldest first" })).toHaveAttribute("aria-pressed", pressed));
+      await waitFor(() => expect(rowLink(2)).not.toBeNull());
+      await frames();
+      expect(screen.getByRole("button", { name: "Oldest first" })).toHaveFocus();
+    }
+  });
 });
 
 describe("a control that goes with the old address hands the focus to the heading", () => {
@@ -282,6 +303,29 @@ describe("sidebar tree (#495)", () => {
 
     await waitFor(() => expect(live()).toContain("News"));
     expect(within(screen.getByRole("tree", { name: /feeds/i })).getByRole("treeitem", { name: /^News/ })).toHaveFocus();
+  });
+
+  it("Enter on a feed keeps focus on the feed when an article was opened in its list before", async () => {
+    routes();
+    go("/l/unread");
+    await screen.findByText("Article number 2");
+    const user = userEvent.setup();
+    const open = async (name: RegExp, search: string) => {
+      const item = within(screen.getByRole("tree", { name: /feeds/i })).getByRole("treeitem", { name });
+      item.focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(window.location.search).toBe(search));
+      await waitFor(() => expect(rowLink(2)).not.toBeNull());
+      await frames();
+      expect(within(screen.getByRole("tree", { name: /feeds/i })).getByRole("treeitem", { name })).toHaveFocus();
+    };
+    await open(/^Example Feed/, "?feed=1");
+    await user.click(rowLink(2));
+    await screen.findByTestId("article-body");
+    // Straight from the open article, and from another list.
+    await open(/^Example Feed/, "?feed=1");
+    await open(/^News/, "?folder=1");
+    await open(/^Example Feed/, "?feed=1");
   });
 });
 
