@@ -32,6 +32,20 @@ function keepProps(names: string[]): () => void {
 
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
+/** Animation frames that run only when the test asks for one, so what a frame shows never hangs on the machine's pace. */
+function framesByHand(): () => Promise<void> {
+  const waiting = new Map<number, FrameRequestCallback>();
+  let ids = 0;
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => (waiting.set(++ids, cb), ids));
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => waiting.delete(id));
+  return async () => {
+    const due = [...waiting.values()];
+    waiting.clear();
+    act(() => due.forEach((cb) => cb(performance.now())));
+    await pass(0);
+  };
+}
+
 function go(path: string) {
   window.history.replaceState({ idx: 0 }, "", path);
   return render(<App client={makeQueryClient({ retry: false })} />);
@@ -538,6 +552,7 @@ describe("rows that change shape under the reader (a turned phone)", () => {
   it("marks what was on screen when End is pressed, and nothing below it or drawn on the way to the end", async () => {
     // Taller than the layout guesses (160 px), by enough that the end guessed at first shows one more article above.
     row = 210;
+    const frame = framesByHand();
     updatePrefs({ markReadOnScroll: true });
     const cards = Array.from({ length: 60 }, (_, i) => card(i + 1));
     const shown = () => [...document.querySelectorAll<HTMLElement>("[data-index]")];
@@ -577,6 +592,11 @@ describe("rows that change shape under the reader (a turned phone)", () => {
       .filter((el) => Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1]) < 800)
       .flatMap((el) => el.querySelector<HTMLElement>("[data-item-id]")?.dataset.itemId ?? []);
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).keyboard("{End}");
+    // The end guessed at first is drawn, then the rows there are measured, then the list goes to the end that makes.
+    for (let i = 0; i < 20; i++) {
+      await frame();
+      await pass(16);
+    }
     await pass(1500);
     expect(shown().at(-1)).toHaveTextContent("Article number 60");
     const marked = calls.filter((c) => c.url.pathname === "/api/items/mark-read").flatMap((c) => JSON.parse(String(c.init?.body)).ids as string[]);
@@ -587,18 +607,9 @@ describe("rows that change shape under the reader (a turned phone)", () => {
   it("marks the articles a held arrow key passes, however fast it repeats", async () => {
     updatePrefs({ markReadOnScroll: true });
     const cards = Array.from({ length: 60 }, (_, i) => card(i + 1));
-    // Frames are run by hand: a press comes with every one, and a scroll needs two to come to rest, so each press takes
-    // over the scroll of the one before.
-    const waiting = new Map<number, FrameRequestCallback>();
-    let ids = 0;
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => (waiting.set(++ids, cb), ids));
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => waiting.delete(id));
-    const frame = async () => {
-      const due = [...waiting.values()];
-      waiting.clear();
-      act(() => due.forEach((cb) => cb(performance.now())));
-      await pass(0);
-    };
+    // A press comes with every frame, and a scroll needs two to come to rest, so each press takes over the scroll of the
+    // one before.
+    const frame = framesByHand();
     const { calls } = mockFetch({
       "GET /api/bootstrap": () => json(bootstrap),
       "GET /api/items": () => json(pageOf(cards, null, "100")),
