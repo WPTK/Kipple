@@ -397,6 +397,90 @@ describe("coming back to a long list (#94)", () => {
       localStorage.removeItem(LIST_PLACE_KEY);
     }
   });
+
+  describe("in a list that drops articles, the device keeps one a reload still finds", () => {
+    const N = 40;
+    const held = (key: string): { id: string; y: number } | undefined => JSON.parse(localStorage.getItem(LIST_PLACE_KEY) ?? "{}")[key];
+    /** The list `view` scrolled to 2200 px, 112 px into its ninth article (a day's header is the first row). */
+    async function readDown(view: "unread" | "starred") {
+      vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+        if (typeof opts !== "object" || opts.top === undefined) return;
+        this.scrollTop = opts.top;
+        this.dispatchEvent(new Event("scroll"));
+      });
+      const cards = Array.from({ length: N }, (_, i) => card(i + 1, { starred: view === "starred" }));
+      mockFetch({
+        "GET /api/bootstrap": () => json(bootstrap),
+        "GET /api/items": () => json(pageOf(cards, null, "100")),
+        ...Object.fromEntries(
+          cards.flatMap((c) => [
+            [`GET /api/items/${c.id}`, () => json({ ...c, content_html: "<p>body</p>", fulltext: { mode: null, effective: 0, available: false, error: null }, enclosures: [], feed: { id: "1", title: "Example Feed", site_url: "https://example.com" }, trimmed: false })],
+            [`POST /api/items/${c.id}/open`, () => json({ session_key: "k", item: { ...c, read: true } })],
+            [`PUT /api/items/${c.id}/star`, () => json({ ...c, starred: false })],
+            [`DELETE /api/items/${c.id}/star`, () => json({ ...c, starred: false })],
+          ]),
+        ),
+      });
+      go(`/l/${view}`);
+      await screen.findByText("Article number 1");
+      const scroller = screen.getByTestId("list-scroll");
+      for (const y of [600, 1200, 1800, 2200]) {
+        act(() => {
+          scroller.dispatchEvent(new Event("wheel"));
+          scroller.scrollTop = y;
+          scroller.dispatchEvent(new Event("scroll"));
+        });
+        await pass(20);
+      }
+      await pass(500);
+      expect(held(view)).toMatchObject({ id: "1009", y: 9 * ROW - 2200 });
+    }
+    const open = async (id: string) => {
+      act(() => screen.getByTestId("list-scroll").querySelector<HTMLElement>(`[data-item-id="${id}"] a`)!.click());
+      await screen.findByTestId("article-body");
+      await pass(100);
+    };
+    const next = async () => {
+      act(() => screen.getAllByRole("button", { name: "Next article" })[0]!.click());
+      await pass(100);
+    };
+    const back = async () => {
+      act(() => window.history.back());
+      const list = await screen.findByTestId("list-scroll");
+      await pass(1000);
+      return list;
+    };
+    const yOf = (list: HTMLElement, id: string) => rowsOf(list).find((r) => r.id === id)!.top - list.scrollTop;
+    afterEach(() => localStorage.removeItem(LIST_PLACE_KEY));
+
+    it("after reading on with Next and going back: the first article from the top still to be read, where it is", async () => {
+      await readDown("unread");
+      await open("1010");
+      for (let i = 0; i < 5; i++) await next();
+      const list = await back();
+      // 1010 to 1015 are read, and 1015, the last, is in the middle; 1013 and 1014 are above it.
+      expect(yOf(list, "1014")).toBeGreaterThan(-ROW);
+      expect(held("unread")).toMatchObject({ id: "1016", y: yOf(list, "1016") });
+    });
+
+    it("while the article that was at the top is open, and as Next reads the one the device kept", async () => {
+      await readDown("unread");
+      await open("1009");
+      expect(held("unread")).toMatchObject({ id: "1010", y: 10 * ROW - 2200 });
+      await next();
+      expect(held("unread")).toMatchObject({ id: "1011", y: 10 * ROW - 2200 });
+      await next();
+      expect(held("unread")).toMatchObject({ id: "1012", y: 10 * ROW - 2200 });
+    });
+
+    it("in Starred, an article whose star was taken off since the list came to rest", async () => {
+      await readDown("starred");
+      act(() => screen.getByTestId("list-scroll").querySelector<HTMLElement>('[data-item-id="1009"] button[aria-pressed="true"]')!.click());
+      await pass(100);
+      act(() => window.dispatchEvent(new Event("pagehide")));
+      expect(held("starred")).toMatchObject({ id: "1010" });
+    });
+  });
 });
 
 describe("rows that change shape under the reader (a turned phone)", () => {
@@ -707,7 +791,7 @@ describe("rows that change shape under the reader (a turned phone)", () => {
     vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
       if (typeof opts !== "object" || opts.top === undefined) return;
       this.scrollTop = Math.floor(opts.top);
-      this.dispatchEvent(new Event("scroll"));
+      setTimeout(() => this.dispatchEvent(new Event("scroll"))); // a browser reports it with the next frame
     });
     go("/l/unread");
     await screen.findByText("Article number 1");

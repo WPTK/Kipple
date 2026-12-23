@@ -369,7 +369,7 @@ describe("mark as read while scrolling in the Gazette", () => {
     expect(new Set(marked(calls)[0]?.ids)).toEqual(new Set(order.slice(0, 8)));
   });
 
-  it("the paper's scroller turns the browser's scroll anchoring off, and rows keep it", async () => {
+  it("the browser's scroll anchoring is off in every layout: the list makes up for what changes height itself", async () => {
     routes(() => pageOf(many(1, 20)));
     go("/l/unread");
     await screen.findByRole("heading", { name: DEFAULT_PAPER_NAME });
@@ -377,7 +377,7 @@ describe("mark as read while scrolling in the Gazette", () => {
     expect(list.className).toContain("[overflow-anchor:none]");
     act(() => updateDevicePrefs({ layout: "compact" }));
     await waitFor(() => expect(screen.queryByRole("heading", { name: DEFAULT_PAPER_NAME })).toBeNull());
-    expect(list.className).not.toContain("overflow-anchor");
+    expect(list.className).toContain("[overflow-anchor:none]");
   });
 
   it("marks what was scrolled past just before the list closes", async () => {

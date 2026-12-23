@@ -9,6 +9,7 @@ const measure = (scroll: number, boxes: Box[], shift = 0): PageMeasure => ({
   listTop: 0,
   listBottom: 300,
   scrollTop: scroll,
+  scrollEnd: Math.max(...boxes.map(([, at, h]) => at + h)) - 300,
   stories: boxes.map(([id, at, h]) => ({ id, top: at - scroll + shift, bottom: at + h - scroll + shift })),
 });
 const column = (ids: string[], h = 100, from = 0): Box[] => ids.map((id, i) => [id, from + i * h, h]);
@@ -94,9 +95,9 @@ describe("judging a page's stories against the look before", () => {
 
   it("a scroll position the browser rounds still passes a story right at the top", () => {
     // The story's bottom is 2.4 px below the top; the reader scrolls 2.8 px, which reads back as 2.
-    const was = firstLook({ listTop: 0, listBottom: 300, scrollTop: 0, stories: [{ id: "a", top: 0, bottom: 2.4 }, { id: "b", top: 2.4, bottom: 102.4 }] });
+    const was = firstLook({ listTop: 0, listBottom: 300, scrollTop: 0, scrollEnd: 1000, stories: [{ id: "a", top: 0, bottom: 2.4 }, { id: "b", top: 2.4, bottom: 102.4 }] });
     const passed = new Set<string>();
-    lookAgain(was, { listTop: 0, listBottom: 300, scrollTop: 2, stories: [{ id: "a", top: -2.8, bottom: -0.4 }, { id: "b", top: -0.4, bottom: 99.6 }] }, passed);
+    lookAgain(was, { listTop: 0, listBottom: 300, scrollTop: 2, scrollEnd: 1000, stories: [{ id: "a", top: -2.8, bottom: -0.4 }, { id: "b", top: -0.4, bottom: 99.6 }] }, passed);
     expect(passed).toEqual(new Set(["a"]));
   });
 
@@ -180,6 +181,28 @@ describe("keeping the story at the top still", () => {
     const removed = column(["a", "b", "d", "e", "f", "g"]);
     expect(keepStill(firstLook(measure(150, col)), measure(150, removed))).toBe(0);
     expect(keepStill(firstLook(measure(150, col)), measure(150, removed), 30)).toBe(30);
+  });
+
+  it("a list at its end that the browser pulled up when the page got shorter: only what moved on screen is made up for", () => {
+    // 700 px of stories in a list of 300: at its end, 400. A picture fails in "a", above the screen, and the page is 80
+    // px shorter: the browser has the list at 320, the new end, and every story on screen is where it was.
+    const shorter: Box[] = [["a", 0, 20], ...column(["b", "c", "d", "e", "f", "g"], 100, 20)];
+    const was = firstLook(measure(400, col));
+    expect(keepStill(was, measure(320, shorter))).toBe(0);
+    // One in "f", on screen under the story at the top: that one is pulled down 80 px, and goes back up as far as it can.
+    const under: Box[] = [...column(["a", "b", "c", "d", "e"]), ["f", 500, 20], ["g", 520, 100]];
+    expect(keepStill(was, measure(320, under))).toBe(80);
+    // Not at its end any more: the reader scrolled up in the same frame, and that scroll is theirs.
+    expect(keepStill(was, measure(250, shorter))).toBe(-80);
+  });
+
+  it("the story the list was put back to is the one kept still, wherever on the screen it is", () => {
+    // At 150, "c" is the first story whose top is in view and "d" the one the list is at: 60 px open between the two.
+    const apart: Box[] = [...column(["a", "b", "c"]), ...column(["d", "e", "f", "g"], 100, 360)];
+    const was = firstLook(measure(150, col));
+    expect(keepStill(was, measure(150, apart))).toBe(0);
+    expect(keepStill(was, measure(150, apart), 0, "d")).toBe(60);
+    expect(keepStill(was, measure(150, apart), 0, "a")).toBe(0); // not in view: the highest that is
   });
 
   it("what an earlier look owed is added to what this one finds", () => {
