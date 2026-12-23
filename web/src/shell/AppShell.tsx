@@ -301,6 +301,8 @@ export function AppShell() {
       });
       return () => cancelAnimationFrame(frame);
     }
+    // An article closed beside its list: the list has given the focus to the article's row, or taken it, already.
+    if (navType !== "PUSH" && document.activeElement?.closest("[data-list-scroller]")) return;
     if (stepped && restoreFocusedRow(mainRef.current)) return;
     const find = () => mainRef.current?.querySelector<HTMLElement>("[data-route-focus]") ?? mainRef.current?.querySelector<HTMLElement>("[data-route-heading]");
     // Focus on an item of a widget outside the screen that is walked to open one screen after another
@@ -341,6 +343,18 @@ export function AppShell() {
     // A step through history (stepKey) runs it again for the same screen with another query (feed 1 to feed 2, then Back).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once, at the shell's first screen
   }, [section, pathname, stepKey]);
+
+  // Another address of the same screen (the list of another length, a search of the whole library) leaves the focus where
+  // it is. What had it can go with the old address, though (the length's chip, a link in the empty list): then the heading
+  // takes it. Whether the screen has the focus is read while rendering, before the commit takes anything away.
+  const shown = `${pathname} ${stepKey}`;
+  const shownBefore = useRef(shown);
+  const within = !!document.activeElement?.closest("main");
+  useLayoutEffect(() => {
+    const same = shownBefore.current === shown;
+    shownBefore.current = shown;
+    if (same && within && document.activeElement === document.body) focusFromScript(mainRef.current?.querySelector<HTMLElement>("[data-route-heading]"), { preventScroll: true });
+  });
 
   const inArticle = pathname.startsWith("/i/");
   const showTabs = !wide && !inArticle;

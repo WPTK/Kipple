@@ -155,9 +155,9 @@ describe("Settings search", () => {
       const el = document.getElementById("setting-server.links.strip_tracking");
       expect(el).not.toBeNull();
       expect(el).toHaveFocus();
+      expect(el).toHaveAttribute("data-found"); // set a frame after the focus
       return el!;
     });
-    expect(anchor).toHaveAttribute("data-found");
     expect(within(anchor).getByRole("switch")).toBeInTheDocument();
     await user.click(within(anchor).getByRole("switch"));
     expect(anchor).not.toHaveAttribute("data-found");

@@ -43,9 +43,11 @@ what people see.
 - **Article swipe: swipe back to the previous screen** (the article list you came from, not always the feed
   list), i.e. drill-in navigation stack. Keep next/previous **buttons**.
 - Keys: **no single-key shortcuts** (owner decision, final). Keyboard use is Tab order, the list's one Tab stop,
-  arrow keys moving focus between rows (Home, End, PageUp and PageDown too), Enter and Space to activate, Escape to
-  close and return focus. A control that turns off while it may have focus is aria-disabled, never disabled (`Button` does
-  this by itself while it holds the focus), and one that goes away when it is pressed hands the focus on.
+  arrow keys moving focus between rows (Home, End, PageUp and PageDown too; Home and End also show the top and the end of
+  the list), Enter and Space to activate, Escape to close and return focus. A control that turns off while it may have
+  focus is aria-disabled, never disabled (`Button` does this by itself while it holds the focus). One that goes away when
+  pressed hands the focus on: to the list, or to the heading when the address changed with it (the length's chip, Show any
+  length, the place a search is held to).
 - First-run **peek animation** teaches swipe reveal.
 - Mark-read-on-scroll: keep as a setting, **off by default**.
 
@@ -510,8 +512,9 @@ already get two columns from 600 px.
 ### Closing an article beside the list (#1004)
 
 With an article open beside the list, a 44 px "Close article" button floats over the pane's top-right corner (title "Close
-article (Esc)"). It does what Escape does: back to the list, with focus on the article's row; Cards and Gazette then
-take the full width again. It is not a toolbar control: the toolbar's seven controls set the 316 px article floor and so
+article (Esc)"). It does what Escape does: back to the list, with focus on the row of the article that was open, also when
+Next or Previous reached it (on the list itself when it no longer has that article); Cards and Gazette then take the full
+width again. It is not a toolbar control: the toolbar's seven controls set the 316 px article floor and so
 the 900 px three-pane breakpoint, and an eighth would move it. The article header and the loading skeleton keep 48 px clear
 on the right so no text sits under it. On a phone there is no pane, and the top bar's Back stays.
 ## The Digest (#39, Phase C)
@@ -687,6 +690,14 @@ The hygiene report script is not built. The checks it would have run are three c
 Newest rule wins over the earlier sections it names.
 
 ### A list opens where the reader left it (#965, #966)
+- **The place is an article and how far its top is from the list's top,** in every layout, never a scroll offset. A list
+  drawn anew (a reload, the way back, a turned phone, another text size, layout or cut of the Digest's sections) is held at
+  that place until it has come to rest there; the reader's own input ends that at once. While it is held, nothing is
+  marked read and more is loaded only as far as the place needs.
+- **After a page load the place is an article the new list still has.** Unread drops what was read, so the device keeps
+  the first article from the top still to be read; Starred keeps one that is still starred.
+- **Only the app and the reader scroll the list.** The browser's scroll anchoring is off in every layout, and the list
+  makes up for what changes height above the screen itself.
 - **An open article holds the list's place,** however long the absence, in a living tab and after a reload alike. The
   title bar's count and one press on the title reach the newest.
 - **A list that was not on screen while the page was hidden for 5 minutes or more,** and that no open article covers,

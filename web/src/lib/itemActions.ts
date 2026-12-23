@@ -23,8 +23,9 @@ function dropIntent(ids: string[]): void {
 
 const unreadListeners = new Set<(ids: string[]) => void>();
 /**
- * Called with ids that became unread again (an undo of a mark-read, or a mark-unread). A list that is not on screen
- * (a phone shows the article in a new screen) keeps remembered hidden rows; this is how it hears they are back.
+ * Called with ids that became unread again (an undo of a mark-read, or a mark-unread). A list that was left since (a phone
+ * shows the article in a new screen) keeps remembered hidden rows, and so does the one that is on screen now; this is
+ * how they hear those are back.
  */
 export function onBecameUnread(fn: (ids: string[]) => void): () => void {
   unreadListeners.add(fn);
@@ -64,6 +65,8 @@ async function undoBulk(qc: QueryClient, ids: string[], ledger: string[]): Promi
     toast(failed("undo that", first.reason), "error");
     if (lost.length === requests.length) return false;
   }
+  const still = new Set([...kept, ...lost.flatMap((r) => r.ids)]);
+  notifyUnread(ids.filter((id) => !still.has(id)));
   // Ledger rows the undo flipped back are a change even when every stored article was kept.
   return ledger.length > 0 ? true : allKept(ids, kept);
 }

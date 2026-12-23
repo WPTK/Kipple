@@ -440,8 +440,9 @@ size with a throwaway script that reads the instance URL and sign-in from enviro
 the seed's throwaway account), writes screenshots and a findings list to a scratch directory outside the repository,
 and runs the in-page checks above (overflow, target size, text clipped by its box, duplicate labels, reachability). The
 assertable part already lives in the flows `web/uat/scroll-restore.mjs` (`npm run uat:scroll-restore`: a reload comes back to the
-same place in the list), `web/uat/rotate.mjs` (`npm run uat:rotate`: turning the phone keeps the list on the same article
-and marks nothing read) and `web/uat/phone-shell.mjs` (`npm run uat:phone-shell`: Stats stays inside the
+same place in the list), `web/uat/list-place.mjs` (in every layout, a reload, the way back,
+the Digest's sections and an undone Mark above as read keep the article where it was, to the pixel), `web/uat/rotate.mjs` (`npm run uat:rotate`: turning
+the phone keeps the list on the same article and marks nothing read) and `web/uat/phone-shell.mjs` (`npm run uat:phone-shell`: Stats stays inside the
 window, the Feeds title is whole, the list header does not grow with a long feed title, the article's edges line up in
 landscape, the tab highlight), and `web/uat/wrapping.mjs` (`npm run uat:wrapping`: a wide table scrolls sideways with its
 words whole, a long unbroken word in a title wraps in the list and the reader), and `web/uat/phone-chrome.mjs`

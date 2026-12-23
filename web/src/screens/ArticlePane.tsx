@@ -32,7 +32,7 @@ import { cn } from "@/lib/cn";
 import { announce, toast, useRoomUnderToast } from "@/shell/toasts";
 import { EmptyState } from "@/ui/EmptyState";
 import { NotFoundBlock } from "@/ui/NotFoundBlock";
-import { endCopy, focusListRow, rememberListPlace } from "./ListPane";
+import { endCopy, rememberListPlace } from "./ListPane";
 import type { Scope } from "@/api/types";
 import { ReadingMenu } from "./AppearanceControls";
 import { ListenBar } from "./ListenBar";
@@ -141,12 +141,17 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
   const linkTarget = resolveLinkTarget(dp.linkTarget);
   const html = useMemo(() => (content === undefined ? "" : sanitizeArticleHtml(content, linkTarget)), [content, linkTarget]);
 
-  const go = (target: string | undefined) => {
+  const go = (target: string | undefined, from = order) => {
     if (!target) return;
     // A toast for this article (marked read from its row menu beside it) would name no article once the next one is open.
     retireUndoToastFor([id]);
     // Prev/next replaces the history entry so back is always one step to the list.
-    if (!pane) rememberListPlace(scope, target); // a list beside the article follows it itself
+    // A list beside the article follows it itself.
+    if (!pane) {
+      const read = new Set(list.cards.filter((c) => c.read).map((c) => c.id));
+      const after = scope.view === "unread" ? from.slice(from.indexOf(target) + 1).find((i) => i !== id && !read.has(i)) : undefined;
+      rememberListPlace(scope, target, after);
+    }
     navigate(articleTo(target, scope), { replace: true, state: { via: "nav" } });
   };
   const next = () => {
@@ -154,16 +159,17 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     if (canPage && list.more) {
       // A Gazette lays out whole chunks only, so a page that brings no new story asks again while there is more.
       const known = new Set(order);
+      let all = order;
       const more = async (): Promise<string | undefined> => {
         const r = await list.fetchMore();
-        const all = r.ids;
+        all = r.ids;
         // An article that left the list goes on to the first one the new page brought.
         const n = all.includes(id) ? all[all.indexOf(id) + 1] : all.find((x) => !known.has(x));
         return n ?? (r.more ? more() : undefined);
       };
       // The end is said aloud, not in a toast: the switched-off Next and the footer already show it.
       void more().then(
-        (n) => (n ? go(n) : announce(endCopy(scope))),
+        (n) => (n ? go(n, all) : announce(endCopy(scope))),
         (e) => toast(failedToast("load more articles", e), "error"),
       );
       return;
@@ -214,12 +220,10 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     fulltext.mutate({ id, mode: web ? 1 : 0, refresh: web && !!t.error, ...feed });
   };
 
-  // Escape leaves the article and returns to the list at every width; beside the list the row keeps focus. Radix closes a
-  // menu or dialog on Escape first (it prevents the default), so an Escape that did that does not also leave.
-  const leaveRef = useLatestRef(() => {
-    back();
-    if (pane) requestAnimationFrame(() => focusListRow(id)); // after the route change has drawn the list
-  });
+  // Escape leaves the article and returns to the list at every width; beside the article the list gives its row the focus
+  // (ListPane). Radix closes a menu or dialog on Escape first (it prevents the default), so an Escape that did that does
+  // not also leave.
+  const leaveRef = useLatestRef(back);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
@@ -335,7 +339,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
 
   const ftOn = !!a && showsWebPage(a.fulltext);
   // The toolbar is the pane's, not the article's: beside the list it stays mounted while the next article loads or
-  // fails, so the button that was pressed keeps focus, and Next still works from an article that could not open.
+  // fails, so the button that was pressed keeps focus. On a phone too it is there meanwhile, and Next still works from an
+  // article that is gone or could not open.
   const toolbar = (top: boolean) => (
     <Toolbar
       top={top}
@@ -432,6 +437,8 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
             </div>
           </div>
         )}
+        {/* With no article and no list to go on in, none of its buttons would do anything. */}
+        {!pane && (paging || !failed) && toolbar(false)}
       </div>
     );
   }

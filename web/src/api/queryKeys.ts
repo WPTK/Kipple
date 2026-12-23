@@ -92,21 +92,29 @@ export function itemsParams(scope: Scope, cursor?: string, limit = PAGE_SIZE) {
   };
 }
 
+type ListMatch = (scopeKey: string) => boolean;
 export type ItemPatch = Partial<Pick<Card, "read" | "starred" | "muted_by" | "muted_by_name">>;
+
+/**
+ * Change the articles `ids` in the cached lists that hold one. A write by itself says that a list is as the server has it,
+ * and so takes off the mark "read again when next opened". It is put back: a changed article does not bring in the ones
+ * the mark is there for.
+ */
+function writeLists(qc: QueryClient, ids: string[], change: (items: Card[], ids: ReadonlySet<string>) => Card[], match: ListMatch = () => true): void {
+  const set = new Set(ids);
+  for (const q of qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (x) => match(String(x.queryKey[1])) })) {
+    const old = q.state.data as InfiniteData<ItemsPage> | undefined;
+    if (!old?.pages.some((p) => p.items.some((i) => set.has(i.id)))) continue;
+    const again = q.state.isInvalidated;
+    qc.setQueryData<InfiniteData<ItemsPage>>(q.queryKey, { ...old, pages: old.pages.map((p) => (p.items.some((i) => set.has(i.id)) ? { ...p, items: change(p.items, set) } : p)) });
+    if (again) q.invalidate();
+  }
+}
 
 /** Apply a state patch to every cached list and detail that holds these ids. */
 export function patchItems(qc: QueryClient, ids: string[], patch: ItemPatch): void {
   const set = new Set(ids);
-  qc.setQueriesData<InfiniteData<ItemsPage>>({ queryKey: keys.itemsAll }, (old) => {
-    if (!old) return old;
-    let touched = false;
-    const pages = old.pages.map((p) => {
-      if (!p.items.some((i) => set.has(i.id))) return p;
-      touched = true;
-      return { ...p, items: p.items.map((i) => (set.has(i.id) ? { ...i, ...patch } : i)) };
-    });
-    return touched ? { ...old, pages } : old;
-  });
+  writeLists(qc, ids, (items) => items.map((i) => (set.has(i.id) ? { ...i, ...patch } : i)));
   for (const id of ids) {
     qc.setQueryData<ItemDetail>(keys.item(id), (old) => (old ? { ...old, ...patch } : old));
   }
@@ -121,15 +129,10 @@ export function patchItems(qc: QueryClient, ids: string[], patch: ItemPatch): vo
 }
 
 /** Take these ids out of the cached lists whose scope key passes `match` (a Muted list after a restore, All after a mute). */
-export function dropFromLists(qc: QueryClient, ids: string[], match: (scopeKey: string) => boolean): void {
-  const set = new Set(ids);
-  qc.setQueriesData<InfiniteData<ItemsPage>>({ queryKey: keys.itemsAll, predicate: (q) => match(String(q.queryKey[1])) }, (old) => {
-    if (!old || !old.pages.some((p) => p.items.some((i) => set.has(i.id)))) return old;
-    return { ...old, pages: old.pages.map((p) => ({ ...p, items: p.items.filter((i) => !set.has(i.id)) })) };
-  });
+export function dropFromLists(qc: QueryClient, ids: string[], match: ListMatch): void {
+  writeLists(qc, ids, (items, gone) => items.filter((i) => !gone.has(i.id)), match);
 }
 
-type ListMatch = (scopeKey: string) => boolean;
 export const isUnreadList: ListMatch = (k) => k.startsWith("unread");
 export const isMutedList: ListMatch = (k) => k.startsWith("muted");
 export const isNotMutedList: ListMatch = (k) => !k.startsWith("muted");

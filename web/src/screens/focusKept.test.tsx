@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WIDE_QUERY } from "@/lib/useMedia";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
@@ -53,6 +53,8 @@ function wide() {
 }
 const rowLink = (n: number) => document.querySelector<HTMLElement>(`[data-item-id="${1000 + n}"] a`) as HTMLElement;
 const toolbar = () => within(screen.getByRole("toolbar", { name: "Article actions" }));
+/** Lets the frames pass in which focus is given back. */
+const frames = () => act(async () => void (await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))));
 const live = () => screen.getByTestId("live-region").textContent ?? "";
 
 beforeEach(() => {
@@ -132,6 +134,32 @@ describe("the reader beside the list keeps focus", () => {
   });
 });
 
+describe("the next page of the list", () => {
+  it("leaves the focus in the open article when it arrives", async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((r) => (answer = r));
+    routes({
+      "GET /api/items": async (url) => {
+        if (!url.searchParams.get("cursor")) return json(pageOf([card(1), card(2), card(3)], "c1", "2000"));
+        await held;
+        return json(pageOf([card(4), card(5)], null, "2000"));
+      },
+    });
+    go("/l/unread");
+    await screen.findByText("Article number 3");
+    const user = userEvent.setup();
+    rowLink(1).focus();
+    await user.keyboard("{Enter}");
+    await screen.findByTestId("article-body");
+    const next = toolbar().getByRole("button", { name: "Next article" });
+    next.focus();
+    answer();
+    await screen.findByText("Article number 5");
+    await frames();
+    expect(next).toHaveFocus();
+  });
+});
+
 describe("the list header keeps focus", () => {
   it("Refresh is switched off while its request runs, without losing focus", async () => {
     let release!: () => void;
@@ -169,6 +197,56 @@ describe("the list header keeps focus", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Oldest first" })).toHaveAttribute("aria-pressed", "true"));
     expect(screen.getByRole("button", { name: "Oldest first" })).toHaveFocus();
   });
+
+  it("Oldest first keeps focus on the way back to an order an article was opened in", async () => {
+    routes();
+    go("/l/unread");
+    await screen.findByText("Article number 2");
+    const user = userEvent.setup();
+    rowLink(2).focus();
+    await user.keyboard("{Enter}");
+    await screen.findByTestId("article-body");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(window.location.pathname).toBe("/l/unread"));
+    await frames();
+    screen.getByRole("button", { name: "Oldest first" }).focus();
+    for (const pressed of ["true", "false"]) {
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(screen.getByRole("button", { name: "Oldest first" })).toHaveAttribute("aria-pressed", pressed));
+      await waitFor(() => expect(rowLink(2)).not.toBeNull());
+      await frames();
+      expect(screen.getByRole("button", { name: "Oldest first" })).toHaveFocus();
+    }
+  });
+});
+
+describe("a control that goes with the old address hands the focus to the heading", () => {
+  const atHeading = () => waitFor(() => expect(document.activeElement).toBe(document.querySelector("[data-route-heading]")));
+  const short = { "GET /api/items": (url: URL) => json(pageOf(url.searchParams.has("min_minutes") ? [] : items(), null, "2000")) };
+
+  it.each([
+    ["the empty list's link", "Show any length"],
+    ["the header's chip", "Article length Over 15 min. Show any length"],
+  ])("Show any length: %s", async (_what, name) => {
+    routes(short);
+    go("/l/starred?len=long");
+    await screen.findByText("No articles of this length");
+    screen.getByRole("link", { name }).focus();
+    await userEvent.setup().keyboard("{Enter}");
+    await screen.findByText("Article number 5");
+    expect(screen.queryByRole("link", { name })).toBeNull();
+    await atHeading();
+  });
+
+  it("the search's place chip", async () => {
+    routes();
+    go("/search?q=article&feed=1");
+    const chip = await screen.findByRole("button", { name: "Search the whole library instead" });
+    chip.focus();
+    await userEvent.setup().keyboard("{Enter}");
+    await waitFor(() => expect(chip.isConnected).toBe(false));
+    await atHeading();
+  });
 });
 
 describe("list keys (#494)", () => {
@@ -190,6 +268,27 @@ describe("list keys (#494)", () => {
   });
 });
 
+describe("Home and End show the ends of the list", () => {
+  it.each(["magazine", "cards", "gazette"] as const)("%s: Home shows its top, with the focus on the first story, already there or not", async (layout) => {
+    routes();
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, to?: ScrollToOptions | number) {
+      if (typeof to === "object" && to.top !== undefined) this.scrollTop = to.top;
+    });
+    updateDevicePrefs({ layout });
+    go("/l/unread");
+    await screen.findByText("Article number 5");
+    const user = userEvent.setup();
+    const list = screen.getByTestId("list-scroll");
+    for (const from of [5, 1]) {
+      rowLink(from).focus();
+      list.scrollTop = 33;
+      await user.keyboard("{Home}");
+      await waitFor(() => expect(rowLink(1)).toHaveFocus());
+      expect(list.scrollTop).toBe(0);
+    }
+  });
+});
+
 describe("sidebar tree (#495)", () => {
   it("Space on a folder opens its list and focus stays on the folder, which is announced", async () => {
     routes();
@@ -204,6 +303,29 @@ describe("sidebar tree (#495)", () => {
 
     await waitFor(() => expect(live()).toContain("News"));
     expect(within(screen.getByRole("tree", { name: /feeds/i })).getByRole("treeitem", { name: /^News/ })).toHaveFocus();
+  });
+
+  it("Enter on a feed keeps focus on the feed when an article was opened in its list before", async () => {
+    routes();
+    go("/l/unread");
+    await screen.findByText("Article number 2");
+    const user = userEvent.setup();
+    const open = async (name: RegExp, search: string) => {
+      const item = within(screen.getByRole("tree", { name: /feeds/i })).getByRole("treeitem", { name });
+      item.focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(window.location.search).toBe(search));
+      await waitFor(() => expect(rowLink(2)).not.toBeNull());
+      await frames();
+      expect(within(screen.getByRole("tree", { name: /feeds/i })).getByRole("treeitem", { name })).toHaveFocus();
+    };
+    await open(/^Example Feed/, "?feed=1");
+    await user.click(rowLink(2));
+    await screen.findByTestId("article-body");
+    // Straight from the open article, and from another list.
+    await open(/^Example Feed/, "?feed=1");
+    await open(/^News/, "?folder=1");
+    await open(/^Example Feed/, "?feed=1");
   });
 });
 

@@ -5,14 +5,25 @@ import { LIST_PLACE_CAP, LIST_PLACE_KEY, listPlace, newPageLoad, rememberListTop
 describe("list place on the device (#481)", () => {
   beforeEach(() => localStorage.clear());
 
-  it("keeps the article at the top of each list, and forgets a list back at its top", () => {
-    rememberListTop("unread", "42");
-    rememberListTop("all|feed=1", "7");
-    expect(listPlace("unread")).toBe("42");
-    expect(listPlace("all|feed=1")).toBe("7");
+  it("keeps the article at the top of each list and how far it is from the top, and forgets a list back at its top", () => {
+    rememberListTop("unread", { id: "42", y: -31.5 });
+    rememberListTop("all|feed=1", { id: "7", y: 12 });
+    expect(listPlace("unread")).toEqual({ id: "42", y: -31.5 });
+    expect(listPlace("all|feed=1")).toEqual({ id: "7", y: 12 });
     rememberListTop("unread", null);
     expect(listPlace("unread")).toBeNull();
-    expect(listPlace("all|feed=1")).toBe("7");
+    expect(listPlace("all|feed=1")).toEqual({ id: "7", y: 12 });
+  });
+
+  it("reads a place an older version kept, which says only which article, as that article at the top", () => {
+    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: "42", at: Date.now() } }));
+    expect(listPlace("unread")).toEqual({ id: "42", y: 0 });
+  });
+
+  it("follows the same article on without taking it for a new place", () => {
+    localStorage.setItem(LIST_PLACE_KEY, JSON.stringify({ unread: { id: "42", at: 5, y: 0 } }));
+    rememberListTop("unread", { id: "42", y: -20 });
+    expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY)!).unread).toEqual({ id: "42", at: 5, y: -20 });
   });
 
   it("keeps only the most recently scrolled lists", () => {
@@ -21,13 +32,13 @@ describe("list place on the device (#481)", () => {
     try {
       for (let i = 0; i <= LIST_PLACE_CAP; i++) {
         vi.setSystemTime(base + i);
-        rememberListTop(`list${i}`, String(i));
+        rememberListTop(`list${i}`, { id: String(i), y: 0 });
       }
     } finally {
       vi.useRealTimers();
     }
     expect(listPlace("list0")).toBeNull();
-    expect(listPlace(`list${LIST_PLACE_CAP}`)).toBe(String(LIST_PLACE_CAP));
+    expect(listPlace(`list${LIST_PLACE_CAP}`)?.id).toBe(String(LIST_PLACE_CAP));
     expect(Object.keys(JSON.parse(localStorage.getItem(LIST_PLACE_KEY)!))).toHaveLength(LIST_PLACE_CAP);
   });
 
@@ -68,18 +79,18 @@ describe("how long ago the reader left a place (#965)", () => {
       all: { id: "9", at: T - AWAY_MS + 1000, left: T - AWAY_MS + 1000 },
     });
     expect(listPlace("unread")).toBeNull();
-    expect(listPlace("all")).toBe("9");
+    expect(listPlace("all")?.id).toBe("9");
   });
 
   it("counts from when the reader left, not from the last scroll", () => {
     stored({ unread: { id: "7", at: T - 60 * MINUTE, left: T - MINUTE } });
-    expect(listPlace("unread")).toBe("7");
+    expect(listPlace("unread")?.id).toBe("7");
   });
 
   it("judges a place with no leaving time by its last scroll", () => {
     stored({ unread: { id: "7", at: T - AWAY_MS }, all: { id: "9", at: T - MINUTE } });
     expect(listPlace("unread")).toBeNull();
-    expect(listPlace("all")).toBe("9");
+    expect(listPlace("all")?.id).toBe("9");
   });
 
   it("takes a place stamped later than now (a clock set back since) as too old", () => {
@@ -90,25 +101,25 @@ describe("how long ago the reader left a place (#965)", () => {
   it("judges the age as of the page load: time spent in this page before the list is shown is not time away", () => {
     stored({ unread: { id: "7", at: T - MINUTE, left: T - MINUTE } });
     vi.setSystemTime(T + 60 * MINUTE);
-    expect(listPlace("unread")).toBe("7");
+    expect(listPlace("unread")?.id).toBe("7");
   });
 
   it.each([
     ["the page being hidden", () => setVisibility("hidden")],
     ["the page being left", () => void window.dispatchEvent(new Event("pagehide"))],
   ])("stamps the place of the list on screen on %s, and no other list's", (_, leave) => {
-    rememberListTop("unread", "7");
-    rememberListTop("all", "8");
+    rememberListTop("unread", { id: "7", y: 0 });
+    rememberListTop("all", { id: "8", y: 0 });
     showingPlaceList("unread");
     vi.setSystemTime(T + 60 * MINUTE);
     leave();
     newPageLoad();
-    expect(listPlace("unread")).toBe("7");
+    expect(listPlace("unread")?.id).toBe("7");
     expect(listPlace("all")).toBeNull();
   });
 
   it("stamps nothing when the page is shown again", () => {
-    rememberListTop("unread", "7");
+    rememberListTop("unread", { id: "7", y: 0 });
     showingPlaceList("unread");
     vi.setSystemTime(T + 60 * MINUTE);
     setVisibility("visible");
@@ -117,7 +128,7 @@ describe("how long ago the reader left a place (#965)", () => {
   });
 
   it("stamps a list as it is left for another screen or a search, and not again when the page is left from there", () => {
-    rememberListTop("unread", "7");
+    rememberListTop("unread", { id: "7", y: 0 });
     showingPlaceList("unread");
     vi.setSystemTime(T + 60 * MINUTE);
     showingPlaceList(null);
@@ -129,7 +140,7 @@ describe("how long ago the reader left a place (#965)", () => {
   });
 
   it("does not stamp a list left before a long absence when an article is opened over it from another screen", () => {
-    rememberListTop("all", "500");
+    rememberListTop("all", { id: "500", y: 0 });
     showingPlaceList("all");
     vi.setSystemTime(T + MINUTE);
     showingPlaceList(null);
@@ -151,7 +162,7 @@ describe("how long ago the reader left a place (#965)", () => {
     it("keeps its place however long ago it was left", () => {
       old();
       showingPlaceList("all", "all");
-      expect(listPlace("all")).toBe("9");
+      expect(listPlace("all")?.id).toBe("9");
     });
 
     it("is named only by the load, not by an article opened later from another screen", () => {
@@ -167,7 +178,7 @@ describe("how long ago the reader left a place (#965)", () => {
       setVisibility("hidden");
       vi.setSystemTime(T + 60 * MINUTE);
       setVisibility("visible");
-      expect(listPlace("all")).toBe("9");
+      expect(listPlace("all")?.id).toBe("9");
     });
 
     it("is no longer one once a long absence ends with another list showing, or once it is shown", () => {

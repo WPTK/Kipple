@@ -668,7 +668,7 @@ describe("Digest page memory", () => {
     };
     /** The sections asked for, and the reads of the one remembered article (`found`: null answers 404). */
     function open(path: string, found: Partial<ItemDetail> | null, extra: Parameters<typeof mockFetch>[0] = {}, id = "99999") {
-      rememberListTop(path.slice(3), id);
+      rememberListTop(path.slice(3), { id, y: 0 });
       // Nothing reaches the end of the page: only the place search asks for more sections.
       vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } });
       const { calls } = mockFetch({
@@ -711,20 +711,19 @@ describe("Digest page memory", () => {
     });
 
     it("finds an unread article in a later section and loads no section past the step that holds it", async () => {
-      const scrolled = vi.fn();
-      Element.prototype.scrollIntoView = scrolled;
       const calls = open("/l/unread", null, { "GET /api/items/8001": () => json(detail(1, { id: "8001", feed_id: "27", read: false })) }, "8001");
-      await waitFor(() => expect(scrolled).toHaveBeenCalled());
-      expect((scrolled.mock.contexts[0] as HTMLElement).dataset.itemId).toBe("8001");
+      await waitFor(() => expect(document.querySelector('[data-item-id="8001"]')).not.toBeNull());
+      // Two frames on, the list has come to rest there: found, not given up on.
+      await act(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+      expect(listPlace("unread")?.id).toBe("8001");
       expect(asked(calls)).toBe(FIRST_SECTIONS + STEP_SECTIONS);
-      delete (Element.prototype as Partial<Element>).scrollIntoView;
     });
 
     it("keeps the place and loads no more sections when the article cannot be read now (offline, a server error)", async () => {
       const calls = open("/l/unread", null, { "GET /api/items/99999": () => json({ error: "down" }, 500) });
       await waitFor(() => expect(read(calls)).toBeGreaterThan(1), { timeout: 5000 });
       await act(async () => {});
-      expect(listPlace("unread")).toBe("99999");
+      expect(listPlace("unread")?.id).toBe("99999");
       expect(asked(calls)).toBe(FIRST_SECTIONS);
     });
 
@@ -855,7 +854,8 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     act(() => void liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: feed, run_ids: [], outcome: "ok", new_items: 1, new_item_ids: [id], trigger } })));
   const title = () => document.querySelector<HTMLButtonElement>("[data-title-target] button")!;
   const count = () => document.getElementById("list-arrivals")!.textContent;
-  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true }));
+  // The frames too: jsdom times them with setTimeout, and one still to come when the clock is put back would be the last.
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"], shouldAdvanceTime: true }));
   const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
   const scrollTo = (top: number) => {
     const el = screen.getByTestId("list-scroll");
@@ -1451,6 +1451,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     await wait(100);
     goTo("/l/unread");
     await screen.findByText("Alpha story 1");
+    await wait(100); // the list comes to rest at its place first
     scrollTo(0);
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}), { timeout: 3000 });
     await wait(500);

@@ -9,8 +9,10 @@
 // (desktop 1280x800, phone 375x812), in Magazine and in the Gazette, with mark as read on scroll on, each run twice
 // (from the width's own size and from the turned one, so the rows grow in one run and shrink in the other):
 //   R0  All, scrolled down and settled: the scroll marked the articles it passed (the control for R3);
-//   R1  turned (width and height swapped): the same article is at the top (Magazine);
-//   R2  turned back: the same article is at the top again (Magazine);
+//   R1  turned (width and height swapped): the same article is at the top (in the Gazette, whose columns are cut anew: the
+//       first story whose top is in view is as far from the top as it was, or in view if none of it would show there or
+//       the list ends too soon);
+//   R2  turned back: the same article is at the top again (in the Gazette: as in R1);
 //   R3  the turns, and a short scroll after them, marked no article below the one at the top read.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
@@ -20,23 +22,39 @@ const t = await start(import.meta.url, 16);
 const { check, step } = t;
 
 const scroller = (page) => page.getByTestId("list-scroll");
-/** The article whose row is highest in view in the list, and how far the list is scrolled. */
-const topOf = (page) =>
-  scroller(page).evaluate((el) => {
-    const top = el.getBoundingClientRect().top + 1;
+/** The article whose row is highest in view in the list, and how far the list is scrolled. `whole`: whose top is in view, if there is one. */
+const topOf = (page, whole = false) =>
+  scroller(page).evaluate((el, whole) => {
+    const { top: edge, bottom } = el.getBoundingClientRect();
+    const top = edge + 1;
     let best = null;
     for (const row of el.querySelectorAll("[data-item-id]")) {
       const r = row.getBoundingClientRect();
-      if (r.bottom <= top) continue;
-      if (!best || r.top < best.y) best = { id: row.getAttribute("data-item-id"), y: r.top };
+      if (r.bottom <= top || r.top >= bottom) continue;
+      const cut = whole && r.top < top - 2;
+      if (!best || (best.cut && !cut) || (best.cut === cut && r.top < best.y)) best = { id: row.getAttribute("data-item-id"), y: r.top, cut };
     }
-    return { id: best?.id ?? null, scrollTop: Math.round(el.scrollTop) };
-  });
+    return { id: best?.id ?? null, y: best ? best.y - edge : null, scrollTop: Math.round(el.scrollTop) };
+  }, whole);
+/** Whether article `id` is where it was (`y` px from the list's top), or in view if none of it would show there. */
+const isHeld = (page, { id, y }) =>
+  scroller(page).evaluate(
+    (el, [want, was]) => {
+      const r = el.querySelector(`[data-item-id="${CSS.escape(want)}"]`)?.getBoundingClientRect();
+      if (!r) return false;
+      const now = r.top - el.getBoundingClientRect().top;
+      const shows = was + r.height > 1 && was < el.clientHeight - 1;
+      // A list that ends sooner in this shape cannot bring the story any higher than its end does.
+      const atEnd = el.scrollTop >= el.scrollHeight - el.clientHeight - 2 && now > was;
+      return shows && !atEnd ? Math.abs(now - was) <= 2 : now >= -2 && now < el.clientHeight;
+    },
+    [id, y],
+  );
 /** Where article `id` is, for a failure message: its row's top relative to the list's top, and the list's width. */
 const whereIs = (page, id) =>
   scroller(page).evaluate((el, id) => {
     const row = el.querySelector(`[data-item-id="${CSS.escape(id)}"]`);
-    const at = row ? `${Math.round(row.getBoundingClientRect().top - el.getBoundingClientRect().top)} px from the top` : "not on screen";
+    const at = row ? `${Math.round(row.getBoundingClientRect().top - el.getBoundingClientRect().top)} px from the top, ${Math.round(row.getBoundingClientRect().height)} px tall` : "not on screen";
     return `${id} is ${at}, list ${el.clientWidth} px wide`;
   }, id);
 /** How far down All the server's view of it is read (the flow scrolls a few screens from wherever All opens). */
@@ -115,7 +133,7 @@ await t.eachViewport(async (page, vp) => {
           await ready(page);
           const opened = await library();
           await readerScroll(page, 2400);
-          const here = await topOf(page);
+          const here = await topOf(page, layout === "gazette");
           if (!here.id || here.scrollTop < 400) return t.fail(`${tag} R setup`, `the list did not scroll far enough: ${JSON.stringify(here)}`);
           const before = await library();
           const limit = before.order.indexOf(here.id);
@@ -126,17 +144,13 @@ await t.eachViewport(async (page, vp) => {
 
           await turn(page, h, w);
           const turned = await topOf(page);
-          // The Gazette lays its pages out again for the new size, so only what it marks is checked there.
-          if (layout !== "gazette") {
-            check(turned.id === here.id, `${tag} R1`, "turned, the same article is at the top", `top was ${here.id} (scrolled ${here.scrollTop}), turned ${turned.id} (scrolled ${turned.scrollTop}; ${await whereIs(page, here.id)})`);
-          }
+          const held = async (now) => (layout === "gazette" ? isHeld(page, here) : now.id === here.id);
+          check(await held(turned), `${tag} R1`, "turned, the same article is at the top", `top was ${here.id} (at ${Math.round(here.y)} px, scrolled ${here.scrollTop}), turned ${turned.id} (scrolled ${turned.scrollTop}; ${await whereIs(page, here.id)})`);
           await t.shot(page, `${tag}-turned`);
 
           await turn(page, w, h);
           const back = await topOf(page);
-          if (layout !== "gazette") {
-            check(back.id === here.id, `${tag} R2`, "turned back, the same article is at the top", `top was ${here.id} (scrolled ${here.scrollTop}), turned back ${back.id} (scrolled ${back.scrollTop}; ${await whereIs(page, here.id)})`);
-          }
+          check(await held(back), `${tag} R2`, "turned back, the same article is at the top", `top was ${here.id} (at ${Math.round(here.y)} px, scrolled ${here.scrollTop}), turned back ${back.id} (scrolled ${back.scrollTop}; ${await whereIs(page, here.id)})`);
           await t.shot(page, `${tag}-turned-back`);
 
           // A short scroll afterwards settles as any scroll does: it may mark the article at the top, never one below it.
