@@ -249,3 +249,13 @@ describe("article lists", () => {
     expect(style(".article-body ul ul")).toBe("circle");
   });
 });
+
+describe("progress bars", () => {
+  it("have one look, drawn from the theme's colors in every engine, and a frame in forced colors", () => {
+    const base = css.slice(css.indexOf("  progress { appearance: none;"), css.indexOf("@keyframes kp-progress-slide"));
+    // The track is not the border color, which is as strong as the accent color in the high-contrast themes.
+    expect(css).toContain(':is(progress, [role="progressbar"]) { background-color: color-mix(in srgb, var(--kp-text) 10%, transparent); }');
+    for (const part of ["::-webkit-progress-value", "::-moz-progress-bar"]) expect(base).toContain(`progress${part} { background: var(--kp-accent); }`);
+    expect(css).toMatch(/:is\(progress, \[role="progressbar"\]\) \{ forced-color-adjust: none; --kp-accent: Highlight; background-color: Canvas; outline: 1px solid CanvasText; \}/);
+  });
+});
