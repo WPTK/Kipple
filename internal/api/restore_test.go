@@ -263,7 +263,7 @@ func TestRestoreUploadKindsAndErrors(t *testing.T) {
 	out = h.upload(b[:len(b)/2])
 	require.Equal(t, "failed", out["status"])
 	require.Equal(t, "bad_backup", out["error"])
-	require.Contains(t, out["message"], "This backup cannot be restored")
+	require.Equal(t, "This backup is damaged or incomplete. Download it again, or choose another backup.", out["message"])
 	rec = h.req("POST", "/api/setup/restore/confirm", `{}`)
 	require.Equal(t, http.StatusConflict, rec.Code)
 	require.Equal(t, "no_upload", decode(t, rec)["error"], "only a checked backup can be confirmed")
