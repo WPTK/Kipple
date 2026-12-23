@@ -1322,6 +1322,11 @@ export function ListPane({ scope, activeId, onControls }: Props) {
                   Show all articles
                 </Link>
               ) : null}
+              {c.next === "length" ? (
+                <Link to={listTo({ ...scope, length: undefined })} replace className="text-sm text-link underline underline-offset-2">
+                  Show any length
+                </Link>
+              ) : null}
               {c.next === "add" ? (
                 <Button onClick={() => navigate("/feeds", { state: { open: "add" } })}>Add a feed</Button>
               ) : null}
@@ -1337,7 +1342,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
                 </Button>
               ) : null}
               {c.health && failing ? <FeedRepair feed={failing} /> : null}
-              {scope.view === "muted" && !scope.q ? (
+              {scope.view === "muted" && !scope.q && !scope.length ? (
                 <Link to="/settings/filters" className="text-sm text-link underline underline-offset-2">
                   Add a filter in Settings
                 </Link>

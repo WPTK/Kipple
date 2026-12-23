@@ -135,7 +135,7 @@ implementing anything. Commit and PR as needed without asking." (the Kipple serv
   (feed, then its folder, then each folder above, then the device default).
 - Spacing: the owner doubts sliders. Use **named steps in a segmented picker with a live preview**
   (Dense / Snug / Standard / Relaxed / Airy). One "Spacing" choice drives both list rows and reading text, in every layout (#1013). Spacing means space only: padding, gaps and row minimum heights, growing the same way in every layout, and each step is visibly larger than the one before. It never changes a picture's size, the number of title or summary lines (3 and 2 at every step) or the article's width (66 characters at Medium at every step; Article width owns width). The Text spacing choice (Less, Default, More) adds to the step instead of replacing it, so More is never tighter than Default;
-  an "Adjust separately" disclosure splits them. No sliders, no "link" toggle. Must not look messy.
+  an "Adjust separately" disclosure splits them; while the two differ the one choice reads "Spacing: mixed" with no step chosen, and a press sets both. No sliders, no "link" toggle. Must not look messy.
 
 ### Folders (nested, #209)
 - The sidebar shows folders as a **tree** (WAI-ARIA navigation tree: one tab stop, arrow keys move, Right/Left expand
@@ -193,7 +193,7 @@ Choices made where the decisions above were silent; the owner may overrule any o
 - **Article length filter:** three lengths, "5 min or less", "6 to 15 min" and "Over 15 min", from the Article length button (a timer) in the
   list header, with a chip under the view pills that clears it. It lives in the list's address: the view pills,
   previous and next feed, and an opened article keep it; another list starts without it; it is not saved. Mark all as
-  read marks only what it shows.
+  read marks only what it shows. A list left empty by it says that no article is of that length, with "Show any length".
 - **Per-feed view** means the view a feed or folder opens in (Unread or All), not the layout (already per feed). No
   device default view: Unread unless the feed or a folder above it says otherwise. Previous and next feed keep the
   current view.

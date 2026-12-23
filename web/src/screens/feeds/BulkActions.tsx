@@ -8,6 +8,7 @@ import { Checkbox, Field, Modal, Notice, RadioRow, inputCls } from "@/ui/kit";
 import { FolderSelect } from "@/ui/FolderSelect";
 import { feedName } from "@/lib/feedStatus";
 import { folderPath, folderTree } from "@/lib/folderTree";
+import { useErrorAbout } from "@/lib/useErrorAbout";
 import { announce, toast } from "@/shell/toasts";
 
 /** What a bulk delete tells the user before it starts: the count and the starred articles at stake. */
@@ -85,7 +86,7 @@ export function MoveDialog({
   // No folder is chosen at first: one tap on Move must not file the feeds somewhere the person did not pick.
   const [dest, setDest] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useErrorAbout([dest]);
   // One feed (the feed menu's Move to folder) is named; several are counted.
   const what = feeds.length === 1 ? feedName(feeds[0]!) : `${feeds.length} feeds`;
   const run = async () => {

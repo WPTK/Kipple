@@ -165,6 +165,8 @@ describe("the end of an article (#650)", () => {
     go("/i/1001?from=unread");
     const end = await screen.findByTestId("article-end");
     expect(within(end).getByRole("button", { name: "Next: Untitled" })).toBeInTheDocument();
+    // The title is set apart, so one in a right-to-left script does not turn the words around it.
+    expect(within(end).getByText("Untitled").tagName).toBe("BDI");
   });
 
   it("with more on the server, the last loaded article counts so far and its footer loads the next", async () => {
@@ -196,7 +198,7 @@ describe("addresses from the feed", () => {
     const open = vi.fn();
     vi.stubGlobal("open", open);
     go("/l/unread");
-    await screen.findByText("Article number 2");
+    await screen.findByRole("link", { name: "Article number 2" });
     const user = userEvent.setup();
     await user.click(rowLink(1)); // opens row 1 beside the list
     await screen.findByTestId("article-body");
@@ -353,7 +355,7 @@ describe("reader pane: sort order", () => {
     const { calls } = routes();
     go("/i/1001?from=unread");
     await screen.findByTestId("article-body");
-    await screen.findByText("Article number 2");
+    await screen.findByRole("link", { name: "Article number 2" });
     await userEvent.setup().click(screen.getByRole("button", { name: "Oldest first" }));
     await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/items" && c.url.searchParams.get("order") === "oldest")).toBe(true));
     expect(screen.getByRole("button", { name: "Oldest first" })).toHaveAttribute("aria-pressed", "true");

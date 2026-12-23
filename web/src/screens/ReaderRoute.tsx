@@ -34,7 +34,7 @@ import { NARROW_QUERY, ROOMY_QUERY, useMedia, useShort, useWide } from "@/lib/us
 import { listLimit, useColumnNeeds, useRemPx, useViewportWidth, useWidth, wantedListWidth } from "@/lib/useWidth";
 import { DESTINATIONS, LISTS } from "@/lib/destinations";
 import { NEW_VIEW, listTo, newTo, scopeFromList, scopeFromSearch } from "@/lib/routes";
-import { useCatchupVisit, visitStore } from "@/lib/catchup";
+import { useCatchupVisit, visitStore, type VisitState } from "@/lib/catchup";
 import { showingPlaceList } from "@/lib/listPlace";
 import { useStore } from "@/lib/store";
 import { NOTHING_TO_UNDO, undoLast, undoStore } from "@/lib/undo";
@@ -420,7 +420,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
   );
 }
 
-function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; articleId?: string; hasFrom: boolean; pending?: { status: "loading" } | { status: "error"; retry: () => void } }) {
+function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; articleId?: string; hasFrom: boolean; pending?: Exclude<VisitState, { status: "ready" }> }) {
   const wide = useWide();
   // With an article open the article names the page (it sets its own title).
   const scopeTitle = useScopeTitle(scope).title;
@@ -461,7 +461,7 @@ function ReaderLayout({ scope, articleId, hasFrom, pending }: { scope: Scope; ar
         {pending?.status === "loading" ? (
           <EmptyState title="Loading" why="Looking for what is new." action={null} />
         ) : pending?.status === "error" ? (
-          <EmptyState role="alert" title="Couldn't load what is new" why="Kipple couldn't reach the server." action={<Button onClick={pending.retry}>Try again</Button>} />
+          <EmptyState role="alert" title="Couldn't load what is new" why={errorMessage(pending.error)} action={<Button onClick={pending.retry}>Try again</Button>} />
         ) : (
           <ListPane key={listKey} scope={scope} activeId={articleId} onControls={setControls} />
         )}

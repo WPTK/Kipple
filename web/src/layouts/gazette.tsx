@@ -274,7 +274,7 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
         />
       ) : null}
       {/* The weight stays bold read or unread: a lighter weight rewraps these large headlines and moves the page. Read is the colour alone. */}
-      <H className={cn("font-reading font-bold", headlineClass(slot, phone), item.read ? "text-fg2" : "text-fg")}>
+      <H dir="auto" className={cn("font-reading font-bold", headlineClass(slot, phone), item.read ? "text-fg2" : "text-fg")}>
         <Link
           to={to(item)}
           tabIndex={tabStop ? undefined : -1}
@@ -285,10 +285,10 @@ const Story = memo(function Story({ slot: planned, item, heading: H, to, onOpen,
           {item.title || "Untitled"}
         </Link>
       </H>
-      {standfirst && item.excerpt ? <p className={cn(standfirst, "font-reading text-base leading-normal break-words text-fg2")}>{item.excerpt}</p> : null}
+      {standfirst && item.excerpt ? <p dir="auto" className={cn(standfirst, "font-reading text-base leading-normal break-words text-fg2")}>{item.excerpt}</p> : null}
       <p className="flex items-center gap-1.5 text-xs text-fg2">
         <UnreadDot unread={!item.read} />
-        {oneFeed ? null : <span className="truncate">{item.source}</span>}
+        {oneFeed ? null : <span dir="auto" className="truncate">{item.source}</span>}
         {brief ? null : (
           <>
             {oneFeed ? null : <span aria-hidden="true">·</span>}

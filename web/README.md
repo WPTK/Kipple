@@ -247,7 +247,7 @@ mark above/below. Query words are drawn with the highlight module: a client copy
 
 **Saved searches** (`api/savedSearches.ts`, `SavedSearchesNav`, `SavedSearchesSection`). Sidebar and Feeds screen list them (collapsible, remembered
 on the device; hidden when none) from `GET /api/saved-searches?counts=0`, with the counts from a second request; `999+` when capped, a dash when
-`unread` is null. A run navigates to `/search?q=&feed|folder|view=&order=&ss=<id>`. "Save this search" creates (or updates the run one). Settings >
+`unread` is null. A run navigates to `/search?q=&feed|folder|view=&order=&ss=<id>`. "Save this search" creates; on a run one the button is "Edit saved search", which updates it and also offers "Save as new". Settings >
 Saved searches: edit, delete (confirm), reorder (drag, grip arrows, buttons). `saved_searches.changed`, `folder.changed` and `feed.changed` refetch; `counts` events
 refresh the counts at most every 10 s.
 

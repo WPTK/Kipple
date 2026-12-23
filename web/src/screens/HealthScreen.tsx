@@ -24,6 +24,7 @@ import { BackButton } from "@/ui/BackButton";
 import { Button } from "@/ui/button";
 import { CheckboxBox, Disclosure, Modal, Notice, Skeleton, inputCls } from "@/ui/kit";
 import { EmptyState } from "@/ui/EmptyState";
+import { TitleRow } from "@/ui/TitleRow";
 import { cn } from "@/lib/cn";
 import { announce, toast } from "@/shell/toasts";
 import { RevealMore, useReveal } from "@/lib/reveal";
@@ -37,6 +38,20 @@ import { Icon } from "@/ui/Icon";
 
 const FeedEditor = lazyScreen(() => import("./feeds/FeedEditor").then((m) => ({ default: m.FeedEditor })));
 
+
+/**
+ * A tick box in the table, level with a row's first line of text. Its hit area (44 px on a touch screen) reaches over the
+ * padding around it, so it takes no room from the other columns and the table is as wide with it as without.
+ */
+function TableTick({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
+  return (
+    <div className="flex h-5 items-center justify-center">
+      <label className="hit-row relative -mx-3 flex shrink-0 items-center justify-center">
+        <CheckboxBox aria-label={label} checked={checked} onChange={onChange} />
+      </label>
+    </div>
+  );
+}
 
 type SortKey = "status" | "title" | "last_success_at" | "next_fetch_at";
 type Filter = "all" | "attention" | "redirects" | "off";
@@ -494,11 +509,7 @@ export function HealthScreen() {
   return (
     <div className="ui-font flex h-full min-h-0 flex-col">
       <header className="pt-safe shrink-0 border-b border-line px-4 pb-2">
-        <div className="flex items-center gap-1 pt-2">
-          {!wide ? <BackButton to="/feeds" ariaLabel="Back to Feeds" /> : null}
-          <h1 className="min-w-0 flex-1 truncate text-xl font-bold" tabIndex={-1} data-route-heading>
-            Feed health
-          </h1>
+        <TitleRow title="Feed health" leading={wide ? undefined : <BackButton to="/feeds" ariaLabel="Back to Feeds" />}>
           <Button
             variant="ghost"
             aria-label="Update list"
@@ -516,7 +527,7 @@ export function HealthScreen() {
               <span className={selecting ? "hidden min-[380px]:inline" : "hidden min-[560px]:inline"}>{selecting ? "Done" : "Select"}</span>
             </Button>
           )}
-        </div>
+        </TitleRow>
       </header>
       <div data-reveal-root="" className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {h.isPending ? <Skeleton rows={5} label="Loading feed health" /> : null}
@@ -547,14 +558,15 @@ export function HealthScreen() {
               />
             ) : (
               <>
-            <div className="mb-2 flex items-center gap-2">
+            {/* The field takes the whole row, and the sort controls the next, where it would be left under 8rem (a large text size, a narrow phone). */}
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               <input
                 type="search"
                 aria-label="Search feeds"
                 placeholder="Search feeds"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                className={cn(inputCls, "min-w-0 flex-1")}
+                className={cn(inputCls, "min-w-0 flex-[1_1_8rem]")}
                 autoComplete="off"
               />
               {!wide ? (
@@ -596,11 +608,11 @@ export function HealthScreen() {
                     {/* The column is always there, at a fixed width, so the titles do not move when Select is turned on. With
                         Select off it holds no checkboxes, so its header is an empty cell, not a "Select" header over nothing. */}
                     {selecting ? (
-                      <th scope="col" className="w-9 py-2 pr-1">
-                        <CheckboxBox aria-label="Select all feeds" checked={allShownSelected} onChange={() => setSel(toggleGroup(shownIds, sel))} />
+                      <th scope="col" className="w-9 min-w-9">
+                        <TableTick label="Select all feeds" checked={allShownSelected} onChange={() => setSel(toggleGroup(shownIds, sel))} />
                       </th>
                     ) : (
-                      <td className="w-9 py-2 pr-1" />
+                      <td className="w-9 min-w-9" />
                     )}
                     {th("title")}
                     {th("status")}
@@ -616,22 +628,22 @@ export function HealthScreen() {
                 {drawn.map((f) => (
                   <tbody key={f.id} className="border-b border-line">
                     <tr className="align-top">
-                      <td className="w-9 py-2 pr-1">
-                        {selecting ? (
-                          <CheckboxBox aria-label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} />
-                        ) : null}
+                      <td className="py-2">
+                        {selecting ? <TableTick label={`Select ${f.title}`} checked={sel.has(f.id)} onChange={() => check(f.id)} /> : null}
                       </td>
-                      <th scope="row" className="max-w-[24rem] px-3 py-2 text-left font-medium">
-                        <span className="block truncate">{f.title}</span>
+                      <th scope="row" className="min-w-[7rem] max-w-[24rem] px-3 py-2 text-left font-medium">
+                        {/* The name wraps: a line that cannot break keeps this column as wide as the name, and pushes the last one off the page.
+                            The times wrap too, and this column has a least width, so that large text does not squeeze the name to a few letters. */}
+                        <span className="line-clamp-2 [overflow-wrap:anywhere]">{f.title}</span>
                         <span className="block text-xs font-normal text-fg2 [overflow-wrap:anywhere]">{f.url}</span>
                       </th>
                       <td className="px-3 py-2">
                         <StatusChip status={f.status} />
                         {f.consecutive_failures > 0 ? <span className="block text-xs text-fg2">{f.consecutive_failures} failed in a row</span> : null}
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap">{whenLabel(f.last_success_at)}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{f.enabled ? whenLabel(f.next_fetch_at) : "Paused"}</td>
-                      <td className="px-3 py-1">
+                      <td className="px-3 py-2">{whenLabel(f.last_success_at)}</td>
+                      <td className="px-3 py-2">{f.enabled ? whenLabel(f.next_fetch_at) : "Paused"}</td>
+                      <td className="p-1">
                         <Actions f={f} feed={feedsById.get(f.id)} actions={menuActions} revealKey={f.id} onLog={() => setLog(f)} />
                       </td>
                     </tr>

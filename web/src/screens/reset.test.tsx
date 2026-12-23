@@ -111,7 +111,7 @@ describe("storage figures in Settings", () => {
     render(<App client={makeQueryClient({ retry: false })} />);
     const figures = await screen.findByTestId("storage-figures");
     expect(figures).toHaveTextContent("Database3.8 MB");
-    expect(figures).toHaveTextContent(/Image cache/);
+    expect(figures).toHaveTextContent("Image cache with its index4.8 MB");
     expect(figures).toHaveTextContent("1,234");
   });
 });

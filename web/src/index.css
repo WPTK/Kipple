@@ -410,6 +410,9 @@ a.sr-only-live:focus {
 .kp-article { --kp-col: min(var(--kp-measure), 46rem); font-family: var(--kp-reading-font); font-size: 1.0625rem; font-size-adjust: 0.5; }
 /* The parts of an article that are interface, not reading: back in the app font. */
 .kp-ui { font-family: var(--kp-app-font, var(--font-sans)); font-size-adjust: none; }
+/* Listen's controls lie over the top of the window while they are in use (screens/ListenBar.tsx gives their height, and
+   none for themselves): a link that takes focus is scrolled clear of them. */
+.kp-article * { scroll-margin-top: var(--kp-listen-h, 0px); }
 
 .article-body {
   font-family: var(--kp-reading-font);
@@ -476,6 +479,9 @@ a.sr-only-live:focus {
 .article-body pre, .article-body code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
 .article-body pre { background: var(--kp-surface); padding: 0.75em 1em; border-radius: 0.5rem; overflow-x: auto; }
 .article-body table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+/* A block in that scrolling box, so it is as wide as the column and starts at its edge; as a table's own part it would be
+   centred over the full width of the cells, out of sight above a wide table. */
+.article-body caption { display: block; text-align: start; padding-block-end: 0.35em; }
 /* Code and tables that run past the column scroll sideways. A shadow at an edge says there is more there (the shadow
    is drawn only while the content is scrolled away from that edge); both take keyboard focus (articleDom.ts). */
 .article-body :is(pre, table) {
@@ -512,6 +518,8 @@ a.sr-only-live:focus {
 
 /* ---------- List rows ---------- */
 
+/* The clamp cuts at the box's edge. The room for the tails of g, y and p is in the line height (leading-snug or more), not
+   in padding: the accents of the hidden fourth line would show in that. */
 .clamp-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -591,12 +599,31 @@ a.sr-only-live:focus {
 }
 
 /* Read-aloud: the paragraph being spoken. Not color alone: it also gets a start bar. */
-.article-body .kp-speaking {
-  background: var(--kp-selection);
+.article-body .kp-speaking { background: var(--kp-selection); }
+/* The bar, and the background between it and the text, are drawn beside the block and take no room: the text stays where it
+   was, whatever padding, border or margin its block has. Behind the text (a list item's bullet lies there). */
+.article-body .kp-speaking:where(:not([data-kp-run])) { position: relative; isolation: isolate; }
+.article-body .kp-speaking:where(:not([data-kp-run]))::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  width: var(--lead, 0.6em);
+  box-sizing: content-box;
+  background: inherit;
   border-inline-start: 4px solid var(--kp-accent);
-  padding-inline-start: 0.6em;
-  margin-inline-start: -0.6em;
 }
+/* Around a list item's bullet or number, and over a quote's own line. */
+.article-body li.kp-speaking { --lead: 1.5em; }
+.article-body blockquote.kp-speaking { --lead: 0px; }
+/* A table cuts off what is past its edge: the bar is in the cell's padding, and under a caption, which has none. */
+.article-body td .kp-speaking:not(li) { --lead: 0.2em; }
+.article-body :is(td, th).kp-speaking::before { inset-inline: 0 auto; width: 0; }
+.article-body caption.kp-speaking::before { inset: auto 0 0; width: auto; border-inline-start: 0; border-block-end: 4px solid var(--kp-accent); }
+/* A run of text beside other blocks, or between line breaks, has no box to frame: its words are marked, and the bar sits at
+   the first of them. */
+.article-body .kp-speaking[data-kp-run="first"] { border-inline-start: 4px solid var(--kp-accent); margin-inline-start: -4px; }
 
 /* Reduce motion: follows the OS unless the in-app setting says On (always) or Off (never). */
 @media (prefers-reduced-motion: reduce) {
@@ -690,21 +717,22 @@ a.sr-only-live:focus {
 
 .swipe-back-area { touch-action: pan-y pinch-zoom; }
 
+/* The player's place is a 16:9 frame of its own, with or without a preview picture in it, and the link is under it. */
 .article-body figure.kp-embed {
-  position: relative;
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   border-radius: 0.5rem;
   background: var(--kp-surface);
   border: 1px solid var(--kp-border);
 }
 .article-body figure.kp-embed > img { display: block; width: 100%; max-height: none; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 0; }
-.article-body figure.kp-embed:not(:has(> img)):not([data-loaded="1"]) { padding-block: 0.75rem; text-align: center; }
+.article-body figure.kp-embed > :is(img, .kp-embed-play) { grid-area: 1 / 1; }
 .article-body figure.kp-embed > a { display: block; padding: 0.5rem 0.75rem; font-size: 0.875em; }
 .article-body .kp-embed-frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; }
 .article-body .kp-embed-play {
-  position: absolute;
-  inset: 0 0 auto 0;
+  position: relative;
+  z-index: 1;
   aspect-ratio: 16 / 9;
   display: grid;
   place-items: center;
@@ -713,7 +741,6 @@ a.sr-only-live:focus {
   border: 0;
   background: transparent;
   color: var(--kp-bg);
-  font-size: 0; /* label is the aria-label; the glyph is drawn below */
   cursor: pointer;
 }
 .article-body .kp-embed-play::before {
@@ -725,7 +752,6 @@ a.sr-only-live:focus {
   background: var(--kp-text);
   opacity: 0.85;
 }
-.article-body .kp-embed-play { z-index: 1; }
 .article-body .kp-embed-play::after {
   content: "";
   position: absolute;
