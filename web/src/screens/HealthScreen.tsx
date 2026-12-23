@@ -430,6 +430,7 @@ export function HealthScreen() {
     let stillFailing = 0;
     let stillFetching = 0;
     let held = 0;
+    let turnedOff = 0; // paused or found gone since the run started
     let unreached: unknown = null;
     try {
       for (const f of list) {
@@ -442,9 +443,11 @@ export function HealthScreen() {
         } catch (e) {
           // A feed's own failure comes back as an outcome. An error instead (the request never reached Kipple, the
           // session expired, Kipple is busy or down) says nothing about the feed: end the run, do not blame the rest.
-          // Only a feed deleted meanwhile (404) is skipped.
+          // Only a feed deleted (404) or switched off meanwhile is passed over.
           if (e instanceof ApiError && e.status === 404) {
             stillFailing++;
+          } else if (e instanceof ApiError && e.code === "disabled") {
+            turnedOff++;
           } else {
             unreached = e;
             break;
@@ -461,7 +464,8 @@ export function HealthScreen() {
     setRetry(null);
     setStopping(false);
     const n = list.length;
-    const tried = done - held;
+    const tried = done - held - turnedOff;
+    const paused = pausedTicked + turnedOff;
     const text = [
         unreached ? failed(`retry the other ${n - done} feed${n - done === 1 ? "" : "s"}`, unreached) : "",
         run.signal.aborted && done < n ? "Stopped." : "",
@@ -469,7 +473,7 @@ export function HealthScreen() {
         heldFeeds(held),
         stillFailing > 0 ? `${stillFailing} still can't be fetched.` : "",
         stillFetching > 0 ? `${stillFetching} still fetching.` : "",
-        pausedTicked > 0 ? `${pausedTicked} paused feed${pausedTicked === 1 ? "" : "s"} skipped.` : "",
+        paused > 0 ? `${paused} paused feed${paused === 1 ? "" : "s"} skipped.` : "",
       ]
       .filter(Boolean)
       .join(" ");

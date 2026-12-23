@@ -1565,6 +1565,26 @@ describe("Feed health", () => {
     toast.mockRestore();
   });
 
+  it("a feed paused elsewhere during the run is skipped, and the run goes on", async () => {
+    const toast = vi.spyOn(toasts, "toast");
+    const { calls } = base({
+      "GET /api/health/feeds": () => json(HEALTH),
+      "GET /api/bootstrap": () => json({ ...bootstrap, feeds: HEALTH_BOOTSTRAP_FEEDS }),
+      "POST /api/feeds/1/refresh": () => json({ outcome: "ok", new_items: 0 }),
+      "POST /api/feeds/2/refresh": () => json({ error: "disabled", message: "the feed is disabled; enable it first" }, 409),
+      "POST /api/feeds/3/refresh": () => json({ outcome: "ok", new_items: 0 }),
+    });
+    go("/health");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Feed health" });
+    await user.click(screen.getByRole("button", { name: "Select" }));
+    await user.click(screen.getByRole("button", { name: "Select all" }));
+    await user.click(screen.getByRole("button", { name: "Retry now" }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Retried 2 feeds. 1 paused feed skipped."));
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(3);
+    toast.mockRestore();
+  });
+
   it("an error that is not a feed's own outcome (Kipple down, session expired) ends the run and is not counted as a failed feed", async () => {
     const toast = vi.spyOn(toasts, "toast");
     const { calls } = base({
