@@ -90,7 +90,8 @@ type Target struct {
 	// Timeout, when set, is the most time the server has, instead of the extractor's if that is longer. What a large page
 	// waits for others (fetch.ReadBody) does not count.
 	Timeout time.Duration
-	// Wait, when set, is the most time a large page waits for others. Then Extract gives up with ErrBusy.
+	// Wait, when set, is the most time a large page waits for others. Then Extract gives up with ErrBusy. It says that a
+	// person waits for the page.
 	Wait time.Duration
 	// Waits, when set, is called when the page starts to wait for others, and may be called again: its site has no part in
 	// what comes after, but for the rest of a large page.
@@ -191,24 +192,8 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 	if t.Timeout > 0 {
 		limit = min(limit, t.Timeout)
 	}
-	timed, pause, stop := fetch.ServerTime(ctx, limit)
+	timed, waits, pause, stop := fetch.Times(ctx, limit, t.Wait)
 	defer stop()
-	waits := ctx
-	if t.Wait > 0 { // the other way round: its time stands still while the server has the time
-		var hold func() func()
-		var end func()
-		waits, hold, end = fetch.ServerTime(ctx, t.Wait)
-		defer end()
-		run, server := hold(), pause
-		pause = func() func() {
-			resume := server()
-			run()
-			return func() {
-				run = hold()
-				resume()
-			}
-		}
-	}
 	if t.Waits != nil {
 		inner := pause
 		pause = func() func() {
@@ -246,9 +231,9 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 	if mt, _, perr := mime.ParseMediaType(ct); ct != "" && perr == nil && mt != "text/html" && mt != "application/xhtml+xml" {
 		return Result{}, fail("the page is %s, not HTML", mt)
 	}
-	raw, done, err := fetch.ReadBody(waits, io.LimitReader(resp.Body, e.opt.MaxBody+1), pause)
+	raw, done, err := fetch.ReadBody(waits, io.LimitReader(resp.Body, e.opt.MaxBody+1), pause, t.Wait > 0)
 	if err != nil {
-		if context.Cause(waits) == context.DeadlineExceeded && context.Cause(timed) == nil {
+		if fetch.Busy(timed, waits) {
 			return Result{}, ErrBusy
 		}
 		if context.Cause(timed) == context.DeadlineExceeded {
@@ -298,6 +283,11 @@ func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	if err != nil {
 		return Result{}, fail("no readable content found: %s", cleanErr(err))
 	}
+	reading, useJSONLD := readingOf(doc)
+	if reading > maxReading {
+		return Result{}, fail("no readable content found: document too large: more text inside other elements than an article has")
+	}
+	p.DisableJSONLD = !useJSONLD
 	// Readability is given no address: it would write that out for every relative link there is, and it can be long.
 	art, err := p.ParseAndMutate(doc, nil)
 	if err != nil {
@@ -305,6 +295,9 @@ func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	}
 	if art.Node == nil {
 		return Result{}, fail("no readable content found")
+	}
+	for n := range art.Node.Descendants() {
+		ownName(n) // of what was in a <noscript>
 	}
 	var buf bytes.Buffer
 	if err := art.RenderHTML(&buf); err != nil {

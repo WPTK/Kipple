@@ -310,6 +310,7 @@ func TestOuterTagIsShort(t *testing.T) {
 
 // A text is read up to maxTextSource, whatever it is written as, and the document goes on after it.
 func TestATextIsReadSoFar(t *testing.T) {
+	t.Parallel()
 	const more = maxTextSource + 1<<20
 	next := `<item><guid>2</guid><title>next</title></item>`
 	for name, text := range map[string]string{
@@ -343,6 +344,7 @@ func TestATextIsReadSoFar(t *testing.T) {
 // Nor is anything else longer than that given to it, and nothing at all that is long and no part of a feed. What is beside
 // it reads as ever.
 func TestNoTokenIsTooLong(t *testing.T) {
+	t.Parallel()
 	const more = maxTextSource + 1<<20
 	note := rep("x", maxNote)
 	for name, c := range map[string]struct {

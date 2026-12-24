@@ -566,6 +566,7 @@ func checkJSON(body []byte) (*document, error) {
 		array, items, expectKey bool
 	}
 	d := json.NewDecoder(pace.NewReader(bytes.NewReader(body)))
+	d.UseNumber() // else a number too large for a float64 is an error here and not to the parser, which leaves most out
 	doc := &document{body: body, json: true}
 	var cur *entry
 	var stack []frame

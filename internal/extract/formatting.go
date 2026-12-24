@@ -77,11 +77,23 @@ func plainFormatting(page []byte, each bool) []byte {
 var renamed = regexp.MustCompile(`<` + endMark + ` [a-zA-Z]+` + atNext + `></` + endMark + `></` + other + `[a-zA-Z]+>|<` + endMark + ` [a-zA-Z]+></` +
 	endMark + `>|(</?)` + other)
 
+var endMarks = regexp.MustCompile(`<` + endMark + ` [a-zA-Z]+(?:` + atNext + `)?></` + endMark + `>`)
+
 func restore(s string) string {
 	if !strings.Contains(s, other) {
 		return s
 	}
 	return renamed.ReplaceAllString(s, "$1")
+}
+
+// ownName gives an element its own name back, and reports whether it had another.
+func ownName(n *html.Node) bool {
+	if n.Type != html.ElementNode || !strings.HasPrefix(n.Data, other) {
+		return false
+	}
+	n.Data = n.Data[len(other):]
+	n.DataAtom = atom.Lookup([]byte(n.Data))
+	return true
 }
 
 // parsePage makes the tree of a page.
@@ -114,8 +126,11 @@ func findEnds(doc *html.Node) (ends []endOf, left work) {
 			}
 			switch {
 			case n.Type != html.ElementNode:
-				// What is in a <noscript> is text here, and the caller parses it: it stays as it is.
-				if in.DataAtom != atom.Noscript {
+				// What is in a <noscript> is text here, which readability parses to find a picture that is alone in it: the
+				// other names stay, and the marks would not leave it alone.
+				if in.DataAtom == atom.Noscript {
+					n.Data = endMarks.ReplaceAllString(n.Data, "")
+				} else {
 					n.Data = restore(n.Data)
 				}
 			case n.Data == endMark:
@@ -129,9 +144,7 @@ func findEnds(doc *html.Node) (ends []endOf, left work) {
 				ends = append(ends, end)
 			default:
 				left.elems--
-				if strings.HasPrefix(n.Data, other) {
-					n.Data = n.Data[len(other):]
-					n.DataAtom = atom.Lookup([]byte(n.Data))
+				if ownName(n) {
 					open[n.Data] = append(open[n.Data], n)
 				}
 			}

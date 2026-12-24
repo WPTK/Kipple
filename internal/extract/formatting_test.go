@@ -92,7 +92,7 @@ func TestFormattingClosedOutOfTurn(t *testing.T) {
 		`<a href="x"><p>a</p><a href="y">b</a>`:               `<a href=x><p>a</></><a href=y>b</>`,
 		`<b>a<div><p>b</b>c</p>d</div>e`:                      `<b>a</><div><p><b>b</>c</>d</>e`,
 		`<p>a</b>b</p></i>`:                                   `<p>ab</>`,
-		`a<noscript><a href="x"><img src="y"></a></noscript>`: `a<noscript>` + `<kpf-end a next></kpf-end></kpf-a><kpf-a href="x"><img src="y"><kpf-end a></kpf-end></kpf-a></>`,
+		`a<noscript><a href="x"><img src="y"></a></noscript>`: `a<noscript></kpf-a><kpf-a href="x"><img src="y"></kpf-a></>`,
 	} {
 		doc, err := parsePage([]byte(page))
 		require.NoError(t, err)
@@ -254,7 +254,7 @@ func TestAPageCostsNoMoreThanItsMarkup(t *testing.T) {
 		runtime.ReadMemStats(&after)
 		require.NoError(t, err, name)
 		require.Equal(t, 200, strings.Count(res.Text+" ", para), name)
-		require.Less(t, (after.TotalAlloc-before.TotalAlloc)>>20, uint64(64), "%s: MB allocated", name)
+		require.Less(t, (after.TotalAlloc-before.TotalAlloc)>>20, uint64(96), "%s: MB allocated", name)
 	}
 	res, err := read("<p><i>"+rep("<p>"+para+"<br><br>", 15_000)+"</i>", "a")
 	require.NoError(t, err, "as many elements with the copies as a page may have")

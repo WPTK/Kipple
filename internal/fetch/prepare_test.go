@@ -351,6 +351,7 @@ func TestAnAddressTooLongIsNoAddress(t *testing.T) {
 // What resolving adds is counted as it is added, for the document and for what the parser is given at once. Past it a
 // relative address is dropped, and an absolute one is kept.
 func TestADocumentHasRoomForSoManyLinks(t *testing.T) {
+	t.Parallel()
 	// In what the parser is given.
 	attrs := `xml:base="https://e.example/` + rep("a", 4000) + `/"`
 	f := parseText(t, rssFeed(attrs, `<item><title>a</title>`+rep(`<enclosure url="e"/>`, 9999)+`<enclosure url="last"/><enclosure url="https://abs.example/z"/></item>`))
@@ -451,6 +452,7 @@ func TestTheArticlesOfADocumentAreBoundedTogether(t *testing.T) {
 
 // What the links of a document may add leaves room for its words: a link is dropped before a word is.
 func TestLinksDoNotTakeTheRoomOfTheWords(t *testing.T) {
+	t.Parallel()
 	line := `&lt;a href=l>word &lt;/a>` + rep("x", 80) + "\n"
 	f := parseText(t, rssFeed("", numbered(200, `<item><link>https://e.example/%d`+rep("a", 450)+`/</link><description>`+rep(line, 300)+`the end</description></item>`)))
 	links := 0
@@ -479,6 +481,7 @@ func TestADocumentCannotWriteAMark(t *testing.T) {
 
 // Writing an article out stops at maxTextBytes, wherever that is: in text, in one attribute, or in a comment.
 func TestWritingAnArticleStops(t *testing.T) {
+	skipMemoryTest(t)
 	const n = maxTextBytes
 	room := 1 << 30
 	base := baseURL{}.in([]xml.Attr{{Name: xml.Name{Space: xmlNS, Local: "base"}, Value: "https://e.example/"}}, &room)

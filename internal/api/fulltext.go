@@ -157,8 +157,7 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 			// Nothing was stored (the wait for the site or for large feeds took too long), so the article is as it was:
 			// answered as an error to retry, so the reader is told rather than shown no change. A request that
 			// stored a choice keeps its 200, which carries what the choice now shows.
-			w.Header().Set("Retry-After", "5")
-			writeErrorMsg(w, http.StatusServiceUnavailable, "busy", out.Save.Error)
+			writeBusy(w, out.Save.Error)
 			return
 		}
 		if out.Save.Error == "" {

@@ -33,6 +33,15 @@ func keptBytes(f *Feed) int {
 	return n
 }
 
+// skipMemoryTest leaves out a test of what large documents take when the tests run under the race detector, which takes
+// memory of its own and makes them last minutes. CI runs them without it too.
+func skipMemoryTest(t *testing.T) {
+	t.Helper()
+	if raceEnabled {
+		t.Skip("measured without the race detector")
+	}
+}
+
 // inUse is the bytes of memory something still refers to.
 func inUse() uint64 {
 	var m runtime.MemStats
@@ -45,6 +54,7 @@ func inUse() uint64 {
 // Whatever part of an article it is that grows when it is written out, the articles of a document are kept within
 // maxArticles. An address there is no room for is left out, and the article is still the same one.
 func TestAllThatIsKeptOfTheArticlesIsCounted(t *testing.T) {
+	skipMemoryTest(t)
 	const n = 1000
 	e := func(count int) string { return rep("\x80", count) } // one byte, three in UTF-8 and nine in an address
 	atom := func(entry string) string {

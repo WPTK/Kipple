@@ -195,6 +195,14 @@ func TestRefusesDocumentWithTooManyEntries(t *testing.T) {
 	err := parseErr(`{"version":"https://jsonfeed.org/version/1","items":[` + strings.Repeat("{},", MaxDocumentEntries) + `{}],"items":[{}]}`)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "entries")
+
+	// A number too large for a float64 is one to the parser too, in what it does not read.
+	const number = `{"x":[1e999,-1e999],"version":"https://jsonfeed.org/version/1.1","items":[{"id":"1","x":1e999}`
+	require.ErrorContains(t, parseErr(number+strings.Repeat(",{}", MaxDocumentEntries)+`]}`), "entries")
+	require.ErrorContains(t, parseErr(number+`,{"attachments":[{}`+strings.Repeat(",{}", MaxElements)+`]}]}`), "array values")
+	f, err := ParseFeed([]byte(number+`]}`), ParseOptions{FeedURL: "https://example.com/feed"})
+	require.NoError(t, err)
+	require.Len(t, f.Items, 1)
 }
 
 func TestRefusesDocumentWithTooManyElements(t *testing.T) {

@@ -118,7 +118,7 @@ func TestLargeBodiesAreReadAFewAtATime(t *testing.T) {
 		r, w := io.Pipe()
 		bodies[i] = w
 		go func() {
-			_, done, err := ReadBody(t.Context(), r, never)
+			_, done, err := ReadBody(t.Context(), r, never, false)
 			if err == nil {
 				read <- done
 			}
@@ -138,9 +138,22 @@ func TestLargeBodiesAreReadAFewAtATime(t *testing.T) {
 		t.Fatal("one more is read")
 	case <-time.After(100 * time.Millisecond):
 	}
-	small, done, err := ReadBody(t.Context(), strings.NewReader("small"), never)
+	small, done, err := ReadBody(t.Context(), strings.NewReader("small"), never, false)
 	require.NoError(t, err)
 	require.Equal(t, "small", string(small))
+	done()
+
+	// Somebody who waits for one has it although the others are all being read, and so has the next after that.
+	large := rep("x", largeDocument+1)
+	_, done, err = ReadBody(t.Context(), strings.NewReader(large), never, true)
+	require.NoError(t, err)
+	soon, end := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	_, _, err = ReadBody(soon, strings.NewReader(large), never, true)
+	end()
+	require.ErrorIs(t, err, context.DeadlineExceeded, "one of them at a time")
+	done()
+	_, done, err = ReadBody(t.Context(), strings.NewReader(large), never, true)
+	require.NoError(t, err)
 	done()
 
 	// One that fails makes room for the next, and so does one that is no longer needed.
@@ -160,7 +173,7 @@ func TestLargeBodiesAreReadAFewAtATime(t *testing.T) {
 	cancel()
 	for range 30 { // whatever is free
 		for _, size := range []int{mediumDocument, largeDocument} {
-			_, done, err := ReadBody(ctx, strings.NewReader(rep("x", size)), never)
+			_, done, err := ReadBody(ctx, strings.NewReader(rep("x", size)), never, false)
 			if err == nil {
 				done()
 			}
@@ -304,6 +317,7 @@ func most(f func()) uint64 {
 
 // A document does not leave more behind than the collector is waited for, and what is made of a few of its entries.
 func TestADocumentWaitsForTheCollector(t *testing.T) {
+	skipMemoryTest(t)
 	for name, entries := range map[string]string{
 		"links in articles":                          numbered(400, "<item><guid>%d</guid><description>"+strings.Repeat(`&lt;a href="/x">word&lt;/a> `, 400)+"</description></item>"),
 		"more entries than are kept, with odd dates": numbered(3000, "<item><guid>%d</guid>"+strings.Repeat("<pubDate>x</pubDate>", 6)+"</item>"),

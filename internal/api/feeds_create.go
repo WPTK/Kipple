@@ -107,19 +107,21 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dctx, cancel := context.WithTimeout(ctx, discoverWait)
 	// Same User-Agent policy as a feed fetch (fetch.user_agent_mode, a custom UA),
 	// minus the per-feed switches a new feed does not have yet.
 	ua, retryUA := store.ResolveUserAgent(s.db.FetchSettings(ctx), "", false)
 	if ua == "" {
 		ua = s.outgoingUA()
 	}
-	found, err := discover.Find(dctx, fetch.ScopedTransport(s.opt.Guard, feedHost, privateFor(feedHost), false, false), ua, retryUA, norm, privateFor(feedHost))
-	cancel()
+	found, err := discover.Find(ctx, fetch.ScopedTransport(s.opt.Guard, feedHost, privateFor(feedHost), false, false), ua, retryUA, norm, privateFor(feedHost))
 	if err != nil {
 		code, msg := discoveryError(err)
 		if code == "private_address" {
 			refusePrivate(http.StatusUnprocessableEntity, norm, refusedAt(err, norm))
+			return
+		}
+		if code == "busy" {
+			writeBusy(w, msg)
 			return
 		}
 		s.log.Debug("api: add feed: the address gave no feed", "err", err) // the message leaves the technical cause out
@@ -156,6 +158,10 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 		return fetch.ScopedTransport(s.opt.Guard, h, priv, false, false), priv
 	})
 	switch {
+	case errors.Is(err, discover.ErrBusy):
+		_, msg := discoveryError(err)
+		writeBusy(w, msg)
+		return
 	case err != nil:
 		s.serverError(w, "add feed", err)
 		return
@@ -293,6 +299,8 @@ func discoveryError(err error) (code, msg string) {
 	case errors.Is(err, discover.ErrNoFeed):
 		return "no_feed", "Kipple found a web page at that address, but the page does not link to a feed. " +
 			"Look on the site for its feed address (often /feed or /rss.xml)."
+	case errors.Is(err, discover.ErrBusy):
+		return "busy", "Kipple is busy with other large feeds. Try again in a few seconds."
 	case errors.Is(err, discover.ErrNotFeed):
 		return "not_feed", "That address does not answer with a feed or a web page. Check the address."
 	case errors.Is(err, discover.ErrTooLarge):
@@ -354,10 +362,11 @@ func redirectTail(typed bool) string {
 // where that feed answers, probed here with the transport and redirect policy its first fetch will use
 // (scope builds it for the linked feed's host, with whether that host may be a private address: what the
 // saved feed may reach there, which differs from the page's when the link is on another site). A probe
-// that fails leaves it unknown, and the fetch that follows reports the problem, except a private address
-// the saved feed may not reach (a literal one, a name the guard refuses, or a redirect hop to one): refused
-// is that address, so the caller can say so instead of saving a feed that cannot be fetched. Add and the feed editor both
-// ask this, so a duplicate is refused the same way in both.
+// that fails leaves it unknown, and the fetch that follows reports the problem, with two exceptions. One is a private
+// address the saved feed may not reach (a literal one, a name the guard refuses, or a redirect hop to one): refused is
+// that address, so the caller can say so instead of saving a feed that cannot be fetched. The other is discover.ErrBusy,
+// which is returned: the feed may be one you have. Add and the feed editor both ask this, so a duplicate is refused the
+// same way in both.
 func (s *Server) redirectOwner(ctx context.Context, found discover.Result, ua, retryUA string,
 	scope func(host string) (http.RoundTripper, bool)) (owner int64, refused string, err error) {
 	final := found.Final
@@ -371,13 +380,13 @@ func (s *Server) redirectOwner(ctx context.Context, found discover.Result, ua, r
 			if _, _, _, err := store.ValidateFeedURL(target, private); err != nil {
 				return 0, target, nil
 			}
-			pctx, cancel := context.WithTimeout(ctx, discoverWait)
-			defer cancel()
-			probe, perr := discover.Find(pctx, rt, ua, retryUA, target, private)
+			probe, perr := discover.Find(ctx, rt, ua, retryUA, target, private)
 			if perr == nil {
 				final = probe.Final
 			} else if class, _ := fetch.Classify(perr); class == fetch.ClassSSRF {
 				return 0, refusedAt(perr, target), nil
+			} else if errors.Is(perr, discover.ErrBusy) {
+				return 0, "", perr
 			}
 		}
 	}

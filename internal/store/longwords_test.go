@@ -96,7 +96,9 @@ func TestAFilterReadsLongArticlesInSmallerPages(t *testing.T) {
 		e.fetchBody(feeds[i], frss(fnumbered(n, func(int) string { return "a" })...))
 	}
 	e.exec("UPDATE items SET read = id % 2")
-	e.exec("UPDATE item_content SET content_text = ?", strings.Repeat("x ", filter.MaxTextContentScan/2-10)+"zebra") // 39 MB
+	for i := range 10 { // 39 MB, which takes longer than one write may when the machine is slow
+		e.exec("UPDATE item_content SET content_text = ? WHERE item_id % 10 = ?", strings.Repeat("x ", filter.MaxTextContentScan/2-10)+"zebra", i)
+	}
 	all := e.ids("SELECT id FROM items ORDER BY id DESC")
 	require.Greater(t, len(all), retroPage)
 	for _, c := range []struct {

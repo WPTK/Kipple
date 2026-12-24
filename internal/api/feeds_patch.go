@@ -183,7 +183,10 @@ func (s *Server) patchFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.URL != nil {
-		if code, msg := s.resolveEditedURL(r.Context(), id, &p); code != "" {
+		if code, msg := s.resolveEditedURL(r.Context(), id, &p); code == "busy" {
+			writeBusy(w, msg)
+			return
+		} else if code != "" {
 			status := http.StatusUnprocessableEntity
 			if code == "url_exists" {
 				status = http.StatusConflict // the same answer as the patch's own collision
@@ -258,9 +261,10 @@ func (s *Server) patchFeed(w http.ResponseWriter, r *http.Request) {
 // resolveEditedURL runs the add dialog's discovery on a feed's edited URL, so an edit to a site or
 // page address gets the feed that page links, as adding it would (the first-fetch discovery is
 // only for a URL as it was given). A page that links one feed puts that feed's URL in p; a page
-// that links several, or none, is refused with a code and message for the editor. Anything else
-// (a feed, a site that cannot be reached now, an address the patch refuses anyway) leaves the URL
-// as typed, as an edit always did: the fetch that follows reports any problem.
+// that links several, or none, is refused with a code and message for the editor, and so is an
+// address Kipple was too busy to read (discover.ErrBusy). Anything else (a feed, a site that cannot
+// be reached now, an address the patch refuses anyway) leaves the URL as typed, as an edit always
+// did: the fetch that follows reports any problem.
 func (s *Server) resolveEditedURL(ctx context.Context, id int64, p *store.FeedPatch) (code, msg string) {
 	fd, ok, err := s.db.FeedDetail(ctx, id, s.statusEnv())
 	if err != nil || !ok {
@@ -318,16 +322,14 @@ func (s *Server) resolveEditedURL(ctx context.Context, id int64, p *store.FeedPa
 	if _, found, err := s.db.FindFeedID(ctx, norm); err != nil || found {
 		return "", "" // the patch answers url_exists (or it is this feed's own old address)
 	}
-	dctx, cancel := context.WithTimeout(ctx, discoverWait)
-	defer cancel()
 	ua, retryUA := store.ResolveUserAgent(s.db.FetchSettings(ctx), "", false)
 	if ua == "" {
 		ua = s.outgoingUA()
 	}
 	rt := fetch.ScopedTransport(s.opt.Guard, host, private, insecure, flag("disable_http2", fd.DisableHTTP2))
-	found, err := discover.Find(dctx, rt, ua, retryUA, norm, private)
+	found, err := discover.Find(ctx, rt, ua, retryUA, norm, private)
 	switch {
-	case errors.Is(err, discover.ErrNoFeed):
+	case errors.Is(err, discover.ErrNoFeed), errors.Is(err, discover.ErrBusy):
 		return discoveryError(err)
 	case err == nil && (found.IsFeed || len(found.Candidates) == 1):
 		// The same two checks Add makes, in the same order: the linked address itself may be a feed you
@@ -342,6 +344,9 @@ func (s *Server) resolveEditedURL(ctx context.Context, id int64, p *store.FeedPa
 			priv, ins := linkedExceptions(h)
 			return fetch.ScopedTransport(s.opt.Guard, h, priv, ins, flag("disable_http2", fd.DisableHTTP2)), priv
 		})
+		if errors.Is(oerr, discover.ErrBusy) {
+			return discoveryError(oerr)
+		}
 		if oerr == nil && refused != "" {
 			return "private_address", privateRefusal(host, found.Candidates[0].URL, refused, allowPrivateHow(fd.AllowPrivateNet && p.Cols["allow_private_net"] == nil))
 		}

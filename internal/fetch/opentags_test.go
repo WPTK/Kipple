@@ -135,7 +135,7 @@ func TestElementsEndWhereABrowserEndsThem(t *testing.T) {
 // there is no table: one that a dropped element ends just before a table is not in the table in a page tree.
 func TestElementsInAnyOrderEndWhereABrowserEndsThem(t *testing.T) {
 	n := 40_000
-	if testing.Short() {
+	if testing.Short() || raceEnabled {
 		n = 4_000
 	}
 	r := rand.New(rand.NewPCG(1, 2))

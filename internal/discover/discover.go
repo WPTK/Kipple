@@ -41,9 +41,16 @@ type Result struct {
 	Final string
 }
 
-// findTimeout bounds one Find, headers and body together, when its caller sets
-// no sooner deadline. A variable so tests can shorten it.
-var findTimeout = 20 * time.Second
+// findTimeout is the time a site has to answer one Find, headers and body together, and FindWait the most a large answer
+// waits for other documents (fetch.ReadBody). Adding a feed can take two, and must end within the server's own limit for
+// an answer. Variables so tests can shorten them.
+var (
+	findTimeout = 10 * time.Second
+	FindWait    = 10 * time.Second
+)
+
+// ErrBusy means that the answer was too large to be read while Kipple works on others. It says nothing about the address.
+var ErrBusy = errors.New("other large feeds are being worked on")
 
 // ErrNoFeed means the address is a web page that links no feed.
 var ErrNoFeed = errors.New("that address is a web page, and the page does not link to a feed; look on the site for its feed address (often /feed or /rss.xml)")
@@ -65,7 +72,7 @@ func (e *StatusError) Error() string {
 }
 
 // Find fetches raw through rt and reports whether it is a feed or which feeds
-// it links to. ctx bounds the whole attempt. When the site refuses userAgent
+// it links to, or ErrBusy. When the site refuses userAgent
 // (403, 406, or a Cloudflare challenge served as a 503) and retryUA is set and
 // different, it asks once more with retryUA, as the feed fetcher does.
 // allowPrivate keeps candidates on private addresses (the caller's rt must then
@@ -76,11 +83,20 @@ func Find(ctx context.Context, rt http.RoundTripper, userAgent, retryUA, raw str
 		// environment's proxy. A caller passes the guarded transport.
 		return Result{}, errors.New("discover: no transport")
 	}
-	ctx, cancel := context.WithTimeout(ctx, findTimeout)
-	defer cancel()
+	timed, waits, pause, stop := fetch.Times(ctx, findTimeout, FindWait)
+	defer stop()
+	failed := func(err error) error {
+		if fetch.Busy(timed, waits) {
+			return ErrBusy
+		}
+		if context.Cause(timed) == context.DeadlineExceeded {
+			return context.DeadlineExceeded
+		}
+		return err
+	}
 	hc := &http.Client{Transport: rt, CheckRedirect: fetch.CheckRedirect}
 	get := func(ua string) (*http.Response, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+		req, err := http.NewRequestWithContext(timed, http.MethodGet, raw, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -94,7 +110,7 @@ func Find(ctx context.Context, rt http.RoundTripper, userAgent, retryUA, raw str
 		resp, err = get(retryUA)
 	}
 	if err != nil {
-		return Result{}, err
+		return Result{}, failed(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -103,9 +119,9 @@ func Find(ctx context.Context, rt http.RoundTripper, userAgent, retryUA, raw str
 	if fetch.UnaskedCoding(resp.Header) {
 		return Result{}, ErrUnaskedCoding
 	}
-	body, done, err := fetch.ReadBody(ctx, io.LimitReader(resp.Body, maxBody+1), func() func() { return func() {} })
+	body, done, err := fetch.ReadBody(waits, io.LimitReader(resp.Body, maxBody+1), pause, true)
 	if err != nil {
-		return Result{}, err
+		return Result{}, failed(err)
 	}
 	defer done()
 	if len(body) > maxBody {

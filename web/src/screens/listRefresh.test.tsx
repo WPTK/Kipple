@@ -1515,6 +1515,32 @@ describe("an empty list when feeds finish a fetch", () => {
     expect(loads()).toBeGreaterThanOrEqual(2);
   });
 
+  it.each(["list", "digest"] as const)("shows an arrival from before Back, when the article page had asked for the list (%s)", { timeout: 15_000 }, async (layout) => {
+    fingerOnly();
+    if (layout === "digest") updateDevicePrefs({ layout });
+    let items = five();
+    const held: (() => void)[] = [];
+    let slow = true;
+    const { loads } = open(five, "/i/1001?from=unread", {
+      "GET /api/items": () => {
+        const now = json(pageOf(items, null, AS_OF)); // what there is when it is asked
+        return slow ? new Promise<Response>((r) => held.push(() => r(now))) : now;
+      },
+    });
+    await screen.findAllByText("Article number 1");
+    await waitFor(() => expect(loads()).toBeGreaterThan(0));
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await settle(100);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await screen.findByTestId("list-scroll");
+    slow = false;
+    act(() => held.forEach((answer) => answer()));
+    await screen.findAllByText("Article number 2");
+    expect(await screen.findAllByText("Article number 9", {}, { timeout: LOOK_GAP_MS + 5000 })).not.toHaveLength(0);
+    expect(count()).toBe("");
+  });
+
   it("reads an empty Muted list again for fetches that brought in only muted articles", async () => {
     const { loads } = open(() => [], "/l/muted");
     await settle(60);

@@ -126,10 +126,14 @@ func Turn(ctx context.Context, size int) (done func(), err error) {
 }
 
 // largeBodies is how many large documents may be in memory as they were received: the one being worked on, and two that
-// are read meanwhile, so that it does not wait for a server.
+// are read meanwhile, so that it does not wait for a server. When slow servers have them all, there is one more for what a
+// person waits for (asked).
 const largeBodies = 3
 
-var bodies = make(chan struct{}, largeBodies)
+var (
+	bodies = make(chan struct{}, largeBodies)
+	asked  = make(chan struct{}, 1)
+)
 
 // ServerTime gives one exchange with a server a time limit, which stands still from pause until what that returns is
 // called: a wait for other documents (ReadBody) is not the server's time. It can be paused again. When the time is up,
@@ -152,11 +156,39 @@ func ServerTime(ctx context.Context, limit time.Duration) (timed context.Context
 	}
 }
 
+// Times is ServerTime for one that waits for other documents no longer than wait, unless that is 0: waits ends then, and
+// its time stands still while the server has the time.
+func Times(ctx context.Context, server, wait time.Duration) (timed, waits context.Context, pause func() (resume func()), stop func()) {
+	timed, ofServer, stopServer := ServerTime(ctx, server)
+	if wait <= 0 {
+		return timed, ctx, ofServer, stopServer
+	}
+	waits, ofWait, stopWait := ServerTime(ctx, wait)
+	run := ofWait()
+	pause = func() func() {
+		resume := ofServer()
+		run()
+		return func() {
+			run = ofWait()
+			resume()
+		}
+	}
+	return timed, waits, pause, func() {
+		stopServer()
+		stopWait()
+	}
+}
+
+// Busy reports whether it was the wait for other documents that ended an exchange with a server (Times).
+func Busy(timed, waits context.Context) bool {
+	return context.Cause(waits) == context.DeadlineExceeded && context.Cause(timed) == nil
+}
+
 // ReadBody reads a response and waits for its turn (Turn). A large one is read past its first largeDocument bytes only
 // once there is a place for it: eight that wait would be more than all that is made of one. pause is called before each
 // wait, and what it returns once there is more to read: the server is not the one to be timed. ctx ends the waits, not the
-// reading. done says, once, that the body is no longer needed.
-func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func())) (body []byte, done func(), err error) {
+// reading. person says that somebody waits for it (asked). done says, once, that the body is no longer needed.
+func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func()), person bool) (body []byte, done func(), err error) {
 	body, err = io.ReadAll(io.LimitReader(r, largeDocument))
 	if err != nil {
 		return nil, nil, err
@@ -166,9 +198,15 @@ func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func())) (b
 		done, err = Turn(ctx, len(body))
 		return body, done, err
 	}
+	place, own := bodies, asked
+	if !person {
+		own = nil // there is never room in that
+	}
 	resume := pause()
 	select {
-	case bodies <- struct{}{}:
+	case place <- struct{}{}:
+	case own <- struct{}{}:
+		place = own
 	case <-ctx.Done():
 		return nil, nil, ctx.Err()
 	}
@@ -179,10 +217,10 @@ func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func())) (b
 		worked, err = Turn(ctx, len(body))
 	}
 	if err != nil {
-		<-bodies
+		<-place
 		return nil, nil, err
 	}
-	return body, func() { worked(); <-bodies }, nil
+	return body, func() { worked(); <-place }, nil
 }
 
 // giveUp is deferred by the one that waited: a panic leaves its caller no result to say Done of.

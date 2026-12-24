@@ -133,9 +133,13 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   const found = useRef<Found>(NOTHING);
   /**
    * What the last read saw: a list that opens on rows kept from before, with articles already waiting, has seen none of
-   * them. One that opens on a load of its own has read the newest there is.
+   * them, and neither may one that takes over a read already under way (useHold), which can be older than they are. One
+   * that opens on a load of its own has read the newest there is.
    */
-  const seen = useRef({ arrived: list.pending > 0 && !list.src.pending ? -1 : list.arrived, refreshes });
+  const seen = useRef({
+    arrived: list.pending > 0 && (!list.src.pending || qc.isFetching({ queryKey: keys.itemsAll }) > 0) ? -1 : list.arrived,
+    refreshes,
+  });
   const running = useRef<Run | null>(null);
   const inputs = useRef(0);
   const down = useRef(false);
