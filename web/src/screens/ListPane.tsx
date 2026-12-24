@@ -256,6 +256,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // Rows that are collapsing (COLLAPSE_MS) before they leave the list.
   const [firstAdd, setFirstAdd] = useState(false);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
+  const leavingRef = useLatestRef(leaving);
   const loadedIdSet = useMemo(() => new Set(src.cards.map((i) => i.id)), [src.cards]);
   const items = useMemo(() => (hidden.size ? src.cards.filter((i) => !hidden.has(i.id)) : src.cards), [src.cards, hidden]);
   // Relevance order is not chronological: day headers would repeat and mean nothing. One header says what the order is
@@ -880,9 +881,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   useEffect(
     () =>
       onBecameUnread((ids) => {
-        if (ids.some((id) => hiddenRef.current.has(id))) unhide(ids);
+        if (ids.some((id) => hiddenRef.current.has(id) || leavingRef.current.has(id))) unhide(ids);
       }),
-    [hiddenRef, unhide],
+    [hiddenRef, leavingRef, unhide],
   );
 
   // A row that has focus and leaves the list (marked read in Unread, muted, whatever took it out) hands focus to the row
