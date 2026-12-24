@@ -8,11 +8,69 @@ All notable changes to Kipple are documented here. The format follows
 
 Changes not yet in a release are one file each in [`changes/`](changes/); they are folded into this file when a release is cut.
 
-## [2.0.1-rc.1] - 2026-12-22
+## [2.0.1] - 2026-12-23
 
-### Changed
+### Fixed
 
-- Test build of 2.0.1, made to prove the release workflow with its actions locked. The fixes are listed under 2.0.1. (#1031)
+- Add feed: Allow addresses on my own network is switched off when you change the address to another site.
+- Settings, Generate new app password: a copy that fails is told beside the password, before you close it.
+- Phone: Next and Previous stay on screen when an article cannot be opened.
+- Settings, Sync & Feeds: the preview for old articles says when nothing would be marked because the setting is off.
+- Buttons: a button that turns off while it has keyboard focus, such as Clear image cache or Save, keeps the focus.
+- Lists: closing an article puts the keyboard focus on that article in every layout, also after Next or Previous. Clearing the length picked, or the place searched, puts it on the heading.
+- Delete dialogs: the one for a filter mentions a choice below only when there is one, and the one for a saved search says it leaves Saved searches.
+- Dialogs: a message sent while a dialog is open, such as Copied in Your year, is shown in the dialog, not behind it.
+- Digest: opening the page on a phone loads the first six sections, never all of them at once. (#1047)
+- Search: Edit saved search updates that search, also with Enter; Save as new is a second button.
+- Feed health: the keyboard keeps its place in the list when a repair takes the pressed button away.
+- Feed health: the fetch log is in plain words with your local time, and a feed deleted in another tab leaves the list and is not counted as failing.
+- Feed health: a long feed name wraps to a second line and leaves the table on the page.
+- Feed health: the checkboxes in the table are easier to tap, and with a large text size the title and Search feeds show in full on a phone.
+- Feed health: a failed name lookup is not called a missing address, a redirect Kipple refuses says why, and an old error is grey once the feed works.
+- Feeds: a paused or gone feed has no Refresh now, which failed with "Something went wrong".
+- Feeds: a feed row of several lines, such as one having trouble, has room above and below it.
+- Feed health: a waiting feed says until when Kipple waits, and Try now, Refresh now, Retry now and an OPML import say which feeds were not fetched.
+- Add feed: errors are in plain words that say what to do next, and the first fetch counts only the articles that are kept.
+- Delete feed and Delete folder say how many filters are deleted too, and their button is whole at the largest text size.
+- Lists: the articles of a deleted feed are gone when you next open a list, and on a wide screen the list beside an open article says the feed is not found.
+- OPML import: the count of fetched feeds moves during setup, repeated feeds are named once, and an import where no feed could be fetched says so.
+- JSON feeds: an entry with only an external link opens that link. Articles you already have get it when the feed next changes, if they are still in it.
+- Dialogs and Feed health: a button that is busy keeps the keyboard's place, and so do Retry now and Show all.
+- Edit feed: a login you save is tried at once, a value Kipple refuses says why at its field, and a feed that asks for a login says where to type it.
+- Progress bars look the same everywhere and are readable in every theme and in forced colors.
+- Dialogs and sign-in: the message about a field goes away when you edit the field.
+- Settings, Filters & Saved Searches: the text, the cards and New filter have an even gap between them.
+- Filters: a pattern that is not valid says what is wrong with it in plain words, and Restore in Muted lowers the count by one, without a dip.
+- Settings: the two image cache sizes say what each one counts.
+- Add feed: the message about an address goes away when you edit the address. (#1028)
+- Lists: a shortened article summary ends in an ellipsis. (#1028)
+- Search: a search you save shows Saved and Edit saved search at once. (#1028)
+- Lists: on a narrow screen the selected Show tab is always in view. (#1028)
+- Digest: reopening the page after its top article was read loads no extra sections. (#1029)
+- Screen readers: a list that fills or returns to the newest articles after a refresh you asked for says List updated. (#1034)
+- Dialogs: the buttons keep the same room below as above. (#1046)
+- Gazette: coming back to the list no longer loads more articles before you scroll. (#1047)
+- Article lists: an empty list says when no article is of the length you picked, with a link to show any length.
+- Phone: coming back to the Gazette no longer pushes the header off the top of the screen.
+- Lists: Home shows the top of the list, and End marks nothing read that was not on screen.
+- Lists: marking an article unread no longer reloads the open list at the next article.
+- Lists: a reload, the way back from an article or another screen, a turned phone and a changed layout setting return to the same article at the same spot in every layout.
+- Lists: pulling to refresh is read out once by a screen reader. A feed never fetched offers Refresh now whatever the length picked, and the button keeps the keyboard focus.
+- Unread: Undo of Mark above as read, or of Mark all as read, returns to the article you were on, and brings the articles back also after a look at another screen.
+- Mark articles read as I scroll: articles you bring back with Undo are not marked read again until you scroll past them again.
+- Settings: Enter sends every dialog and form that asks for your password, and Generate new app password has Show too.
+- Restore from a backup: the pages say when the restored account opens without a password, and ask for the backup file once the old library is erased.
+- Restore from a backup: a file Kipple refuses is described in plain words, with what to do next.
+- Sidebar: at a large text size the icon beside Unread keeps its size, and the count takes a line of its own when it has to.
+- Sidebar: opening a list with the keyboard leaves the focus on its feed or folder, also when an article was opened in that list before.
+- Stats: the first article opened in a new Kipple is counted by its own reading time, and no note speaks of articles read before time was recorded.
+- Listen: the whole article is read, a line names what is left out, and the controls stay in view and count paragraphs.
+- Listen: an article in another language is read by a voice for that language when the device has one, and the page stops following the voice while you scroll elsewhere.
+- Lists: titles and summaries in Hebrew, Arabic and other right-to-left scripts start at the right, and the tails of letters are whole.
+- New and Share: a failed load says whether you are offline, and a link that was not copied tells you to use Open original.
+- Reader: a wide table's caption is in view at the start of the table.
+- Reader: a video without a preview picture has a link that opens its site.
+- Reading appearance: Spacing shows no step while lists and reading differ, and the choices fit one row.
 
 ## [2.0.0] - 2026-12-14
 
@@ -1516,8 +1574,8 @@ Phase 1: fetch, store and Reader API.
 - One-file status page at `/_status` with login, feed health, refresh and live events.
 - Multi-stage Docker image and CI.
 
-[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.1-rc.1...HEAD
-[2.0.1-rc.1]: https://github.com/WPTK/Kipple/compare/v2.0.0...v2.0.1-rc.1
+[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/WPTK/Kipple/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/WPTK/Kipple/compare/v1.8.1...v2.0.0
 [1.8.1]: https://github.com/WPTK/Kipple/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/WPTK/Kipple/compare/v1.7.0...v1.8.0

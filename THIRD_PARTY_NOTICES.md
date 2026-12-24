@@ -150,12 +150,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | github.com/mmcdole/goxpp/v2 | v2.0.0 | MIT |
 | github.com/ncruces/go-strftime | v1.1.0 | MIT |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause |
-| golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
-| golang.org/x/image | v0.48.0 | BSD-3-Clause |
-| golang.org/x/net | v0.64.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.62.0 | BSD-3-Clause |
+| golang.org/x/image | v0.49.0 | BSD-3-Clause |
+| golang.org/x/net | v0.65.0 | BSD-3-Clause |
 | golang.org/x/sys | v0.51.0 | BSD-3-Clause |
-| golang.org/x/term | v0.48.0 | BSD-3-Clause |
-| golang.org/x/text | v0.44.0 | BSD-3-Clause |
+| golang.org/x/term | v0.49.0 | BSD-3-Clause |
+| golang.org/x/text | v0.45.0 | BSD-3-Clause |
 | modernc.org/libc | v1.80.1 | BSD-3-Clause |
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause |
 | modernc.org/memory | v1.12.1 | BSD-3-Clause |
@@ -229,8 +229,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | @remix-run/route-pattern | 0.22.1 | MIT |
 | @tanstack/query-core | 5.108.7 | MIT |
 | @tanstack/react-query | 5.108.7 | MIT |
-| @tanstack/react-virtual | 3.14.34 | MIT |
-| @tanstack/virtual-core | 3.20.0 | MIT |
+| @tanstack/react-virtual | 3.15.0 | MIT |
+| @tanstack/virtual-core | 3.21.0 | MIT |
 | @types/trusted-types | 2.0.7 | MIT |
 | class-variance-authority | 0.7.1 | Apache-2.0 |
 | clsx | 2.1.1 | MIT |
@@ -238,7 +238,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 | detect-node-es | 1.1.0 | MIT |
 | dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
 | get-nonce | 1.0.1 | MIT |
-| lucide-react | 1.91.0 | MIT |
+| lucide-react | 1.92.0 | MIT |
 | radix-ui | 1.8.4 | MIT |
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
@@ -267,12 +267,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - **github.com/mmcdole/goxpp/v2** v2.0.0: Copyright (c) 2016 mmcdole
 - **github.com/ncruces/go-strftime** v1.1.0: Copyright (c) 2022 Nuno Cruces
 - **github.com/remyoudompheng/bigfft** v0.0.0-20230129092748-24d4a6f8daec: Copyright (c) 2012 The Go Authors. All rights reserved.
-- **golang.org/x/crypto** v0.60.0: Copyright 2009 The Go Authors.
-- **golang.org/x/image** v0.48.0: Copyright 2009 The Go Authors.
-- **golang.org/x/net** v0.64.0: Copyright 2009 The Go Authors.
+- **golang.org/x/crypto** v0.62.0: Copyright 2009 The Go Authors.
+- **golang.org/x/image** v0.49.0: Copyright 2009 The Go Authors.
+- **golang.org/x/net** v0.65.0: Copyright 2009 The Go Authors.
 - **golang.org/x/sys** v0.51.0: Copyright 2009 The Go Authors.
-- **golang.org/x/term** v0.48.0: Copyright 2009 The Go Authors.
-- **golang.org/x/text** v0.44.0: Copyright 2009 The Go Authors.
+- **golang.org/x/term** v0.49.0: Copyright 2009 The Go Authors.
+- **golang.org/x/text** v0.45.0: Copyright 2009 The Go Authors.
 - **modernc.org/libc** v1.80.1: Copyright (c) 2017 The Libc Authors. All rights reserved.
 - **modernc.org/mathutil** v1.7.1: Copyright (c) 2014 The mathutil Authors. All rights reserved.
 - **modernc.org/memory** v1.12.1: Copyright (c) 2017 The Memory Authors. All rights reserved.; Copyright (c) 2009 The Go Authors. All rights reserved.; Copyright (c) 2011, Evan Shaw <edsrzf@gmail.com>
@@ -341,13 +341,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 - **@remix-run/route-pattern** 0.22.1: Copyright (c) 2025 Shopify Inc.
 - **@tanstack/query-core** 5.108.7: Copyright (c) 2021-present Tanner Linsley
 - **@tanstack/react-query** 5.108.7: Copyright (c) 2021-present Tanner Linsley
-- **@tanstack/react-virtual** 3.14.34: Copyright (c) 2021-present Tanner Linsley
-- **@tanstack/virtual-core** 3.20.0: Copyright (c) 2021-present Tanner Linsley
+- **@tanstack/react-virtual** 3.15.0: Copyright (c) 2021-present Tanner Linsley
+- **@tanstack/virtual-core** 3.21.0: Copyright (c) 2021-present Tanner Linsley
 - **class-variance-authority** 0.7.1: Copyright 2022 Joe Bell
 - **cookie-es** 3.1.1: Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com>; Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>; Copyright (c) 2015 Nathan Friedly <nathan@nfriedly.com> (http://nfriedly.com/)
 - **detect-node-es** 1.1.0: Copyright (c) 2017 Ilya Kantor
 - **get-nonce** 1.0.1: Copyright (c) 2020 Anton Korzunov
-- **lucide-react** 1.91.0: Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis
+- **lucide-react** 1.92.0: Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis
 - **radix-ui** 1.8.4: Copyright (c) 2022 WorkOS
 - **react-remove-scroll** 2.7.2: Copyright (c) 2017 Anton Korzunov
 - **react-remove-scroll-bar** 2.3.9: Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>
