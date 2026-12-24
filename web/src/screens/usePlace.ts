@@ -136,10 +136,6 @@ interface Box {
   gone: ReturnType<typeof setTimeout> | undefined;
   /** The reader has moved a page layout since the last look at its stories. */
   moved: boolean;
-  /** How often the reader has scrolled the list. */
-  scrolls: number;
-  /** How often an article beside the list was opened, changed or closed. */
-  opens: number;
   /** The place has yet to be written to the device. */
   unsaved: boolean;
   /** The shape and arrangement the list is drawn in. */
@@ -160,7 +156,7 @@ function openBox(args: Args): Box {
   const opening = openingPlace(args);
   // A list that opens with an article and a place is on its way there already.
   const active = opening ? args.activeId : undefined;
-  return { hold: opening, opening, own: null, put: undefined, touch: false, laidOut: -1, frame: 0, gone: undefined, moved: false, scrolls: 0, opens: 0, unsaved: false, shape: "", arrangement: "", active };
+  return { hold: opening, opening, own: null, put: undefined, touch: false, laidOut: -1, frame: 0, gone: undefined, moved: false, unsaved: false, shape: "", arrangement: "", active };
 }
 
 export function usePlace(args: Args) {
@@ -333,7 +329,9 @@ export function usePlace(args: Args) {
     boxRef.current.hold = null;
     boxRef.current.moved = false;
     boxRef.current.unsaved = false;
-    memoryFor(key).place = null;
+    const m = memoryFor(key);
+    m.place = null;
+    m.went.clear(); // nor for articles that come back
     if (placeable) rememberListTop(key, null);
   }, [key, placeable]);
 
@@ -471,13 +469,13 @@ export function usePlace(args: Args) {
     const { activeId: open } = latestRef.current;
     const at = open ? find(open) : null;
     const inView = at && at.y + at.h > 1 && at.y < (scrollerRef.current?.clientHeight ?? 0) - 1;
-    return { at: open && inView ? { id: open, y: at.y, index: at.index } : topNow(), scrolls: boxRef.current.scrolls, opens: boxRef.current.opens };
-  }, [latestRef, scrollerRef, find, topNow]);
+    return { at: open && inView ? { id: open, y: at.y, index: at.index } : topNow(), scrolls: memoryFor(key).scrolls, opens: memoryFor(key).opens };
+  }, [key, latestRef, scrollerRef, find, topNow]);
   /**
    * Rows have come back into the list. `left`: where it was when they went, and that is where it goes again if the reader
-   * has not moved since: without the rows it could be too short to stay there. Else it stays at `now`. A list that is at
-   * its top only because they went has no such place: an article opened and closed beside it since does not count then. It
-   * may still be held for their leaving: that is over.
+   * has not scrolled since, though another screen may have covered it: without the rows it could be too short to stay
+   * there. Else it stays at `now`. A list that is at its top only because they went has no such place: an article opened
+   * and closed beside it since does not count then. It may still be held for their leaving: that is over.
    */
   const rowsBack = useCallback(
     (left: Mark | undefined, now: Mark) => {
@@ -518,7 +516,7 @@ export function usePlace(args: Args) {
     const id = activeId ?? was;
     if (was === activeId || !id) return;
     boxRef.current.active = activeId;
-    boxRef.current.opens++;
+    memoryFor(key).opens++;
     const p = memory.get(key)?.place;
     if (p?.id === id) return hold({ ...p, fit: "view" }, false);
     const { cards } = latestRef.current.src;
@@ -545,9 +543,9 @@ export function usePlace(args: Args) {
     const leave = (e: Event) => {
       if (e.type !== "visibilitychange" || document.visibilityState === "hidden") flush();
     };
-    const theirs = () => {
+    const theirs = (scrolled: boolean) => {
       if (document.visibilityState === "hidden") return;
-      boxRef.current.scrolls++;
+      if (scrolled) memoryFor(key).scrolls++;
       // A page's stories are measured once a frame, with the look at them (looked).
       if (latestRef.current.paged) boxRef.current.moved = true;
       else capture();
@@ -561,13 +559,13 @@ export function usePlace(args: Args) {
         boxRef.current.hold = null;
       }
       boxRef.current.own = null;
-      theirs();
+      theirs(true);
     };
     // The reader's own input: whatever the list was on its way to, it is theirs from here.
     const byReader = (e: Event) => {
       if (!boxRef.current.hold || (e instanceof KeyboardEvent && (e.ctrlKey || e.metaKey || e.altKey || NOT_MOVES.test(e.key)))) return;
       boxRef.current.hold = null;
-      theirs();
+      theirs(false); // a scroll that comes of it is heard of by itself
     };
     const INPUT = ["wheel", "touchstart", "pointerdown"] as const;
     const onInput = (e: Event) => {
@@ -588,7 +586,7 @@ export function usePlace(args: Args) {
       document.removeEventListener("keydown", byReader, { capture: true });
       if (timer) clearTimeout(timer);
     };
-  }, [scrollerRef, latestRef, taken, capture, save, isOwnScroll, resettle]);
+  }, [key, scrollerRef, latestRef, taken, capture, save, isOwnScroll, resettle]);
   // The list is still on the page here, so a story that left the top in the last frame counts.
   useLayoutEffect(
     () => () => {

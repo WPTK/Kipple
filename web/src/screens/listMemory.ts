@@ -2,7 +2,7 @@ import type { VirtualItem } from "@tanstack/react-virtual";
 import type { Scope } from "@/api/types";
 import { scopeKey } from "@/api/queries";
 import { onBecameUnread } from "@/lib/itemActions";
-import type { Anchor } from "./usePlace";
+import type { Anchor, Mark } from "./usePlace";
 import { awayReturnAt, coveredList, listPlace, newPageLoad, rememberListTop, returnedToList } from "@/lib/listPlace";
 
 // Scroll and selection memory per list, so "back" lands where you were
@@ -19,6 +19,11 @@ interface ListMemory {
   selectedId?: string;
   /** Rows swiped or marked away in Unread, so leaving the list and coming back keeps them gone. */
   hidden: ReadonlySet<string>;
+  /** Where the list was when rows left it, for when they come back, by article and in the order they left. */
+  went: Map<string, Mark>;
+  /** How often the reader has scrolled the list, and how often an article beside it was opened, changed or closed. */
+  scrolls: number;
+  opens: number;
   /** Ids already sent by mark-read-on-scroll. */
   sentByScroll: Set<string>;
   /** Rows actually rendered in the visible window at some point (not just overscan), so a mark-on-scroll
@@ -35,7 +40,7 @@ export const placeState = { restored: false };
 export const memoryFor = (key: string): ListMemory => {
   let m = memory.get(key);
   if (!m) {
-    m = { place: null, hidden: new Set(), sentByScroll: new Set(), seenByScroll: new Set() };
+    m = { place: null, hidden: new Set(), went: new Map(), scrolls: 0, opens: 0, sentByScroll: new Set(), seenByScroll: new Set() };
     memory.set(key, m);
     // Bounded: every scope (each partial search string too) adds an entry. Map order is insertion order, so the
     // oldest go first; a touched entry is re-inserted below to stay recent.
@@ -58,7 +63,7 @@ export const memoryFor = (key: string): ListMemory => {
 export function openingMemory(key: string, open: boolean): void {
   const m = memory.get(key);
   if (!m || open || m.place?.fit === "center" || m.leftAt === undefined || m.leftAt >= awayReturnAt() || key === coveredList() || key === returnedToList()) return;
-  memory.set(key, { place: null, hidden: m.hidden, sentByScroll: m.sentByScroll, seenByScroll: m.seenByScroll });
+  memory.set(key, { place: null, hidden: m.hidden, went: new Map(), scrolls: 0, opens: 0, sentByScroll: m.sentByScroll, seenByScroll: m.seenByScroll });
 }
 
 // An article that becomes unread again (undo, mark unread) while its list is not mounted must not stay hidden.
@@ -76,6 +81,7 @@ export function rememberListPlace(scope: Scope, id: string, after?: string): voi
   const m = memoryFor(key);
   m.selectedId = id;
   m.place = { id, fit: "center" };
+  m.opens++;
   const kept = after ? listPlace(key) : null;
   if (after && kept?.id === id) rememberListTop(key, { id: after, y: kept.y });
 }
