@@ -1,6 +1,7 @@
 package favicon
 
 import (
+	"bytes"
 	"net/url"
 	"sort"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/WPTK/kipple/internal/feedurl"
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 const (
@@ -43,7 +45,7 @@ func iconLinks(body []byte, base string) []candidate {
 	seen := map[string]bool{}
 	var out []candidate
 	baseSet := false
-	z := html.NewTokenizer(strings.NewReader(string(body)))
+	z := html.NewTokenizer(bytes.NewReader(sanitize.LimitTags(body)))
 	for len(out) < maxLinks {
 		tt := z.Next()
 		if tt == html.ErrorToken {

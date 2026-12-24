@@ -24,12 +24,16 @@ var urlAttrs = map[string][]string{
 // ("#fn1") and mailto:/tel: hrefs, which are kept verbatim. Markup that is not
 // touched is emitted by the tokenizer unchanged.
 func Absolutize(src string, bases ...string) string {
+	return absolutize(src, NewLinks(nil, bases...))
+}
+
+func absolutize(src string, l *Links) string {
 	if src == "" {
 		return ""
 	}
 	var b strings.Builder
 	b.Grow(len(src) + 64)
-	z := html.NewTokenizer(strings.NewReader(src))
+	z := newTokenizer(src)
 	for {
 		tt := z.Next()
 		switch tt {
@@ -38,7 +42,7 @@ func Absolutize(src string, bases ...string) string {
 		case html.StartTagToken, html.SelfClosingTagToken:
 			raw := append([]byte(nil), z.Raw()...)
 			t := z.Token()
-			if rewriteTag(&t, bases) {
+			if rewriteTag(&t, l) {
 				b.WriteString(t.String())
 			} else {
 				b.Write(raw)
@@ -50,7 +54,7 @@ func Absolutize(src string, bases ...string) string {
 }
 
 // rewriteTag mutates t's attributes; it reports whether anything changed.
-func rewriteTag(t *html.Token, bases []string) bool {
+func rewriteTag(t *html.Token, l *Links) bool {
 	names := urlAttrs[t.Data]
 	isSrcset := t.Data == "img" || t.Data == "source"
 	if len(names) == 0 && !isSrcset {
@@ -62,7 +66,7 @@ func rewriteTag(t *html.Token, bases []string) bool {
 		key := strings.ToLower(a.Key)
 		switch {
 		case contains(names, key):
-			nv, keep := resolveAttr(t.Data, key, a.Val, bases)
+			nv, keep := resolveAttr(t.Data, key, a.Val, l)
 			if !keep {
 				changed = true
 				continue
@@ -72,7 +76,7 @@ func rewriteTag(t *html.Token, bases []string) bool {
 			}
 			a.Val = nv
 		case isSrcset && key == "srcset":
-			nv := resolveSrcset(a.Val, bases)
+			nv := mapSrcset(a.Val, l.Resolve)
 			if nv == "" {
 				changed = true
 				continue
@@ -92,22 +96,16 @@ func contains(l []string, s string) bool {
 	return slices.Contains(l, s)
 }
 
-func resolveAttr(tag, key, val string, bases []string) (string, bool) {
+func resolveAttr(tag, key, val string, l *Links) (string, bool) {
 	v := strings.TrimSpace(val)
 	if tag == "a" && key == "href" {
-		l := strings.ToLower(v)
-		if strings.HasPrefix(v, "#") || strings.HasPrefix(l, "mailto:") || strings.HasPrefix(l, "tel:") {
+		low := strings.ToLower(v)
+		if strings.HasPrefix(v, "#") || strings.HasPrefix(low, "mailto:") || strings.HasPrefix(low, "tel:") {
 			return v, true
 		}
 	}
-	abs := ResolveURL(v, bases...)
+	abs := l.Resolve(v)
 	return abs, abs != ""
-}
-
-// resolveSrcset resolves each candidate URL of a srcset value and drops the
-// candidates that do not resolve. Descriptors ("2x", "480w") are preserved.
-func resolveSrcset(v string, bases []string) string {
-	return mapSrcset(v, func(u string) string { return ResolveURL(u, bases...) })
 }
 
 // mapSrcset applies fn to each candidate URL of a srcset value and drops the

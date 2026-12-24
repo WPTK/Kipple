@@ -33,11 +33,21 @@ const (
 	ftLookupTimeout = 5 * time.Second
 )
 
+// ftJob is all a waiting article costs: ids, the site key and a hash of the address it was picked with. The address
+// itself is not kept, because a document may give each of its articles one of a quarter megabyte or more, and the
+// queue holds thousands; runFulltext reads the item again and compares the hash with the stored address.
 type ftJob struct {
-	itemID int64
-	feedID int64
-	url    string
-	host   string
+	itemID  int64
+	feedID  int64
+	urlHash string // fetch.H of the address
+	host    string
+}
+
+// ftPick is what pickFulltext leaves of an item: the key to find it in the commit's Held, and the job it becomes. The
+// items themselves are not kept past the pick.
+type ftPick struct {
+	uid string
+	job ftJob // without itemID and feedID, which the commit gives
 }
 
 // ftQueue is the bounded background queue of items waiting for extraction. It
@@ -252,7 +262,7 @@ func (s *Scheduler) publishReady(ids []int64) {
 // At most FulltextMaxItems (FulltextMaxItemsAll while fetch.fulltext_all is on) newest items are picked, and no more than the queue
 // has room for. Everything not picked is left to the on-demand endpoint and
 // counted in `fulltext_deferred`.
-func (s *Scheduler) pickFulltext(ctx context.Context, res *fetch.Result) []fetch.Item {
+func (s *Scheduler) pickFulltext(ctx context.Context, res *fetch.Result) []ftPick {
 	if res.Outcome != fetch.OutcomeOK || res.Feed == nil || len(res.Feed.Items) == 0 {
 		return nil
 	}
@@ -332,7 +342,11 @@ func (s *Scheduler) pickFulltext(ctx context.Context, res *fetch.Result) []fetch
 	if deferred > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("fulltext_deferred: %d", deferred))
 	}
-	return cand
+	picks := make([]ftPick, len(cand))
+	for i, it := range cand {
+		picks[i] = ftPick{uid: it.UID, job: ftJob{urlHash: fetch.H(it.URL), host: ftrun.HostKey(it.URL)}}
+	}
+	return picks
 }
 
 // queueFulltext hands the picked items of a committed fetch to the pool. held
@@ -342,7 +356,7 @@ func (s *Scheduler) pickFulltext(ctx context.Context, res *fetch.Result) []fetch
 // done, or cleared here, so the Reader API holds only items that are really
 // waiting for text. The queue may have filled (or shut) since pickFulltext;
 // those items are logged and left to the on-demand path.
-func (s *Scheduler) queueFulltext(feedID int64, cand []fetch.Item, held map[string]int64) {
+func (s *Scheduler) queueFulltext(feedID int64, cand []ftPick, held map[string]int64) {
 	if len(held) == 0 {
 		return
 	}
@@ -364,12 +378,14 @@ func (s *Scheduler) queueFulltext(feedID int64, cand []fetch.Item, held map[stri
 	}
 	_, queueLimit := s.ftLimits(ctx)
 	var queued, full, closed int
-	for _, it := range cand {
-		id, ok := held[it.UID]
+	for _, p := range cand {
+		id, ok := held[p.uid]
 		if !ok || !left[id] {
 			continue
 		}
-		switch s.ftq.pushWithin(ftJob{itemID: id, feedID: feedID, url: it.URL, host: ftrun.HostKey(it.URL)}, queueLimit) {
+		j := p.job
+		j.itemID, j.feedID = id, feedID
+		switch s.ftq.pushWithin(j, queueLimit) {
 		case pushQueued:
 			queued++
 			delete(left, id) // the job clears it when it is done
@@ -409,7 +425,7 @@ func (s *Scheduler) runFulltext(ctx context.Context, j ftJob) {
 			}
 			return
 		}
-		if !ok || it.URL != j.url || it.Effective != 1 || it.HasRow {
+		if !ok || fetch.H(it.URL) != j.urlHash || it.Effective != 1 || it.HasRow {
 			return
 		}
 		// Work the feed no longer queues (full text turned off, or the global switch

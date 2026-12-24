@@ -80,10 +80,15 @@ func FuzzParseFeed(f *testing.F) {
 		f.Add([]byte(`<feed xmlns="http://www.w3.org/2005/Atom"><title>t</title><entry>` + tok + `</entry></feed>`))
 	}
 	f.Fuzz(func(t *testing.T, body []byte) {
+		// The document as the parser is given it: a character it drops can stand between a link and the end of its quotes.
+		read, _, refused := feedBody(trimLeadingBlank(DecodeBody(bytes.Clone(body), "").Body))
 		for _, mode := range []string{"", DedupLink, DedupLinkTitle} {
 			fd, err := ParseFeed(bytes.Clone(body), ParseOptions{FeedURL: "https://example.com/feed", DedupMode: mode})
 			if err != nil {
 				return
+			}
+			if refused != nil {
+				t.Fatalf("a document that was read is refused by itself: %v (mode %q)", refused, mode)
 			}
 			if s, bad := firstInvalidUTF8(fd.Title, fd.Description, fd.SiteURL); bad {
 				t.Fatalf("invalid UTF-8 in feed text %q (mode %q)", s, mode)
@@ -97,7 +102,7 @@ func FuzzParseFeed(f *testing.F) {
 					t.Fatalf("empty or duplicate UID %q (mode %q)", it.UID, mode)
 				}
 				seen[it.UID] = true
-				checkLegacyKeys(t, &it, mode, body)
+				checkLegacyKeys(t, &it, mode, read)
 				// it.GUID is not text: it is only hashed into the uid, so it stays as the parser returned it.
 				strs := []string{it.RawLink, it.URL, it.Title, it.Author, it.ContentHTML, it.ContentText, it.ImageURL}
 				strs = append(strs, it.Categories...)
@@ -195,6 +200,14 @@ func hostileFeedSeeds() [][]byte {
 		[]byte(`<?xml version="1.0"?><!DOCTYPE feed [<!ENTITY % p SYSTEM "http://127.0.0.1:1/p.dtd">%p;]>` +
 			`<feed xmlns="http://www.w3.org/2005/Atom"><title>t</title><entry><title>e</title><id>1</id></entry></feed>`),
 		[]byte("\x00" + rssItems(2)),
+		[]byte("<?x ?\uFFFE>" + rssItems(3) + "<?y ?>" + rssItems(1)),
+		[]byte("<!-- -\uFFFE->" + rssItems(3) + "<!-- -->" + rssItems(1)),
+		[]byte(`<rss version="2.0"><channel xml:base="https://ex.com/` + strings.Repeat("a", 200) + `/"><title>t</title>` +
+			strings.Repeat(`<item><link>x</link><enclosure url="y"/><description>&lt;a href=z&gt;</description></item>`, 10) + `</channel></rss>`),
+		[]byte(`<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://ex.com/"><title>t</title><entry xml:base="b/">` +
+			`<content type="xhtml"><div xml:base="c/"><a href="d">e</a>&LT;a href&equals;f&GT;</div></content></entry></feed>`),
+		[]byte(`<rss version="2.0"><channel><title>t</title><item><link>https://ex.com/` + strings.Repeat("a", 5000) +
+			`/</link><description><![CDATA[<a href=x><img srcset="a, b 2x, c">]]></description></item></channel></rss>`),
 		[]byte(`<rss version="2.0"><channel><title>t</title><item><title>` + "\x01\x02<i>a</i>\x7f" + `</title></item></channel></rss>`),
 		[]byte(`<rss version="2.0"><channel><title><![CDATA[<script>alert(1)</script>]]></title>` +
 			`<item><title>&lt;img src=x onerror=alert(1)&gt;</title><author>&lt;b&gt;x&lt;/b&gt;</author>` +

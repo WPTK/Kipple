@@ -280,12 +280,37 @@ func oldestFirst(in []fetch.Item) []fetch.Item {
 	return out
 }
 
+// existingRow is a stored article as the commit compares it with an entry. Of a text longer than the fetch keeps now,
+// which older releases stored, it has no more than makes it differ from every one kept.
 type existingRow struct {
 	id                    int64
 	contentHash, textHash string
 	title, author, url    string
 	imageURL              string
 	wordCount             int
+}
+
+// existingCols are the columns of items for one, and storedWordsSQL and storedAddressSQL the part of a text it has.
+var existingCols = "id, uid, content_hash, text_hash, " + storedWordsSQL("title") + ", " + storedWordsSQL("author") + ", " +
+	storedAddressSQL("url") + ", COALESCE(" + storedAddressSQL("image_url") + ", ''), word_count"
+
+func storedWordsSQL(col string) string {
+	return cutSQL(col, fetch.MaxWords+1)
+}
+func storedAddressSQL(col string) string {
+	return fmt.Sprintf("substr(%s, 1, %d)", col, feedurl.MaxLen+1)
+}
+
+// sameTitle and sameAddress compare a stored row (existingRow) with an entry. Of an address that was left out for its
+// length only that is known, of the entry and of the row: it has none, or one as long from an older release. So the title
+// stands for it: without that, one article would take the place, and the star, of another.
+func sameTitle(it *fetch.Item, title string) bool { return fetch.CutWords(title) == it.Title }
+
+func sameAddress(it *fetch.Item, url, title string) bool {
+	if it.URLLeftOut {
+		return (url == "" || len(url) > feedurl.MaxLen) && sameTitle(it, title)
+	}
+	return it.URL != "" && url == it.URL
 }
 
 func (d *DB) commitTx(ctx context.Context, tx *sql.Tx, res *fetch.Result, items []fetch.Item, last bool, st *commitState, pre *preEval) error {
@@ -399,7 +424,7 @@ func (d *DB) commitTx(ctx context.Context, tx *sql.Tx, res *fetch.Result, items 
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE feeds SET
 			title = CASE WHEN ?2 != '' THEN ?2 ELSE title END,
-			site_url = CASE WHEN ?3 != '' THEN ?3 ELSE site_url END, description = ?4,
+			site_url = CASE WHEN ?3 != '' THEN ?3 ELSE `+AddressSQL("site_url")+` END, description = ?4,
 			custom_title = CASE WHEN last_success_at IS NULL AND custom_title = ?2 THEN NULL ELSE custom_title END,
 			rekey_pending = 0
 			WHERE id = ?1`, feedID, f.Title, f.SiteURL, f.Description); err != nil {
@@ -466,7 +491,7 @@ func (d *DB) applyItems(ctx context.Context, tx *sql.Tx, res *fetch.Result, item
 	existing := map[string]existingRow{}
 	tomb := map[string]bool{}
 	rows, err := tx.QueryContext(ctx, `WITH u(uid) AS MATERIALIZED (SELECT value FROM json_each(?2))
-		SELECT 0, id, uid, content_hash, text_hash, title, author, url, COALESCE(image_url,''), word_count
+		SELECT 0, `+existingCols+`
 		  FROM items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)
 		UNION ALL
 		SELECT 1, 0, uid, '', '', '', '', '', '', 0
@@ -722,35 +747,43 @@ func (d *DB) rekey(ctx context.Context, tx *sql.Tx, feedID int64, doc, fresh []f
 	for _, it := range doc {
 		inDoc[it.UID] = true
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id, uid, url FROM items WHERE feed_id = ? AND url != ''", feedID)
+	// An address that was left out for its length does not tell articles apart: the title and the text stand for it.
+	key := func(leftOut bool, url, textHash string) string {
+		if leftOut {
+			return "text " + textHash // no address has a space
+		}
+		return url
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, uid, "+storedAddressSQL("url")+
+		", CASE WHEN url = '' OR "+longAddressSQL("url")+" THEN text_hash ELSE '' END FROM items WHERE feed_id = ?", feedID)
 	if err != nil {
 		return nil, err
 	}
 	cand := map[string][]int64{}
 	for rows.Next() {
 		var id int64
-		var uid, url string
-		if err := rows.Scan(&id, &uid, &url); err != nil {
+		var uid, url, textHash string
+		if err := rows.Scan(&id, &uid, &url, &textHash); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		if !inDoc[uid] && !st.adopted[id] {
-			cand[url] = append(cand[url], id)
+		if k := key(textHash != "", url, textHash); k != "" && !inDoc[uid] && !st.adopted[id] {
+			cand[k] = append(cand[k], id)
 		}
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
 	newByURL := map[string]int{}
-	for _, it := range fresh {
-		if it.URL != "" {
-			newByURL[it.URL]++
+	for i := range fresh {
+		if k := key(fresh[i].URLLeftOut, fresh[i].URL, fresh[i].TextHash); k != "" {
+			newByURL[k]++
 		}
 	}
 	var out []fetch.Item
 	for _, it := range fresh {
-		if ids := cand[it.URL]; it.URL != "" && len(ids) == 1 && newByURL[it.URL] == 1 {
-			if _, err := tx.ExecContext(ctx, "UPDATE items SET uid = ? WHERE id = ?", it.UID, ids[0]); err != nil {
+		if k := key(it.URLLeftOut, it.URL, it.TextHash); len(cand[k]) == 1 && newByURL[k] == 1 {
+			if _, err := tx.ExecContext(ctx, "UPDATE items SET uid = ? WHERE id = ?", it.UID, cand[k][0]); err != nil {
 				return nil, err
 			}
 			st.rekeyed++
@@ -804,7 +837,7 @@ func carryOtherKeys(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Re
 		return nil, nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `WITH a(uid) AS MATERIALIZED (SELECT value FROM json_each(?2))
-		SELECT 0, id, uid, content_hash, text_hash, title, author, url, COALESCE(image_url,''), word_count
+		SELECT 0, `+existingCols+`
 		  FROM items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM a)
 		UNION ALL
 		SELECT 1, 0, uid, '', '', '', '', '', '', 0
@@ -854,7 +887,7 @@ func carryOtherKeys(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Re
 		}
 		if e, ok := stored[it.AltUID]; ok && !st.adopted[e.id] {
 			// A link key names the page and the title, so a row under it is only the same entry when the title agrees.
-			if it.URL == "" || e.url != it.URL || (strings.HasPrefix(it.AltUID, "l:") && e.title != it.Title) {
+			if !sameAddress(&it, e.url, e.title) || (strings.HasPrefix(it.AltUID, "l:") && !sameTitle(&it, e.title)) {
 				left = append(left, it)
 				continue
 			}
@@ -906,19 +939,21 @@ func carryOtherKeys(ctx context.Context, tx *sql.Tx, feedID int64, res *fetch.Re
 }
 
 // legacyRowFits reports whether a live row with url and title, found under the entry's legacy key k, may be the
-// entry's (carryOtherKeys, pass 2; KnownItems). Not when the entry has no URL; not when the row's URL is neither the
-// entry's nor the one 1.8.1 stored under k, unless k is an exact guid key, which 1.8.1 gave this very entry; and for a
-// link key, not when the title differs, unless the row was already adopted: it has the entry's URL, which 1.8.1
-// stored under k only for this very entry (an exact key) or never (it stored another URL under k).
+// entry's (carryOtherKeys, pass 2; KnownItems). Not when the entry has no address; not when the row's URL is neither the
+// entry's (sameAddress) nor the one 1.8.1 stored under k, which is not known of an address that was left out, unless k is
+// an exact guid key, which 1.8.1 gave this very entry; and for a link key, not when the title differs, unless the row was
+// already adopted: it has the entry's URL, which 1.8.1 stored under k only for this very entry (an exact key) or never (it
+// stored another URL under k).
 func legacyRowFits(it *fetch.Item, k fetch.LegacyKey, url, title string) bool {
-	if it.URL == "" {
+	if it.URL == "" && !it.URLLeftOut {
 		return false
 	}
-	if !(k.Exact && strings.HasPrefix(k.UID, "g:")) && url != it.URL && url != it.LegacyURL(k) {
+	same := sameAddress(it, url, title)
+	if !(k.Exact && strings.HasPrefix(k.UID, "g:")) && !same && (it.URLLeftOut || url != it.LegacyURL(k)) {
 		return false
 	}
-	if strings.HasPrefix(k.UID, "l:") && title != it.Title {
-		return url == it.URL && (k.Exact || it.LegacyURL(k) != it.URL)
+	if strings.HasPrefix(k.UID, "l:") && !sameTitle(it, title) {
+		return same && (k.Exact || it.LegacyURL(k) != it.URL)
 	}
 	return true
 }

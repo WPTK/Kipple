@@ -64,13 +64,13 @@ func statFolderPath(ctx context.Context, q Querier, folder sql.NullInt64) (sql.N
 // URL come from its restore stub when one exists). ok is false when the id is
 // in neither table.
 func StatItemSnapshot(ctx context.Context, q Querier, itemID int64) (s StatSnapshot, ok bool, err error) {
-	row := q.QueryRowContext(ctx, `SELECT x.feed_id, `+statFeedTitle+`, f.folder_id, x.title, x.url
+	row := q.QueryRowContext(ctx, `SELECT x.feed_id, `+statFeedTitle+`, f.folder_id, `+wordsSQL("x.title")+`, `+AddressSQL("x.url")+`
 		FROM items x LEFT JOIN feeds f ON f.id = x.feed_id
 		WHERE x.id = ?`, itemID)
 	err = row.Scan(&s.FeedID, &s.FeedTitle, &s.FolderID, &s.ItemTitle, &s.ItemURL)
 	if errors.Is(err, sql.ErrNoRows) {
 		row = q.QueryRowContext(ctx, `SELECT x.feed_id, `+statFeedTitle+`, f.folder_id,
-			COALESCE(c.title, ''), COALESCE(c.url, '')
+			COALESCE(`+wordsSQL("c.title")+`, ''), COALESCE(`+AddressSQL("c.url")+`, '')
 			FROM trimmed_items x LEFT JOIN trimmed_content c ON c.id = x.id
 			LEFT JOIN feeds f ON f.id = x.feed_id
 			WHERE x.id = ?`, itemID)
@@ -185,7 +185,7 @@ func InsertItemStats(ctx context.Context, q Querier, r StatRow, ids []int64) err
 	_, err = q.ExecContext(ctx, `INSERT INTO stats_events
 		(ts, local_date, local_hour, local_weekday, kind, client, inferred, item_id, feed_id, feed_title,
 		 folder_id, folder_name, item_title, item_url)
-		SELECT ?, ?, ?, ?, ?, ?, ?, id, ?, ?, ?, ?, NULLIF(title, ''), NULLIF(url, '')
+		SELECT ?, ?, ?, ?, ?, ?, ?, id, ?, ?, ?, ?, NULLIF(`+wordsSQL("title")+`, ''), NULLIF(`+AddressSQL("url")+`, '')
 		FROM items WHERE id IN (SELECT value FROM json_each(?))`,
 		r.TS, r.LocalDate, r.LocalHour, r.LocalWeekday, r.Kind, r.Client, boolInt(r.Inferred), r.FeedID, r.FeedTitle,
 		r.FolderID, r.FolderName, js)

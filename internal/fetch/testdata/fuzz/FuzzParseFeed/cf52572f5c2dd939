@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<feed xml:base><Content type=\"html\"><A xml:base></B>")

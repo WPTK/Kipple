@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mmcdole/gofeed"
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 // nestingCases are the documents the nesting tests build: a format, optionally with a leading NUL byte or a stray
@@ -125,7 +126,7 @@ func TestParseKeepsNewestItemsUpToLimit(t *testing.T) {
 		var sanitized atomic.Int64
 		f, err := ParseFeed(datedItems(limit+extra, asc), ParseOptions{
 			FeedURL: "https://example.com/feed",
-			Content: func(raw string, _ ...string) (string, string) {
+			Content: func(raw string, _ *sanitize.Links) (string, string) {
 				sanitized.Add(1)
 				return raw, raw
 			},
@@ -160,11 +161,11 @@ func TestParseKeepsNewestItemsUpToLimit(t *testing.T) {
 // last) before a dated one, then the entry earlier in the document.
 func TestNewestEntriesBreaksTiesAsRetention(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	at := func(d time.Duration) *gofeed.Item { t := now.Add(d); return &gofeed.Item{PublishedParsed: &t} }
-	require.Equal(t, []int{1}, newestEntries([]*gofeed.Item{at(240 * time.Hour), at(480 * time.Hour), at(-time.Hour)}, 1, now))
-	require.Equal(t, []int{1}, newestEntries([]*gofeed.Item{at(0), {}}, 1, now))
-	require.Equal(t, []int{0}, newestEntries([]*gofeed.Item{{}, {}}, 1, now))
-	require.Equal(t, []int{0}, newestEntries([]*gofeed.Item{at(0), at(0)}, 1, now))
+	at := func(d time.Duration) *time.Time { t := now.Add(d); return &t }
+	require.Equal(t, []int{1}, newestEntries([]*time.Time{at(240 * time.Hour), at(480 * time.Hour), at(-time.Hour)}, 1, now))
+	require.Equal(t, []int{1}, newestEntries([]*time.Time{at(0), nil}, 1, now))
+	require.Equal(t, []int{0}, newestEntries([]*time.Time{nil, nil}, 1, now))
+	require.Equal(t, []int{0}, newestEntries([]*time.Time{at(0), at(0)}, 1, now))
 }
 
 // Unclosed inline tags in raw (neither escaped nor CDATA) markup are common in the wild. The parser closes them at

@@ -223,7 +223,7 @@ func (d *DB) KnownItems(ctx context.Context, feedID int64, items []fetch.Item) (
 	return known, nil
 }
 
-// knownRow is a live row (tomb false, with its URL and title) or a tombstone (tomb true) knownKeys found under uid.
+// knownRow is a live row (tomb false, with its URL and title, as existingRow has them) or a tombstone (tomb true) knownKeys found under uid.
 type knownRow struct {
 	uid, url, title string
 	tomb            bool
@@ -236,7 +236,7 @@ func (d *DB) knownKeys(ctx context.Context, feedID int64, keys []string, found f
 		return err
 	}
 	rows, err := d.reader.QueryContext(ctx, `WITH u(uid) AS MATERIALIZED (SELECT value FROM json_each(?2))
-		SELECT 0, uid, url, title FROM items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)
+		SELECT 0, uid, `+storedAddressSQL("url")+`, `+storedWordsSQL("title")+` FROM items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)
 		UNION ALL
 		SELECT 1, uid, '', '' FROM trimmed_items WHERE feed_id = ?1 AND uid IN (SELECT uid FROM u)`, feedID, b)
 	if err != nil {

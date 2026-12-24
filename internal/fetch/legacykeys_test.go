@@ -204,7 +204,7 @@ func TestLegacyKeys(t *testing.T) {
 		// An href of nothing but spaces under xml:base: 1.7 gives the base, 1.5 stored no link and keyed the entry by
 		// its title and text.
 		{name: "atom blank href under xml:base", body: legacyAtom("https://lk.example.net/dir/", `<title>T</title><link href=" &#10;"/><summary>S</summary>`),
-			wants: []want{{uid: textFallbackUID("T", "S"), url: "", exact: true, tomb: true, checkFlags: true}}},
+			wants: []want{{uid: "h:" + H("T"+sep+"S"), url: "", exact: true, tomb: true, checkFlags: true}}},
 		// An empty fragment with spaces: 1.7 gives no link at all, 1.5 stored #%20%20.
 		{name: "atom empty fragment and spaces, no base", body: legacyAtom("", `<title>T</title><link href="#  "/>`),
 			wants: []want{{uid: "l:" + H("#%20%20"), exact: true, tomb: true, checkFlags: true}}},

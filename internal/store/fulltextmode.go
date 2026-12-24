@@ -119,7 +119,7 @@ func WantsWebSQL(item string, all bool) string {
 
 // cutShortSQL is LooksCutShort of a live item's entry, read by the item's id.
 func cutShortSQL(item string) string {
-	return "(SELECT " + cutShortFunc + "(xc.content_html, x.url, x.title, xf.site_url, xf.url, xc.enclosures_json)" +
+	return "(SELECT " + cutShortCall("x", "xc", "xf") +
 		" FROM items x JOIN feeds xf ON xf.id = x.feed_id LEFT JOIN item_content xc ON xc.item_id = x.id WHERE x.id = " + item + "id)"
 }
 

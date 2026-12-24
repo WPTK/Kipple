@@ -27,7 +27,9 @@ func snapFor(url string) Snapshot {
 
 func doFetch(t *testing.T, c *Client, s Snapshot) *Result {
 	t.Helper()
-	return c.Fetch(context.Background(), s, t0)
+	res := c.Fetch(context.Background(), s, t0)
+	res.Done()
+	return res
 }
 
 func feedServer(t *testing.T, h http.HandlerFunc) (*httptest.Server, *Client) {

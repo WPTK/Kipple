@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<feed><entrY><link href=\"0 \a\"></A>")

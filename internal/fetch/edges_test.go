@@ -326,3 +326,31 @@ func TestStoredFeedURLAtTheCapRedirects(t *testing.T) {
 	require.Empty(t, res.Notes)
 	require.Equal(t, RedirectSet, res.Redirect.Action)
 }
+
+func TestFeedLinksReadsNoLongAddress(t *testing.T) {
+	const base = "https://example.com/blog/"
+	page := func(head string) []FeedLink { return FeedLinks([]byte("<html><head>"+head+"</head>"), base) }
+	rel := `<link rel="alternate" type="application/rss+xml" href="feed.xml">`
+	abs := `<link rel="alternate" type="application/rss+xml" href="https://abs.example/feed.xml">`
+	href := func(n int) string {
+		return "https://b.example/" + strings.Repeat("a", n-len("https://b.example/")-1) + "/"
+	}
+
+	got := page(`<base href="` + href(4096) + `">` + rel + abs)
+	require.Len(t, got, 2)
+	require.True(t, strings.HasSuffix(got[0].URL, "aaa/feed.xml"))
+	got = page(`<base href="` + href(4097) + `"><base href="https://second.example/">` + rel + abs)
+	require.Equal(t, []FeedLink{{URL: "https://abs.example/feed.xml", Type: "rss"}}, got, "not against the page, nor a second base")
+
+	require.Len(t, page(`<link rel="alternate" type="application/rss+xml" href="`+href(4096)+`">`), 1)
+	require.Empty(t, page(`<link rel="alternate" type="application/rss+xml" href="`+href(4097)+`">`))
+}
+
+// Converting a body takes the memory of the result, not a buffer that doubles until it fits.
+func TestConvertingABodyTakesItsSize(t *testing.T) {
+	body := []byte(`<?xml version="1.0" encoding="windows-1252"?><rss><channel><title>` + strings.Repeat("\xe9", 3<<20) + `</title></channel></rss>`)
+	var dec Decoded
+	require.Less(t, bytesAllocated(func() { dec = DecodeBody(body, "") }), uint64(5*len(body)))
+	require.Contains(t, string(dec.Body[:100]), "éé")
+	require.Greater(t, len(dec.Body), 6<<20)
+}

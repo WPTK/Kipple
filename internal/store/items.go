@@ -257,7 +257,7 @@ func (d *DB) StreamItems(ctx context.Context, ids []int64, asc bool, holdCut int
 		heldArgs = d.holdArgs(holdCut)
 	}
 	query := `
-SELECT i.id, i.feed_id, i.url, i.title, i.author, c.content_html, i.published_at, i.updated_at,
+SELECT i.id, i.feed_id, ` + AddressSQL("i.url") + `, ` + wordsSQL("i.title") + `, ` + wordsSQL("i.author") + `, c.content_html, i.published_at, i.updated_at,
        i.read, i.starred, c.enclosures_json, i.origin_title,
        ` + feedTitleSQL("f") + `, ` + siteURLSQL("f") + `, CASE WHEN f.disabled_reason IS 'archive' THEN '' ELSE COALESCE(fo.path, '') END,
        ` + showsWebSQL("i.", all) + `, ft.content_html
@@ -291,7 +291,7 @@ ORDER BY i.id ` + order
 			r.Read, r.Starred, r.UseFulltext = read == 1, starred == 1, ft == 1
 			r.Enclosures, r.OriginTitle = enc.String, origin.String
 			batch = append(batch, r)
-			if size += len(r.HTML) + len(r.FulltextHTML.String); size >= streamChunkBytes {
+			if size += len(r.HTML) + len(r.FulltextHTML.String) + len(r.Title) + len(r.URL) + len(r.Author) + len(r.Enclosures); size >= streamChunkBytes {
 				return batch, max(1, slices.Index(chunk, r.ID)+1), nil // the ids after this row go to the next statement
 			}
 		}

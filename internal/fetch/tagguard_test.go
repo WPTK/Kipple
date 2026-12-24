@@ -105,7 +105,7 @@ func longestTag(t *testing.T, doc string) int {
 	}
 }
 
-// guarded reads a document through a tagGuard with the given limit, as checkNesting does, and returns how the
+// guarded reads a document through a tagGuard with the given limit, as feedBody does, and returns how the
 // token stream ended.
 func guarded(doc string, limit int, oneByte bool) error {
 	var src io.Reader = strings.NewReader(doc)
@@ -172,20 +172,24 @@ func TestRefusesOneOverlongTag(t *testing.T) {
 	doc := func(inner string) []byte {
 		return []byte(`<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>` + inner + `</channel></rss>`)
 	}
-	require.NoError(t, checkNesting(doc(tag(MaxTagBytes))))
-	require.ErrorIs(t, checkNesting(doc(tag(MaxTagBytes+1))), errTagTooLong)
+	require.NoError(t, scanErr(doc(tag(MaxTagBytes))))
+	require.ErrorIs(t, scanErr(doc(tag(MaxTagBytes+1))), errTagTooLong)
 	// An end tag counts as well.
-	require.ErrorIs(t, checkNesting(doc("<x></x"+strings.Repeat(" ", MaxTagBytes)+">")), errTagTooLong)
+	require.ErrorIs(t, scanErr(doc("<x></x"+strings.Repeat(" ", MaxTagBytes)+">")), errTagTooLong)
 	// A flood of short attributes in one tag.
 	flood := "<x" + strings.Repeat(" a=1", MaxTagBytes/4) + "/>"
-	require.ErrorIs(t, checkNesting(doc(flood)), errTagTooLong)
+	require.ErrorIs(t, scanErr(doc(flood)), errTagTooLong)
+	// Eight feeds small enough to be read at once may each have one, so it is no more than a few megabytes when it is read.
+	before := allocated()
+	require.NoError(t, scanErr(doc("<x"+strings.Repeat(" a", MaxTagBytes/2-2)+"/>")))
+	require.Less(t, (allocated()-before)>>20, uint64(16), "MB allocated")
 
 	// A quoted value is not markup: one of 2 MiB passes, and so does a feed that parses with it in a tag.
 	big := `<x a="` + strings.Repeat("v", 2<<20) + `" b='` + strings.Repeat("w", 100) + `'/>`
-	require.NoError(t, checkNesting(doc(big)))
+	require.NoError(t, scanErr(doc(big)))
 	require.NoError(t, parseErr(string(doc(big))))
 	// The quotes count (each attribute here is five bytes of markup), and a short value does not take a flood out of the limit.
-	require.ErrorIs(t, checkNesting(doc("<x"+strings.Repeat(` a="1"`, MaxTagBytes/5+1)+"/>")), errTagTooLong)
+	require.ErrorIs(t, scanErr(doc("<x"+strings.Repeat(` a="1"`, MaxTagBytes/5+1)+"/>")), errTagTooLong)
 
 	long := strings.Repeat("x", MaxTagBytes+1)
 	for name, inner := range map[string]string{
@@ -195,7 +199,7 @@ func TestRefusesOneOverlongTag(t *testing.T) {
 		"instruction": "<?p " + long + "?>",
 		"directive":   `<!DOCTYPE x [ <!ENTITY a "` + long + `"> ]>`,
 	} {
-		require.NoError(t, checkNesting(doc(inner)), name)
+		require.NoError(t, scanErr(doc(inner)), name)
 	}
 }
 

@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 func TestItemTitlesAreStoredAsPlainText(t *testing.T) {
@@ -15,7 +17,7 @@ func TestItemTitlesAreStoredAsPlainText(t *testing.T) {
 <item><guid>5</guid><title>Why x&lt;y matters</title></item>
 <item><guid>6</guid><title><![CDATA[<b>Bold</b> if a <b then]]></title></item>
 </channel></rss>`
-	f, err := ParseFeed([]byte(doc), ParseOptions{FeedURL: "https://e.example/feed", Content: func(raw string, _ ...string) (string, string) { return raw, raw }})
+	f, err := ParseFeed([]byte(doc), ParseOptions{FeedURL: "https://e.example/feed", Content: func(raw string, _ *sanitize.Links) (string, string) { return raw, raw }})
 	require.NoError(t, err)
 	var got []string
 	for _, it := range f.Items {

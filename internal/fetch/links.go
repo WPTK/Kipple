@@ -1,10 +1,14 @@
 package fetch
 
 import (
+	"bytes"
 	"net/url"
 	"strings"
 
 	"golang.org/x/net/html"
+
+	"github.com/WPTK/kipple/internal/feedurl"
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 // maxFeedLinks bounds how many feed links one page may offer.
@@ -45,7 +49,8 @@ func LooksHTML(b []byte) bool {
 
 // FeedLinks returns the feeds a page links in its <head>, in document order, resolved against the
 // page's base URL: the first <base href> (itself resolved against base, the page's final URL), as
-// in a browser, else base. The order is the page's own: sites list their main feed first and
+// in a browser, else base. An address longer than any Kipple keeps (feedurl.MaxLen) is not read, and the relative links
+// under such a base have none. The order is the page's own: sites list their main feed first and
 // comment or category feeds after it, which is why the scheduler's discovery takes the first one.
 // Only the types the feed parser reads count: RSS, Atom and JSON Feed (application/feed+json; a
 // plain application/json alternate is an API, not a feed). Callers validate each URL for their own
@@ -57,7 +62,7 @@ func FeedLinks(body []byte, base string) []FeedLink {
 	}
 	baseSet := false
 	var out []FeedLink
-	z := html.NewTokenizer(strings.NewReader(string(body)))
+	z := html.NewTokenizer(bytes.NewReader(sanitize.LimitTags(body)))
 	for len(out) < maxFeedLinks {
 		tt := z.Next()
 		if tt == html.ErrorToken {
@@ -83,7 +88,9 @@ func FeedLinks(body []byte, base string) []FeedLink {
 		}
 		if string(name) == "base" {
 			if href := strings.TrimSpace(attrs["href"]); href != "" && !baseSet {
-				if ref, err := url.Parse(href); err == nil {
+				if len(href) > feedurl.MaxLen {
+					b, baseSet = nil, true
+				} else if ref, err := url.Parse(href); err == nil {
 					b, baseSet = b.ResolveReference(ref), true
 				}
 			}
@@ -104,11 +111,17 @@ func FeedLinks(body []byte, base string) []FeedLink {
 			continue
 		}
 		href := strings.TrimSpace(attrs["href"])
-		ref, err := url.Parse(href)
-		if err != nil || href == "" {
+		if href == "" || len(href) > feedurl.MaxLen {
 			continue
 		}
-		out = append(out, FeedLink{URL: b.ResolveReference(ref).String(), Title: strings.TrimSpace(attrs["title"]), Type: kind})
+		ref, err := url.Parse(href)
+		if err != nil || b == nil && !ref.IsAbs() {
+			continue
+		}
+		if b != nil {
+			ref = b.ResolveReference(ref)
+		}
+		out = append(out, FeedLink{URL: ref.String(), Title: strings.TrimSpace(attrs["title"]), Type: kind})
 	}
 	return out
 }

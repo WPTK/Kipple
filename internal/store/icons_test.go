@@ -1,7 +1,9 @@
 package store
 
 import (
+	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/stretchr/testify/require"
 )
@@ -120,4 +122,16 @@ func TestSaveIconCheckSkipsAChangedOrDeletedFeed(t *testing.T) {
 	require.Equal(t, 0, e.count("SELECT count(*) FROM feed_icon_checks"), "cascade")
 	require.NoError(t, e.db.SaveIconCheck(e.ctx, job, icon, "", 0, now, now+1))
 	require.Equal(t, 0, e.count("SELECT count(*) FROM feed_icons"))
+}
+
+// The key of a site is kept for a while, so it is a copy and not a piece of the site's address, which may be a quarter
+// megabyte long.
+func TestIconSiteKeyIsNotAPieceOfTheAddress(t *testing.T) {
+	t.Parallel()
+	site := "http://art.test/" + strings.Repeat("a", 64<<10)
+	k := IconSiteKey(site, "")
+	require.Equal(t, "art.test", k)
+	start, end := uintptr(unsafe.Pointer(unsafe.StringData(site))), uintptr(unsafe.Pointer(unsafe.StringData(site)))+uintptr(len(site))
+	p := uintptr(unsafe.Pointer(unsafe.StringData(k)))
+	require.False(t, p >= start && p < end, "the key shares the address's memory")
 }

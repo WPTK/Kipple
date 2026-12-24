@@ -23,7 +23,8 @@ const smallPictureFunc = "kipple_small_picture"
 // height attribute (media:thumbnail) is not seen as small here, though the fetch ranked it so; schema 25 has no column
 // for the declared size. Upgrade when a schema change can store it.
 func listImageSQL() string {
-	return "CASE WHEN " + smallPictureFunc + "(i.image_url) THEN COALESCE(NULLIF((SELECT x.image_url FROM item_fulltext x WHERE x.item_id = i.id), ''), i.image_url) ELSE i.image_url END"
+	return "CASE WHEN " + longAddressSQL("i.image_url") + " THEN '' WHEN " + smallPictureFunc + "(i.image_url) THEN COALESCE(NULLIF((SELECT " +
+		AddressSQL("x.image_url") + " FROM item_fulltext x WHERE x.item_id = i.id), ''), i.image_url) ELSE i.image_url END"
 }
 
 func init() {

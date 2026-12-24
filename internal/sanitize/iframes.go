@@ -31,7 +31,7 @@ func IframesToLinks(src string) string {
 	}
 	var b strings.Builder
 	b.Grow(len(src))
-	z := html.NewTokenizer(strings.NewReader(src))
+	z := newTokenizer(src)
 	skip := 0
 	for {
 		tt := z.Next()

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	stdhtml "html"
 	"io"
+	"maps"
 	"math"
 	"net/url"
 	"path"
@@ -22,11 +23,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/mmcdole/gofeed"
+	gatom "github.com/mmcdole/gofeed/atom"
 	ext "github.com/mmcdole/gofeed/extensions"
 	gjson "github.com/mmcdole/gofeed/json"
 	grss "github.com/mmcdole/gofeed/rss"
 	xhtml "golang.org/x/net/html"
 
+	"github.com/WPTK/kipple/internal/feedurl"
+	"github.com/WPTK/kipple/internal/pace"
 	"github.com/WPTK/kipple/internal/sanitize"
 )
 
@@ -40,8 +44,8 @@ type Enclosure struct {
 // Item is one normalized feed entry, ready for CommitFetch (design §4.8).
 type Item struct {
 	UID         string      `json:"uid"`
-	GUID        string      `json:"guid,omitempty"`      // as written, untrimmed
-	RawLink     string      `json:"raw_link,omitempty"`  // the document's link, before absolutizing and origLink
+	GUID        string      `json:"guid,omitempty"`      // as written, untrimmed; "" too when it is not kept (identify)
+	RawLink     string      `json:"raw_link,omitempty"`  // the document's link, before absolutizing and origLink; "" too when not kept
 	URL         string      `json:"url"`                 // absolute; feedburner:origLink wins; "" when none
 	LinkHash    string      `json:"link_hash,omitempty"` // h(URL), for GUID-migration detection
 	Title       string      `json:"title"`
@@ -54,6 +58,7 @@ type Item struct {
 	Enclosures  []Enclosure `json:"enclosures,omitempty"`
 	images      []string    // ranked lead candidates until dropSharedImages has chosen; never stored
 	cutKey      string      // for an entry whose HTML was cut: a hash of the whole text before the cut; keys an entry with no guid and no link; never stored
+	long        *longKeys   // what the keys are made of when the guid, link or title is not kept (identify)
 	WordCount   int         `json:"-"` // words in ContentText; not in the golden output
 	// Categories are the entry's category/tag labels (at most MaxCategories of MaxCategoryRunes),
 	// stored at ingest so category filter rules can match. Not in the golden output.
@@ -64,6 +69,9 @@ type Item struct {
 	// entries, differs in the document (AssignUIDs). "" when there is none: no link, a counter key, link and
 	// link_title modes. Never stored and not in the golden output; the commit carries a row stored under it over to UID.
 	AltUID string `json:"-"`
+	// URLLeftOut: the entry has an address, but one too long to keep (keepAddress), so URL is "" and says nothing of
+	// whether a stored row is this entry's.
+	URLLeftOut bool `json:"-"`
 	// legacy is what LegacyKeys rebuilds the keys a 1.x release stored this entry under from. Never stored and not
 	// in the golden output.
 	legacy     legacyState
@@ -110,7 +118,7 @@ type Feed struct {
 // ContentFunc turns raw item HTML into the stored form. base is the resolved
 // item URL. The default is the identity plus PlainText; the content pipeline
 // supplies the bluemonday policy and absolutizer later.
-type ContentFunc func(rawHTML string, bases ...string) (html, text string)
+type ContentFunc func(rawHTML string, links *sanitize.Links) (html, text string)
 
 // ParseOptions configure ParseFeed.
 type ParseOptions struct {
@@ -152,86 +160,91 @@ var decodeBody = DecodeBody
 // fetcher decodes once for the body-hash check and parses the same bytes
 // (opt.HTTPCharset is not used).
 func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
-	body := trimLeadingBlank(dec.Body) // dec.BodyHash stays the hash of the whole body
-	if err := checkNesting(body); err != nil {
-		return nil, err
-	}
-	fp := gofeed.NewParser()
-	fp.KeepOriginalFeed = true
-	// The default RSS translator runs a full HTML parse per item to find an
-	// image; we do our own pick (with tracker filtering and the base chain).
-	fp.RSSTranslator = &gofeed.DefaultRSSTranslator{DisableContentImageScan: true}
-	gf, err := fp.Parse(bytes.NewReader(body))
+	body, doc, err := feedBody(trimLeadingBlank(dec.Body)) // dec.BodyHash stays the hash of the whole body
 	if err != nil {
 		return nil, err
 	}
-	dropBinaryText(gf)
-
 	content := opt.Content
 	if content == nil {
-		content = func(raw string, _ ...string) (string, string) { return raw, sanitize.PlainText(raw) }
+		content = func(raw string, _ *sanitize.Links) (string, string) { return raw, sanitize.PlainText(raw) }
 	}
 
-	out := &Feed{
-		Format:      formatName(gf.FeedType),
-		Title:       FeedTitle(gf.Title),
-		SiteURL:     sanitize.ResolveURL(gf.Link, opt.FeedURL),
-		Description: strings.TrimSpace(gf.Description),
-		Charset:     dec.Source,
-		BodyHash:    dec.BodyHash,
-	}
-	if t := firstTime(gf.UpdatedParsed, gf.PublishedParsed); t != nil {
-		out.Updated = t
-	}
-
-	if rf, ok := gf.OriginalFeed().(*grss.Feed); ok {
-		if n, err := strconv.Atoi(strings.TrimSpace(rf.TTL)); err == nil {
-			out.TTLMinutes = max(n, 0)
-		}
-	}
-
-	var jsonItems []*gjson.Item
-	if jf, ok := gf.OriginalFeed().(*gjson.Feed); ok {
-		// The parser takes any JSON object as a JSON Feed. Adding an address tells a feed from an API response or a
-		// config file by the spec's version URL, or, for the feeds in the wild that leave it out or write just "1.1",
-		// an items array. A feed already subscribed only needs the items array.
-		if opt.Strict {
-			known := strings.Contains(jf.Version, "jsonfeed.org/version/")
-			bare := (jf.Version == "" || jf.Version == "1.1") && jf.Items != nil
-			if !known && !bare {
-				return nil, errNotJSONFeed
+	linkRoom := min(linkRoomFactor*dec.Size+linkRoomBase, maxArticles-2*len(body))
+	articles := maxArticles
+	var (
+		out                *Feed
+		items              []Item
+		inOrder            = map[int][]Item{} // by part.at
+		overLimit          string
+		kept, skipped, cut int
+		idBase             bool
+		site               string // what the links of an entry without an address are relative to
+	)
+	// add converts the entries of a part of the document and takes the feed's own facts from the first part.
+	add := func(p part) error {
+		gf := p.gf
+		orig := gf.OriginalFeed()
+		dropBinaryText(gf)
+		if out == nil {
+			if jf, ok := orig.(*gjson.Feed); doc.json && !(ok && isJSONFeed(jf, opt.Strict)) {
+				return errNotJSONFeed
 			}
-		} else if !strings.Contains(jf.Version, "jsonfeed.org/version/") && jf.Items == nil {
-			return nil, errNotJSONFeed
+			unread := gf.Link == sanitize.NoBase || len(gf.Link) > sanitize.MaxAddress
+			if unread {
+				gf.Link = ""
+			}
+			out = readFeed(gf, dec, opt)
+			if site = out.SiteURL; unread {
+				site = sanitize.NoBase
+			}
+			out.SiteURL = atMost(out.SiteURL, feedurl.MaxLen) // the list of feeds holds it, and so may each article
+			articles -= len(out.Description) + len(out.SiteURL)
 		}
-		jsonItems = jf.Items
+		if af, ok := orig.(*gatom.Feed); ok && doc.bases && !idBase {
+			idBase = atomIDsNeedBase(body, af.Entries)
+		}
+		var jsonItems []*gjson.Item
+		if jf, ok := orig.(*gjson.Feed); ok {
+			jsonItems = jf.Items
+		}
+		kept += len(gf.Items)
+		for i := range gf.Items {
+			pace.Collect()
+			p.fillItem(gf.Items[i])
+			it, ok, wasCut := convertItem(i, gf.Items[i], orig, site, out.Title, opt, content, jsonItems, &linkRoom, &articles)
+			if wasCut {
+				cut++ // counted whatever becomes of the entry: a repeat of another one is dropped below
+			}
+			gf.Items[i] = nil // its resolved text is not needed any more
+			if !ok {
+				skipped++
+				continue
+			}
+			inOrder[p.at] = append(inOrder[p.at], it)
+		}
+		return nil
 	}
-
-	entries, overLimit := gf.Items, ""
-	keep := make([]int, len(entries)) // positions in the document, in document order
-	for i := range keep {
-		keep[i] = i
-	}
-	if len(entries) > MaxItemsPerFetch {
+	newest := func(entries []*time.Time) []int {
 		overLimit = fmt.Sprintf("items_over_limit: kept %d of %d", MaxItemsPerFetch, len(entries))
-		keep = newestEntries(entries, MaxItemsPerFetch, time.Now())
+		return newestEntries(entries, MaxItemsPerFetch, time.Now())
 	}
-	items := make([]Item, 0, len(keep))
-	skipped, cut := 0, 0
-	orig := gf.OriginalFeed()
-	facts := readLegacyFacts(body, orig) // what 1.7 leaves no trace of, when one may matter (Item.LegacyKeys)
-	for _, i := range keep {
-		gi := entries[i]
-		it, ok, wasCut := convertItem(i, gi, orig, out.SiteURL, out.Title, opt, content, jsonItems)
-		if wasCut {
-			cut++ // counted whatever becomes of the entry: a repeat of another one is dropped below
+	var keep []int // positions in the document, in document order
+	if len(doc.entries) > MaxItemsPerFetch {
+		if keep, err = doc.newest(&linkRoom, newest); err != nil {
+			return nil, err
 		}
-		if !ok {
-			skipped++
-			continue
+	}
+	if err := doc.parts(keep, &linkRoom, add); err != nil {
+		return nil, err
+	}
+	for _, at := range slices.Sorted(maps.Keys(inOrder)) {
+		items = append(items, inOrder[at]...)
+	}
+	if !doc.json {
+		facts := readFacts(body, doc.atom, idBase) // what 1.7 leaves no trace of, when one may matter (Item.LegacyKeys)
+		for i := range items {
+			facts.apply(&items[i].legacy.src)
 		}
-		facts.apply(&it.legacy.src)
-		items = append(items, it)
 	}
 
 	mode := opt.DedupMode
@@ -244,20 +257,46 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 		it := &items[i]
 		it.WordCount = sanitize.WordCount(it.ContentText)
 		it.ContentHash = ContentHash(it.Title, it.URL, it.Author, it.ContentHTML)
-		it.TextHash = TextHash(it.Title, it.ContentText)
+		it.TextHash = it.textHash()
 	}
 	out.Items = items
 	out.Notes = notes
 	if skipped > 0 {
-		out.Notes = append(out.Notes, fmt.Sprintf("skipped_malformed_items: %d/%d", skipped, len(keep)))
+		out.Notes = append(out.Notes, fmt.Sprintf("skipped_malformed_items: %d/%d", skipped, kept))
 	}
 	if cut > 0 {
-		out.Notes = append(out.Notes, fmt.Sprintf("item_html_cut: %d/%d", cut, len(keep)))
+		out.Notes = append(out.Notes, fmt.Sprintf("item_html_cut: %d/%d", cut, kept))
 	}
 	if overLimit != "" {
 		out.Notes = append(out.Notes, overLimit)
 	}
 	return out, nil
+}
+
+// readFeed is what the document says of the feed itself.
+func readFeed(gf *gofeed.Feed, dec Decoded, opt ParseOptions) *Feed {
+	out := &Feed{
+		Format:      formatName(gf.FeedType),
+		Title:       FeedTitle(gf.Title),
+		SiteURL:     sanitize.ResolveURL(gf.Link, opt.FeedURL),
+		Description: CutWords(strings.TrimSpace(gf.Description)),
+		Updated:     firstTime(gf.UpdatedParsed, gf.PublishedParsed),
+		Charset:     dec.Source,
+		BodyHash:    dec.BodyHash,
+	}
+	if rf, ok := gf.OriginalFeed().(*grss.Feed); ok {
+		if n, err := strconv.Atoi(strings.TrimSpace(rf.TTL)); err == nil {
+			out.TTLMinutes = max(n, 0)
+		}
+	}
+	return out
+}
+
+// isJSONFeed reports whether a JSON document is a JSON Feed. The parser takes any JSON object as one. Adding an address
+// (strict) tells a feed from an API response or a config file by the spec's version URL, or, for the feeds in the wild
+// that leave it out or write just "1.1", an items array. A feed already subscribed only needs the items array.
+func isJSONFeed(jf *gjson.Feed, strict bool) bool {
+	return strings.Contains(jf.Version, "jsonfeed.org/version/") || jf.Items != nil && (!strict || jf.Version == "" || jf.Version == "1.1")
 }
 
 // dropBinaryText treats as absent every string the parser hands back as text that is not valid UTF-8. The body is
@@ -305,16 +344,14 @@ const MaxItemsPerFetch = 2000
 // now, and an undated entry takes the time of the fetch, so it counts as new. Ids follow store.oldestFirst (date
 // ascending, undated last, ties in reverse document order), so among equal sort_at the later uncapped date wins, then the entry
 // earlier in the document; keep the two in step. It reads only the dates gofeed parsed.
-func newestEntries(entries []*gofeed.Item, n int, now time.Time) []int {
+func newestEntries(entries []*time.Time, n int, now time.Time) []int {
 	sortAt := make([]int64, len(entries))
 	date := make([]int64, len(entries))
-	for i, gi := range entries {
+	for i, t := range entries {
 		date[i], sortAt[i] = math.MaxInt64, now.Unix() // undated: oldestFirst puts it last
-		if gi != nil {
-			if t := firstTime(gi.PublishedParsed, gi.UpdatedParsed); t != nil {
-				date[i] = t.Unix()
-				sortAt[i] = min(date[i], now.Unix())
-			}
+		if t != nil {
+			date[i] = t.Unix()
+			sortAt[i] = min(date[i], now.Unix())
 		}
 	}
 	order := make([]int, len(entries))
@@ -339,6 +376,10 @@ const MaxNesting = 512
 // element, so the declarations in scope are what one open element costs.
 const MaxNamespaces = 64
 
+// maxBindings is the most of those copies there may be for all elements of a document together: MaxElements elements with
+// sixteen each. The largest feeds need a tenth of it, and it is a few seconds of work.
+const maxBindings = 16 * MaxElements
+
 // MaxDocumentEntries is the most entries (RSS items, Atom entries, JSON Feed items) a feed document may have. gofeed
 // builds every entry of the document, and the original beside it, before MaxItemsPerFetch picks the newest, so a
 // document with more is refused before gofeed runs.
@@ -357,11 +398,11 @@ const MaxElements = 500_000
 // MaxTagBytes is the most markup one start or end tag may have, from its "<" to its ">", not counting the bytes
 // inside quoted attribute values (the quote characters count). An XML tokenizer reads a whole tag before it hands it
 // over and keeps every attribute of it, so a tag of millions of short attributes costs far more memory than its
-// bytes, before any of the counts above can run; each attribute needs at least two bytes outside its value. A quoted
-// value is one string whatever its length, so a data: URI image in an attribute is not limited by this, only by the
-// body size. Real tags are a few hundred bytes. Comments, CDATA sections, text and instructions are not tags and are
-// bounded by the body size alone.
-const MaxTagBytes = 1 << 20
+// bytes, before any of the counts above can run; each attribute needs at least two bytes outside its value, and a feed
+// read next to seven others can have such a tag too. A quoted value is one string whatever its length, so a data: URI
+// image in an attribute is not limited by this, only by the body size. Real tags are a few hundred bytes. Comments,
+// CDATA sections, text and instructions are not tags and are bounded by the body size alone.
+const MaxTagBytes = 64 << 10
 
 // errCharsetSwitch refuses a document whose XML decoder is told to change charset. DecodeBody has converted the body
 // to UTF-8 and rewritten its declaration, so any <?xml encoding?> instruction a decoder still honours converts bytes
@@ -412,39 +453,97 @@ func checkProlog(body []byte) error {
 	}
 }
 
-// checkNesting reads a body once before gofeed does, building nothing, and refuses a document gofeed would spend
-// unbounded memory on: one in UTF-16 without a byte order mark, one that changes charset after DecodeBody converted
-// it, one nested deeper than MaxNesting, one with more than MaxNamespaces namespace declarations in scope, one with a
-// tag longer than MaxTagBytes (the decoder reads through a tagGuard), and one with more than MaxElements elements or
-// MaxDocumentEntries entries. A body that opens with "{" is scanned as JSON (checkJSON); every other body is scanned
-// as XML, whatever the parser's type detection would make of it. The XML scan reads the bytes gofeed's XML parsers
-// read (C0 control bytes dropped, see xmlFilter) with the same non-strict decoder, and counts start and end tokens as
+// feedBody returns the bytes the parser reads: an XML document from its root element on, with the characters XML does
+// not allow dropped (cleanXML), or a JSON document as it is. It reads exactly those bytes once before the parser is
+// given any of them (document.parts), notes where the entries are, and refuses a document the parser would spend
+// unbounded memory on: one in UTF-16 without a byte order mark, one that changes charset after DecodeBody converted it,
+// one nested deeper than MaxNesting, one with more than MaxNamespaces namespace declarations in scope, one with a tag
+// longer than MaxTagBytes (the decoder reads through a tagGuard), and one with more than MaxElements elements,
+// MaxAttributes attributes or MaxDocumentEntries entries.
+// Since the parser never sees a declaration, comment, doctype or instruction before the root, how it reads one cannot
+// matter.
+//
+// A body that opens with "{" is scanned as JSON (checkJSON); every other body is scanned as XML, whatever the parser's
+// type detection would make of it. The XML scan uses the same non-strict decoder and counts start and end tokens as
 // that decoder yields them: Token closes an unclosed element (a raw <br>) at the next mismatched end tag, as RawToken
 // never does. The depth counted is never less than the depth gofeed walks; it can be more, since gofeed reads some
 // elements (a description) without recursing into them. A token error refuses the body: the parser's decoder would
 // stop there too, so only the message differs. The scan ends where the parser does, when the root element closes. A
 // refused document whose root is not a feed's is reported as not a feed, as the parser reports it.
-func checkNesting(body []byte) error {
+func feedBody(body []byte) ([]byte, *document, error) {
 	// The first markup of a UTF-16 document without its mark: "<" beside a zero byte, in either order (ParseDecoded
 	// has dropped leading blank bytes, NUL among them, so a big-endian body reaches here as "<" then zero too).
 	if len(body) >= 2 && (body[0] == '<' && body[1] == 0 || body[0] == 0 && body[1] == '<') {
-		return errUTF16WithoutMark
+		return nil, nil, errUTF16WithoutMark
 	}
 	if err := checkProlog(body); err != nil {
-		return err
+		return nil, nil, err
 	}
 	// Routed by the first byte, not by the parser's type detection, which differs between parser versions in what it
 	// skips before the root: a document the parser reads must never miss the scan.
 	if len(body) > 0 && body[0] == '{' {
-		return checkJSON(body)
+		doc, err := checkJSON(body)
+		return body, doc, err
 	}
-	root, err := scanXML(body)
-	if err != nil && !feedRoot(root) {
+	body = cleanXML(body)
+	doc, root, err := scanXML(body)
+	if errors.Is(err, errLongToken) && (root == "" || feedRoot(root)) {
+		body = shorten(body)
+		doc, root, err = scanXML(body)
+	}
+	if err == nil && feedRoot(root) {
+		return doc.body, doc, nil
+	}
+	if err == nil || !feedRoot(root) {
 		// Not a feed: what the scan met is what a feed parser would build, and a page whose root is not a feed's is
 		// never parsed. Report it as the parser does, so a web page or a text file reads as not a feed.
-		return gofeed.ErrFeedTypeNotDetected
+		if err = errNotAFeed; LooksHTML(body) {
+			err = fmt.Errorf("%w: got an HTML document, not a feed", errNotAFeed)
+		}
 	}
-	return err
+	return nil, nil, err
+}
+
+// errNotAFeed is the answer for a document that is no RSS, Atom or JSON Feed. Feed Health shows it.
+var errNotAFeed = gofeed.ErrFeedTypeNotDetected
+
+// cleanXML drops the characters XML does not allow and the parser drops before its decoder reads them: the C0 control
+// bytes other than tab, LF and CR, U+FFFE and U+FFFF. Dropping them here is what makes the scan and the parser read
+// the same bytes: one inside the end of a comment would otherwise close it for one of them only. It works in place: the
+// caller, who may read the body again (discovery), finds blanks at its end.
+func cleanXML(body []byte) []byte {
+	i := 0
+	for i < len(body) && droppedLen(body[i:]) == 0 {
+		i++
+	}
+	if i == len(body) {
+		return body
+	}
+	out := body[:i]
+	for i < len(body) {
+		if n := droppedLen(body[i:]); n > 0 {
+			i += n
+			continue
+		}
+		out = append(out, body[i])
+		i++
+	}
+	for j := len(out); j < len(body); j++ {
+		body[j] = ' '
+	}
+	return out
+}
+
+// droppedLen is the length of the character at the start of b when cleanXML drops it, else 0. No byte of another UTF-8
+// character is 0xEF followed by the two bytes looked for.
+func droppedLen(b []byte) int {
+	switch c := b[0]; {
+	case c < 0x20 && c != '\t' && c != '\n' && c != '\r':
+		return 1
+	case c == 0xEF && len(b) > 2 && b[1] == 0xBF && (b[2] == 0xBE || b[2] == 0xBF):
+		return 3
+	}
+	return 0
 }
 
 // feedRoot reports whether an XML root element is one a feed parser reads: rss, rdf (RSS 1.0) or feed (Atom), in any
@@ -457,78 +556,25 @@ func feedRoot(local string) bool {
 	return false
 }
 
-// scanXML is checkNesting's XML scan. root is the local name of the document's first element, "" before one is read.
-func scanXML(body []byte) (root string, err error) {
-	d := xml.NewDecoder(&tagGuard{r: xmlFilter{bytes.NewReader(body)}})
-	d.Strict = false
-	// A decoder set up as gofeed's is, except that it refuses the document where gofeed's would change charset.
-	d.CharsetReader = refuseCharset
-	var scope []int // per open element, the namespace declarations in scope inside it
-	elements, entries, attrs := 0, 0, 0
-	for {
-		tok, err := d.Token()
-		if err == io.EOF {
-			return root, nil
-		}
-		if err != nil {
-			return root, err
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if root == "" {
-				root = t.Name.Local
-			}
-			if len(scope) == MaxNesting {
-				return root, errTooDeep
-			}
-			if elements++; elements > MaxElements {
-				return root, fmt.Errorf("document has more than %d elements", MaxElements)
-			}
-			if name := strings.ToLower(t.Name.Local); name == "item" || name == "entry" {
-				if entries++; entries > MaxDocumentEntries {
-					return root, fmt.Errorf("document has more than %d entries", MaxDocumentEntries)
-				}
-			}
-			if attrs += len(t.Attr); attrs > MaxAttributes {
-				return root, fmt.Errorf("document has more than %d attributes", MaxAttributes)
-			}
-			// A prefix declared again is counted again, though gofeed keeps one binding per prefix: that over-counts, and
-			// only a document that repeats declarations on dozens of nested elements is refused for it.
-			n := 0
-			if len(scope) > 0 {
-				n = scope[len(scope)-1]
-			}
-			for _, a := range t.Attr {
-				if a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns" {
-					n++
-				}
-			}
-			if n > MaxNamespaces {
-				return root, fmt.Errorf("document has more than %d namespace declarations in scope", MaxNamespaces)
-			}
-			scope = append(scope, n)
-		case xml.EndElement:
-			if len(scope) <= 1 {
-				return root, nil
-			}
-			scope = scope[:len(scope)-1]
-		}
-	}
-}
-
 // checkJSON walks the tokens of a JSON document once, building nothing, and refuses one nested deeper than
 // MaxNesting (objects and arrays alike: a decoder walks both recursively), one with more than MaxDocumentEntries
 // values in its top-level "items" array (the key may repeat, and gofeed decodes every one) or one with more than
 // MaxElements values in any other array. Keys and the scalar fields of objects are not counted: they cost
-// nothing that the array values around them do not.
-func checkJSON(body []byte) error {
+// nothing that the array values around them do not. It notes where the entries are. The parser takes "Items" for "items".
+func checkJSON(body []byte) (*document, error) {
 	type frame struct {
 		array, items, expectKey bool
 	}
-	d := json.NewDecoder(bytes.NewReader(body))
+	d := json.NewDecoder(pace.NewReader(bytes.NewReader(body)))
+	doc := &document{body: body, json: true}
+	var cur *entry
 	var stack []frame
 	var key string
 	values, entries := 0, 0
+	var from int64 // where the last token ended
+	comma := []byte(",")
+	size := 0 // of the feed's own arrays
+	left := 0 // the depth of the array the rest of which is left out
 	// value is called for every value, scalar or container, before a container is pushed.
 	value := func(container bool) (items bool, err error) {
 		if n := len(stack); n > 0 {
@@ -538,84 +584,192 @@ func checkJSON(body []byte) error {
 				if entries++; entries > MaxDocumentEntries {
 					return false, fmt.Errorf("document has more than %d entries", MaxDocumentEntries)
 				}
+				for bytes.IndexByte([]byte(", \t\r\n"), body[from]) >= 0 {
+					from++
+				}
+				doc.size++
+				doc.entries = append(doc.entries, entry{span: span{int32(from), int32(d.InputOffset())}, size: 1, odd: true, close: comma})
+				cur = &doc.entries[len(doc.entries)-1]
 			case top.array:
 				if values++; values > MaxElements {
 					return false, fmt.Errorf("document has more than %d array values", MaxElements)
 				}
+				n := size + 1
+				if doc.size++; cur != nil {
+					cur.size++
+					n = int(cur.size)
+				} else {
+					size++
+				}
+				if n > maxBuilt && left == 0 {
+					left = len(stack)
+					doc.gaps = append(doc.gaps, span{from: int32(from)})
+				}
 			default:
 				top.expectKey = true // the value of a key: the next token is a key again
-				items = n == 1 && key == "items" && container
+				items = n == 1 && strings.EqualFold(key, "items") && container
 			}
 		}
 		return items, nil
 	}
 	for {
+		from = d.InputOffset()
 		tok, err := d.Token()
+		if err == io.EOF {
+			doc.all = doc.entries
+			return doc, nil
+		}
 		if err != nil {
-			return nil // io.EOF, or a malformed document that gofeed reports
+			return &document{body: body, json: true}, nil // malformed: the parser says so when given it whole
 		}
 		switch t := tok.(type) {
 		case json.Delim:
 			if t == '}' || t == ']' {
+				if len(stack) == left {
+					doc.gaps[len(doc.gaps)-1].to, left = int32(d.InputOffset()-1), 0
+				}
+				switch top := stack[len(stack)-1]; {
+				case top.items:
+					doc.lists[len(doc.lists)-1].to = int32(d.InputOffset() - 1)
+				case len(stack) == 3 && stack[1].items:
+					cur.to = int32(d.InputOffset())
+				}
 				stack = stack[:len(stack)-1]
 				continue
 			}
 			items, err := value(true)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if len(stack) == MaxNesting {
-				return errTooDeep
+				return nil, errTooDeep
 			}
 			if items && t == '[' {
 				entries = 0 // a repeated "items" key is a second array: the count restarts
+				doc.entries, cur = nil, nil
+				doc.lists = append(doc.lists, span{from: int32(d.InputOffset())})
 			}
 			stack = append(stack, frame{array: t == '[', items: items && t == '[', expectKey: t == '{'})
 		case string:
+			text := from + int64(bytes.IndexByte(body[from:], '"')) + 1
+			if left == 0 {
+				if g, ok := longString(body, text, d.InputOffset()-1); ok {
+					doc.gaps = append(doc.gaps, g)
+				}
+			}
 			if n := len(stack); n > 0 && !stack[n-1].array && stack[n-1].expectKey {
 				stack[n-1].expectKey = false
 				key = t
 				continue
 			}
+			if len(stack) == 3 && stack[1].items && (strings.EqualFold(key, "date_published") || strings.EqualFold(key, "date_modified")) {
+				doc.checkDate(text, d.InputOffset()-1)
+			}
 			if _, err := value(false); err != nil {
-				return err
+				return nil, err
 			}
 		default:
 			if _, err := value(false); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
 }
 
-// xmlFilter drops the C0 control bytes XML does not allow (all below 0x20 but tab, LF and CR), as gofeed does before
-// any of its XML readers, type detection included, reads a body. gofeed 1.7 also drops U+FFFE and U+FFFF and replaces
-// invalid UTF-8; the scan does not, and a decoder stops on either, so such a document is refused, never read short.
-type xmlFilter struct{ r io.Reader }
+// The relative links of a document may add linkRoomFactor times what was received of it and linkRoomBase to it, and no
+// more than leaves its own length of maxArticles, twice: the words come first, and are kept as HTML and as text. Each
+// gets a copy of the address it is relative to, which the document gives once. Past that the rest stay unresolved, and
+// are dropped.
+//
+// maxArticles is the most bytes the articles of one document are kept with, since all of them are in memory until they are
+// stored: their HTML and text, and every address, title, name and category (keep). It is twice the largest document
+// (maxDecodedBytes), so its words have room even in that one. HTML and addresses can be many times as long once they are
+// written out: an article past the room is cut as one that is too long by itself is, and has no address.
+const (
+	linkRoomFactor = 4
+	linkRoomBase   = 2 << 20
+	maxArticles    = 40 << 20
+)
 
-func (f xmlFilter) Read(p []byte) (int, error) {
-	for {
-		n, err := f.r.Read(p)
-		w := 0
-		for _, b := range p[:n] {
-			if b >= 0x20 || b == '\t' || b == '\n' || b == '\r' {
-				p[w] = b
-				w++
-			}
-		}
-		if w > 0 || err != nil {
-			return w, err
-		}
+// keep is s as it is kept with an article: the one of same that is the same text, or a copy, so that what s was cut from
+// is not kept with it. room is charged for the copy, and s is left out, "", when it is longer than that.
+func keep(s string, room *int, same ...string) string {
+	if i := slices.Index(same, s); i >= 0 {
+		return same[i]
 	}
+	if len(s) > *room {
+		return ""
+	}
+	*room -= len(s)
+	return strings.Clone(s)
+}
+
+// keepShort is keep for what the keys of a 1.x release are made of: it is kept whatever the room, unless it is longer than
+// they take.
+func keepShort(s string, room *int, same ...string) string {
+	if len(s) > maxLegacyLen {
+		return ""
+	}
+	left := maxLegacyLen
+	s = keep(s, &left, same...)
+	*room -= maxLegacyLen - left
+	return s
+}
+
+// MaxWords is the most bytes of an article's title, and of its author, that are kept: a list has a page of articles in
+// memory at once, and the database and the answer each hold it again. Real titles take 600 at most. The rest is cut off.
+const MaxWords = maxLegacyLen
+
+// CutWords is s, or its first MaxWords bytes with an ellipsis. It has no NUL character, at which SQLite's substr would end
+// it: JSON can bring one in, and an Atom title in base64. That title, and one made of a file's name (mediaTitle), can also
+// hold bytes that are no text: those are replaced.
+func CutWords(s string) string {
+	s = strings.ReplaceAll(s, "\x00", "")
+	cut := len(s) > MaxWords
+	s = strings.ToValidUTF8(s[:min(len(s), MaxWords)], "\uFFFD")
+	if !cut && len(s) <= MaxWords {
+		return s
+	}
+	n := min(len(s), MaxWords-len("…"))
+	for n < len(s) && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
+}
+
+// keepAddress is keep for an address an article is listed with. One longer than a feed's may be is left out: servers and
+// the image proxy take none that long, and real ones have 600 bytes at most.
+func keepAddress(s string, room *int, same ...string) string {
+	return keep(atMost(s, feedurl.MaxLen), room, same...)
+}
+
+// identify gives the item what its keys are made of. A guid or link longer than maxLegacyLen is not kept, since nothing
+// else reads it, and a title that long is cut (CutWords). The keys are then begun here, as hashes, so they are the same
+// as if it were.
+func (it *Item) identify(k entryKeys, title string, room *int) {
+	if len(k.guid) > maxLegacyLen {
+		k.guid = strings.TrimSpace(k.guid) // as the keys take it
+	}
+	it.GUID = keepShort(k.guid, room)
+	it.RawLink = keepShort(k.link, room, it.GUID)
+	it.Title = keepShort(CutWords(title), room)
+	if it.GUID != k.guid || it.RawLink != k.link || it.Title != title {
+		it.long = keySource{guid: strings.TrimSpace(k.guid), link: k.link, title: title}.begin(k.legacy.oldGUIDs(k.guid))
+	}
+	src := k.legacy
+	src.id, src.href, src.link = keepShort(src.id, room, it.GUID), keepShort(src.href, room, it.RawLink), keepShort(src.link, room, it.RawLink)
+	if it.RawLink != k.link {
+		src.href, src.link = "", "" // so long a link has no older form (oldLinks)
+	}
+	it.legacy.src = src
 }
 
 // convertItem turns one gofeed item into an Item. orig is the parser's original feed, which the guid, link and author
-// are read from (keysAt). ok is false for an entry that
-// cannot be used: a nil entry, one with no original, one with no title, link, guid, text, enclosure or
-// image at all (every such entry would share one uid), or one whose conversion panics on
-// hostile input. One bad entry is dropped and counted, never fatal to the
-// fetch (design §4.8, parse-time behavior).
-func convertItem(i int, gi *gofeed.Item, orig any, siteURL, feedTitle string, opt ParseOptions, content func(string, ...string) (string, string), jsonItems []*gjson.Item) (it Item, ok, cut bool) {
+// are read from (keysAt), linkRoom what the links of the document may still add to it, and room what may still be kept
+// of its articles. ok is false for an entry that cannot be used: a nil entry, one with no original, one with no title,
+// link, guid, text, enclosure or image at all (every such entry would share one uid), or one whose conversion panics on
+// hostile input. One bad entry is dropped and counted, never fatal to the fetch (design §4.8, parse-time behavior).
+func convertItem(i int, gi *gofeed.Item, orig any, siteURL, feedTitle string, opt ParseOptions, content ContentFunc, jsonItems []*gjson.Item, linkRoom, room *int) (it Item, ok, cut bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			it, ok = Item{}, false
@@ -628,30 +782,26 @@ func convertItem(i int, gi *gofeed.Item, orig any, siteURL, feedTitle string, op
 	if !found {
 		return Item{}, false, false
 	}
-	it = Item{
-		GUID:    k.guid,
-		RawLink: k.link,
-		Title:   itemTitle(gi.Title),
-		Author:  k.author,
-	}
-	var bases []string
+	title := itemTitle(gi.Title)
+	it.identify(k, title, room)
+	it.legacy.feedURL = opt.FeedURL
 	origURL := sanitize.ResolveURL(origLink(gi), opt.FeedURL)
-	it.URL = origURL
-	if it.URL == "" {
-		it.URL = sanitize.ResolveURL(it.RawLink, opt.FeedURL)
+	address := cmp.Or(origURL, sanitize.ResolveURL(k.link, opt.FeedURL))
+	it.URL = keepAddress(address, room, it.RawLink, it.GUID)
+	if origURL != "" {
+		it.legacy.origURL = it.URL
 	}
-	it.legacy = legacyState{src: k.legacy, origURL: origURL, feedURL: opt.FeedURL}
-	if it.URL != "" {
-		it.LinkHash = H(it.URL)
-		bases = []string{it.URL, siteURL, opt.FeedURL}
-	} else {
-		bases = []string{siteURL, opt.FeedURL}
+	external := address
+	if address != "" {
+		it.LinkHash = H(address)
+	} else if i < len(jsonItems) && jsonItems[i] != nil {
 		// A JSON Feed entry that only points at another page opens that page. It is not the entry's own address, so
 		// neither its keys nor its relative links use it.
-		if i < len(jsonItems) && jsonItems[i] != nil {
-			it.URL = sanitize.ResolveURL(jsonItems[i].ExternalURL, bases...)
-		}
+		external = sanitize.ResolveURL(jsonItems[i].ExternalURL, siteURL, opt.FeedURL)
+		it.URL = keepAddress(external, room)
 	}
+	it.URLLeftOut = it.URL == "" && external != ""
+	it.Author = keep(CutWords(k.author), room)
 
 	raw := gi.Content
 	if raw == "" {
@@ -663,47 +813,98 @@ func convertItem(i int, gi *gofeed.Item, orig any, siteURL, feedTitle string, op
 		whole = jsonItems[i].ContentText
 		raw = textHTML(whole)
 	}
-	// One entry's markup is bounded before anything reads it: the cleaner holds many times what it is given.
-	raw, cut = sanitize.CutHTML(raw, sanitize.MaxItemHTMLBytes)
+	// One entry's markup is bounded before anything reads it: the cleaner holds many times what it is given. What is
+	// left of it takes three times that bound at most, as HTML (twice, CutHTML) and as text.
+	raw, cut = sanitize.CutHTML(raw, min(sanitize.MaxItemHTMLBytes, max(*room, 0)/3))
 	if cut {
 		it.cutKey = hashChunked(whole)
 	}
-	it.ContentHTML, it.ContentText = content(raw, bases...)
-
-	it.images = pickImages(gi, raw, bases)
-	if len(it.images) > 0 {
-		it.ImageURL = it.images[0]
+	raw = sanitize.LimitTags(raw)
+	// Links resolve against the first of these addresses there is, or stay unresolved: never against the next one.
+	own := min(*linkRoom, sanitize.MaxLinkGrowth)
+	*linkRoom -= own
+	defer func() { *linkRoom += own }() // what the article left
+	base := address
+	if base == "" && (gi.Link == sanitize.NoBase || len(k.link) > sanitize.MaxAddress) {
+		base = sanitize.NoBase
 	}
-	it.Categories = itemCategories(gi.Categories)
+	links := sanitize.NewLinks(&own, base, siteURL, opt.FeedURL)
+	for _, c := range itemCategories(gi.Categories) {
+		if c = keep(c, room); c != "" {
+			it.Categories = append(it.Categories, c)
+		}
+	}
 	it.Published = firstTime(gi.PublishedParsed, gi.UpdatedParsed)
 	it.Updated = validTime(gi.UpdatedParsed)
 	// One entry per resolved URL: feeds that list the same file twice (an RSS
 	// enclosure plus media:content) would otherwise show two players.
 	seenEnc := map[string]bool{}
+	stored := 0
+	media := "" // the first file, or picture
 	for _, e := range gi.Enclosures {
-		if u := sanitize.ResolveURL(e.URL, bases...); u != "" && !seenEnc[u] {
-			seenEnc[u] = true
-			it.Enclosures = append(it.Enclosures, Enclosure{URL: u, Type: e.Type, Length: e.Length})
+		u := links.Resolve(e.URL)
+		if u == "" || seenEnc[u] {
+			continue
+		}
+		seenEnc[u] = true
+		enc := Enclosure{URL: u, Type: atMost(e.Type, maxType), Length: atMost(e.Length, maxLength)}
+		b, _ := json.Marshal(enc)
+		if stored += len(b) + len(","); stored >= maxEnclosures {
+			break
+		}
+		media = cmp.Or(media, u)
+		if enc.URL = keep(u, room); enc.URL != "" {
+			*room -= enclosureSize + len(enc.Type) + len(enc.Length)
+			it.Enclosures = append(it.Enclosures, enc)
 		}
 	}
-	if it.GUID == "" && it.RawLink == "" && it.Title == "" && it.ContentText == "" {
+	for _, u := range pickImages(gi, raw, links) {
+		media = cmp.Or(media, u)
+		if u = keepAddress(u, room); u != "" {
+			it.images = append(it.images, u)
+		}
+	}
+	if len(it.images) > 0 {
+		it.ImageURL = it.images[0]
+	}
+	// The links in the text come last: they may take all the room there is for links, and of what may be kept as much as is
+	// left beside the words.
+	if over := own - max(*room-3*len(raw), 0); over > 0 {
+		own -= over
+		*linkRoom += over
+	}
+	it.ContentHTML, it.ContentText = content(raw, links)
+	*room -= len(it.ContentHTML) + len(it.ContentText)
+	if k.guid == "" && k.link == "" && title == "" && it.ContentText == "" {
 		// An enclosure-only entry (a podcast or photo feed with no text) is real
 		// content: keep it, named after its file, or the feed when there is none.
 		// Its first media URL doubles as the guid so two such entries get their
 		// own uids instead of sharing the empty-text one.
-		media := ""
-		if len(it.Enclosures) > 0 {
-			media = it.Enclosures[0].URL
-		} else {
-			media = it.ImageURL
-		}
 		if media == "" {
 			return Item{}, false, cut
 		}
-		it.GUID = media
-		it.Title = mediaTitle(media, feedTitle)
+		k.guid = media
+		it.identify(k, mediaTitle(media, feedTitle), room)
 	}
 	return it, true, cut
+}
+
+// maxEnclosures is the most an entry's list of attached files takes as it is stored, in JSON, where a "&" takes six bytes.
+// The database holds several copies of a row it writes, outside the memory the collector counts. Real lists take two
+// kilobytes at most. maxLength is longer than any number of bytes, and maxType than any media type. enclosureSize is what
+// one takes in memory besides its texts.
+const (
+	maxEnclosures = 256 << 10
+	maxLength     = 20
+	enclosureSize = 48
+)
+
+// atMost is s, or nothing when it is longer than n bytes.
+func atMost(s string, n int) string {
+	if len(s) > n {
+		return ""
+	}
+	return s
 }
 
 // textHTML is plain text as a paragraph: the characters HTML reads as markup are escaped and a line break becomes
@@ -757,7 +958,9 @@ func dropSharedImages(items []Item) {
 	next := make([]int, len(items)) // position in items[i].images of the current pick
 	lead := func(i int) string {
 		if next[i] < len(items[i].images) {
-			return imageKey(items[i].images[next[i]])
+			url := items[i].images[next[i]]
+			pace.Read(len(url))
+			return imageKey(url)
 		}
 		return ""
 	}
@@ -877,16 +1080,16 @@ func origLink(gi *gofeed.Item) string {
 // order (map iteration is random and the output must be deterministic):
 // media:content with an image type/medium, media:thumbnail, then inside
 // media:group.
-func mediaImage(m map[string][]ext.Extension, bases []string) string {
-	u, _ := mediaImageSized(m, bases)
+func mediaImage(m map[string][]ext.Extension, links *sanitize.Links) string {
+	u, _ := mediaImageSized(m, links)
 	return u
 }
 
 // mediaImageSized is mediaImage plus whether the element declares the picture small: a width or height
 // attribute, else the URL itself, under SmallPicturePx.
-func mediaImageSized(m map[string][]ext.Extension, bases []string) (string, bool) {
+func mediaImageSized(m map[string][]ext.Extension, links *sanitize.Links) (string, bool) {
 	pick := func(e ext.Extension) (string, bool) {
-		u := sanitize.ResolveURL(e.Attrs["url"], bases...)
+		u := links.Resolve(e.Attrs["url"])
 		if u == "" {
 			return "", false
 		}
@@ -914,7 +1117,7 @@ func mediaImageSized(m map[string][]ext.Extension, bases []string) (string, bool
 		}
 	}
 	for _, g := range m["group"] {
-		if u, small := mediaImageSized(g.Children, bases); u != "" {
+		if u, small := mediaImageSized(g.Children, links); u != "" {
 			return u, small
 		}
 	}
@@ -926,21 +1129,24 @@ func mediaImageSized(m map[string][]ext.Extension, bases []string) (string, bool
 // media:content anywhere in the media namespace (Atom, media:group), image enclosures, then the real <img> tags of
 // the content by sanitize.LeadImages. The first is the lead image. A feed-named picture that declares a size under
 // SmallPicturePx (width and height, a resize= or w= query, a -WxH suffix) goes behind the content's own pictures.
-func pickImages(gi *gofeed.Item, rawHTML string, bases []string) []string {
+func pickImages(gi *gofeed.Item, rawHTML string, links *sanitize.Links) []string {
 	var out, small []string
+	seen := map[string]bool{} // an entry can list a hundred thousand pictures
 	add := func(u string, isSmall bool) {
-		if u == "" || slices.Contains(out, u) || slices.Contains(small, u) {
+		if u == "" || seen[u] {
 			return
 		}
 		if isSmall {
+			seen[u] = true
 			small = append(small, u)
 		} else if len(out) < imagesPerItem {
+			seen[u] = true
 			out = append(out, u)
 		}
 	}
-	mu, mSmall := mediaImageSized(gi.Extensions["media"], bases)
+	mu, mSmall := mediaImageSized(gi.Extensions["media"], links)
 	if gi.Image != nil {
-		u := sanitize.ResolveURL(gi.Image.URL, bases...)
+		u := links.Resolve(gi.Image.URL)
 		if u != "" && u == mu {
 			// gofeed copies an RSS media:content picture into Image; its size attributes decide, not the URL.
 			add(u, mSmall)
@@ -951,11 +1157,11 @@ func pickImages(gi *gofeed.Item, rawHTML string, bases []string) []string {
 	add(mu, mSmall)
 	for _, e := range gi.Enclosures {
 		if strings.HasPrefix(strings.ToLower(e.Type), "image/") {
-			u := sanitize.ResolveURL(e.URL, bases...)
+			u := links.Resolve(e.URL)
 			add(u, SmallPicture(u))
 		}
 	}
-	for _, u := range sanitize.LeadImages(rawHTML, imagesPerItem, bases...) {
+	for _, u := range sanitize.LeadImages(rawHTML, imagesPerItem, links) {
 		add(u, false)
 	}
 	for _, u := range small {
@@ -975,6 +1181,9 @@ const (
 // MaxTitleRunes is the longest feed name: a title a feed gives itself is cut to it, and a name the
 // user types may not be longer.
 const MaxTitleRunes = 200
+
+// maxRawTitle is how much of a feed's title is read for it.
+const maxRawTitle = 50 * MaxTitleRunes
 
 // leftEntity matches a complete character reference still in a decoded title: the publisher escaped
 // the title twice ("&amp;amp;", "&amp;#8217;"), so the parser's own decoding left one level behind.
@@ -1001,6 +1210,7 @@ func decodeReference(ref string) string {
 // Kipple stores it: any whole character reference left by double escaping decoded, then CleanName.
 // "" means no title.
 func FeedTitle(raw string) string {
+	raw = firstRunes(strings.TrimSpace(raw), maxRawTitle)
 	return CleanName(leftEntity.ReplaceAllStringFunc(raw, decodeReference))
 }
 
@@ -1127,12 +1337,11 @@ func itemCategories(in []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, c := range in {
-		c = strings.Join(strings.Fields(c), " ")
+		c = sanitize.JoinFields(c)
 		if c == "" {
 			continue
 		}
-		r := []rune(c)
-		c = string(r[:min(len(r), MaxCategoryRunes)])
+		c = firstRunes(c, MaxCategoryRunes)
 		k := strings.ToLower(c)
 		if seen[k] {
 			continue
@@ -1144,6 +1353,15 @@ func itemCategories(in []string) []string {
 		}
 	}
 	return out
+}
+
+func firstRunes(s string, n int) string {
+	for i := range s {
+		if n--; n < 0 {
+			return s[:i]
+		}
+	}
+	return s
 }
 
 // tagLike matches the start of markup in a title: a tag, a closing tag, a comment or a declaration.
@@ -1158,6 +1376,7 @@ func itemTitle(raw string) string {
 	if !tagLike.MatchString(t) {
 		return t
 	}
+	t = sanitize.LimitTags(t)
 	var b strings.Builder
 	z := xhtml.NewTokenizer(strings.NewReader(t))
 	for {
@@ -1167,7 +1386,7 @@ func itemTitle(raw string) string {
 				// A "<" the tokenizer took for a tag that never ends ("x<y matters") is text.
 				b.WriteString(stdhtml.UnescapeString(string(z.Raw())))
 			}
-			return strings.Join(strings.Fields(b.String()), " ")
+			return sanitize.JoinFields(b.String())
 		case xhtml.TextToken:
 			b.Write(z.Text())
 		}

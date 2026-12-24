@@ -30,6 +30,8 @@ const (
 	defaultTimeout = 15 * time.Second
 	defaultMaxBody = 10 << 20
 	maxElems       = 60000 // readability's own guard against pathological DOMs
+	maxMarkup      = 4 * maxElems
+	maxAttrs       = 500_000
 	maxErrLen      = 300
 )
 
@@ -41,8 +43,8 @@ type Options struct {
 	// UserAgent returns the default request User-Agent (read per request, so it
 	// follows the public URL in force). Nil is a generic Kipple one.
 	UserAgent func() string
-	Timeout   time.Duration // default 15 s, the whole exchange
-	MaxBody   int64         // default 10 MiB of raw page bytes
+	Timeout   time.Duration // default 15 s, the whole exchange with the server (Target.Timeout)
+	MaxBody   int64         // default 10 MiB of a page, as it is sent and in UTF-8
 	// Logger receives a warning when a feed's network exception is withheld
 	// from a request on another host; default slog.Default().
 	Logger *slog.Logger
@@ -85,6 +87,14 @@ type Target struct {
 	InsecureTLS  bool
 	FeedHost     string
 	NoHTTP2      bool
+	// Timeout, when set, is the most time the server has, instead of the extractor's if that is longer. What a large page
+	// waits for others (fetch.ReadBody) does not count.
+	Timeout time.Duration
+	// Wait, when set, is the most time a large page waits for others. Then Extract gives up with ErrBusy.
+	Wait time.Duration
+	// Waits, when set, is called when the page starts to wait for others, and may be called again: its site has no part in
+	// what comes after, but for the rest of a large page.
+	Waits func()
 	// FeedID is logged when the scoping refuses a request (optional).
 	FeedID int64
 }
@@ -168,29 +178,58 @@ func failClass(transient bool, format string, a ...any) error {
 	return &Error{Msg: m, Transient: transient}
 }
 
+// ErrBusy is returned for a page that did not get its turn within Target.Wait. It says nothing about the page.
+var ErrBusy = errors.New("extract: other documents are being worked on")
+
 // Extract fetches t.URL and returns its readable content.
 func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 	u, err := url.Parse(strings.TrimSpace(t.URL))
 	if err != nil || !feedurl.IsHTTP(u) {
 		return Result{}, fail("the item has no fetchable article URL")
 	}
-	ctx, cancel := context.WithTimeout(ctx, e.opt.Timeout)
-	defer cancel()
+	limit := e.opt.Timeout
+	if t.Timeout > 0 {
+		limit = min(limit, t.Timeout)
+	}
+	timed, pause, stop := fetch.ServerTime(ctx, limit)
+	defer stop()
+	waits := ctx
+	if t.Wait > 0 { // the other way round: its time stands still while the server has the time
+		var hold func() func()
+		var end func()
+		waits, hold, end = fetch.ServerTime(ctx, t.Wait)
+		defer end()
+		run, server := hold(), pause
+		pause = func() func() {
+			resume := server()
+			run()
+			return func() {
+				run = hold()
+				resume()
+			}
+		}
+	}
+	if t.Waits != nil {
+		inner := pause
+		pause = func() func() {
+			t.Waits()
+			return inner()
+		}
+	}
 	ua := t.UserAgent
 	if ua == "" {
 		ua = e.opt.UserAgent()
 	}
-	client := &http.Client{
-		Transport:     e.transport(t),
-		Timeout:       e.opt.Timeout,
-		CheckRedirect: fetch.CheckRedirect,
-	}
-	resp, err := e.get(ctx, client, u.String(), ua)
+	client := &http.Client{Transport: e.transport(t), CheckRedirect: fetch.CheckRedirect}
+	resp, err := e.get(timed, client, u.String(), ua)
 	if err == nil && t.RetryUserAgent != "" && t.RetryUserAgent != ua && fetch.UARefused(resp) {
 		resp.Body.Close()
-		resp, err = e.get(ctx, client, u.String(), t.RetryUserAgent)
+		resp, err = e.get(timed, client, u.String(), t.RetryUserAgent)
 	}
 	if err != nil {
+		if context.Cause(timed) == context.DeadlineExceeded {
+			err = context.DeadlineExceeded
+		}
 		return Result{}, failClass(transientTransport(err), "could not fetch the page: %s", cleanErr(err))
 	}
 	defer resp.Body.Close()
@@ -207,38 +246,60 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 	if mt, _, perr := mime.ParseMediaType(ct); ct != "" && perr == nil && mt != "text/html" && mt != "application/xhtml+xml" {
 		return Result{}, fail("the page is %s, not HTML", mt)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, e.opt.MaxBody+1))
+	raw, done, err := fetch.ReadBody(waits, io.LimitReader(resp.Body, e.opt.MaxBody+1), pause)
 	if err != nil {
+		if context.Cause(waits) == context.DeadlineExceeded && context.Cause(timed) == nil {
+			return Result{}, ErrBusy
+		}
+		if context.Cause(timed) == context.DeadlineExceeded {
+			err = context.DeadlineExceeded
+		}
 		return Result{}, failTransient("could not read the page: %s", cleanErr(err))
 	}
+	defer done()
+	tooLarge := func() error { return fail("the page is larger than %d MiB", e.opt.MaxBody>>20) }
 	if int64(len(raw)) > e.opt.MaxBody {
-		return Result{}, fail("the page is larger than %d MiB", e.opt.MaxBody>>20)
+		return Result{}, tooLarge()
 	}
 	body, err := charset.NewReader(bytes.NewReader(raw), ct)
 	if err != nil {
 		body = bytes.NewReader(raw)
 	}
-	return readable(body, u.String(), resp.Request.URL)
+	// A character of one byte can take three in UTF-8, and the parser holds the page more than once.
+	page, err := io.ReadAll(io.LimitReader(body, e.opt.MaxBody+1))
+	if err != nil {
+		return Result{}, fail("could not read the page: %s", cleanErr(err))
+	}
+	if int64(len(page)) > e.opt.MaxBody {
+		return Result{}, tooLarge()
+	}
+	return readable(page, u.String(), resp.Request.URL)
 }
 
 // cleanArticle is what the extracted article goes through; a test replaces it to see what it is given.
 var cleanArticle = sanitize.Content
 
-// readable turns an HTML page into the reading view. It is the part of Extract that handles untrusted markup, split
-// out so it can be fuzzed without a server. pageURL is the article address from the feed item, final where redirects ended.
-func readable(body io.Reader, pageURL string, final *url.URL) (Result, error) {
+// readable turns an HTML page, in UTF-8, into the reading view. It is the part of Extract that handles untrusted markup,
+// split out so it can be fuzzed without a server. pageURL is the article address from the feed item, final where redirects ended.
+func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	// The parser builds the whole tree before it compares the element count with its limit, so a page of millions of
-	// tiny elements holds hundreds of MB by then. The tokenizer counts the same start tags without building anything.
-	page, err := io.ReadAll(body)
-	if err != nil {
-		return Result{}, fail("could not read the page: %s", cleanErr(err))
+	// tiny elements holds hundreds of MB by then. The tokenizer counts the same start tags without building anything, and
+	// tooMuchMarkup what else becomes part of the tree.
+	page, attrs := sanitize.CountAttrs(page)
+	if attrs > maxAttrs || tooMuchMarkup(page, maxMarkup) {
+		return Result{}, fail("no readable content found: document too large: more markup than an article has")
 	}
 	if tooManyElements(page, maxElems) {
 		return Result{}, fail("no readable content found: documents too large: more than %d elements", maxElems)
 	}
 	p := readability.NewParser()
 	p.MaxElemsToParse = maxElems
-	art, err := p.Parse(bytes.NewReader(page), final)
+	doc, err := parsePage(page)
+	if err != nil {
+		return Result{}, fail("no readable content found: %s", cleanErr(err))
+	}
+	// Readability is given no address: it would write that out for every relative link there is, and it can be long.
+	art, err := p.ParseAndMutate(doc, nil)
 	if err != nil {
 		return Result{}, fail("no readable content found: %s", cleanErr(err))
 	}
@@ -249,10 +310,10 @@ func readable(body io.Reader, pageURL string, final *url.URL) (Result, error) {
 	if err := art.RenderHTML(&buf); err != nil {
 		return Result{}, fail("could not render the article: %s", cleanErr(err))
 	}
-	// The same pipeline as feed content: absolutize against the article URL
-	// (the item link first, then where redirects ended), then the feed policy.
+	// The same pipeline as feed content: absolutize against where redirects
+	// ended, then the feed policy.
 	article, _ := sanitize.CutHTML(buf.String(), sanitize.MaxItemHTMLBytes)
-	htmlOut, text := cleanArticle(article, pageURL, final.String())
+	htmlOut, text := cleanArticle(article, final.String())
 	wc := sanitize.WordCount(text)
 	if wc == 0 {
 		return Result{}, fail("no readable content found")
@@ -260,6 +321,9 @@ func readable(body io.Reader, pageURL string, final *url.URL) (Result, error) {
 	img := sanitize.LeadImage(htmlOut, pageURL, final.String())
 	if img == "" {
 		img = sanitize.ResolveURL(art.ImageURL(), pageURL, final.String())
+	}
+	if len(img) > feedurl.MaxLen { // the image proxy takes none that long, and a list of articles holds each of theirs
+		img = ""
 	}
 	return Result{HTML: htmlOut, Text: text, WordCount: wc, ImageURL: img, SourceURL: final.String()}, nil
 }

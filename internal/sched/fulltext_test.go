@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -528,12 +529,12 @@ func TestStopCancelsExtractionCleanly(t *testing.T) {
 func TestQueueDedupesBoundsAndSpreadsHosts(t *testing.T) {
 	t.Parallel()
 	q := newFTQueue(3, 1)
-	a1 := ftJob{itemID: 1, url: "https://a/1", host: "a"}
+	a1 := ftJob{itemID: 1, host: "a"}
 	require.Equal(t, pushQueued, q.push(a1))
 	require.Equal(t, pushDup, q.push(a1), "an item already queued is not queued twice")
-	q.push(ftJob{itemID: 2, url: "https://a/2", host: "a"})
-	q.push(ftJob{itemID: 3, url: "https://b/3", host: "b"})
-	require.Equal(t, pushFull, q.push(ftJob{itemID: 4, url: "https://b/4", host: "b"}), "beyond the bound nothing is queued")
+	q.push(ftJob{itemID: 2, host: "a"})
+	q.push(ftJob{itemID: 3, host: "b"})
+	require.Equal(t, pushFull, q.push(ftJob{itemID: 4, host: "b"}), "beyond the bound nothing is queued")
 	require.Zero(t, q.free(0))
 
 	j1, done1, ok := q.take()
@@ -549,7 +550,7 @@ func TestQueueDedupesBoundsAndSpreadsHosts(t *testing.T) {
 	q.close()
 	_, _, ok = q.take()
 	require.False(t, ok)
-	require.Equal(t, pushClosed, q.push(ftJob{itemID: 9, url: "https://c/9", host: "c"}), "a shut queue reports closed, not full")
+	require.Equal(t, pushClosed, q.push(ftJob{itemID: 9, host: "c"}), "a shut queue reports closed, not full")
 }
 
 // One feed's backlog on many sites does not make another feed wait behind all of it: the next free
@@ -836,7 +837,7 @@ func TestPoolJobRunsItselfWhenTheReaderRunItJoinedStoresNothing(t *testing.T) {
 	pool := make(chan struct{})
 	go func() {
 		defer close(pool)
-		r.s.runFulltext(context.Background(), ftJob{itemID: item, feedID: id, url: "https://art.test/a/2", host: ftrun.HostKey("https://art.test/a/2")})
+		r.s.runFulltext(context.Background(), ftJob{itemID: item, feedID: id, urlHash: fetch.H("https://art.test/a/2"), host: ftrun.HostKey("https://art.test/a/2")})
 	}()
 	var out ftrun.Outcome
 	select {
@@ -853,4 +854,46 @@ func TestPoolJobRunsItselfWhenTheReaderRunItJoinedStoresNothing(t *testing.T) {
 		t.Fatal("the pool job did not finish")
 	}
 	require.EqualValues(t, 1, r.num("SELECT count(*) FROM item_fulltext WHERE item_id = ? AND content_html IS NOT NULL", item))
+}
+
+// A waiting article costs the queue a few words, not its address: a hostile document may give each of its articles an
+// address of 700 KB, and the queue holds hundreds of them while their site answers slowly.
+func TestQueuedArticlesDoNotKeepTheirAddresses(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, Options{Extractor: &fakeExt{}, FulltextMaxItems: 50, FulltextQueue: 1000})
+	feed := r.ftFeed("https://ex.test/f")
+	// The site's slots are taken, so no worker takes a job and every one stays queued.
+	r.s.ftq.mu.Lock()
+	r.s.ftq.hostBusy["art.test"] = 1 << 20
+	r.s.ftq.mu.Unlock()
+
+	heap := func() uint64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	round := func(n int) {
+		items := make([]fetch.Item, 50)
+		held := map[string]int64{}
+		for i := range items {
+			uid := fmt.Sprintf("g%d-%d", n, i)
+			items[i] = fetch.Item{UID: uid, URL: fmt.Sprintf("http://art.test/%d/%d", n, i) + strings.Repeat("a", 700<<10)}
+			held[uid] = int64(n*100 + i + 1)
+		}
+		cand := r.s.pickFulltext(context.Background(), r.okResult(feed, true, items))
+		require.Len(t, cand, 50)
+		r.s.queueFulltext(feed, cand, held)
+	}
+	before := heap()
+	for n := range 4 {
+		round(n)
+	}
+	after := heap()
+	r.s.ftq.mu.Lock()
+	queued := len(r.s.ftq.jobs)
+	r.s.ftq.mu.Unlock()
+	require.Equal(t, 200, queued)
+	require.Less(t, int64(after)-int64(before), int64(8<<20), "200 queued articles with 700 KB addresses must not stay in memory")
 }

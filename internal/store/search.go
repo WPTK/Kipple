@@ -18,8 +18,11 @@ import (
 const snipOpen, snipClose = "\x02", "\x03"
 
 // snippetHTML escapes the plain-text snippet and turns the marker characters
-// into <mark> tags, so the result is safe to render as HTML.
+// into <mark> tags, so the result is safe to render as HTML. A snippet of very long words is cut, perhaps inside a match.
 func snippetHTML(s string) string {
+	if strings.Count(s, snipOpen) > strings.Count(s, snipClose) {
+		s += snipClose
+	}
 	s = html.EscapeString(s)
 	s = strings.ReplaceAll(s, snipOpen, "<mark>")
 	return strings.ReplaceAll(s, snipClose, "</mark>")
@@ -233,11 +236,8 @@ func (d *DB) searchCardsRun(ctx context.Context, q CardQuery, limit int) ([]Card
 	for _, id := range ids {
 		args2 = append(args2, id)
 	}
-	sqlText := `SELECT i.id, i.feed_id, i.title, i.url, i.author,
-			substr(COALESCE(c.content_text, ''), 1, 1200), ` + listImageSQL() + `, i.published_at, i.sort_at, i.read, i.starred, ` + readWordsSQL("i.", all) + `, i.origin_title,
-			(SELECT ` + feedTitleSQL("feeds") + ` FROM feeds WHERE id = i.feed_id),
-			i.muted_by, (SELECT name FROM filters WHERE id = i.muted_by),
-			snippet(items_fts, 2, '` + snipOpen + `', '` + snipClose + `', '…', 24)
+	sqlText := `SELECT ` + cardCols(all) + `,
+			substr(snippet(items_fts, 2, '` + snipOpen + `', '` + snipClose + `', '…', 24), 1, 1200)
 		FROM items_fts JOIN items i ON i.id = items_fts.rowid LEFT JOIN item_content c ON c.item_id = i.id
 		WHERE items_fts MATCH ? AND i.id IN (` + marks + `)`
 	rows, err := d.reader.QueryContext(ctx, sqlText, args2...)
@@ -247,22 +247,11 @@ func (d *DB) searchCardsRun(ctx context.Context, q CardQuery, limit int) ([]Card
 	defer rows.Close()
 	byID := make(map[int64]Card, len(ids))
 	for rows.Next() {
-		var c Card
-		var text, snip string
-		var img, origin, ftitle, mutedName sql.NullString
-		var mutedBy sql.NullInt64
-		var read, starred int
-		if err := rows.Scan(&c.ID, &c.FeedID, &c.Title, &c.URL, &c.Author, &text, &img, &c.PublishedAt, &c.SortAt, &read, &starred, &c.WordCount, &origin, &ftitle, &mutedBy, &mutedName, &snip); err != nil {
+		var snip string
+		c, err := scanCard(rows, &snip)
+		if err != nil {
 			return nil, nil, false, err
 		}
-		c.setSource(origin, ftitle)
-		c.setMuted(mutedBy, mutedName)
-		c.Excerpt = excerpt(text)
-		if img.Valid && img.String != "" {
-			c.Image = &img.String
-		}
-		c.Read, c.Starred = read == 1, starred == 1
-		c.ReadingMinutes = readingMinutes(c.WordCount)
 		c.Snippet = snippetHTML(snip)
 		byID[c.ID] = c
 	}

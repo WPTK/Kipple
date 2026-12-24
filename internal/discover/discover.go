@@ -103,10 +103,11 @@ func Find(ctx context.Context, rt http.RoundTripper, userAgent, retryUA, raw str
 	if fetch.UnaskedCoding(resp.Header) {
 		return Result{}, ErrUnaskedCoding
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	body, done, err := fetch.ReadBody(ctx, io.LimitReader(resp.Body, maxBody+1), func() func() { return func() {} })
 	if err != nil {
 		return Result{}, err
 	}
+	defer done()
 	if len(body) > maxBody {
 		return Result{}, ErrTooLarge
 	}

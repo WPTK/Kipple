@@ -15,12 +15,18 @@ import (
 
 // The pre-scan does not copy the body to find its type: reading a body of many small tokens allocates a small
 // fraction of the body size.
-func TestCheckNestingDoesNotCopyTheBody(t *testing.T) {
+func TestFeedBodyDoesNotCopyTheBody(t *testing.T) {
 	body := []byte(`<rss version="2.0"><channel>` + strings.Repeat("<!--"+strings.Repeat("x", 2000)+"-->", 5_000) + `</channel></rss>`)
 	require.Greater(t, len(body), 9<<20)
 	before := allocated()
-	require.NoError(t, checkNesting(body))
+	require.NoError(t, scanErr(body))
 	require.Less(t, allocated()-before, uint64(2<<20))
+}
+
+// scanErr is what feedBody answers for body.
+func scanErr(body []byte) error {
+	_, _, err := feedBody(body)
+	return err
 }
 
 func parseErr(body string) error {
@@ -141,7 +147,7 @@ func TestRefusesNamespaceFlood(t *testing.T) {
 		b.WriteString("><title>t</title>" + strings.Repeat("<x>", depth) + strings.Repeat("</x>", depth) + "</channel></rss>")
 		return b.String()
 	}
-	err := parseErr(doc(6500, 500))
+	err := parseErr(doc(3000, 500))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "namespace")
 	require.NoError(t, parseErr(doc(MaxNamespaces, 400)))
@@ -155,6 +161,16 @@ func TestRefusesNamespaceFlood(t *testing.T) {
 	err = parseErr(b.String())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "namespace")
+	// Each element costs the parser a copy of those in scope: a few, or few elements, are fine.
+	many := func(decls, elements int) string {
+		return strings.Replace(doc(decls, 0), "</channel>", strings.Repeat("<title/>", elements)+"</channel>", 1)
+	}
+	start := time.Now()
+	err = parseErr(many(MaxNamespaces, maxBindings/MaxNamespaces+1))
+	require.ErrorContains(t, err, "namespace declarations in scope of its elements together")
+	require.Less(t, time.Since(start), 3*time.Second)
+	require.NoError(t, parseErr(many(3, 200_000)))
+	require.NoError(t, parseErr(many(MaxNamespaces, 10_000)))
 }
 
 func TestRefusesDocumentWithTooManyEntries(t *testing.T) {
@@ -218,7 +234,7 @@ func TestFetchRefusesBodyOverTheCapOnceDecoded(t *testing.T) {
 func TestRefusesJSONNestedTooDeep(t *testing.T) {
 	deep := strings.Repeat(`{"":`, 200*MaxNesting)
 	start := time.Now()
-	err := checkNesting([]byte(deep))
+	err := scanErr([]byte(deep))
 	require.ErrorContains(t, err, fmt.Sprintf("deeper than %d levels", MaxNesting))
 	require.Less(t, time.Since(start), time.Second)
 
@@ -297,8 +313,55 @@ func TestPageThatIsNotAFeedReportsAsNotAFeed(t *testing.T) {
 	} {
 		err := parseErr(body)
 		require.ErrorIs(t, err, gofeed.ErrFeedTypeNotDetected, name)
+		if strings.Contains(name, "html") {
+			require.ErrorContains(t, err, "got an HTML document, not a feed", name)
+		}
 	}
 	// Deep nesting past the end of the type-detection window of the parser is scanned too.
 	pad := `<?xml version="1.0"?><!--` + strings.Repeat("x", 8192) + `-->`
-	require.ErrorContains(t, checkNesting([]byte(pad+string(deepDoc("rss", MaxNesting+1))[len(`<?xml version="1.0"?>`):])), "deeper than")
+	require.ErrorContains(t, scanErr([]byte(pad+string(deepDoc("rss", MaxNesting+1))[len(`<?xml version="1.0"?>`):])), "deeper than")
+}
+
+// The scan and the parser read the same bytes: a noncharacter inside the end of an instruction or a comment, which the
+// parser drops, does not make the scan read past a document that is over a limit, on to a small one behind it.
+func TestScanReadsWhatTheParserReads(t *testing.T) {
+	items := func(n int) string {
+		return `<rss version="2.0"><channel><title>t</title>` + strings.Repeat("<item/>", n) + `</channel></rss>`
+	}
+	over := items(MaxDocumentEntries + 5)
+	for name, lead := range map[string][2]string{
+		"instruction U+FFFE": {"<?x ?\uFFFE>", "<?y ?>"},
+		"instruction U+FFFF": {"<?x ?\uFFFF>", "<?y ?>"},
+		"comment U+FFFE":     {"<!-- -\uFFFE->", "<!-- -->"},
+		"comment U+FFFF":     {"<!-- --\uFFFF>", "<!-- -->"},
+	} {
+		require.ErrorContains(t, parseErr(lead[0]+over+lead[1]+items(1)), "entries", name)
+	}
+	// Inside the root element as well, where the parser goes on reading.
+	inside := `<rss version="2.0"><channel><title>t</title><?x ?` + "\uFFFE" + `>` + strings.Repeat("<item/>", MaxDocumentEntries+5) + `<?y ?></channel></rss>`
+	require.ErrorContains(t, parseErr(inside), "entries")
+	// A noncharacter in text is dropped, as the parser drops it, and the document reads as before.
+	f, err := ParseFeed([]byte(`<rss version="2.0"><channel><title>a`+"\uFFFE"+`b</title><item><title>c`+"\uFFFF"+`d</title></item></channel></rss>`), ParseOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "ab", f.Title)
+	require.Equal(t, "cd", f.Items[0].Title)
+}
+
+// Text before the root is not a feed, and a comment, a declaration or a doctype before it, of any length, is no part of
+// what the parser reads.
+func TestWhatMayComeBeforeTheRoot(t *testing.T) {
+	rss := `<rss version="2.0"><channel><title>t</title><item><title>a</title></item></channel></rss>`
+	for name, lead := range map[string]string{
+		"text": "x", "text after a comment": "<!-- c -->x", "text after a declaration": `<?xml version="1.0"?> x `,
+	} {
+		require.ErrorIs(t, parseErr(lead+rss), errNotAFeed, name)
+	}
+	for name, lead := range map[string]string{
+		"blanks":         " \r\n\t",
+		"a long comment": "<!--" + strings.Repeat("x", 100_000) + "-->",
+		"a doctype":      `<!DOCTYPE rss [<!ENTITY nbsp "&#160;"><!-- ' --><!ENTITY hearts "&#9829;">]>`,
+		"all of them":    `<?xml version="1.0"?><!-- a --><!DOCTYPE rss><?xml-stylesheet href="a>b"?>` + "\n",
+	} {
+		require.NoError(t, parseErr(lead+rss), name)
+	}
 }

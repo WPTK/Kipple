@@ -1,0 +1,342 @@
+package fetch
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"runtime"
+	"runtime/debug"
+	"runtime/metrics"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/sanitize"
+)
+
+func TestTurnMakesLargeDocumentsWait(t *testing.T) {
+	ctx := t.Context()
+	done, err := Turn(ctx, largeDocument)
+	require.NoError(t, err)
+
+	for range 8 { // a small one never waits
+		small, err := Turn(ctx, mediumDocument-1)
+		require.NoError(t, err)
+		defer small()
+	}
+
+	second := make(chan func())
+	go func() {
+		d, err := Turn(ctx, largeDocument)
+		if err == nil {
+			second <- d
+		}
+	}()
+	select {
+	case <-second:
+		t.Fatal("two large documents at once")
+	case <-time.After(100 * time.Millisecond):
+	}
+	done()
+	(<-second)()
+
+	// A wait ends with its context, and leaves nothing behind.
+	done, err = Turn(ctx, largeDocument)
+	require.NoError(t, err)
+	short, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	_, err = Turn(short, largeDocument)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	done()
+	done, err = Turn(ctx, largeDocument)
+	require.NoError(t, err)
+	done()
+}
+
+// Those between small and large are worked on together up to the size of one large document, in the order they came, and
+// do not wait for a large one.
+func TestMediumDocumentsShareTheirRoom(t *testing.T) {
+	largeDone, err := Turn(t.Context(), largeDocument)
+	require.NoError(t, err)
+	defer largeDone()
+
+	const half = largeDocument / 2
+	first, err := Turn(t.Context(), half)
+	require.NoError(t, err)
+	second, err := Turn(t.Context(), half)
+	require.NoError(t, err)
+
+	waiting := func() int {
+		medium.mu.Lock()
+		defer medium.mu.Unlock()
+		return len(medium.waiting)
+	}
+	come := func(ctx context.Context, size int) chan func() {
+		before := waiting()
+		in := make(chan func(), 1)
+		go func() {
+			done, err := Turn(ctx, size)
+			if err != nil {
+				close(in)
+				return
+			}
+			in <- done
+		}()
+		require.Eventually(t, func() bool { return waiting() == before+1 }, 10*time.Second, time.Millisecond)
+		return in
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	whole := come(ctx, largeDocument-1)
+	after := come(t.Context(), mediumDocument)
+	first()
+	select {
+	case <-whole:
+		t.Fatal("more than there is room for")
+	case <-after:
+		t.Fatal("before one that came first")
+	case <-time.After(100 * time.Millisecond):
+	}
+	cancel() // one that gives up keeps nobody out
+	_, ok := <-whole
+	require.False(t, ok)
+	(<-after)()
+	second()
+	require.Equal(t, largeDocument, medium.free)
+	require.Zero(t, waiting())
+}
+
+// Of large bodies only so many are read, or wait for their turn, at once. A small one is read whatever there is.
+func TestLargeBodiesAreReadAFewAtATime(t *testing.T) {
+	never := func() func() { return func() {} }
+	bodies := make([]*io.PipeWriter, largeBodies+2)
+	begun := make(chan int)
+	read := make(chan func())
+	for i := range bodies {
+		r, w := io.Pipe()
+		bodies[i] = w
+		go func() {
+			_, done, err := ReadBody(t.Context(), r, never)
+			if err == nil {
+				read <- done
+			}
+		}()
+		go func() {
+			_, _ = w.Write(make([]byte, largeDocument))
+			_, _ = w.Write([]byte("x")) // read only by one that goes on
+			begun <- i
+		}()
+	}
+	var first []int
+	for range largeBodies {
+		first = append(first, <-begun)
+	}
+	select {
+	case <-begun:
+		t.Fatal("one more is read")
+	case <-time.After(100 * time.Millisecond):
+	}
+	small, done, err := ReadBody(t.Context(), strings.NewReader("small"), never)
+	require.NoError(t, err)
+	require.Equal(t, "small", string(small))
+	done()
+
+	// One that fails makes room for the next, and so does one that is no longer needed.
+	_ = bodies[first[0]].CloseWithError(io.ErrUnexpectedEOF)
+	next := <-begun
+	for _, i := range append(first[1:], next) {
+		_ = bodies[i].Close()
+	}
+	(<-read)()
+	last := <-begun
+	_ = bodies[last].Close()
+	for range largeBodies {
+		(<-read)()
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 30 { // whatever is free
+		for _, size := range []int{mediumDocument, largeDocument} {
+			_, done, err := ReadBody(ctx, strings.NewReader(rep("x", size)), never)
+			if err == nil {
+				done()
+			}
+			require.ErrorIs(t, err, context.Canceled)
+		}
+	}
+}
+
+// The time a feed waits for others is not its server's: it still has all of its own after it. What the server takes is
+// counted whatever the size.
+func TestWaitingIsNotTheServersTime(t *testing.T) {
+	const limit = 500 * time.Millisecond
+	big := strings.Replace(rssBody, "<item>", "<!--"+strings.Repeat("x", 4*largeDocument)+"--><item>", 1)
+	stall := make(chan struct{})
+	srv, _ := feedServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(big[:len(big)-1]))
+		if r.URL.Path == "/stalls" {
+			w.(http.Flusher).Flush()
+			<-stall
+		}
+		_, _ = w.Write([]byte(big[len(big)-1:]))
+	})
+	defer close(stall)
+	c := NewClient(ClientOptions{ClientTimeout: limit})
+
+	for range largeBodies {
+		bodies <- struct{}{}
+	}
+	fetched := make(chan *Result)
+	go func() { fetched <- doFetch(t, c, snapFor(srv.URL)) }()
+	time.Sleep(2 * limit)
+	for range largeBodies {
+		<-bodies
+	}
+	require.Equal(t, OutcomeOK, (<-fetched).Outcome)
+
+	res := doFetch(t, c, snapFor(srv.URL+"/stalls"))
+	require.Equal(t, ClassTimeout, res.ErrClass)
+	require.False(t, res.Cancelled)
+	require.Empty(t, bodies)
+	require.Empty(t, large)
+}
+
+// Large documents are in memory whatever the collector does, so the soft limit allows for each while it is there.
+func TestTheMemoryLimitAllowsForLargeDocuments(t *testing.T) {
+	before := debug.SetMemoryLimit(1 << 40)
+	defer debug.SetMemoryLimit(before)
+	limit := func() int64 { return debug.SetMemoryLimit(-1) }
+
+	done, err := Turn(t.Context(), largeDocument)
+	require.NoError(t, err)
+	require.EqualValues(t, 1<<40+largeDocument+workRoom, limit(), "it, and what is made of it")
+	ctx, cancel := context.WithCancel(t.Context())
+	left := make(chan error)
+	for range 2 {
+		go func() { _, err := Turn(ctx, 10<<20); left <- err }()
+	}
+	require.Eventually(t, func() bool { return limit() == 1<<40+largeDocument+workRoom+20<<20 }, 10*time.Second, time.Millisecond)
+	cancel()
+	require.Error(t, <-left)
+	require.Error(t, <-left)
+	require.EqualValues(t, 1<<40+largeDocument+workRoom, limit())
+	done()
+	require.EqualValues(t, 1<<40, limit())
+}
+
+// A fetch holds its turn until its result is stored, gives it up when the reading of the document fails in a way
+// nothing expects, and is cancelled, not failed, when the server stops during its wait.
+func TestFetchHoldsItsTurn(t *testing.T) {
+	big := strings.Replace(rssBody, "<item>", "<!--"+strings.Repeat("x", largeDocument)+"--><item>", 1)
+	srv, c := feedServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(big)) })
+	free := func() bool {
+		select {
+		case large <- struct{}{}:
+			<-large
+			return true
+		default:
+			return false
+		}
+	}
+
+	res := c.Fetch(t.Context(), snapFor(srv.URL), t0)
+	require.Equal(t, OutcomeOK, res.Outcome)
+	require.False(t, free())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	waited := make(chan *Result)
+	go func() { waited <- c.Fetch(ctx, snapFor(srv.URL), t0) }()
+	select {
+	case <-waited:
+		t.Fatal("it did not wait for the first to be stored")
+	case <-time.After(300 * time.Millisecond):
+	}
+	cancel()
+	require.True(t, (<-waited).Cancelled)
+
+	res.Done()
+	require.True(t, free())
+	res.Done() // once more is no harm
+	require.True(t, free())
+	new(Result).Done()
+
+	require.PanicsWithValue(t, "the parser", func() {
+		done, err := Turn(t.Context(), largeDocument)
+		require.NoError(t, err)
+		defer giveUp(done)
+		panic("the parser")
+	})
+	require.True(t, free())
+}
+
+// most is the most megabytes of objects there are while f runs, more than before it, if the runtime's own collector gets
+// nothing done.
+func most(f func()) uint64 {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(1 << 40))
+	objects := func() uint64 {
+		m := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+		metrics.Read(m)
+		return m[0].Value.Uint64() >> 20
+	}
+	runtime.GC()
+	before := objects()
+	done, top := make(chan struct{}), make(chan uint64)
+	go func() {
+		n := before
+		for {
+			select {
+			case <-done:
+				top <- n
+				return
+			case <-time.After(time.Millisecond):
+				n = max(n, objects())
+			}
+		}
+	}()
+	f()
+	close(done)
+	return <-top - before
+}
+
+// A document does not leave more behind than the collector is waited for, and what is made of a few of its entries.
+func TestADocumentWaitsForTheCollector(t *testing.T) {
+	for name, entries := range map[string]string{
+		"links in articles":                          numbered(400, "<item><guid>%d</guid><description>"+strings.Repeat(`&lt;a href="/x">word&lt;/a> `, 400)+"</description></item>"),
+		"more entries than are kept, with odd dates": numbered(3000, "<item><guid>%d</guid>"+strings.Repeat("<pubDate>x</pubDate>", 6)+"</item>"),
+		"pictures with long queries": numbered(400, `<item><guid>%[1]d</guid><enclosure type="image/png" url="https://e.example/%[1]d?`+
+			strings.Repeat("a=b&amp;", 4000)+`"/></item>`),
+		"many small extensions": numbered(2000, "<item><guid>%d</guid>"+strings.Repeat(`<x:a b="c"/>`, 100)+"</item>"),
+		"one article":           "<item><guid>1</guid><description>" + strings.Repeat(`&lt;a href="/x">word&lt;/a> `, 90_000) + "</description></item>",
+	} {
+		allocs := allocated()
+		n := most(func() {
+			_, err := ParseFeed([]byte(`<rss version="2.0" xmlns:x="u:x"><channel><title>t</title>`+entries+"</channel></rss>"),
+				ParseOptions{FeedURL: "https://e.example/", Content: sanitize.ContentIn})
+			require.NoError(t, err, name)
+		})
+		require.Greater(t, (allocated()-allocs)>>20, uint64(150), "%s: MB allocated in all", name)
+		require.Less(t, n, uint64(100), "%s: MB", name)
+	}
+}
+
+// The time a server has stands still for as long as nobody waits for it, however often.
+func TestServerTimeStandsStill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		timed, pause, stop := ServerTime(t.Context(), 10*time.Second)
+		defer stop()
+		for range 4 {
+			time.Sleep(2 * time.Second)
+			resume := pause()
+			time.Sleep(time.Hour)
+			resume()
+		}
+		time.Sleep(1900 * time.Millisecond)
+		require.NoError(t, timed.Err())
+		time.Sleep(200 * time.Millisecond)
+		require.Equal(t, context.DeadlineExceeded, context.Cause(timed))
+	})
+}

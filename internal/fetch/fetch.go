@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -108,6 +107,8 @@ type Result struct {
 	// Cancelled means the attempt was aborted by shutdown and must not be written.
 	Cancelled bool
 
+	done func() // see Done
+
 	Bytes    int
 	FinalURL string
 	Hops     []Hop
@@ -150,6 +151,14 @@ type Result struct {
 
 	NextFetchAt   time.Time
 	CurrentDelayS int64
+}
+
+// Done says that the result has been stored. Until then no other large feed is worked on (Turn).
+func (r *Result) Done() {
+	if r.done != nil {
+		r.done()
+		r.done = nil
+	}
 }
 
 // Success reports whether the outcome counts as a successful fetch.
@@ -221,9 +230,21 @@ func (c *Client) Fetch(ctx context.Context, snap Snapshot, now time.Time) *Resul
 	hc := c.httpClient(variant{noHTTP2: snap.DisableHTTP2, insecureTLS: snap.AllowInsecureTLS, allowPrivate: snap.AllowPrivateNet}, &res.Hops, feedU)
 	// One time limit for the whole fetch, as extract.Extract and discover.Find
 	// have: the browser retry below spends what the first request left, not a
-	// second ClientTimeout (http.Client.Timeout restarts with every Do).
-	ctx, cancel := context.WithTimeout(ctx, c.opt.ClientTimeout)
-	defer cancel()
+	// second ClientTimeout (http.Client.Timeout restarts with every Do). It is
+	// the server's time: it stops while the fetch waits for others (ReadBody).
+	shutdown := ctx
+	ctx, pause, stop := ServerTime(ctx, c.opt.ClientTimeout)
+	defer stop()
+	failed := func(err error) *Result {
+		if errors.Is(shutdown.Err(), context.Canceled) {
+			res.Cancelled = true
+			return res
+		}
+		if context.Cause(ctx) == context.DeadlineExceeded {
+			err = context.DeadlineExceeded
+		}
+		return res.fail(Classify(err))
+	}
 	resp, err := c.get(ctx, hc, snap, ua)
 	if err == nil && snap.RetryUserAgent != "" && snap.RetryUserAgent != ua && UARefused(resp) {
 		// The feed refused Kipple's User-Agent: retry once as a browser. The
@@ -241,12 +262,7 @@ func (c *Client) Fetch(ctx context.Context, snap Snapshot, now time.Time) *Resul
 		}
 	}
 	if err != nil {
-		if ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
-			res.Cancelled = true
-			return res
-		}
-		class, msg := Classify(err)
-		return res.fail(class, msg)
+		return failed(err)
 	}
 	defer resp.Body.Close()
 
@@ -316,15 +332,12 @@ func (c *Client) Fetch(ctx context.Context, snap Snapshot, now time.Time) *Resul
 		return res.fail(ClassParse, "the feed is compressed in a way Kipple did not ask for")
 	}
 	limit := c.opt.MaxResponseBody
-	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, limit))
+	body, done, err := ReadBody(shutdown, http.MaxBytesReader(nil, resp.Body, limit), pause)
 	if err != nil {
-		if ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
-			res.Cancelled = true
-			return res
-		}
-		class, msg := Classify(err)
-		return res.fail(class, msg)
+		return failed(err)
 	}
+	defer giveUp(done)
+	res.done = done
 	res.Bytes = len(body)
 	if len(bytes.TrimSpace(body)) == 0 {
 		return res.fail(ClassEmpty, "empty response body")
@@ -357,7 +370,7 @@ func (c *Client) Fetch(ctx context.Context, snap Snapshot, now time.Time) *Resul
 	feed, err := ParseDecoded(dec, ParseOptions{
 		FeedURL:   res.FinalURL,
 		DedupMode: snap.DedupMode,
-		Content:   sanitize.Content,
+		Content:   sanitize.ContentIn,
 	})
 	if err != nil {
 		res.BodyHash = ""

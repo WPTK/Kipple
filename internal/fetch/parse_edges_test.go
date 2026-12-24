@@ -1,16 +1,16 @@
 package fetch
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 	"testing"
-	"testing/iotest"
 	"time"
 
 	"github.com/mmcdole/gofeed"
 	ext "github.com/mmcdole/gofeed/extensions"
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 // Edges of the parser's rules, found by mutation testing: each test fails if a limit moves by one or a check flips.
@@ -19,34 +19,25 @@ import (
 // the fetch), and the tie goes to the undated entry, which gets the higher id.
 func TestNewestEntriesCapIsNow(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	at := func(d time.Duration) *gofeed.Item { t := now.Add(d); return &gofeed.Item{PublishedParsed: &t} }
-	require.Equal(t, []int{0}, newestEntries([]*gofeed.Item{{}, at(12 * time.Hour)}, 1, now))
-	require.Equal(t, []int{0}, newestEntries([]*gofeed.Item{{}, at(48 * time.Hour)}, 1, now))
-	require.Equal(t, []int{1}, newestEntries([]*gofeed.Item{at(-time.Hour), at(time.Hour)}, 1, now), "a future date outranks a past one")
+	at := func(d time.Duration) *time.Time { t := now.Add(d); return &t }
+	require.Equal(t, []int{0}, newestEntries([]*time.Time{nil, at(12 * time.Hour)}, 1, now))
+	require.Equal(t, []int{0}, newestEntries([]*time.Time{nil, at(48 * time.Hour)}, 1, now))
+	require.Equal(t, []int{1}, newestEntries([]*time.Time{at(-time.Hour), at(time.Hour)}, 1, now), "a future date outranks a past one")
 	// Both capped: the later real date wins, in either document order; a full tie goes to the earlier entry.
-	require.Equal(t, []int{0}, newestEntries([]*gofeed.Item{at(72 * time.Hour), at(48 * time.Hour)}, 1, now))
-	require.Equal(t, []int{1}, newestEntries([]*gofeed.Item{at(48 * time.Hour), at(72 * time.Hour)}, 1, now))
-	require.Equal(t, []int{0, 1}, newestEntries([]*gofeed.Item{at(time.Hour), at(time.Hour), at(time.Hour)}, 2, now))
-	require.Equal(t, []int{1, 2}, newestEntries([]*gofeed.Item{at(-time.Hour), at(time.Hour), at(time.Hour)}, 2, now))
+	require.Equal(t, []int{0}, newestEntries([]*time.Time{at(72 * time.Hour), at(48 * time.Hour)}, 1, now))
+	require.Equal(t, []int{1}, newestEntries([]*time.Time{at(48 * time.Hour), at(72 * time.Hour)}, 1, now))
+	require.Equal(t, []int{0, 1}, newestEntries([]*time.Time{at(time.Hour), at(time.Hour), at(time.Hour)}, 2, now))
+	require.Equal(t, []int{1, 2}, newestEntries([]*time.Time{at(-time.Hour), at(time.Hour), at(time.Hour)}, 2, now))
 }
 
 // A document may nest exactly MaxNesting elements; one more is refused. The scan stops when the root closes.
-func TestCheckNestingEdges(t *testing.T) {
+func TestNestingEdges(t *testing.T) {
 	doc := func(depth int, after string) []byte {
 		return []byte(`<?xml version="1.0"?><rss version="2.0">` + strings.Repeat("<a>", depth-1) + strings.Repeat("</a>", depth-1) + "</rss>" + after)
 	}
-	require.NoError(t, checkNesting(doc(MaxNesting, "")))
-	require.Error(t, checkNesting(doc(MaxNesting+1, "")))
-	require.NoError(t, checkNesting(doc(2, strings.Repeat("<b>", MaxNesting+1))), "nothing after the root is read")
-}
-
-// The control-byte filter never answers a read with nothing: it reads on past bytes it drops.
-func TestXMLFilterSkipsDroppedBytes(t *testing.T) {
-	f := xmlFilter{iotest.OneByteReader(bytes.NewReader([]byte("\x01\x02a")))}
-	p := make([]byte, 4)
-	n, err := f.Read(p)
-	require.NoError(t, err)
-	require.Equal(t, "a", string(p[:n]))
+	require.NoError(t, scanErr(doc(MaxNesting, "")))
+	require.Error(t, scanErr(doc(MaxNesting+1, "")))
+	require.NoError(t, scanErr(doc(2, strings.Repeat("<b>", MaxNesting+1))), "nothing after the root is read")
 }
 
 // A date after the unix epoch is kept; the epoch itself and earlier ones, in any zone, are treated as none.
@@ -241,4 +232,23 @@ func TestParseFeedRSSMediaContentSizeAttributesDecide(t *testing.T) {
 	}
 	require.Equal(t, "https://x.example/body.jpg", lead("https://x.example/m.jpg", "100", "80"))
 	require.Equal(t, "https://x.example/p-150x150.jpg", lead("https://x.example/p-150x150.jpg", "1200", "800"))
+}
+
+// An entry can list a hundred thousand pictures, and each is looked up once, not compared with all before it.
+func TestManySmallPictures(t *testing.T) {
+	gi := &gofeed.Item{}
+	for i := range 300_000 {
+		gi.Enclosures = append(gi.Enclosures, &gofeed.Enclosure{URL: fmt.Sprintf("http://a.example/%d?w=1", i), Type: "image/png"})
+	}
+	start := time.Now()
+	require.Equal(t, []string{gi.Enclosures[0].URL, gi.Enclosures[1].URL, gi.Enclosures[2].URL, gi.Enclosures[3].URL}, pickImages(gi, "", sanitize.NewLinks(nil)))
+	require.Less(t, time.Since(start), 30*time.Second) // about one; minutes when each is compared with all before it
+}
+
+// A feed's title is read from its start: the rest of a long one could not be shown.
+func TestFeedTitleReadsOnlyTheStart(t *testing.T) {
+	require.Equal(t, strings.Repeat("é", MaxTitleRunes), FeedTitle(strings.Repeat("é", MaxTitleRunes)))
+	require.Equal(t, "a", FeedTitle("  a"+strings.Repeat(" ", maxRawTitle)+"b"))
+	long := strings.Repeat("&amp;amp; ", 1<<20)
+	require.Less(t, bytesAllocated(func() { FeedTitle(long) }), uint64(4<<20))
 }

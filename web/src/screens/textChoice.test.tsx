@@ -332,7 +332,7 @@ describe("switching by hand", () => {
     const user = userEvent.setup();
     await shows("feed", 1);
     await user.click(screen.getByRole("button", { name: "Show web page" }));
-    expect((await screen.findAllByText(/Couldn't load the full article/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Couldn't load the full article\. Kipple is busy with other pages\. Try again in a few seconds\./)).length).toBeGreaterThan(0);
     await waitFor(() => expect(lineButton()).not.toHaveAttribute("aria-disabled"));
     await user.click(lineButton());
     await shows("web", 1);

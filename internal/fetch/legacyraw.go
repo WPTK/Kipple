@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	gatom "github.com/mmcdole/gofeed/atom"
-	grss "github.com/mmcdole/gofeed/rss"
 )
 
 // legacyFacts is what a second read of the document tells about its entries' gofeed 1.5 forms, which 1.7 leaves no
@@ -41,23 +40,14 @@ const maxFactBytes = 4 << 20
 // xmlSpace is what gofeed 1.7 trims from a URI attribute (shared/xmlbase.go).
 const xmlSpace = " \t\r\n"
 
-// readLegacyFacts reads the document a second time for its legacy facts, only when one may matter: an Atom entry id
+// readFacts reads the document a second time for its legacy facts, only when one may matter: an Atom entry id
 // whose 1.5 form differs, in a document that names xml:base; a link whose 1.5 form 1.7 does not show (linksDiffer).
-// It runs after checkNesting, so the depth, the number of elements and the length of a tag are bounded, and reads
+// It runs after feedBody, so the depth, the number of elements and the length of a tag are bounded, and reads
 // with two decoders set up as gofeed 1.5's and 1.7's: they differ only in an HTML entity (&nbsp;), which 1.7 reads as
 // its character (xml.HTMLEntity) and 1.5 left as written, and a link 1.8.1 stored was read the 1.5 way. A read that
 // stops before the root element closes gives no facts: an element it did not reach could hold a link that makes
 // another one's fact not hold.
-func readLegacyFacts(body []byte, orig any) legacyFacts {
-	var atom, ids bool
-	switch f := orig.(type) {
-	case *gatom.Feed:
-		atom = true
-		ids = atomIDsNeedBase(body, f.Entries)
-	case *grss.Feed:
-	default:
-		return legacyFacts{}
-	}
+func readFacts(body []byte, atom, ids bool) legacyFacts {
 	links := linksDiffer(body)
 	if !ids && !links {
 		return legacyFacts{}
@@ -150,7 +140,7 @@ func skipXMLSpace(b []byte, i int) int {
 	return i
 }
 
-// factReader is one second read of a document (readLegacyFacts).
+// factReader is one second read of a document (readFacts).
 type factReader struct {
 	atom, ids, links bool
 	budget           int  // bytes of link forms the read may still make
@@ -182,14 +172,8 @@ func newFactDecoder(src []byte, entity map[string]string) *xml.Decoder {
 	return d
 }
 
-func (r *factReader) read(body []byte) legacyFacts {
-	src := body
-	if bytes.IndexFunc(body, func(c rune) bool { return c < 0x20 && c != '\t' && c != '\n' && c != '\r' }) >= 0 {
-		// The bytes gofeed reads (xmlFilter), copied so the offsets below index them.
-		var b bytes.Buffer
-		_, _ = b.ReadFrom(xmlFilter{bytes.NewReader(body)})
-		src = b.Bytes()
-	}
+// read reads src, the bytes the parser reads (feedBody).
+func (r *factReader) read(src []byte) legacyFacts {
 	// The two decoders read the same bytes and differ only in what an HTML entity gives, so their tokens are one for one.
 	// A document with no HTML entity reads the same in both: one decoder then does.
 	d := newFactDecoder(src, nil)

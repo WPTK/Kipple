@@ -10,6 +10,9 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/WPTK/kipple/internal/feedurl"
+	"github.com/WPTK/kipple/internal/fetch"
 )
 
 // Web UI item reads (design §7.1). All of them run on the reader pool.
@@ -246,20 +249,41 @@ func readWordsSQL(prefix string, all bool) string {
 	return shownWordsSQL(prefix, all, "")
 }
 
+// wordsSQL and AddressSQL are a column as a list may show it. The fetch keeps no longer ones (fetch.MaxWords,
+// feedurl.MaxLen), but releases before that stored titles and addresses of megabytes, and a page of those took more
+// memory than a small container has. An address that long is not even read.
+func wordsSQL(col string) string { return cutSQL(col, fetch.MaxWords) }
+
+// cutSQL is a text column, or its first characters, as many as most, when it has more bytes. One that is not cut comes
+// whole: SQLite's substr would end it at a NUL character, which releases before 2.0.2 could store.
+func cutSQL(col string, most int) string {
+	return fmt.Sprintf("CASE WHEN octet_length(%[1]s) > %[2]d THEN substr(%[1]s, 1, %[2]d) ELSE %[1]s END", col, most)
+}
+
+func AddressSQL(col string) string {
+	return "CASE WHEN " + longAddressSQL(col) + " THEN '' ELSE " + col + " END"
+}
+
+// longAddressSQL is true for an address that AddressSQL leaves out.
+func longAddressSQL(col string) string {
+	return fmt.Sprintf("octet_length(%s) > %d", col, feedurl.MaxLen)
+}
+
 func cardCols(all bool) string {
-	return `i.id, i.feed_id, i.title, i.url, i.author, substr(COALESCE(c.content_text, ''), 1, 1200), ` + listImageSQL() + `,
+	return `i.id, i.feed_id, ` + wordsSQL("i.title") + `, ` + AddressSQL("i.url") + `, ` + wordsSQL("i.author") + `, substr(COALESCE(c.content_text, ''), 1, 1200), ` + listImageSQL() + `,
 	i.published_at, i.sort_at, i.read, i.starred, ` + readWordsSQL("i.", all) + `,
 	i.origin_title, (SELECT ` + feedTitleSQL("feeds") + ` FROM feeds WHERE id = i.feed_id),
 	i.muted_by, (SELECT name FROM filters WHERE id = i.muted_by)`
 }
 
-func scanCard(rows interface{ Scan(...any) error }) (Card, error) {
+// scanCard reads the columns of cardCols, and what a query has after them into more.
+func scanCard(rows interface{ Scan(...any) error }, more ...any) (Card, error) {
 	var c Card
 	var text string
 	var img, origin, feedTitle, mutedName sql.NullString
 	var mutedBy sql.NullInt64
 	var read, starred int
-	if err := rows.Scan(&c.ID, &c.FeedID, &c.Title, &c.URL, &c.Author, &text, &img, &c.PublishedAt, &c.SortAt, &read, &starred, &c.WordCount, &origin, &feedTitle, &mutedBy, &mutedName); err != nil {
+	if err := rows.Scan(append([]any{&c.ID, &c.FeedID, &c.Title, &c.URL, &c.Author, &text, &img, &c.PublishedAt, &c.SortAt, &read, &starred, &c.WordCount, &origin, &feedTitle, &mutedBy, &mutedName}, more...)...); err != nil {
 		return c, err
 	}
 	c.setSource(origin, feedTitle)
@@ -509,8 +533,8 @@ func (d *DB) getStub(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 	var read int
 	var mode sql.NullInt64
 	all := d.FulltextAll(ctx)
-	cutShort := cutShortFunc + "(c.content_html, c.url, c.title, f.site_url, f.url, c.enclosures_json)"
-	err = d.reader.QueryRowContext(ctx, `SELECT t.id, t.feed_id, c.title, c.url, c.author, substr(c.content_text, 1, 1200), c.image_url,
+	cutShort := cutShortCall("c", "c", "f")
+	err = d.reader.QueryRowContext(ctx, `SELECT t.id, t.feed_id, `+wordsSQL("c.title")+`, `+AddressSQL("c.url")+`, `+wordsSQL("c.author")+`, substr(c.content_text, 1, 1200), `+AddressSQL("c.image_url")+`,
 			c.published_at, c.sort_at, t.read, c.word_count, c.origin_title, c.content_html, c.enclosures_json,
 			f.id, `+feedTitleSQL("f")+`, `+siteURLSQL("f")+`, c.fulltext_mode, `+wantsWebSQL("c.fulltext_mode", "t.feed_id", cutShort, all)+`, `+FeedTextModeSQL("f")+`
 		FROM trimmed_items t JOIN trimmed_content c ON c.id = t.id JOIN feeds f ON f.id = t.feed_id

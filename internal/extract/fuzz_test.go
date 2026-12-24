@@ -38,7 +38,7 @@ func FuzzReadable(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, body string) {
 		start := time.Now()
-		res, err := readable(strings.NewReader(body), pageURL, final)
+		res, err := readable([]byte(body), pageURL, final)
 		if d := time.Since(start); d > 10*time.Second {
 			t.Fatalf("took %v for %q", d, clip(body))
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ type Decoded struct {
 	Source   string // charset the bytes were decoded from (canonical name)
 	Repaired bool   // the declared/HTTP charset was overridden because it lied
 	BodyHash string // hex sha256 of Body (feeds.body_hash)
+	Size     int    // the bytes it was decoded from
 }
 
 var xmlDeclRe = regexp.MustCompile(`(?is)\A\s*<\?xml\b[^>]*?\bencoding\s*=\s*(["'])([^"']+)(["'])`)
@@ -52,6 +54,7 @@ func DecodeBody(body []byte, httpCharset string) Decoded {
 		enc      encoding.Encoding
 		name     string
 		repaired bool
+		size     = len(body)
 	)
 
 	bom := false
@@ -118,14 +121,26 @@ func DecodeBody(body []byte, httpCharset string) Decoded {
 
 	out := body
 	if enc != encoding.Nop {
-		if dec, _, err := transform.Bytes(enc.NewDecoder(), body); err == nil {
+		if dec, err := convert(enc, body); err == nil {
 			out = dec
 		}
 	}
 	out = rewriteParserDecl(rewriteProlog(rewriteDecl(out)))
 
 	sum := sha256.Sum256(out)
-	return Decoded{Body: out, Source: name, Repaired: repaired, BodyHash: hex.EncodeToString(sum[:])}
+	return Decoded{Body: out, Source: name, Repaired: repaired, BodyHash: hex.EncodeToString(sum[:]), Size: size}
+}
+
+// convert is transform.Bytes for a decoder, in a buffer of the right size: one that grows until the text fits takes
+// four times the body.
+func convert(enc encoding.Encoding, body []byte) ([]byte, error) {
+	n, err := io.Copy(io.Discard, transform.NewReader(bytes.NewReader(body), enc.NewDecoder()))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, n)
+	_, err = io.ReadFull(transform.NewReader(bytes.NewReader(body), enc.NewDecoder()), out)
+	return out, err
 }
 
 // lookup maps a label to an encoding and its canonical name; (nil, "") when
@@ -280,7 +295,7 @@ func declaredEncoding(pi []byte) (from, to int, ok bool) {
 // has dropped its leading bytes, as ParseDecoded does before the parse. That sniff reads a declaration by its own
 // grammar (parserDeclEncoding), which finds a value in declarations xmlDeclRe does not match, and a body the parser
 // decoded again from a charset Kipple did not decode it from would not be the bytes the checks before the parse read
-// (checkNesting). The body is returned as it is when the parser would read utf-8 or nothing.
+// (feedBody). The body is returned as it is when the parser would read utf-8 or nothing.
 func rewriteParserDecl(b []byte) []byte {
 	lead := len(b) - len(trimLeadingBlank(b))
 	from, to, ok := parserDeclEncoding(b[lead:])

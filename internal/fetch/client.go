@@ -138,8 +138,7 @@ func (c *Client) httpClient(v variant, hops *[]Hop, feed *url.URL) *http.Client 
 	}
 	tr := ScopedTransport(c.Transport, host, v.allowPrivate, v.insecureTLS, v.noHTTP2)
 	return &http.Client{
-		Transport: tr,
-		Timeout:   c.opt.ClientTimeout,
+		Transport: tr, // no Timeout: Fetch has one for all its requests
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if err := CheckRedirect(req, via); err != nil {
 				return err

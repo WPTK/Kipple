@@ -347,6 +347,12 @@ func isReadMore(label string) bool {
 // database still opens in a program that does not have it.
 const cutShortFunc = "kipple_cut_short"
 
+// cutShortCall is the call of it for the aliases of an entry's title and address, of its text and of its feed.
+func cutShortCall(item, content, feed string) string {
+	return cutShortFunc + "(" + content + ".content_html, " + AddressSQL(item+".url") + ", " + wordsSQL(item+".title") + ", " +
+		AddressSQL(feed+".site_url") + ", " + feed + ".url, " + content + ".enclosures_json)"
+}
+
 func init() {
 	sqlite.MustRegisterDeterministicScalarFunction(cutShortFunc, 6, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		s := func(i int) string { v, _ := args[i].(string); return v }
