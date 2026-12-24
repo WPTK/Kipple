@@ -209,8 +209,10 @@ function SwipeRowOn({ item, onLeading, onTrailing, onStarButton, onMore, onLongP
     if (!wasHorizontal) return;
     if (res.action === "commit") {
       restOffset.current = 0;
-      if (res.side === "leading") slideOff(1, () => latest.current.onLeading());
-      else slideOff(-1, () => latest.current.onTrailing());
+      // What the panel said when the finger lifted: something else can mark the article before the slide ends.
+      const { onLeading, onTrailing } = latest.current;
+      if (res.side === "leading") slideOff(1, onLeading);
+      else slideOff(-1, onTrailing);
     } else if (res.action === "open") {
       restOffset.current = -ROW.revealWidth;
       openRow = { id: item.id, close: closeRow };

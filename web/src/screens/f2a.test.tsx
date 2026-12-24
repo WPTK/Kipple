@@ -7,6 +7,9 @@ import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore } from "@/api/events";
 import { resetDevicePrefs, setListOverride, updateDevicePrefs, devicePrefsStore, type LayoutId } from "@/lib/devicePrefs";
+import { patchItems } from "@/api/queries";
+import { COLLAPSE_MS } from "@/lib/collapse";
+import { itemActions } from "@/lib/itemActions";
 import { resetUndo } from "@/lib/undo";
 import { rowMenuStore } from "@/gestures/rowMenu";
 import { clearToasts } from "@/shell/toasts";
@@ -47,7 +50,8 @@ function routes(extra: Parameters<typeof mockFetch>[0] = {}) {
 
 function go(path: string) {
   window.history.replaceState({ idx: 0 }, "", path);
-  return render(<App client={makeQueryClient({ retry: false })} />);
+  const client = makeQueryClient({ retry: false });
+  return { client, ...render(<App client={client} />) };
 }
 
 /** matchMedia that answers true for the listed queries. */
@@ -353,6 +357,29 @@ describe("row swipe (touch, iOS Mail directions)", () => {
     swipe(contentOf("1002"), 100, 170);
     await waitFor(() => expect(bodyOf(calls.find((c) => c.url.pathname === "/api/items/mark-read"))).toEqual({ ids: ["1002"], read: false, reason: "swipe" }));
     expect(screen.getByTestId("undo-region")).toHaveTextContent("Marked unread");
+  });
+
+  it("does what the row said when the finger lifted, even if the article is marked read before the row has slid away", async () => {
+    media();
+    const { calls } = routes();
+    const { client } = go("/l/unread");
+    await screen.findByText("Article number 1");
+    swipe(contentOf("1001"), 100, 170);
+    act(() => patchItems(client, ["1001"], { read: true }));
+    await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/items/mark-read")).toBe(true));
+    expect(bodyOf(calls.find((c) => c.url.pathname === "/api/items/mark-read"))).toEqual({ ids: ["1001"], read: true, reason: "swipe" });
+  });
+
+  it("an article that is unread again while its row is still leaving stays in the Unread view", async () => {
+    media();
+    routes();
+    const { client } = go("/l/unread");
+    await screen.findByText("Article number 1");
+    swipe(contentOf("1001"), 100, 170);
+    await waitFor(() => expect(document.querySelector('[data-leaving="true"] [data-item-id="1001"]')).not.toBeNull());
+    await act(() => itemActions(client).setRead(["1001"], false, "key"));
+    await act(() => new Promise((r) => setTimeout(r, 2 * COLLAPSE_MS)));
+    expect(document.querySelector('[data-item-id="1001"]')).not.toBeNull();
   });
 
   it("a short slow swipe does not commit and nothing is sent", async () => {
