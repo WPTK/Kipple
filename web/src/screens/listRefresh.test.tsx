@@ -520,8 +520,13 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(loads()).toBe(before);
   });
 
-  it("on a phone, Back to the top of a list with articles waiting loads them: the row last opened holds nothing", async () => {
+  // On a busy phone the list is back at its place only after it has looked at what arrived.
+  it.each([
+    ["the row last opened holds nothing", 16],
+    ["its frames come late", 100],
+  ])("on a phone, Back to the top of a list with articles waiting loads them: %s", async (_, frame) => {
     fingerOnly();
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), frame));
     let items = five();
     open(() => items);
     await userEvent.setup().click(await screen.findByRole("link", { name: /Article number 1/ }));

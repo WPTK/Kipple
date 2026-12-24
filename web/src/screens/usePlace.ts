@@ -115,6 +115,8 @@ interface Args {
   drawn: () => boolean;
   /** The list has looked at its place, and scrolled there if it was not: what is on screen was not reached by the reader. `atRest`: for the last time. */
   onHeld: (el: HTMLDivElement, atRest: boolean) => void;
+  /** The list has let go of its place by itself: it is there, or gave up. No scroll or press of the reader's tells of it. */
+  onFree: () => void;
 }
 
 /** What the hold works with between events; nothing here is drawn. */
@@ -526,8 +528,13 @@ export function usePlace(args: Args) {
   }, [activeId, hold, key, latestRef]);
 
   useLayoutEffect(() => {
-    settleRef.current = settle;
-    settle();
+    const look = (aFrameOn?: boolean) => {
+      const held = holding();
+      settle(aFrameOn);
+      if (held && !holding()) args.onFree();
+    };
+    settleRef.current = look;
+    look();
   });
 
   useEffect(() => {
