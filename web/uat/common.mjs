@@ -149,6 +149,15 @@ export const waitForPageStill = (page, ms = 200) =>
     { label: "the page's height, elements, animations and focus to stop changing" },
   );
 
+/**
+ * Forgets where the lists were, so the next one opens at its top. It does so on a screen that is no list: a list saves its
+ * place as it is left, and one still on its way back to an old place would save that again after it was forgotten.
+ */
+export async function forgetPlaces(page) {
+  await page.goto("/settings", { waitUntil: "load" });
+  await page.evaluate(() => localStorage.removeItem("kipple.listPlace.v1"));
+}
+
 export const VIEWPORTS = [
   { id: "desktop", width: 1280, height: 800, mobile: false },
   { id: "phone", width: 375, height: 812, mobile: true },

@@ -16,7 +16,7 @@
 //   R3  the turns, and a short scroll after them, marked no article below the one at the top read.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
-import { start } from "./common.mjs";
+import { forgetPlaces, start } from "./common.mjs";
 
 const t = await start(import.meta.url, 16);
 const { check, step } = t;
@@ -128,8 +128,8 @@ await t.eachViewport(async (page, vp) => {
           // Each run starts at the top of All, not at the place the run before left it: a place near the end of the
           // shorter pages leaves nothing to scroll over, so nothing is passed (the restore itself marks nothing, P5 in
           // scroll-restore.mjs covers coming back to a place with room).
-          await page.evaluate(() => localStorage.removeItem("kipple.listPlace.v1"));
-          await page.reload({ waitUntil: "load" });
+          await forgetPlaces(page);
+          await page.goto("/l/all", { waitUntil: "load" });
           await ready(page);
           const opened = await library();
           await readerScroll(page, 2400);

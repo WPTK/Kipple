@@ -35,7 +35,7 @@
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { createServer } from "node:http";
-import { poll, start, waitForFrames, waitForStillFor } from "./common.mjs";
+import { forgetPlaces, poll, start, waitForFrames, waitForStillFor } from "./common.mjs";
 
 const t = await start(import.meta.url, 40);
 const { check, step } = t;
@@ -213,10 +213,10 @@ await t.eachViewport(async (page, vp) => {
     await step(`${tag} L1`, async () => {
       const on = await patch({ "client.layout": layout, "client.digest_sections": "folder" });
       if (on !== 200) return t.fail(`${tag} setup`, `the layout was not set (${on})`);
-      await page.goto(list, { waitUntil: "load" });
-      await page.evaluate(() => localStorage.removeItem("kipple.listPlace.v1"));
+      await forgetPlaces(page);
       // Twice: a list opened from a cached layout may load for the old one first.
-      await reload();
+      await page.goto(list, { waitUntil: "load" });
+      await ready(page);
       const tip = page.getByRole("button", { name: "Dismiss tip" }); // it takes room above the list on a first visit
       if (await tip.isVisible()) await tip.click();
       asked = 0;

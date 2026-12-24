@@ -17,7 +17,7 @@
 //   P6  scrolled down and left more than five minutes ago, then opened again: the list starts at the top.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
-import { start, waitForStillFor } from "./common.mjs";
+import { forgetPlaces, start, waitForStillFor } from "./common.mjs";
 
 const t = await start(import.meta.url, 16);
 const { check, step } = t;
@@ -185,8 +185,8 @@ await t.eachViewport(async (page, vp) => {
       // A first visit leaves a place well down the Gazette ...
       await page.goto("/l/all", { waitUntil: "load" });
       await markAllUnread();
-      await page.evaluate(() => localStorage.removeItem("kipple.listPlace.v1"));
-      await page.reload({ waitUntil: "load" });
+      await forgetPlaces(page);
+      await page.goto("/l/all", { waitUntil: "load" });
       await ready(page);
       await readerScroll(page, 800);
       const left = await topOf(page);
