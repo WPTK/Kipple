@@ -349,6 +349,102 @@ describe("coming back to a long list (#94)", () => {
     expect(scroller.scrollTop).toBe(was);
   });
 
+  describe("after a look at something else on a phone, Undo of Mark above as read", () => {
+    const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
+    const list = () => screen.getByTestId("list-scroll");
+    /** Reads down to 2200 px and marks the nine articles above the tenth, which takes the list to its top. */
+    async function markAbove(asOf: () => string) {
+      // As a browser does, the list hears of a scroll of its own later, not in the middle of it.
+      vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+        if (typeof opts !== "object" || opts.top === undefined) return;
+        this.scrollTop = Math.max(0, opts.top);
+        setTimeout(() => this.dispatchEvent(new Event("scroll")), 0);
+      });
+      const above = cards.slice(0, 9).map((c) => c.id);
+      mockFetch({
+        "GET /api/bootstrap": () => json(bootstrap),
+        "GET /api/items": () => json(pageOf(cards, null, asOf())),
+        "GET /api/feeds": () => json([]),
+        ...Object.fromEntries(cards.map((c, i) => [`GET /api/items/${c.id}`, () => json(detail(i + 1))])),
+        "POST /api/items/mark-read": () => json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true }),
+      });
+      const qc = makeQueryClient({ retry: false });
+      window.history.replaceState({ idx: 0 }, "", "/l/unread");
+      render(<App client={qc} />);
+      await screen.findByText("Article number 1");
+      for (let y = ROW; y <= 2200; y += ROW) {
+        act(() => {
+          list().scrollTop = y;
+          list().dispatchEvent(new Event("scroll"));
+        });
+        await pass(20);
+      }
+      await pass(500);
+      const was = list().scrollTop;
+      const row = list().querySelector<HTMLElement>(`[data-item-id="${cards[9]!.id}"]`)!;
+      await userEvent.click(within(row).getByRole("button", { name: /^More actions/ }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
+      await pass(600);
+      expect(list().scrollTop).toBeLessThan(was - 1000);
+      return { was, qc };
+    }
+    const open = async (n: number) => {
+      await userEvent.click(await screen.findByText(`Article number ${n}`));
+      await waitFor(() => expect(screen.queryByTestId("list-scroll")).toBeNull());
+      await pass(100);
+    };
+    const back = async () => {
+      act(() => window.history.back());
+      await screen.findByTestId("list-scroll");
+      await pass(600);
+    };
+    const undo = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+      await pass(600);
+    };
+
+    it("goes back to where the list was", async () => {
+      const { was } = await markAbove(() => "100");
+      await open(11);
+      await back();
+      expect(list().scrollTop).toBeLessThan(was - 1000);
+      await undo();
+      expect(list().scrollTop).toBe(was);
+    });
+
+    it("stays at the article read last with Next", async () => {
+      await markAbove(() => "100");
+      await open(11);
+      for (let i = 0; i < 6; i++) {
+        act(() => screen.getAllByRole("button", { name: "Next article" })[0]!.click());
+        await pass(100);
+      }
+      await back();
+      const y = () => (rowsOf(list()).find((r) => r.id === cards[16]!.id)?.top ?? NaN) - list().scrollTop;
+      const at = y();
+      expect(at).toBeGreaterThan(0);
+      expect(at).toBeLessThan(VIEWPORT - ROW);
+      await undo();
+      expect(y()).toBe(at);
+    });
+
+    it("stays at the top of a list read again since", async () => {
+      let asOf = "100";
+      const { qc } = await markAbove(() => asOf);
+      await userEvent.click(screen.getByRole("link", { name: /Feeds/ }));
+      await act(async () => {
+        await qc.invalidateQueries({ queryKey: keys.items({ view: "unread" }), refetchType: "none" });
+      });
+      asOf = "200";
+      await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /Articles/ }));
+      await screen.findByTestId("list-scroll");
+      await pass(600);
+      expect(list().scrollTop).toBe(0);
+      await undo();
+      expect(list().scrollTop).toBe(0);
+    });
+  });
+
   it("leaves out the articles marked read again while their Undo is still being saved", async () => {
     const cards = Array.from({ length: 6 }, (_, i) => card(i + 1));
     const above = cards.slice(0, 3).map((c) => c.id);

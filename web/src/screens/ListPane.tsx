@@ -790,8 +790,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // ---- actions -----------------------------------------------------------
 
   const colsRef = useLatestRef(cols);
-  /** Hidden rows are coming back: where the list was when they left, if known, and where it is now. */
-  const pendingReturn = useRef<{ left?: Mark; now: Mark } | null>(null);
+  /** Hidden rows are coming back: which, and where the list is now. */
+  const pendingReturn = useRef<{ ids: Set<string>; now: Mark } | null>(null);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const t = timers.current;
@@ -804,8 +804,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
 
   /** Rows that came back, perhaps before they were gone. */
   const back = useRef(new Set<string>());
-  /** Bring hidden rows back: undone (`left`: where the list was when they left), or the server did not mark them. */
-  const unhide = useCallback((ids: string[], left?: Mark) => {
+  /** Bring hidden rows back: undone, or the server did not mark them. */
+  const unhide = useCallback((ids: string[]) => {
     const m = memoryFor(key);
     m.hidden = new Set([...m.hidden].filter((x) => !ids.includes(x)));
     // Back above the screen is not scrolled past: that takes being on screen again.
@@ -813,8 +813,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       m.seenByScroll.delete(id);
       back.current.add(id);
     }
-    // Several can come back at once: the first of them left first.
-    pendingReturn.current ??= { left, now: place.mark() };
+    pendingReturn.current = { ids: new Set([...(pendingReturn.current?.ids ?? []), ...ids]), now: pendingReturn.current?.now ?? place.mark() };
     setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
     setHidden((h) => new Set([...h].filter((x) => !ids.includes(x))));
   }, [key, place]);
@@ -825,7 +824,12 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     if (pagedRef.current) return () => {};
     const left = place.mark();
     place.rowsLeave(ids);
-    for (const id of ids) back.current.delete(id);
+    const { went } = memoryFor(key);
+    for (const id of ids) {
+      back.current.delete(id);
+      went.delete(id); // the last to leave goes last
+      went.set(id, left);
+    }
     const commit = () => {
       place.rowsLeave(ids); // again: the reader may have scrolled since
       // The selected row is leaving (marked read in Unread): the selection moves to the row that takes its place, or
@@ -862,7 +866,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     }
     return () => {
       if (timer) clearTimeout(timer);
-      unhide(ids, left);
+      unhide(ids);
     };
   }, [key, setSelectedId, place, unhide]);
 
@@ -920,8 +924,13 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   useLayoutEffect(() => {
     const back = pendingReturn.current;
     pendingReturn.current = null;
-    if (back) place.rowsBack(back.left, back.now);
-  }, [hidden, place]);
+    if (!back) return;
+    // Several can come back at once: the list goes to where it was when the first of them left.
+    const { went } = memoryFor(key);
+    const left = [...went].find(([id]) => back.ids.has(id))?.[1];
+    for (const id of back.ids) went.delete(id);
+    place.rowsBack(left, back.now);
+  }, [hidden, place, key]);
 
   /** Swipe right, `m` in the menu: toggle read. Unread view: a row that became read leaves at once. */
   const mutedView = scope.view === "muted";
