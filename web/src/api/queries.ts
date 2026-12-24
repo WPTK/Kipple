@@ -1,5 +1,6 @@
 import {
   hashKey,
+  InfiniteQueryObserver,
   matchMutation,
   useInfiniteQuery,
   useMutation,
@@ -38,9 +39,9 @@ import { noteServerBuild } from "@/lib/buildInfo";
 import { offlineStore } from "@/lib/offlineState";
 import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo } from "react";
 import { dismissToast, settleToasts, toast } from "@/shell/toasts";
-import { PAGE_SIZE, enterList, itemsParams, keys, patchItems, undoKept } from "./queryKeys";
+import { PAGE_SIZE, enterList, itemsParams, keys, patchItems, scopeKey, undoKept } from "./queryKeys";
 
 export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, readInLists, type ItemPatch } from "./queryKeys";
 
@@ -142,7 +143,24 @@ export function itemsQuery(scope: Scope, queryKey: readonly unknown[], limit = P
 
 /** The list of a scope, a page at a time. */
 export function useItems(scope: Scope, enabled = true) {
-  return useInfiniteQuery({ ...itemsQuery(scope, keys.items(scope)), enabled });
+  const options = itemsQuery(scope, keys.items(scope));
+  useHold(enabled ? [options] : [], enabled ? scopeKey(scope) : "");
+  return useInfiniteQuery({ ...options, enabled });
+}
+
+/**
+ * Hold these lists (`key` says which they are) from before the screen this one replaces lets go of them. On a phone the
+ * list and the article page take over from one another in one commit, and the one that goes lets go before the one that
+ * comes asks: a read still running would be dropped and asked for again. This asks for nothing itself. Asking has to come
+ * after, since leaving a list marks what is to be read again (enterList), and a list asked for before that is not.
+ */
+export function useHold(lists: readonly ReturnType<typeof itemsQuery>[], key: string): void {
+  const qc = useQueryClient();
+  useLayoutEffect(() => {
+    const offs = lists.map((options) => new InfiniteQueryObserver(qc, { ...options, enabled: false }).subscribe(() => {}));
+    return () => offs.forEach((off) => off());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qc, key]);
 }
 
 /** The reader is in the list with this scope key, or in none: a list stays as it is until they leave it (enterList). */

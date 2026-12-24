@@ -400,7 +400,9 @@ export function usePlace(args: Args) {
     if (!el || !width || !args.drawn() || el.clientWidth !== boxRef.current.laidOut) return;
     if (!h) {
       clearTimeout(boxRef.current.gone);
-      boxRef.current.gone = isGone() ? setTimeout(() => isGone() && capture(), 400) : undefined;
+      // Set once the list is still, 150 ms after the scroll that made up for the lost height: 0.25 s in all. A page about to
+      // go can be laid out for another device some 10 ms before it goes, which must not count; a reload a moment later must.
+      boxRef.current.gone = isGone() ? setTimeout(() => isGone() && capture(), 100) : undefined;
       return;
     }
     if (h.asOf !== undefined && src.asOf !== undefined) {

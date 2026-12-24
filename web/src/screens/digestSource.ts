@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { InfiniteQueryObserver, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { arrivalsAmong, eventSeq, liveStore } from "@/api/events";
-import { itemsQuery, keys, LIST_KEEP_MS, readBootstrapBoth, readItems, scopeKey, SECTION_SUFFIX, useBootstrap, type BootstrapAnswer } from "@/api/queries";
+import { itemsQuery, keys, LIST_KEEP_MS, readBootstrapBoth, readItems, scopeKey, SECTION_SUFFIX, useBootstrap, useHold, type BootstrapAnswer } from "@/api/queries";
 import type { Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
 import { sectionsFor, useDevicePrefs, type DigestOrder, type DigestSections } from "@/lib/devicePrefs";
 import { chainOf, folderTree } from "@/lib/folderTree";
@@ -317,7 +317,8 @@ class SectionObservers {
       fetching: r.isFetching,
       fetchingMore: r.isFetchingNextPage,
       moreFailed: r.isFetchNextPageError,
-      fetchMore: () => void observer.fetchNextPage(),
+      // Asked for again on the next render when the section itself is being read again, which this must not cut short.
+      fetchMore: () => void observer.fetchNextPage({ cancelRefetch: false }),
       refetch: () => void observer.refetch(),
     };
   }
@@ -445,6 +446,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
   // The sections asked for are subscribed to: that is what loads them.
   const wanted = useMemo(() => (plan && live ? plan.defs.filter((d) => plan.askedFor.has(d.key)).map((d) => sectionScope({ view, length, after }, d)) : []), [plan, live, view, length, after]);
   const wantedKey = wanted.map((sc) => scopeKey(sc)).join("\n");
+  useHold(wanted.map((sc) => itemsQuery(sc, keys.section(sc), SECTION_PAGE)), wantedKey);
   useEffect(() => {
     observers.want(wanted);
     // eslint-disable-next-line react-hooks/exhaustive-deps
