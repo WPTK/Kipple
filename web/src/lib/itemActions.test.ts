@@ -3,7 +3,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { UNDO_IDS_PER_REQUEST, UNDO_LEDGER_PER_REQUEST, arrivedAfter, itemActions, restoredMessage, undoRequests } from "./itemActions";
 import { UNDO_WAIT_MS, resetUndo, undoLast, undoStore, undoToast } from "./undo";
 import type { InfiniteData } from "@tanstack/react-query";
-import { keys } from "@/api/queries";
+import { enterList, keys, scopeKey } from "@/api/queries";
 import type { ItemsPage } from "@/api/types";
 import { card, json, mockFetch, pageOf } from "@/test/mockApi";
 import * as toasts from "@/shell/toasts";
@@ -477,6 +477,32 @@ describe("z while an action is still in flight", () => {
     bulk.open();
     await marking;
     expect(undoStore.get().canUndo).toBe(true);
+  });
+});
+
+describe("an undone mark brings its articles back to an Unread list read again since", () => {
+  const scope = { view: "unread" } as const;
+  const other = { view: "unread", feed: "1" } as const;
+
+  // Between the mark and its undo the list was read again, so it no longer has the articles: patching them is not enough.
+  it.each([
+    ["one article", (act: ReturnType<typeof itemActions>) => act.setRead(["1001"], true, "swipe")],
+    ["mark above", (act: ReturnType<typeof itemActions>) => act.markSide({ scope, order: "date", side: "above", anchor: card(2), maxId: "1002" }, ["1001"])],
+    ["mark all", (act: ReturnType<typeof itemActions>) => act.markAll(scope, "1002", ["1001"])],
+    ["mark all over several lists", (act: ReturnType<typeof itemActions>) => act.markAllIn([{ scope, maxId: "1002", local: ["1001"] }])],
+  ])("%s: the open list is read again once it was left, the others at once", async (_what, mark) => {
+    mockFetch({ "POST /api/items/mark-read": () => json({ changed: ["1001"], restored: [], count: 1, undoable: true }) });
+    const qc = new QueryClient();
+    const act = itemActions(qc);
+    const stale = () => [scope, other].map((k) => qc.getQueryState(keys.items(k))?.isInvalidated);
+    await mark(act);
+    for (const k of [scope, other]) qc.setQueryData<InfiniteData<ItemsPage>>(keys.items(k), { pages: [pageOf([])], pageParams: [undefined] });
+    const leave = enterList(qc, scopeKey(scope));
+    await undoLast();
+    expect(stale()).toEqual([false, false]);
+    leave();
+    await Promise.resolve();
+    expect(stale()).toEqual([true, true]);
   });
 });
 
