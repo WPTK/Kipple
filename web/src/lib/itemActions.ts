@@ -69,6 +69,7 @@ async function undoBulk(qc: QueryClient, ids: string[], ledger: string[]): Promi
     if (lost.length === requests.length) return false;
   }
   const still = new Set([...kept, ...lost.flatMap((r) => r.ids)]);
+  invalidateUnreadLists(qc);
   notifyUnread(qc, ids.filter((id) => !still.has(id)));
   // Ledger rows the undo flipped back are a change even when every stored article was kept.
   return ledger.length > 0 ? true : allKept(ids, kept);
