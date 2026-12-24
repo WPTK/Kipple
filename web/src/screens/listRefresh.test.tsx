@@ -173,7 +173,7 @@ describe("arrivals while the list is at its top and idle", () => {
     await countIs("1 new");
     expect(say).not.toHaveBeenCalledWith("List updated");
     readerScrollsTo(0);
-    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await screen.findByText("Article number 9");
     await waitFor(() => expect(say).toHaveBeenCalledWith("List updated"));
   });
 
@@ -307,7 +307,7 @@ describe("arrivals while the reader is elsewhere", () => {
     const fresher = arrival(10, 1.5); // between the first and second: above the reader
     items = [items[0]!, fresher, ...items.slice(1)];
     fetchDone(["1010"]);
-    await waitFor(() => expect(count()).toBe("1 new"), { timeout: 5000 });
+    await waitFor(() => expect(count()).toBe("1 new"));
   });
 
   it("says there are more when what was read ends above the reader", async () => {
@@ -531,7 +531,7 @@ describe("arrivals while the reader is elsewhere", () => {
     await settle();
     expect(screen.queryByText("Article number 9")).toBeNull();
     act(() => window.history.back());
-    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await screen.findByText("Article number 9");
   });
 
   it("with a mouse, a return after five minutes loads what arrived: the row last opened holds nothing", async () => {
@@ -591,7 +591,7 @@ describe("arrivals while the reader is elsewhere", () => {
     fetchDone(["1009"]);
     await countIs("1 new");
     readerScrollsTo(0);
-    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await screen.findByText("Article number 9");
   });
 
   it("keeps the scrollbar's gutter, so the list's width (the layouts' container) never depends on its height", async () => {
@@ -713,7 +713,7 @@ describe("arrivals in a page layout (the Gazette)", () => {
     await user.click(title());
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
     g.go();
-    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await screen.findByText("Article number 9");
   });
 
   it("keeps its place after a short absence, and returns to the top with what arrived after five minutes or more", async () => {
@@ -728,7 +728,7 @@ describe("arrivals in a page layout (the Gazette)", () => {
     expect(scroll).not.toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
     expect(screen.queryByText("Article number 9")).toBeNull();
     hiddenFor(AWAY_MS);
-    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await screen.findByText("Article number 9");
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
 
@@ -738,7 +738,7 @@ describe("arrivals in a page layout (the Gazette)", () => {
     await screen.findByText("Article number 1");
     items = [arrival(9), ...items];
     fetchDone(["1009"]);
-    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await screen.findByText("Article number 9");
     expect(count()).toBe("");
   });
 
@@ -753,7 +753,7 @@ describe("arrivals in a page layout (the Gazette)", () => {
     await settle();
     expect(screen.queryByText("Article number 9")).toBeNull();
     await userEvent.setup().click(title());
-    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await screen.findByText("Article number 9");
   });
 });
 
@@ -1340,7 +1340,7 @@ describe("an empty list when feeds finish a fetch", () => {
     // The five rows go (muted elsewhere), the reader's selection is still the row they opened, and the list is empty.
     items = [arrival(9)];
     act(() => void handleServerEvent(client, { type: "items.state", data: { ids: ["1001", "1002", "1003", "1004", "1005"], muted: true } } as never));
-    await screen.findByText("Article number 9", undefined, { timeout: 5000 });
+    await screen.findByText("Article number 9");
   });
 
   it("keeps asking for a tap on the title when its fill failed (#986)", async () => {
@@ -1349,7 +1349,7 @@ describe("an empty list when feeds finish a fetch", () => {
     await screen.findByText("All caught up");
     g.server.broken = true;
     fetchDone(["1001"]);
-    await screen.findByText(/Tap the title to load it/, undefined, { timeout: 5000 });
+    await screen.findByText(/Tap the title to load it/);
     expect(screen.queryByText("Loading new articles")).toBeNull();
   });
 

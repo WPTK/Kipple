@@ -721,7 +721,7 @@ describe("Digest page memory", () => {
 
     it("keeps the place and loads no more sections when the article cannot be read now (offline, a server error)", async () => {
       const calls = open("/l/unread", null, { "GET /api/items/99999": () => json({ error: "down" }, 500) });
-      await waitFor(() => expect(read(calls)).toBeGreaterThan(1), { timeout: 5000 });
+      await waitFor(() => expect(read(calls)).toBeGreaterThan(1));
       await act(async () => {});
       expect(listPlace("unread")?.id).toBe("99999");
       expect(asked(calls)).toBe(FIRST_SECTIONS);
@@ -735,7 +735,7 @@ describe("Digest page memory", () => {
         return json(pageOf(Array.from({ length: 3 }, (_, k) => card(1, { id: arrived && n === 0 && k === 0 ? "88888" : String(1000 * (n + 1) + k), feed_id: String(20 + n), title: arrived && n === 0 && k === 0 ? "Just in" : "s" + n + "-" + k })), null, "500"));
       };
       const calls = open("/l/unread", null, { "GET /api/items": items, "GET /api/items/99999": () => json({ error: "down" }, 500) });
-      await waitFor(() => expect(read(calls)).toBeGreaterThan(1), { timeout: 5000 });
+      await waitFor(() => expect(read(calls)).toBeGreaterThan(1));
       await screen.findByText("s0-0");
       arrived = true;
       act(() => void liveStore.set((s) => reduceEvent(s, { type: "fetch.done", data: { feed_id: "20", run_ids: [], outcome: "ok", new_items: 1, new_item_ids: ["88888"], trigger: "scheduled" } })));
@@ -1043,7 +1043,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     scrollTo(900);
     arrive(2, "999992", 10); // newer than everything by date; in the Digest, below the second section
     done("22", "999992");
-    await waitFor(() => expect(count()).toBe("1 new"), { timeout: 5000 });
+    await waitFor(() => expect(count()).toBe("1 new"));
     act(() => updateDevicePrefs({ layout: "digest" }));
     await screen.findByText("Gamma story 1");
     scrollTo(900);
@@ -1066,7 +1066,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     expect(screen.queryByText("Arrival 999992")).toBeNull();
     spy.mockRestore();
     scrollTo(0);
-    await screen.findByText("Arrival 999992", undefined, { timeout: 5000 });
+    await screen.findByText("Arrival 999992");
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 
@@ -1082,7 +1082,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     expect(scroll).not.toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
     expect(screen.queryByText("Alpha newest")).toBeNull();
     hiddenFor(AWAY_MS);
-    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    await screen.findByText("Alpha newest");
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
 
@@ -1100,7 +1100,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     counts.splice(0, counts.length, ...now);
     boot = library(now);
     hiddenFor(AWAY_MS);
-    await waitFor(() => expect(headings(container)).toEqual(after), { timeout: 5000 });
+    await waitFor(() => expect(headings(container)).toEqual(after));
   });
 
   it("after five minutes away, plans the new page from the server's answer even when a status patch lands in the cache during the read", async () => {
@@ -1125,7 +1125,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     counts.splice(0, 2, 2, 0);
     boot = library(counts);
     hiddenFor(AWAY_MS);
-    await waitFor(() => expect(headings(container)).toEqual(["Alpha"]), { timeout: 5000 });
+    await waitFor(() => expect(headings(container)).toEqual(["Alpha"]));
   });
 
   it("after five minutes away, plans the new page from the server's counts when changes still waiting show the folder as having none", async () => {
@@ -1142,7 +1142,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     counts.splice(0, 2, 2, 0);
     boot = library(counts);
     hiddenFor(AWAY_MS);
-    await waitFor(() => expect(headings(container)).toEqual(["Alpha"]), { timeout: 5000 });
+    await waitFor(() => expect(headings(container)).toEqual(["Alpha"]));
     // The section's own count is the server's, not the zero the waiting change left on the page.
     expect(await screen.findByRole("heading", { name: "Alpha, 2 unread" })).toBeInTheDocument();
   });
@@ -1174,7 +1174,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     counts.splice(0, 2, 2, 0);
     boot = library(counts);
     hiddenFor(AWAY_MS);
-    await waitFor(() => expect(headings(container)).toEqual(["Alpha"]), { timeout: 5000 });
+    await waitFor(() => expect(headings(container)).toEqual(["Alpha"]));
     await wait(300);
     expect(plain() - before).toBe(more);
   });
@@ -1212,7 +1212,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
     hold = null;
     release();
-    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    await screen.findByText("Alpha newest");
   });
 
   it("scrolled back to its top, loads what waited without a press", async () => {
@@ -1262,7 +1262,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
       done("20", "999991");
       done("23", "999992");
     });
-    await screen.findByText("Delta newest", undefined, { timeout: 5000 });
+    await screen.findByText("Delta newest");
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
     await wait(500);
     const after = itemCalls(calls).length;
@@ -1318,7 +1318,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     await screen.findByText(`${NAMES[FIRST_SECTIONS + STEP_SECTIONS - 1]} story 1`);
     hold = null;
     release();
-    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    await screen.findByText("Alpha newest");
     for (let n = FIRST_SECTIONS; n < FIRST_SECTIONS + STEP_SECTIONS; n++) await screen.findByText(`${NAMES[n]} story 1`, undefined, { timeout: 3000 });
   });
 
@@ -1410,7 +1410,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     await screen.findByText(/caught up/i);
     arrived = true;
     done("20", "999999");
-    await screen.findByText("Alpha newest", undefined, { timeout: 5000 });
+    await screen.findByText("Alpha newest");
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 
@@ -1474,7 +1474,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     boot = library(counts);
     done("22", "999993");
     await act(() => qc.invalidateQueries({ queryKey: keys.bootstrap }));
-    await screen.findByText("Gamma story 1", undefined, { timeout: 5000 });
+    await screen.findByText("Gamma story 1");
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 
@@ -1486,7 +1486,7 @@ describe("articles that arrive while the Digest is open (#966)", () => {
     await screen.findByText("Beta story 1");
     gone = true;
     done("21", "999991");
-    await waitFor(() => expect(screen.queryByText("Beta story 1")).toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryByText("Beta story 1")).toBeNull());
     await waitFor(() => expect(liveStore.get().pendingByFeed).toEqual({}));
   });
 });
