@@ -175,7 +175,9 @@ export function enterList(qc: QueryClient, key: string): () => void {
     };
     mark((k) => k !== key);
     queueMicrotask(() => {
-      if (openList !== key) mark((k) => k === key);
+      // Not only the list that was left: a Digest's sections are lists of their own, and one still loading was dropped
+      // after the marks above, which put it back to what it was before it was asked for.
+      if (openList !== key) mark((k) => k !== openList);
       else for (const match of rules) waiting.add(match);
     });
   };

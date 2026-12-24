@@ -63,7 +63,7 @@ export function useListOrder(scope: Scope, id: string, enabled: boolean): ListOr
       const r = await digest.loadMore();
       return { ids: r.cards.map((c) => c.id), more: r.more };
     }
-    const r = await list.fetchNextPage();
+    const r = await list.fetchNextPage({ cancelRefetch: false }); // one already on its way will do
     if (r.isFetchNextPageError) throw r.error; // a page that failed to load is not the end of the list
     return { ids: orderOf(listCards(r.data, scope.order === "rank"), !!r.hasNextPage), more: !!r.hasNextPage };
   };

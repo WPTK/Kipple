@@ -115,6 +115,8 @@ interface Args {
   drawn: () => boolean;
   /** The list has looked at its place, and scrolled there if it was not: what is on screen was not reached by the reader. `atRest`: for the last time. */
   onHeld: (el: HTMLDivElement, atRest: boolean) => void;
+  /** The list has let go of its place by itself: it is there, or gave up. No scroll or press of the reader's tells of it. */
+  onFree: () => void;
 }
 
 /** What the hold works with between events; nothing here is drawn. */
@@ -400,7 +402,9 @@ export function usePlace(args: Args) {
     if (!el || !width || !args.drawn() || el.clientWidth !== boxRef.current.laidOut) return;
     if (!h) {
       clearTimeout(boxRef.current.gone);
-      boxRef.current.gone = isGone() ? setTimeout(() => isGone() && capture(), 400) : undefined;
+      // Set once the list is still, 150 ms after the scroll that made up for the lost height: 0.25 s in all. A page about to
+      // go can be laid out for another device some 10 ms before it goes, which must not count; a reload a moment later must.
+      boxRef.current.gone = isGone() ? setTimeout(() => isGone() && capture(), 100) : undefined;
       return;
     }
     if (h.asOf !== undefined && src.asOf !== undefined) {
@@ -524,8 +528,13 @@ export function usePlace(args: Args) {
   }, [activeId, hold, key, latestRef]);
 
   useLayoutEffect(() => {
-    settleRef.current = settle;
-    settle();
+    const look = (aFrameOn?: boolean) => {
+      const held = holding();
+      settle(aFrameOn);
+      if (held && !holding()) args.onFree();
+    };
+    settleRef.current = look;
+    look();
   });
 
   useEffect(() => {

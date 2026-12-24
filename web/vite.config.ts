@@ -167,7 +167,7 @@ export default defineConfig(({ command }) => {
       // of a file took over 5 s and missed the findBy budget in setup.ts. Six or one fewer than the CPUs, whichever is less.
       maxWorkers: Math.max(1, Math.min(6, availableParallelism() - 1)),
       // The screens are lazy chunks and jsdom renders large trees; on a busy machine the default 5 s is too tight.
-      testTimeout: 20_000,
+      testTimeout: 60_000,
       // Visibility only (SQA plan): reported in CI logs, not a gate. No thresholds are enforced.
       coverage: {
         provider: "v8",

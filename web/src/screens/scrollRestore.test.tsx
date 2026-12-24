@@ -535,7 +535,13 @@ describe("coming back to a long list (#94)", () => {
     expect(await screen.findByText("Article number 1")).toBeInTheDocument();
   });
 
-  it("is at the article it shows once the one cut off by the top gets so short that it would be gone", async () => {
+  it.each([
+    ["and has stayed that way", 1000, true],
+    ["and the page is left 400 ms later", 400, true],
+    ["but not by a layout of the page's last moment", 0, false],
+    ["but not by a layout 100 ms before the page goes", 100, false],
+    ["but not by a layout 200 ms before the page goes", 200, false],
+  ])("is at the article it shows once the one cut off by the top gets so short that it would be gone, %s", async (_, ms, counts) => {
     // Its picture does not load: the room kept for it goes.
     const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
     const cut = cards[8]!.id;
@@ -592,15 +598,15 @@ describe("coming back to a long list (#94)", () => {
       const under = cards[9]!.id;
       const [cutAt, underAt] = [topOf(cut), topOf(under)];
       expect(cutAt).toBe(-200);
+      vi.setTimerTickMode("manual"); // from here only the steps below move the clock
       gone = true;
       act(() => observers.forEach((look) => look()));
-      await pass(500); // the list has come to rest
-      await pass(500); // and has stayed that way
+      for (let t = 0; t < ms; t += 50) await pass(50);
       // What is on screen under it has not moved, and the 32 px of it are still there.
       expect(topOf(under)).toBe(underAt);
       expect(topOf(cut)).toBe(underAt - SHORT);
       act(() => void window.dispatchEvent(new Event("pagehide")));
-      expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY)!).unread).toMatchObject({ id: cut, y: underAt - SHORT });
+      expect(JSON.parse(localStorage.getItem(LIST_PLACE_KEY)!).unread).toMatchObject({ id: cut, y: counts ? underAt - SHORT : cutAt });
     } finally {
       localStorage.removeItem(LIST_PLACE_KEY);
     }

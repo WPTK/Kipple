@@ -384,6 +384,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   // A first load shows nothing for a moment, then the layout's own row shape (a quick answer never flashes it).
   const skeletonPhase = useSkeletonGate(src.pending);
   // The failing-feed note above the rows is part of what the rows' places depend on: its height comes and goes with it.
+  const freed = useRef<() => void>(() => undefined);
   const place = usePlace({
     key,
     placeable: !scope.q,
@@ -405,6 +406,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       if (Page) lookFrom(firstLook(measurePage(el)));
       else if (atRest) noteSeen();
     },
+    onFree: () => freed.current(),
   });
 
   // A row above the screen that changes height moves nothing on it, whichever way the reader is going: the virtualizer
@@ -1269,6 +1271,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     },
     covered: (taken, lists) => clearPendingFor(lists, taken),
   });
+  useLayoutEffect(() => {
+    freed.current = arrivals.freed;
+  }, [arrivals.freed]);
   // An empty list has nothing to hold in place, wherever its reader is: it reads itself again when feeds it covers bring
   // in articles. A burst of feeds finishing is one read. What was seen is kept in the live state, so a pane that was away
   // and comes back still reads.

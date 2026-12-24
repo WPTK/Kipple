@@ -84,6 +84,8 @@ export interface Arrivals {
   fill: () => Promise<boolean>;
   /** An empty list that will fill itself with what is waiting: it is about to load, nothing is asked of the reader. */
   filling: boolean;
+  /** Something that held the list has let go, which no scroll, press or change of focus tells of: ask again whether the reader is idle. */
+  freed: () => void;
 }
 
 /** Why the list's start is read: only to see what arrived, or to replace the list with it. */
@@ -458,5 +460,5 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   }, [ref, bring]);
   const fill = useCallback(() => bring("empty"), [bring]);
 
-  return { status, toTop, fill, filling };
+  return { status, toTop, fill, filling, freed: settleSoon };
 }
