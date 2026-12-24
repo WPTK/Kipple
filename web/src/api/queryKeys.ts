@@ -128,6 +128,15 @@ export function patchItems(qc: QueryClient, ids: string[], patch: ItemPatch): vo
   if ("muted_by" in patch) void qc.invalidateQueries({ queryKey: keys.feedsLatest });
 }
 
+/** Those of `ids` that are read in every cached list that has them: one list alone can be older than the last change. */
+export function readInLists(qc: QueryClient, ids: readonly string[]): Set<string> {
+  const read = new Set<string>();
+  const unread = new Set<string>();
+  for (const [, list] of qc.getQueriesData<InfiniteData<ItemsPage>>({ queryKey: keys.itemsAll }))
+    for (const p of list?.pages ?? []) for (const i of p.items) (i.read ? read : unread).add(i.id);
+  return new Set(ids.filter((id) => read.has(id) && !unread.has(id)));
+}
+
 /** Take these ids out of the cached lists whose scope key passes `match` (a Muted list after a restore, All after a mute). */
 export function dropFromLists(qc: QueryClient, ids: string[], match: ListMatch): void {
   writeLists(qc, ids, (items, gone) => items.filter((i) => !gone.has(i.id)), match);

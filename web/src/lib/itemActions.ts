@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { applyRead, applyStar, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, keys, staleLists, undoKept, patchItems } from "@/api/queries";
+import { applyRead, applyStar, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, keys, staleLists, undoKept, patchItems, readInLists } from "@/api/queries";
 import { api, failed } from "@/api/client";
 import { markAllRead, markRange, type RangeParams } from "@/api/bulk";
 import type { BulkMarkResponse, Card, ItemsPage, MarkReadResponse, Scope } from "@/api/types";
@@ -31,8 +31,11 @@ export function onBecameUnread(fn: (ids: string[]) => void): () => void {
   unreadListeners.add(fn);
   return () => unreadListeners.delete(fn);
 }
-function notifyUnread(ids: string[]): void {
-  for (const fn of unreadListeners) fn(ids);
+/** Not the ones the reader has marked read again since: the server's answer can come after that. */
+function notifyUnread(qc: QueryClient, ids: string[]): void {
+  const again = readInLists(qc, ids);
+  const unread = ids.filter((id) => !again.has(id));
+  if (unread.length) for (const fn of unreadListeners) fn(unread);
 }
 
 /** Read, unread and star changes with their undo entries. One place, so every gesture agrees. */
@@ -66,7 +69,7 @@ async function undoBulk(qc: QueryClient, ids: string[], ledger: string[]): Promi
     if (lost.length === requests.length) return false;
   }
   const still = new Set([...kept, ...lost.flatMap((r) => r.ids)]);
-  notifyUnread(ids.filter((id) => !still.has(id)));
+  notifyUnread(qc, ids.filter((id) => !still.has(id)));
   // Ledger rows the undo flipped back are a change even when every stored article was kept.
   return ledger.length > 0 ? true : allKept(ids, kept);
 }
@@ -138,7 +141,7 @@ export function itemActions(qc: QueryClient) {
     else dropIntent(ids);
     if (!read) {
       invalidateUnreadLists(qc);
-      notifyUnread(ids);
+      notifyUnread(qc, ids);
     }
     if (!ticket) {
       announce(read ? "Marked read" : "Marked unread");
@@ -154,7 +157,7 @@ export function itemActions(qc: QueryClient) {
         const res = await applyRead(qc, undoIds, !read, "key", { undo: read });
         if (res && read) {
           invalidateUnreadLists(qc);
-          notifyUnread(undoIds.filter((id) => !res.kept?.includes(id)));
+          notifyUnread(qc, undoIds.filter((id) => !res.kept?.includes(id)));
         }
         return res === undefined ? false : read ? allKept(undoIds, res.kept) : true;
       },
@@ -356,7 +359,7 @@ export function itemActions(qc: QueryClient) {
     dropFromLists(qc, ids, isMutedList);
     // Back in All and search (and, the unread ones, in Unread) the next time those are shown, the list this was asked from too.
     staleLists(qc, isNotMutedList);
-    if (unread.length) notifyUnread(unread);
+    notifyUnread(qc, unread);
     // Asked for, not reckoned: the server's own `counts` event may have come before this answer.
     void qc.invalidateQueries({ queryKey: keys.bootstrap });
     announce(restoredMessage(changed.length, unread.length));
