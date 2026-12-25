@@ -496,18 +496,25 @@ function whenServerHolds(qc: QueryClient, id: string, act: (feedMode: FeedTextMo
 
 /**
  * Says something about an article only while it is open, and takes it away when the article is left: over another one it
- * would be read as about that one. `say` puts the message up and returns its id.
+ * would be read as about that one. `say` puts the message up and returns its id. False when the article is not open.
  */
-function sayOfArticle(qc: QueryClient, id: string, say: () => number): void {
+function sayOfArticle(qc: QueryClient, id: string, say: () => number): boolean {
   const cache = qc.getQueryCache();
   const article = cache.find({ queryKey: keys.item(id), exact: true });
-  if (!article?.isActive()) return;
+  if (!article?.isActive()) return false;
   const said = say();
   const off = cache.subscribe((e) => {
     if (e.query !== article || e.type !== "observerRemoved" || article.isActive()) return;
     off();
     dismissToast(said);
   });
+  return true;
+}
+
+/** Says that the feed keeps the choice the reader wanted changed. It names the feed, so it is right over any article. */
+function sayFeedKept(qc: QueryClient, feedId: string, e: unknown): void {
+  const name = qc.getQueryData<Bootstrap>(keys.bootstrap)?.feeds.find((f) => f.id === feedId)?.title ?? "the feed";
+  toast(failed(`change how ${name} opens`, e), "error");
 }
 
 /** Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. */
@@ -524,7 +531,7 @@ function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedT
           return showText(qc, id, res);
         },
         onError: (e: Error) => {
-          sayOfArticle(qc, id, () => toast(failed("change that back", e), "error"));
+          sayFeedKept(qc, feedId, e);
           // The server may have stored it before its answer was lost: both ways back are offered again only while
           // the switch still stands.
           whenServerHolds(qc, id, (held) => {
@@ -577,9 +584,10 @@ export function useFulltext() {
     },
     // Ends the request at once: what the server holds is found out apart from it, so the article is free meanwhile.
     onError: (e, { id, mode, feed_mode, feedId, quiet }, ctx) => {
-      if (!quiet) sayOfArticle(qc, id, () => toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error"));
       const before = ctx?.was;
       const was = before?.feed_mode;
+      const said = !quiet && sayOfArticle(qc, id, () => toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error"));
+      if (!said && feedId && feed_mode && was && feed_mode !== was) sayFeedKept(qc, feedId, e);
       if (!feedId || !feed_mode || !before || !was) return;
       // The server may have stored the switch before its answer was lost. When the feed's choice did change, what is
       // held for the feed is read again; when it changed to what this request asked, that is said with the ways back.

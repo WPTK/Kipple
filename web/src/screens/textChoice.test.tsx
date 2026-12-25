@@ -391,7 +391,7 @@ describe("switching by hand", () => {
     await shows("web", 1);
     await user.click(screen.getByRole("button", { name: "Show feed text" }));
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    expect((await screen.findAllByText(/Couldn't change that back/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Couldn't change how Example Feed opens/)).length).toBeGreaterThan(0);
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(asked(calls)).toHaveLength(3));
   });
@@ -453,7 +453,7 @@ describe("switching by hand", () => {
     await waitFor(() => expect(body()).toHaveTextContent("of 2"));
     expect(said().queryByText(/Couldn't load the full article/)).toBeNull();
 
-    // Answered after the reader moved on, it says nothing.
+    // Answered after the reader moved on, it is not said.
     await user.click(screen.getByRole("button", { name: "Previous article" }));
     await waitFor(() => expect(body()).toHaveTextContent("of 1"));
     answering = new Promise<void>((r) => (release = r));
@@ -463,6 +463,37 @@ describe("switching by hand", () => {
     release();
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(said().queryByText(/Couldn't load the full article/)).toBeNull();
+  });
+
+  it.each([
+    ["Undo", true],
+    ["Just this article", true],
+    ["a switch", false],
+  ])("says by the feed's name that %s failed after the reader moved on", async (press, back) => {
+    let release!: () => void;
+    const answering = new Promise<void>((r) => (release = r));
+    const held = { 1: onPage(1), 2: onFeed(2) };
+    server(held, {
+      1: async (_u, sent) => {
+        if (back && (sent as { mode?: 0 | null }).mode === 0) {
+          held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
+          return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+        }
+        await answering;
+        return json({ error: "server_error", message: "boom" }, 500);
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    if (back) await user.click(await screen.findByRole("button", { name: press }));
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    release();
+    const said = within(screen.getByTestId("toast-region"));
+    expect(await said.findByText(/^Couldn't change how Example Feed opens\./)).toBeInTheDocument();
+    expect(said.queryByText(/Couldn't switch to the feed text/)).toBeNull();
   });
 
   it("says nothing about the feed when the feed already had that choice", async () => {
@@ -888,7 +919,7 @@ describe("a switch whose answer is lost", () => {
     await shows("web", 1);
     await user.click(screen.getByRole("button", { name: "Show feed text" }));
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    expect((await screen.findAllByText(/Couldn't change that back/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Couldn't change how Example Feed opens/)).length).toBeGreaterThan(0);
     await shows("web", 1);
     expect((await screen.findAllByText("Changed back.")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
