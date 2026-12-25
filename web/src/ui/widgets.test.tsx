@@ -39,6 +39,18 @@ describe("Segmented", () => {
     expect(on.className).toContain("bg-selection");
   });
 
+  it("gives each label 8 px at its sides, and 4 px where five short ones share one row", () => {
+    const pad = (labels: string[], wrap = false) => {
+      const { unmount } = render(<Segmented legend="Size" value={0} wrap={wrap} options={labels.map((label, value) => ({ value, label }))} onChange={() => {}} />);
+      const classes = labels.map((l) => screen.getByText(l).className);
+      unmount();
+      return [...new Set(classes)];
+    };
+    expect(pad(["Debug", "Info", "Warnings", "Errors only"])).toEqual(["min-w-11 px-2"]);
+    expect(pad(["Every hour", "Every 2 hours", "Every 6 hours", "Every day", "Custom"], true)).toEqual(["min-w-11 px-2"]);
+    expect(pad(["Dense", "Snug", "Standard", "Relaxed", "Airy"])).toEqual(["min-w-11 px-1"]);
+  });
+
   it("holds the control where it was on screen when choosing it reflows the page above (text size)", async () => {
     let top = 300;
     function Host() {
