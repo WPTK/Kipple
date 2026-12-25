@@ -23,6 +23,7 @@ import { FeedRowMenu, useFeedMenu, type FeedMenuActions } from "./feeds/feedMenu
 import { useLongPressMenu } from "@/gestures/useLongPressMenu";
 import { unreadName } from "@/ui/UnreadCount";
 import { Icon } from "@/ui/Icon";
+import { currentNavItem } from "@/ui/navItem";
 import { focusFromScript } from "@/lib/lastInput";
 
 const row = "flex min-h-11 items-center gap-2 rounded-lg px-3 hover:bg-selection";
@@ -36,7 +37,7 @@ const openRow = createStore("");
 /** One tree item's box: its feed's or folder's list is the page now while `opens` names it. */
 function TreeItemBox({ opens, className, ...rest }: ComponentProps<"div"> & { opens: string }) {
   const current = useStoreSelector(openRow, (s) => s === opens);
-  return <div role="treeitem" data-keep-focus data-fav={opens} aria-current={current ? "page" : undefined} className={cn(className, current && "bg-selection")} {...rest} />;
+  return <div role="treeitem" data-keep-focus data-fav={opens} aria-current={current ? "page" : undefined} className={cn("relative", className, current && currentNavItem)} {...rest} />;
 }
 
 /** Collapse or expand one folder; remembered on this device. */
@@ -260,7 +261,7 @@ const FeedRow = memo(function FeedRow({ f, level, treeKey: key, unreadBadge, tab
         aria-label={unreadName(feedLabel(f), f.unread, unreadBadge)}
         tabIndex={tabStop ? 0 : -1}
         data-tree-key={key}
-        className="group/row relative flex items-center rounded-lg select-none [-webkit-touch-callout:none]"
+        className="group/row flex items-center rounded-lg select-none [-webkit-touch-callout:none]"
         {...press}
         onFocusCapture={onFocusCapture}
       >

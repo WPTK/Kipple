@@ -8,6 +8,7 @@ import * as articleDom from "@/lib/articleDom";
 import * as routes from "@/lib/routes";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
 import { wide } from "@/test/media";
+import { currentNavItem } from "@/ui/navItem";
 
 // A count that moves while a screen is open replaces the bootstrap. Each screen below must redraw only what that count
 // touches: the sidebar's other feeds, an open article's body check, and the virtual list's key function.
@@ -97,6 +98,9 @@ describe("a count that moves while a screen is open", () => {
     click(/^Feed 2\b/);
     // In Favorites and in the tree, both rows of the feed.
     await waitFor(() => expect(marked()).toEqual([["fav", "Feed 2", "page"], ["feeds", "Feed 2", "page"]]));
+    // Told apart from a row under the mouse, as the other entries of the sidebar are.
+    const here = within(tree).getByRole("treeitem", { name: /^Feed 2\b/ });
+    expect(here).toHaveClass("relative", ...currentNavItem.split(" "));
     click(/^News\b/);
     await waitFor(() => expect(marked()).toEqual([["feeds", "News", "page"]]));
     expect(drawn()).toBe(before);
