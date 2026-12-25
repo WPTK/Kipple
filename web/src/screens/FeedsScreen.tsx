@@ -67,7 +67,7 @@ const OpmlImportDialog = lazyScreen(() => import("./feeds/OpmlDialog").then((m) 
 /** The padding shows on a row of several lines only: one line and it are under the 44 px every row has. */
 const row = "flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-selection";
 /** The room a row's name line keeps beside its grip or chevron: with less, the row's controls go under it. */
-const nameRoom = "min-w-[min(8rem,calc(100%-2.75rem))] flex-1";
+const nameRoom = "min-w-[min(10rem,calc(100%-2.75rem))] flex-1";
 const RowControls = ({ children }: { children: ReactNode }) => <div className="ml-auto flex flex-wrap items-center justify-end">{children}</div>;
 const menuLabel = "px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-fg2 uppercase";
 
@@ -715,7 +715,7 @@ export function FeedsScreen() {
           ) : null}
         </div>
         {favFolder && favFeeds.length > 0 && !favCollapsed && !selecting && !editMode ? (
-          <ul id={favListId} className="pl-[24px]">
+          <ul id={favListId} className="pl-6">
             {favFeeds.map((f) =>
               favReveal.shown(`fav:${fav.id}:${f.id}`) ? (
                 <li key={f.id} className="flex items-center">
@@ -836,7 +836,7 @@ export function FeedsScreen() {
           ) : null}
         </div>
         {collapsed ? null : (
-          <ul id={listId} className={depth < 4 ? "pl-[24px]" : "pl-2"}>
+          <ul id={listId} className={depth < 4 ? "pl-6" : "pl-2"}>
             {subfolders.map((id) => folderNode(ftree.byId.get(id) as Folder))}
             {inFolder.map((f, i) => (reveal.shown(`feed:${f.id}`) ? feedRow(f, i, inFolder, fo) : null))}
             {editMode && fo.is_default && inFolder.length === 0 ? <li className="px-3 py-1 text-xs text-fg2">Feeds added without a folder go here.</li> : null}
