@@ -122,7 +122,7 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
                 }}
                 className="sr-only-live"
               />
-              <span className="min-w-11 px-1">{o.label}</span>
+              <span className="min-w-11 px-2">{o.label}</span>
             </label>
           );
         })}

@@ -48,14 +48,16 @@ function splitHelp(text: string): [string, string] {
 
 /**
  * One sentence of help, with the exceptions and rules after it behind "More". The sentences come from the server's
- * description of the setting, so a description puts what every reader needs first.
+ * description of the setting, so a description puts what every reader needs first. `note`: a sentence of the screen's own
+ * that is always in view, ahead of "More".
  */
-export function HelpText({ text, label }: { text: string; label: string }) {
+export function HelpText({ text, label, note }: { text: string; label: string; note?: string }) {
   const [first, rest] = splitHelp(text);
   const [open, setOpen] = useState(false);
   return (
     <>
       {first}
+      {note ? ` ${note}` : null}
       {open ? ` ${rest}` : null}
       {rest ? (
         <>

@@ -183,7 +183,7 @@ function ListField({ meta, placeholder, guarded = false }: { meta: SettingMeta; 
         });
       }}
     >
-      <Field label={meta.label} help={<><HelpText text={meta.description} label={meta.label} /> One per line.</>} error={error}>
+      <Field label={meta.label} help={<HelpText text={meta.description} label={meta.label} note="One per line." />} error={error}>
         {(a) => (
           <textarea
             {...a}

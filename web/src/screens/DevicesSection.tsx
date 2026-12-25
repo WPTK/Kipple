@@ -186,7 +186,7 @@ function confirmCopy(c: Confirm): { title: string; body: string; action: string 
     case "reset":
       return {
         title: "Reset this device's settings?",
-        body: "This clears every choice made on this device (theme, font, layout, keyboard and the rest) so it uses the defaults again. Your feeds, articles and other devices are not touched.",
+        body: "This clears every choice made on this device (theme, font, layout and the rest) so it uses the defaults again. Your feeds, articles and other devices are not touched.",
         action: "Reset this device's settings",
       };
     case "lists":
