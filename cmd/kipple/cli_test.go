@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -42,6 +43,35 @@ func TestCLIRefusesToCreateOrMigrateTheDatabase(t *testing.T) {
 	var n int
 	require.NoError(t, server.Reader().QueryRow("SELECT count(*) FROM feeds WHERE url = 'http://a.test/rss'").Scan(&n))
 	require.Equal(t, 1, n)
+}
+
+// Asking for help, after a command too, prints every command and is no error; --version is `kipple version`.
+func TestCLIHelpAndVersion(t *testing.T) {
+	said := func(args ...string) string {
+		t.Helper()
+		old := os.Stdout
+		f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+		require.NoError(t, err)
+		defer f.Close()
+		os.Stdout = f
+		defer func() { os.Stdout = old }()
+		require.NoError(t, run(args), args)
+		b, err := os.ReadFile(f.Name())
+		require.NoError(t, err)
+		return string(b)
+	}
+	help := said("help")
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"serve", "--help"}, {"healthcheck", "-h"}, {"import", "--help"}, {"address", "clear", "--help"},
+		{"restore", "--help"}, {"password", "--help"}, {"api-password", "-help"}, {"version", "--help"}} {
+		require.Equal(t, help, said(args...), args)
+	}
+	usages := append(strings.Split(addressUsage, "\n"), "kipple serve", "kipple import", "kipple password", "kipple api-password", "kipple healthcheck", "kipple version", strings.Split(restoreUsage, "  (")[0])
+	for _, u := range usages {
+		require.Contains(t, help, strings.TrimSpace(strings.TrimPrefix(u, "usage:")))
+	}
+	require.NotContains(t, help, readPage)
+	require.Equal(t, said("version"), said("--version"))
+	require.EqualError(t, run([]string{"no-such"}), "unknown command \"no-such\" (`kipple help` lists them)")
 }
 
 // The refusals of the web import hold for the command line too: a file of folders only, an empty file and a
