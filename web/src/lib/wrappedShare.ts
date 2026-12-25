@@ -1,5 +1,5 @@
 import { copyToClipboard } from "@/lib/share";
-import { CARD_H, CARD_W, buildWrappedCard, wrappedText, type CardColor, type CardOp, type WrappedModel, type WrappedOptions } from "@/lib/wrapped";
+import { CARD_H, CARD_W, buildWrappedCard, roughMeasure, wrappedText, type CardColor, type CardOp, type Measure, type WrappedModel, type WrappedOptions } from "@/lib/wrapped";
 
 /** CSS variable behind each card color: the active theme, read when the image is drawn. */
 export const CARD_TOKENS: Record<CardColor, string> = {
@@ -43,6 +43,18 @@ export function cardFont(font?: string): string {
   return "sans-serif";
 }
 
+const canvasFont = (size: number, weight: 400 | 700, font: string): string => `${weight} ${size}px ${font}`;
+
+/** Measures the card's texts in the font they are drawn in: the preview and the PNG are laid out by the same widths. */
+export function cardMeasure(font: string): Measure {
+  const ctx = canRenderImage() ? document.createElement("canvas").getContext("2d") : null;
+  if (!ctx) return roughMeasure;
+  return (text, size, weight) => {
+    ctx.font = canvasFont(size, weight, font);
+    return ctx.measureText(text).width;
+  };
+}
+
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -64,7 +76,7 @@ function drawCard(ctx: CanvasRenderingContext2D, ops: CardOp[], colors: Record<C
       } else ctx.fillRect(op.x, op.y, op.w, op.h);
     } else {
       ctx.fillStyle = colors[op.color];
-      ctx.font = `${op.weight} ${op.size}px ${font}`;
+      ctx.font = canvasFont(op.size, op.weight, font);
       ctx.textBaseline = "alphabetic";
       ctx.fillText(op.text, op.x, op.y);
     }
@@ -94,7 +106,8 @@ export async function renderCardPng(model: WrappedModel, options: WrappedOptions
     canvas.height = CARD_H;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
-    drawCard(ctx, buildWrappedCard(model, options), themeColors(), cardFont(font));
+    const family = cardFont(font);
+    drawCard(ctx, buildWrappedCard(model, options, cardMeasure(family)), themeColors(), family);
     return await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/png"));
   } catch {
     return null;

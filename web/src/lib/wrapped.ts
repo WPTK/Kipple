@@ -230,63 +230,96 @@ export type CardOp =
 export const CARD_W = 1080;
 export const CARD_H = 1350;
 
-/** Truncates on a code-point boundary, so a surrogate pair (an opted-in feed name or title with an emoji) is never split. */
-const clip = (s: string, n: number): string => {
+/** How wide a text is drawn, in the card's pixels (lib/wrappedShare.ts measures it on a canvas in the card's font). */
+export type Measure = (text: string, size: number, weight: 400 | 700) => number;
+
+/** About how wide a text is, where there is no canvas to measure on (and so no picture either). */
+export const roughMeasure: Measure = (text, size) => Array.from(text).length * size * 0.6;
+
+type Fits = (s: string) => boolean;
+
+/** How many of `points` fit from the first, at least one. In code points, so a surrogate pair (an emoji in a name) is never split. */
+function fitting(points: string[], fits: Fits): number {
+  let lo = 1;
+  let hi = points.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fits(points.slice(0, mid).join(""))) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** Cuts what does not fit, with an ellipsis. */
+const clip = (s: string, fits: Fits): string => {
+  if (fits(s)) return s;
   const points = Array.from(s);
-  return points.length > n ? `${points.slice(0, n - 1).join("").trimEnd()}…` : s;
+  return `${points.slice(0, fitting(points, (t) => fits(`${t}…`))).join("").trimEnd()}…`;
 };
 
-/** Words wrapped onto at most `lines` lines of `width` characters; only a title longer than all of them is cut. */
-function wrapLines(s: string, width: number, lines: number): string[] {
+/** Words wrapped onto at most `lines` lines; only a title longer than all of them is cut. */
+function wrapLines(s: string, fits: Fits, lines: number): string[] {
   const out: string[] = [];
   let line = "";
   for (const word of s.split(/\s+/).filter(Boolean)) {
     const next = line ? `${line} ${word}` : word;
-    if (Array.from(next).length <= width || !line) line = next;
+    if (fits(next) || !line) line = next;
     else {
       out.push(line);
       line = word;
     }
   }
   if (line) out.push(line);
-  if (out.length <= lines) return out.map((l) => clip(l, width));
-  return [...out.slice(0, lines - 1).map((l) => clip(l, width)), clip(out.slice(lines - 1).join(" "), width)];
+  if (out.length <= lines) return out.map((l) => clip(l, fits));
+  return [...out.slice(0, lines - 1).map((l) => clip(l, fits)), clip(out.slice(lines - 1).join(" "), fits)];
 }
 
-/** Words wrapped to lines of at most `width` characters, none dropped: a word longer than a line is broken across lines. */
-function wrapWhole(s: string, width: number): string[] {
+/** Words wrapped to lines that fit, none dropped: a word longer than a line is broken across lines. */
+function wrapWhole(s: string, fits: Fits): string[] {
   const out: string[] = [];
   let line = "";
   for (const word of s.split(/\s+/).filter(Boolean)) {
     const next = line ? `${line} ${word}` : word;
-    if (Array.from(next).length <= width) {
+    if (fits(next)) {
       line = next;
       continue;
     }
     if (line) out.push(line);
-    const points = Array.from(word);
-    let at = 0;
-    for (; points.length - at > width; at += width) out.push(points.slice(at, at + width).join(""));
-    line = points.slice(at).join("");
+    let rest = Array.from(word);
+    while (rest.length > 1 && !fits(rest.join(""))) {
+      const n = fitting(rest, fits);
+      out.push(rest.slice(0, n).join(""));
+      rest = rest.slice(n);
+    }
+    line = rest.join("");
   }
   if (line) out.push(line);
   return out.length ? out : [""];
 }
 
 const MARGIN = 90;
-const TITLE_CHARS = 46;
-const SOURCE_CHARS = 40;
+/** The width between the margins. */
+const INNER_W = CARD_W - 2 * MARGIN;
+const TILE_W = 270;
+const TILE_PAD = 24;
+/** From one fact to the next, and the room its text has. */
+const FACT_STEP = 320;
+const FACT_W = 260;
 const MIN_GAP = 20;
 
 /**
  * Draw instructions for the share card: pure, so the preview, the PNG and the tests all read the same list. The blocks
  * (heading, count, three tiles, three facts, then the opted-in sources and longest read) are stacked down the card with
  * the leftover height shared between them, so the card is filled whatever is switched on and nothing is cut to fit.
+ * Every text is measured in the font it is drawn in: a label too wide for its place is drawn smaller, with the others of its row.
  */
-export function buildWrappedCard(m: WrappedModel, o: WrappedOptions): CardOp[] {
+export function buildWrappedCard(m: WrappedModel, o: WrappedOptions, measure: Measure): CardOp[] {
   const ops: CardOp[] = [{ kind: "rect", x: 0, y: 0, w: CARD_W, h: CARD_H, color: "bg" }];
   const X = MARGIN;
   const text = (t: string, x: number, y: number, size: number, weight: 400 | 700 = 400, color: CardColor = "text") => ops.push({ kind: "text", text: t, x, y, size, weight, color });
+  const fitsIn = (width: number, size: number): Fits => (s) => measure(s, size, 400) <= width;
+  /** The size at which each of `texts` fits `width`: the one given, or smaller. */
+  const sized = (texts: string[], size: number, weight: 400 | 700, width: number) => Math.floor(size * Math.min(1, width / Math.max(1, ...texts.map((t) => measure(t, size, weight)))));
 
   const tiles: [string, string][] = [
     [activeSecondsKnown(m) ? activeReadingFact(m).replace(" hours", " h").replace(" hour", " h") : "n/a", "active reading"],
@@ -298,19 +331,22 @@ export function buildWrappedCard(m: WrappedModel, o: WrappedOptions): CardOp[] {
   if (m.busiestHour != null) facts.push(["Busiest hour", hourLabel(m.busiestHour)]);
   if (m.busiestMonth != null) facts.push(["Busiest month", monthName(m.busiestMonth)]);
   const sources = o.topSources ? m.topSources : [];
-  const title = o.longestRead && m.longestRead ? wrapLines(m.longestRead.title, TITLE_CHARS, 2) : [];
+  const title = o.longestRead && m.longestRead ? wrapLines(m.longestRead.title, fitsIn(INNER_W, 32), 2) : [];
   // Source names are wrapped whole, never cut, so the rows take whatever height the names need. The other blocks have
   // fixed heights; the sources get what is left after them and the smallest gap, shrinking their type until every
   // name fits.
   const titleH = title.length ? 38 + title.length * 42 + 44 : 0;
-  const otherH = 100 + 240 + 190 + (facts.length ? 100 : 0) + titleH;
+  const otherH = 100 + 255 + 190 + (facts.length ? 100 : 0) + titleH;
   const blockCount = 3 + (facts.length ? 1 : 0) + (title.length ? 1 : 0) + (sources.length ? 1 : 0);
   const budget = CARD_H - 2 * MARGIN - otherH - MIN_GAP * (blockCount - 1);
   const sourceRows = (scale: number) => {
-    const lines = sources.map((s) => wrapWhole(s.name, Math.floor(SOURCE_CHARS / scale)));
+    const font = Math.round(32 * scale);
+    // The names start after the widest count.
+    const nameX = Math.max(90, ...sources.map((s) => Math.ceil(measure(s.items.toLocaleString(), font, 700)) + 16));
+    const lines = sources.map((s) => wrapWhole(s.name, fitsIn(INNER_W - nameX, font)));
     const line = Math.round(38 * scale);
     const pad = Math.round(8 * scale);
-    return { lines, line, pad, font: Math.round(32 * scale), h: 38 + lines.reduce((a, l) => a + l.length * line + pad, 0) };
+    return { lines, line, pad, font, nameX, h: 38 + lines.reduce((a, l) => a + l.length * line + pad, 0) };
   };
   let scale = 1;
   let rows = sourceRows(scale);
@@ -325,36 +361,46 @@ export function buildWrappedCard(m: WrappedModel, o: WrappedOptions): CardOp[] {
       h: 100,
       draw: (top) => {
         ops.push({ kind: "rect", x: X, y: top, w: 120, h: 10, color: "accent", radius: 5 });
-        text(`My ${m.year} in Kipple`, X, top + 90, 52, 700, "text2");
+        const heading = `My ${m.year} in Kipple`;
+        text(heading, X, top + 90, sized([heading], 52, 700, INNER_W), 700, "text2");
       },
     },
     {
-      h: 240,
+      h: 255,
       draw: (top) => {
-        text(m.itemsRead.toLocaleString(), X, top + 170, 190, 700, "accent");
-        text(m.itemsRead === 1 ? "article read" : "articles read", X, top + 235, 56);
+        const count = m.itemsRead.toLocaleString();
+        const label = m.itemsRead === 1 ? "article read" : "articles read";
+        text(count, X, top + 170, sized([count], 190, 700, INNER_W), 700, "accent");
+        // Clear of the tail of the number's comma.
+        text(label, X, top + 250, sized([label], 56, 400, INNER_W));
       },
     },
     {
       h: 190,
-      draw: (top) =>
+      draw: (top) => {
+        const bigSize = sized(tiles.map((t) => t[0]), 60, 700, TILE_W - 2 * TILE_PAD);
+        const smallSize = sized(tiles.map((t) => t[1]), 26, 400, TILE_W - 2 * TILE_PAD);
         tiles.forEach(([big, small], i) => {
           const x = X + i * 300;
-          ops.push({ kind: "rect", x, y: top, w: 270, h: 190, color: "surface", radius: 24 });
-          text(clip(big, 8), x + 24, top + 90, 60, 700);
-          text(clip(small, 22), x + 24, top + 150, 26, 400, "text2");
-        }),
+          ops.push({ kind: "rect", x, y: top, w: TILE_W, h: 190, color: "surface", radius: 24 });
+          text(big, x + TILE_PAD, top + 90, bigSize, 700);
+          text(small, x + TILE_PAD, top + 150, smallSize, 400, "text2");
+        });
+      },
     },
   ];
   if (facts.length) {
     blocks.push({
       h: 100,
-      draw: (top) =>
+      draw: (top) => {
+        const labelSize = sized(facts.map((f) => f[0]), 28, 400, FACT_W);
+        const valueSize = sized(facts.map((f) => f[1]), 44, 700, FACT_W);
         facts.forEach(([label, value], i) => {
-          const x = X + i * 320;
-          text(label, x, top + 28, 28, 400, "text2");
-          text(clip(value, 12), x, top + 82, 44, 700);
-        }),
+          const x = X + i * FACT_STEP;
+          text(label, x, top + 28, labelSize, 400, "text2");
+          text(value, x, top + 82, valueSize, 700);
+        });
+      },
     });
   }
   if (sources.length) {
@@ -365,7 +411,7 @@ export function buildWrappedCard(m: WrappedModel, o: WrappedOptions): CardOp[] {
         let y = top + 40 + rows.line;
         sources.forEach((s, i) => {
           text(s.items.toLocaleString(), X, y, rows.font, 700, "accent");
-          rows.lines[i]!.forEach((l, j) => text(l, X + 90, y + j * rows.line, rows.font));
+          rows.lines[i]!.forEach((l, j) => text(l, X + rows.nameX, y + j * rows.line, rows.font));
           y += rows.lines[i]!.length * rows.line + rows.pad;
         });
       },

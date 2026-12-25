@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { StatsSummary } from "@/api/types";
 import {
   CARD_H,
+  CARD_W,
   buildWrappedCard,
   deriveWrapped,
   hoursLabel,
   isLowData,
   longestStreakIn,
+  roughMeasure,
   summaryMatchesYear,
   wrappedLines,
   wrappedText,
@@ -135,7 +137,7 @@ const texts = (ops: ReturnType<typeof buildWrappedCard>) => ops.flatMap((o) => (
 
 describe("share card and text", () => {
   it("holds aggregates only by default", () => {
-    const all = texts(buildWrappedCard(model, { topSources: false, longestRead: false }));
+    const all = texts(buildWrappedCard(model, { topSources: false, longestRead: false }, roughMeasure));
     expect(all).toContain("2026");
     expect(all).toContain("1,234");
     expect(all).toContain("Sunday");
@@ -151,21 +153,21 @@ describe("share card and text", () => {
   it("writes counts with separators, in the card and in the text", () => {
     const big: WrappedModel = { ...model, topSources: [{ feedId: "1", name: "Secret Feed", items: 1437 }] };
     const o = { topSources: true, longestRead: false };
-    expect(texts(buildWrappedCard(big, o))).toContain("1,437");
+    expect(texts(buildWrappedCard(big, o, roughMeasure))).toContain("1,437");
     expect(wrappedText(big, o)).toContain("I read 1,234 articles");
     expect(wrappedText(big, o)).toContain("Secret Feed (1,437)");
   });
   it("adds feed names and the title only when toggled on", () => {
-    expect(texts(buildWrappedCard(model, { topSources: true, longestRead: false }))).toContain("Secret Feed");
-    expect(texts(buildWrappedCard(model, { topSources: true, longestRead: false }))).not.toContain("Private Title");
-    expect(texts(buildWrappedCard(model, { topSources: false, longestRead: true }))).toContain("Private Title");
+    expect(texts(buildWrappedCard(model, { topSources: true, longestRead: false }, roughMeasure))).toContain("Secret Feed");
+    expect(texts(buildWrappedCard(model, { topSources: true, longestRead: false }, roughMeasure))).not.toContain("Private Title");
+    expect(texts(buildWrappedCard(model, { topSources: false, longestRead: true }, roughMeasure))).toContain("Private Title");
     const t = wrappedText(model, { topSources: true, longestRead: true });
     expect(t).toContain("Other Blog (9)");
     expect(t).toContain("Private Title");
     expect(t.startsWith("My 2026 in Kipple")).toBe(true);
   });
   it("stays inside the 1080 by 1350 canvas with everything on", () => {
-    for (const op of buildWrappedCard(model, { topSources: true, longestRead: true })) {
+    for (const op of buildWrappedCard(model, { topSources: true, longestRead: true }, roughMeasure)) {
       expect(op.y).toBeLessThanOrEqual(1350);
       expect(op.x).toBeLessThan(1080);
     }
@@ -181,7 +183,7 @@ describe("share card and text", () => {
 
   it("says active reading was not recorded rather than '0 min', for a legacy year with items but no timed seconds", () => {
     const legacy: WrappedModel = { ...model, itemsRead: 12, activeSeconds: 0 };
-    const cardText = texts(buildWrappedCard(legacy, { topSources: false, longestRead: false }));
+    const cardText = texts(buildWrappedCard(legacy, { topSources: false, longestRead: false }, roughMeasure));
     expect(cardText).not.toContain("0 min");
     expect(cardText).not.toContain("0 h");
     const lines = wrappedLines(legacy, { topSources: false, longestRead: false });
@@ -198,21 +200,21 @@ describe("share card and text", () => {
     const hourOnly: WrappedModel = { ...model, busiestWeekday: null, busiestHour: 3 };
     const lines = wrappedLines(hourOnly, { topSources: false, longestRead: false });
     expect(lines.some((l) => l.includes("Busiest hour"))).toBe(true);
-    const cardText = texts(buildWrappedCard(hourOnly, { topSources: false, longestRead: false }));
+    const cardText = texts(buildWrappedCard(hourOnly, { topSources: false, longestRead: false }, roughMeasure));
     expect(cardText).toContain("Busiest hour");
   });
 
   it("truncates long feed names and titles on a code-point boundary, never splitting an emoji's surrogate pair", () => {
-    // Placed so a naive UTF-16 `.slice(0, n - 1)` would land inside the emoji's surrogate pair: n-2 plain
-    // characters, then the emoji straddling the old cut point, then more text pushing it over the clip length.
-    const sourceName = `${"A".repeat(38)}💜tail`; // wrapped at 40 code points, broken inside the word
-    const title = `${"B".repeat(44)}💜tail`; // clipped at 46 code points
+    // The emoji is the last code point that fits, so a cut counted in UTF-16 units would land inside its surrogate
+    // pair, and more text pushes it over the edge.
+    const sourceName = `${"A".repeat(41)}💜tail`; // 42 code points fit the line, broken inside the word
+    const title = `${"B".repeat(44)}💜tail`; // 45 and the ellipsis fit
     const withEmoji: WrappedModel = {
       ...model,
       topSources: [{ feedId: "1", name: sourceName, items: 3 }],
       longestRead: { title, feed: "F", seconds: 60 },
     };
-    const ops = buildWrappedCard(withEmoji, { topSources: true, longestRead: true });
+    const ops = buildWrappedCard(withEmoji, { topSources: true, longestRead: true }, roughMeasure);
     const hasLoneSurrogate = (s: string) => {
       for (let i = 0; i < s.length; i++) {
         const c = s.charCodeAt(i);
@@ -224,16 +226,16 @@ describe("share card and text", () => {
     const textOps = ops.flatMap((op) => (op.kind === "text" ? [op.text] : []));
     for (const t of textOps) expect(hasLoneSurrogate(t)).toBe(false);
     const nameText = textOps.filter((t) => t.includes("💜") || t === "tail" || /^tail/.test(t));
-    expect(textOps.join("")).toContain(sourceName.slice(0, 38) + "💜");
+    expect(textOps.join("")).toContain(sourceName.slice(0, 41) + "💜");
     expect(nameText.length).toBeGreaterThan(0);
   });
 
-  it("wraps a source name over 40 characters instead of cutting it", () => {
+  it("wraps a source name wider than the card instead of cutting it", () => {
     const name = "A feed whose title is much longer than forty characters and keeps going well past two lines of the card";
-    const ops = buildWrappedCard({ ...model, topSources: [{ feedId: "1", name, items: 3 }] }, { topSources: true, longestRead: false });
+    const ops = buildWrappedCard({ ...model, topSources: [{ feedId: "1", name, items: 3 }] }, { topSources: true, longestRead: false }, roughMeasure);
     const lines = ops.flatMap((op) => (op.kind === "text" && op.x === 180 ? [op.text] : []));
     expect(lines.join(" ")).toBe(name);
-    expect(lines.every((l) => Array.from(l).length <= 40)).toBe(true);
+    expect(lines.every((l) => 180 + roughMeasure(l, 32, 400) <= CARD_W - 90)).toBe(true);
     expect(lines.length).toBeGreaterThan(2);
   });
 });
@@ -249,7 +251,7 @@ describe("share card layout", () => {
 
   it("fills the card whatever is switched on, and never runs off the bottom", () => {
     for (const o of [{ topSources: false, longestRead: false }, { topSources: true, longestRead: false }, { topSources: true, longestRead: true }]) {
-      const y = lowest(buildWrappedCard(long, o));
+      const y = lowest(buildWrappedCard(long, o, roughMeasure));
       expect(y).toBeLessThanOrEqual(CARD_H - 60);
       expect(y).toBeGreaterThan(CARD_H - 330); // no empty bottom eighth
     }
@@ -261,7 +263,7 @@ describe("share card layout", () => {
       ...long,
       topSources: Array.from({ length: 5 }, (_, i) => ({ feedId: String(i), name: i % 2 === 0 ? longName : `Short ${i}`, items: 40 - i })),
     };
-    const ops = textOps(buildWrappedCard(worst, { topSources: true, longestRead: true }));
+    const ops = textOps(buildWrappedCard(worst, { topSources: true, longestRead: true }, roughMeasure));
     expect(Math.max(...ops.map((o) => o.y))).toBeLessThanOrEqual(CARD_H - 90);
     expect(Math.min(...ops.map((o) => o.y))).toBeGreaterThan(0);
     // Every word of every name is drawn: nothing was cut.
@@ -272,9 +274,28 @@ describe("share card layout", () => {
     expect(new Set(ys.map((y, i) => `${y}:${ops[i]!.x}`)).size).toBe(ys.length);
   });
 
+  it("keeps every text inside its place in a wide font", () => {
+    // The tiles' words ran 17 px past the edge in a font as wide as this one.
+    const wide = (t: string, size: number, weight: 400 | 700) => Array.from(t).length * size * (weight === 700 ? 0.7 : 0.55);
+    const big: WrappedModel = { ...long, itemsRead: 1234567, activeSeconds: 3600 * 1234, busiestWeekday: 3, busiestMonth: 8, topSources: long.topSources.map((s) => ({ ...s, items: 123456 })) };
+    const ops = buildWrappedCard(big, { topSources: true, longestRead: true }, wide);
+    const end = (op: { text: string; x: number; size: number; weight: 400 | 700 }) => op.x + wide(op.text, op.size, op.weight);
+    const all = textOps(ops);
+    for (const op of all) expect(end(op), op.text).toBeLessThanOrEqual(CARD_W - 90);
+    // In a tile the room at its end is the room at its start, and the row keeps one size.
+    const tiles = ops.flatMap((op) => (op.kind === "rect" && op.w === 270 ? [op] : []));
+    const small = tiles.map((r) => all.filter((op) => op.x === r.x + 24 && op.y > r.y && op.y < r.y + r.h).map((op) => ({ ...op, edge: r.x + r.w - 24 })));
+    for (const op of small.flat()) expect(end(op), op.text).toBeLessThanOrEqual(op.edge);
+    expect(new Set(small.map((t) => t[1]!.size)).size).toBe(1);
+    expect(all.map((op) => op.text)).toContain("days, longest streak");
+    // A fact ends before the next one, and a count before its feed's name.
+    for (const row of [all.filter((op) => ["Wednesday", "7 pm", "September"].includes(op.text)), all.filter((op) => op.text === "123,456" || op.text.startsWith("A feed"))])
+      for (const [i, op] of row.entries()) if (row[i + 1]?.y === op.y) expect(end(op), op.text).toBeLessThan(row[i + 1]!.x);
+  });
+
   it("lists every source the text lists, and shows the title whole on two lines", () => {
     const o = { topSources: true, longestRead: true };
-    const texts = textOps(buildWrappedCard(long, o)).map((t) => t.text);
+    const texts = textOps(buildWrappedCard(long, o, roughMeasure)).map((t) => t.text);
     for (const s of long.topSources) expect(texts).toContain(s.name);
     expect(wrappedText(long, o)).toContain(long.topSources[4]!.name);
     expect(texts.filter((t) => long.longestRead!.title.includes(t) && t.length > 20).join(" ")).toBe(long.longestRead!.title);

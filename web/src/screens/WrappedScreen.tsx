@@ -21,7 +21,7 @@ import {
   type WrappedModel,
   type WrappedOptions,
 } from "@/lib/wrapped";
-import { CARD_TOKENS, canRenderImage, copyWrappedText, downloadBlob, renderCardPng, shareWrappedBlob } from "@/lib/wrappedShare";
+import { CARD_TOKENS, canRenderImage, cardFont, cardMeasure, copyWrappedText, downloadBlob, renderCardPng, shareWrappedBlob } from "@/lib/wrappedShare";
 import { canNativeShare } from "@/lib/share";
 import { useNarrowText } from "@/lib/useNarrowText";
 import { useStore } from "@/lib/store";
@@ -140,7 +140,7 @@ function WrappedCards({ m }: { m: WrappedModel }) {
 
 /** The share card drawn as SVG from the same instruction list the PNG uses: what you see is what is shared. */
 function CardPreview({ m, o }: { m: WrappedModel; o: WrappedOptions }) {
-  const ops = useMemo(() => buildWrappedCard(m, o), [m, o]);
+  const ops = useMemo(() => buildWrappedCard(m, o, cardMeasure(cardFont())), [m, o]);
   return (
     <svg
       role="img"
