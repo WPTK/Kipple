@@ -41,11 +41,14 @@ await t.eachViewport(async (page, vp) => {
       await page.goto("/l/all", { waitUntil: "load" });
       await page.getByTestId("list-scroll").locator("[data-item-id]").nth(1).waitFor({ timeout: 15000 });
       const pitches = [];
+      // The list opens at Standard: Dense shows once the distance is smaller than that, each later step once it has grown.
+      const standard = (await measure(page)).pitch;
+      const shows = (pitch) => pitch !== null && (pitches.length ? pitch > pitches.at(-1) : pitch < standard);
       for (const s of STEPS) {
         await page.evaluate((v) => { document.documentElement.dataset.listDensity = v; }, s);
         // The list moves its rows a few frames after they have grown, later on a busy machine: look until the step shows.
         let pitch = null;
-        for (let look = 0; look < 60 && !(pitch > (pitches.at(-1) ?? 0)); look++) {
+        for (let look = 0; look < 60 && !shows(pitch); look++) {
           await waitForFrames(page);
           pitch = (await measure(page)).pitch;
         }
