@@ -627,6 +627,7 @@ export async function applyRead(
   const shift = unreadShift(qc, ids, read);
   const undo = opts.undo === true;
   patchItems(qc, ids, { read });
+  let left = ids; // what a mark that failed is still the newest of
   try {
     try {
       const send = async () => {
@@ -634,7 +635,13 @@ export async function applyRead(
         return api<MarkReadResponse>("/api/items/mark-read", { method: "POST", body: { ids, read, reason, ...(undo ? { undo } : {}) } });
       };
       // A list read again before the server had the mark came without it: it is made there once more.
-      const res = await whileMarking(ids, read, send, (newest) => read && patchItems(qc, newest, { read }));
+      const res = await whileMarking(
+        ids,
+        read,
+        send,
+        (newest) => read && patchItems(qc, newest, { read }),
+        (newest) => (left = newest),
+      );
       undoKept(qc, res?.kept);
       if (!read) unreadSaved(qc, ids.filter((id) => !res?.kept?.includes(id)));
       settleToasts("read");
@@ -643,13 +650,13 @@ export async function applyRead(
       // No network: keep the change on screen and send it when the connection returns (lib/offline.ts). A
       // change that could not be stored for later is a failure like any other.
       if (!isOffline(e)) throw e;
-      const res = await queueRead(ids, read, undo);
+      const res = left.length ? await queueRead(left, read, undo) : { changed: [], restored: [] };
       // Online the server's `counts` event moves the badges; offline none comes, so they move here.
       for (const [feed, d] of shift) bumpUnread(qc, feed, d);
       return res;
     }
   } catch (e) {
-    patchItems(qc, ids, { read: !read });
+    patchItems(qc, left, { read: !read });
     if (opts.onError) opts.onError(e);
     else toast(changeError(e, undo ? "undo that" : read ? "mark as read" : "mark as unread"), "error", undefined, "read");
     return undefined;

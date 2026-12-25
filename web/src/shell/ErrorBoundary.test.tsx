@@ -116,12 +116,14 @@ describe("<ErrorBoundary />", () => {
       return <button onClick={() => void navigate("/l/unread")}>Back</button>;
     }
     render(
-      <MemoryRouter initialEntries={["/bad"]}>
-        <Back />
-        <RoutedErrorBoundary>
-          <Page />
-        </RoutedErrorBoundary>
-      </MemoryRouter>,
+      <QueryClientProvider client={makeQueryClient({ retry: false })}>
+        <MemoryRouter initialEntries={["/bad"]}>
+          <Back />
+          <RoutedErrorBoundary>
+            <Page />
+          </RoutedErrorBoundary>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong");
     await userEvent.setup().click(screen.getByRole("button", { name: "Back" }));
@@ -129,7 +131,10 @@ describe("<ErrorBoundary />", () => {
   });
 
   describe("a screen that could not be downloaded", () => {
-    beforeEach(() => resetLazyScreensForTests());
+    beforeEach(() => {
+      resetLazyScreensForTests();
+      vi.stubGlobal("fetch", async () => new Response("")); // Kipple answers
+    });
 
     it("a dialog is downloaded afresh each time it is opened, and one that fails while drawn is not called a download", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
@@ -189,11 +194,20 @@ describe("<ErrorBoundary />", () => {
           </Suspense>
         </ErrorBoundary>,
       );
+      const asked = vi.fn(async (_url: string, _init?: RequestInit) => new Response(""));
+      vi.stubGlobal("fetch", asked);
       await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
       await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
       expect(await screen.findByRole("alert")).toHaveTextContent("This screen didn't load");
+      // The page names no files of this one. Kipple is asked all the same, past the service worker, which answers a GET
+      // with its own copy: loading the page again while Kipple is away would leave the browser's error page.
+      expect(asked).toHaveBeenCalledWith(expect.any(String), { method: "HEAD", cache: "no-cache", redirect: "manual" });
       const reload = vi.fn();
-      await retryFailedScreens(reload); // what the button does next
+      vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Load failed")));
+      expect(await retryFailedScreens(reload)).toBe("unreachable");
+      expect(reload).not.toHaveBeenCalled();
+      vi.stubGlobal("fetch", asked);
+      expect(await retryFailedScreens(reload)).toBe("reloading"); // what the button does next
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
@@ -311,7 +325,7 @@ describe("<ErrorBoundary />", () => {
         const load = failing();
         await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
         act(() => setOnline(true));
-        await waitFor(() => expect(answers).toHaveLength(2));
+        await waitFor(() => expect(answers).toHaveLength(4)); // the app's file and the screen's, for each
         load.mockImplementation(async () => ({ default: () => <p>Here</p> }));
         await act(async () => answers.forEach((r) => r(new Response(""))));
         expect(await screen.findByText("Here")).toBeInTheDocument();
@@ -322,22 +336,22 @@ describe("<ErrorBoundary />", () => {
         ["closed", 0],
         ["still open", 1],
       ])("a dialog that is %s when the server no longer has its files loads the page again %i times", async (state, times) => {
-        let answer = (_: Response) => {};
-        vi.stubGlobal("fetch", () => new Promise<Response>((r) => (answer = r)));
+        const answers: ((r: Response) => void)[] = [];
+        vi.stubGlobal("fetch", () => new Promise<Response>((r) => answers.push(r)));
         const Editor = lazyScreen(refuse);
         const { unmount } = render(<LazyDialog onClose={() => {}}><Editor /></LazyDialog>);
         await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
         if (state === "closed") unmount();
-        await act(async () => answer(new Response("", { status: 404 })));
+        await act(async () => answers.forEach((r) => r(new Response("", { status: 404 }))));
         expect(reload).toHaveBeenCalledTimes(times);
         unmount();
       });
     });
 
     describe("in the app", () => {
-      const open = (path: string) => {
+      const open = (path: string, boot = bootstrap) => {
         vi.spyOn(console, "error").mockImplementation(() => {});
-        mockFetch({ "GET /api/bootstrap": () => json(bootstrap), "GET /api/items": () => json(pageOf([card(1)])) });
+        mockFetch({ "GET /api/bootstrap": () => json(boot), "GET /api/items": () => json(pageOf([card(1)])) });
         window.history.replaceState({ idx: 0 }, "", path);
         render(<App client={makeQueryClient({ retry: false })} />);
       };
@@ -414,6 +428,15 @@ describe("<ErrorBoundary />", () => {
         expect(screen.getByRole("alert")).toHaveTextContent("Kipple can't be reached");
         await userEvent.setup().click(screen.getByRole("button", { name: "Go to Unread" }));
         expect(await screen.findByText("Article number 1")).toBeInTheDocument();
+      });
+
+      it("they do not offer Unread before the first setup is done: it would lead back to them", async () => {
+        const fresh = { ...bootstrap, user: { ...bootstrap.user, setup_pending: true } };
+        open("/l/unread", fresh);
+        expect(await screen.findByRole("alert")).toHaveTextContent("This screen didn't load");
+        expect(window.location.pathname).toMatch(/^\/welcome/);
+        expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Go to Unread" })).toBeNull();
       });
     });
   });

@@ -69,12 +69,18 @@ export type Retried = "again" | "unreachable" | "signedOut" | "reloading";
  * login page, a redirect that is not followed (see api/client.ts). When the server no longer has one of them, its
  * build has been replaced, and the whole app is loaded again at once: the new page names the new files. Otherwise the
  * screen is downloaded again in place, and the app is loaded again only if that has failed before.
+ *
+ * The page names no files of a small screen or dialog, so this file itself is always asked for too: by HEAD, which the
+ * service worker leaves alone, where it would answer a GET with its own copy while Kipple is away.
  */
 export async function retryFailedScreens(reload: () => void = () => window.location.reload()): Promise<Retried> {
   const files = [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')];
   let answers: Response[];
   try {
-    answers = await Promise.all(files.map((l) => fetch(l.href, { cache: "no-cache", redirect: "manual" })));
+    answers = await Promise.all([
+      fetch(import.meta.url, { method: "HEAD", cache: "no-cache", redirect: "manual" }),
+      ...files.map((l) => fetch(l.href, { cache: "no-cache", redirect: "manual" })),
+    ]);
   } catch {
     return "unreachable";
   }

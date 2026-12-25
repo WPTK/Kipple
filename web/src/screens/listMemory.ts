@@ -84,13 +84,13 @@ onUnreadSaved((qc, ids) => {
 /**
  * The article reached by Next or Previous is where the list should be when the reader goes back to it. `after`: the next
  * one still to be read, when opening `id` takes it out of the list (Unread): a page loaded from here on finds that one,
- * so the device keeps it, at the same spot, if `id` was the one it kept.
+ * so the device keeps it, at the same spot, if `id` was the one it kept. `order`: the list they are in.
  */
-export function rememberListPlace(scope: Scope, id: string, after?: string): void {
+export function rememberListPlace(scope: Scope, id: string, order: readonly string[], after?: string): void {
   const key = scopeKey(scope);
   const m = memoryFor(key);
   m.selectedId = id;
-  m.place = { id, fit: "center" };
+  m.place = { id, fit: "center", among: order.map((i) => ({ id: i })) };
   m.opens++;
   const kept = after ? listPlace(key) : null;
   if (after && kept?.id === id) rememberListTop(key, { id: after, y: kept.y });

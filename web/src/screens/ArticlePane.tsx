@@ -150,7 +150,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
     if (!pane) {
       const read = new Set(list.cards.filter((c) => c.read).map((c) => c.id));
       const after = scope.view === "unread" ? from.slice(from.indexOf(target) + 1).find((i) => i !== id && !read.has(i)) : undefined;
-      rememberListPlace(scope, target, after);
+      rememberListPlace(scope, target, from, after);
     }
     navigate(articleTo(target, scope), { replace: true, state: { via: "nav" } });
   };

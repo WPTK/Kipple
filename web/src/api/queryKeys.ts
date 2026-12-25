@@ -225,14 +225,18 @@ export function patchItems(qc: QueryClient, ids: string[], patch: ItemPatch): vo
 
 /** The marks on their way to the server, by article: the newest there is of each. `waits`: on this device, for the network. */
 const marking = new Map<string, { read: boolean; waits?: boolean }>();
-/** Sends a mark. `saved` hears of the articles no newer mark was made of meanwhile. */
-export async function whileMarking<T>(ids: readonly string[], read: boolean, send: () => Promise<T>, saved?: (ids: string[]) => void): Promise<T> {
+/** Sends a mark. `saved`, or `failed`, hears of the articles no newer mark was made of meanwhile. */
+export async function whileMarking<T>(ids: readonly string[], read: boolean, send: () => Promise<T>, saved?: (ids: string[]) => void, failed?: (ids: string[]) => void): Promise<T> {
   const mark = { read };
   for (const id of ids) marking.set(id, mark);
+  const newest = () => ids.filter((id) => marking.get(id) === mark);
   try {
     const res = await send();
-    saved?.(ids.filter((id) => marking.get(id) === mark));
+    saved?.(newest());
     return res;
+  } catch (e) {
+    failed?.(newest());
+    throw e;
   } finally {
     for (const id of ids) if (marking.get(id) === mark) marking.delete(id);
   }

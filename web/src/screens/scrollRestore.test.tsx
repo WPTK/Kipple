@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
-import { initialLive, liveStore } from "@/api/events";
+import { handleServerEvent, initialLive, liveStore } from "@/api/events";
+import type { ServerEvent } from "@/api/types";
 import { keys } from "@/api/queries";
 import { updateDevicePrefs } from "@/lib/devicePrefs";
 import { DEFAULT_PREFS, prefsStore, updatePrefs } from "@/lib/prefs";
@@ -573,6 +574,140 @@ describe("coming back to a long list (#94)", () => {
       expect(list().scrollTop).toBe(0);
       await undo();
       expect(list().scrollTop).toBe(0);
+    });
+  });
+
+  describe("a list read again while the reader is in it, without the articles read there", () => {
+    const all = Array.from({ length: 60 }, (_, i) => card(i + 1));
+    const list = () => screen.getByTestId("list-scroll");
+    const yOf = (n: number) => (rowsOf(list()).find((r) => r.id === all[n - 1]!.id)?.top ?? NaN) - list().scrollTop;
+    const scrollTo = async (y: number) => {
+      act(() => {
+        list().scrollTop = y;
+        list().dispatchEvent(new Event("scroll"));
+      });
+      await pass(20);
+    };
+    /** The first `early` articles have been read in the list, which stands at the 8th or so, and all below the 12th are marked read:
+     * the list's next page has come without them. `slow`: what an answer for the list waits for from then on. */
+    async function start(early = 5) {
+      vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+        if (typeof opts !== "object" || opts.top === undefined) return;
+        this.scrollTop = Math.max(0, opts.top);
+        setTimeout(() => this.dispatchEvent(new Event("scroll")), 0);
+      });
+      const read = new Set<string>();
+      const net = { slow: Promise.resolve(), asked: 0 };
+      const below = all.slice(12).map((c) => c.id);
+      mockFetch({
+        "GET /api/bootstrap": () => json(bootstrap),
+        "GET /api/feeds": () => json([]),
+        "GET /api/items": async (url) => {
+          net.asked++;
+          await net.slow;
+          const from = Number(url.searchParams.get("cursor") ?? 0);
+          const left = all.map((c, i) => ({ c, i })).filter(({ c, i }) => i >= from && !read.has(c.id));
+          const page = left.slice(0, 20);
+          return json(pageOf(page.map(({ c }) => c), left.length > 20 ? String(page.at(-1)!.i + 1) : null, "2000"));
+        },
+        "POST /api/items/mark-read": (_url, init) => {
+          const b = JSON.parse(String(init?.body)) as { read: boolean };
+          for (const id of below) if (b.read) read.add(id);
+          else read.delete(id);
+          return json({ changed: below, count: below.length, ledger_ids: [], restored: [], kept: [], undoable: true });
+        },
+        ...Object.fromEntries(all.map((c, i) => [`GET /api/items/${c.id}`, () => json(detail(i + 1))])),
+        ...Object.fromEntries(all.map((c) => [`POST /api/items/${c.id}/open`, () => (read.add(c.id), json({ session_key: "k", item: { ...c, read: true } }))])),
+      });
+      const qc = makeQueryClient({ retry: false });
+      const event = (data: object) => act(() => handleServerEvent(qc, { type: "items.state", data } as unknown as ServerEvent));
+      window.history.replaceState({ idx: 0 }, "", "/l/unread");
+      render(<App client={qc} />);
+      await screen.findByText("Article number 1");
+      const ids = all.slice(0, early).map((c) => c.id);
+      for (const id of ids) read.add(id);
+      event({ ids, read: true });
+      for (let y = ROW; y <= 8 * ROW; y += ROW) await scrollTo(y);
+      await pass(500);
+      const row = list().querySelector<HTMLElement>(`[data-item-id="${all[11]!.id}"]`)!;
+      await userEvent.click(within(row).getByRole("button", { name: /^More actions/ }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Mark below as read" }));
+      await pass(800);
+      expect(rowsOf(list()).some((r) => r.id === all[0]!.id)).toBe(true); // those read there are still in it
+      return { read, net, event, below };
+    }
+    const undo = async () => userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    const gone = () => expect(rowsOf(list()).some((r) => r.id === all[0]!.id)).toBe(false);
+
+    it("stays where it is when another device marks articles unread", async () => {
+      const { read, event, below } = await start();
+      const y = yOf(9);
+      expect(y).toBeGreaterThan(-ROW);
+      for (const id of below) read.delete(id);
+      event({ ids: below, read: false });
+      await pass(800);
+      gone();
+      expect(yOf(9)).toBe(y);
+    });
+
+    it("stays where it is when the answer to an Undo takes its time", async () => {
+      const { net } = await start();
+      const y = yOf(9);
+      let answer = () => {};
+      net.slow = new Promise<void>((r) => (answer = r));
+      await undo();
+      await pass(1500);
+      expect(yOf(9)).toBe(y);
+      answer();
+      await pass(800);
+      gone();
+      expect(yOf(9)).toBe(y);
+    });
+
+    it("goes to the next article when the one at its top is among those read", async () => {
+      await start(9);
+      const y = yOf(10);
+      expect(y).toBeGreaterThan(0);
+      await undo();
+      await pass(800);
+      gone();
+      expect(yOf(10)).toBeGreaterThan(-ROW);
+      expect(yOf(10)).toBeLessThanOrEqual(y);
+    });
+
+    it("comes back to the next article when Undo takes the one reached with Next out of it, without loading all of it", async () => {
+      const { net } = await start();
+      await userEvent.click(await screen.findByText("Article number 9"));
+      await waitFor(() => expect(screen.queryByTestId("list-scroll")).toBeNull());
+      await pass(100);
+      act(() => screen.getAllByRole("button", { name: "Next article" })[0]!.click());
+      await pass(200);
+      await undo();
+      await pass(800);
+      net.asked = 0;
+      act(() => window.history.back());
+      await screen.findByTestId("list-scroll");
+      await pass(800);
+      expect(rowsOf(list()).some((r) => r.id === all[9]!.id)).toBe(false);
+      expect(yOf(11)).toBe((VIEWPORT - ROW) / 2);
+      expect(net.asked).toBeLessThan(3);
+    });
+
+    it("stays where the reader has scrolled to before the answer came", async () => {
+      const { net } = await start();
+      let answer = () => {};
+      net.slow = new Promise<void>((r) => (answer = r));
+      await undo();
+      await pass(1500);
+      fireEvent.wheel(list());
+      await scrollTo(list().scrollTop + ROW + 40);
+      await pass(500);
+      const y = yOf(10);
+      expect(y).toBeLessThan(VIEWPORT);
+      answer();
+      await pass(800);
+      gone();
+      expect(yOf(10)).toBe(y);
     });
   });
 

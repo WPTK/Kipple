@@ -24,7 +24,7 @@ import {
   SUPERSEDE_WAIT_MS,
   prefetchUnread,
   QueueWriteError,
-  queueRead,
+  queuedChanges, queueRead,
   queueStar,
   resetOfflineForTests,
   resetPrefetchForTests,
@@ -295,6 +295,33 @@ describe("the offline queue", () => {
     expect(offlineStore.get().pending).toBe(0);
   });
 
+  it("what a flush sent does not go back on the screen over a change made online before the flush was over", async () => {
+    await queueStar("1001", true);
+    await queueRead(["1002"], true);
+    await queueRead(["1003"], true);
+    const qc = new QueryClient();
+    qc.setQueryData(keys.item("1001"), { id: "1001", read: false, starred: true });
+    qc.setQueryData(keys.item("1002"), { id: "1002", read: true, starred: false });
+    let last = () => {};
+    const { calls } = mockFetch({
+      "PUT /api/items/1001/star": () => json({ starred: true }),
+      "POST /api/items/mark-read": async (_url, init) => {
+        const b = JSON.parse(String(init?.body)) as { ids: string[] };
+        if (b.ids[0] === "1003") await new Promise<void>((r) => (last = r));
+        return json({ changed: b.ids, restored: [] });
+      },
+      "GET /api/bootstrap": () => json({}),
+    });
+    const flush = flushQueue(qc);
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    await applyStar(qc, "1001", false);
+    await applyRead(qc, ["1002"], false, "key");
+    last();
+    await flush;
+    expect(qc.getQueryData(keys.item("1001"))).toMatchObject({ starred: false });
+    expect(qc.getQueryData(keys.item("1002"))).toMatchObject({ read: false });
+  });
+
   it("a stalled flush request holds an online change to the same article only briefly, and is given up later", async () => {
     vi.useFakeTimers();
     try {
@@ -406,6 +433,24 @@ describe("changes made offline", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(offlineStore.get().pending).toBe(1);
     expect(c.getQueryData<{ read: boolean }>(keys.item("1001"))?.read).toBe(true);
+  });
+
+  it("a mark that finds no network late neither queues nor takes back what was marked the other way since", async () => {
+    const c = new QueryClient();
+    for (const id of ["1001", "1002"]) c.setQueryData(keys.item(id), { id, read: false, starred: false });
+    let lose = (_: Error) => {};
+    mockFetch({
+      "POST /api/items/mark-read": (_url, init) =>
+        (JSON.parse(String(init?.body)) as { read: boolean }).read ? new Promise<Response>((_r, no) => (lose = no)) : json({ changed: ["1001"], restored: [] }),
+    });
+    const first = applyRead(c, ["1001", "1002"], true, "bulk");
+    await vi.waitFor(() => expect(c.getQueryData(keys.item("1001"))).toMatchObject({ read: true }));
+    await vi.waitFor(() => expect(lose).toHaveLength(1));
+    await applyRead(c, ["1001"], false, "key");
+    lose(new TypeError("Failed to fetch"));
+    await first;
+    expect((await queuedChanges()).map((q) => (q.kind === "read" ? [q.ids, q.read] : q))).toEqual([[["1002"], true]]);
+    expect(c.getQueryData(keys.item("1001"))).toMatchObject({ read: false });
   });
 
   it("a change that could not be stored on the device is reverted and said, not reported as queued", async () => {
@@ -646,6 +691,10 @@ describe("<OfflineNotice />", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: /Show changes/ }));
     expect(await screen.findByText("Starred Ember")).toBeInTheDocument();
     expect(screen.getByText("Marked 1,437 articles read")).toBeInTheDocument();
+    // However many there are, they scroll in a box of their own, with the keyboard too, and Hide stays in reach.
+    const list = screen.getByRole("list", { name: "Changes waiting to be sent" });
+    expect(list).toHaveClass("overflow-y-auto", "max-h-[40vh]");
+    expect(list).toHaveAttribute("tabindex", "0");
     vi.restoreAllMocks();
   });
 
