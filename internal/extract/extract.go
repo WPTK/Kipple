@@ -264,6 +264,9 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 // cleanArticle is what the extracted article goes through; a test replaces it to see what it is given.
 var cleanArticle = sanitize.Content
 
+// cutNote ends the HTML of an article that was cut. It is no part of its text, which is searched and counted.
+const cutNote = "<p><em>This article was too long and was cut short here. The rest is on its web page.</em></p>"
+
 // readable turns an HTML page, in UTF-8, into the reading view. It is the part of Extract that handles untrusted markup.
 // pageURL is the article address from the feed item, final where redirects ended.
 func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
@@ -303,7 +306,7 @@ func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	}
 	// The same pipeline as feed content: absolutize against where redirects
 	// ended, then the feed policy.
-	article, _ := sanitize.CutHTML(buf.String(), sanitize.MaxItemHTMLBytes)
+	article, cut := sanitize.CutHTML(buf.String(), sanitize.MaxItemHTMLBytes-len(cutNote))
 	htmlOut, text := cleanArticle(article, final.String())
 	wc := sanitize.WordCount(text)
 	if wc == 0 {
@@ -315,6 +318,9 @@ func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	}
 	if len(img) > feedurl.MaxLen { // the image proxy takes none that long, and a list of articles holds each of theirs
 		img = ""
+	}
+	if cut {
+		htmlOut += cutNote
 	}
 	return Result{HTML: htmlOut, Text: text, WordCount: wc, ImageURL: img, SourceURL: final.String()}, nil
 }

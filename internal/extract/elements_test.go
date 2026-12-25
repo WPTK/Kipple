@@ -75,4 +75,13 @@ func TestExtractedArticleIsCutBeforeTheCleaner(t *testing.T) {
 	require.LessOrEqual(t, given, sanitize.MaxItemHTMLBytes)
 	require.Greater(t, given, sanitize.MaxItemHTMLBytes/2) // cut, not dropped
 	require.LessOrEqual(t, len(res.HTML), sanitize.MaxItemHTMLBytes)
+
+	// A reader is told, at the end. The words of that are not the article's: search and the word count are without them.
+	require.True(t, strings.HasSuffix(res.HTML, cutNote))
+	require.Equal(t, res.HTML, sanitize.Resanitize(res.HTML), "a later cleaning leaves it")
+	require.NotContains(t, res.Text, "cut short")
+	require.Equal(t, sanitize.WordCount(res.Text), res.WordCount)
+	res, err = readable([]byte(article(longBody())), u.String(), u)
+	require.NoError(t, err)
+	require.NotContains(t, res.HTML, cutNote, "a whole one")
 }
