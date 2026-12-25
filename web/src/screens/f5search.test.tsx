@@ -17,8 +17,8 @@ class NoES {
   close() {}
 }
 
-function go(path: string) {
-  window.history.replaceState({ idx: 0 }, "", path);
+function go(path: string, state: unknown = null) {
+  window.history.replaceState({ idx: 0, usr: state }, "", path);
   return render(<App client={makeQueryClient({ retry: false })} />);
 }
 
@@ -144,7 +144,7 @@ describe("Search: what is sent", () => {
     expect(box).toHaveValue("cat");
   });
 
-  it("a search opened from the URL (a saved search, a reload) is a submitted search: no typing", async () => {
+  it("a search opened from the URL (a link, a saved search) is a submitted search: no typing", async () => {
     const { calls } = mockFetch({ "GET /api/bootstrap": () => json(bootstrap), "GET /api/items": () => json(items()), "GET /api/saved-searches": () => json({ saved_searches: [] }) });
     go("/search?q=big%20red&order=oldest&feed=1");
     await screen.findByText("Cats");
@@ -152,6 +152,15 @@ describe("Search: what is sent", () => {
     expect(p?.has("typing")).toBe(false);
     expect(p?.get("order")).toBe("oldest");
     expect(p?.get("feed")).toBe("1");
+  });
+
+  it("a reload keeps an unfinished search unfinished: the history entry says so", async () => {
+    const { calls } = mockFetch({ "GET /api/bootstrap": () => json(bootstrap), "GET /api/items": () => json(items()), "GET /api/saved-searches": () => json({ saved_searches: [] }) });
+    go("/search?q=cat", { submitted: "" });
+    await screen.findByText("Cats");
+    expect(itemCalls(calls)[0]?.url.searchParams.get("typing")).toBe("1");
+    expect(screen.getByRole("button", { name: /^Mark all 2 unread results as read$/ })).toBeDisabled();
+    expect(screen.getByText("Finish your search first (press Enter)")).toBeVisible();
   });
 
   it("keeps the ordering choice on this device: Relevance by default, Newest sends no order", async () => {

@@ -5,7 +5,7 @@ import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
 import { handleServerEvent, initialLive, liveStore } from "@/api/events";
 import type { QueryClient } from "@tanstack/react-query";
-import { keys, scopeKey } from "@/api/queries";
+import { keys, patchItems, scopeKey } from "@/api/queries";
 import { rowMenuStore } from "@/gestures/rowMenu";
 import { AWAY_MS } from "@/lib/away";
 import { resetDevicePrefs, updateDevicePrefs } from "@/lib/devicePrefs";
@@ -193,6 +193,24 @@ describe("arrivals while the list is at its top and idle", () => {
     await screen.findByText("Article number 9", undefined, { timeout: 6000 });
     await settle(100);
     expect(say).not.toHaveBeenCalledWith("List updated");
+  });
+
+  it("a row marked read while the new start is being read is not in it", async () => {
+    const { server, stop, go, loads } = gated();
+    await screen.findByText("Article number 1");
+    server.items = [arrival(9), ...server.items];
+    stop();
+    const before = loads();
+    fetchDone(["1009"]);
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    await act(async () => {
+      patchItems(client, [card(2).id], { read: true });
+      await new Promise((r) => setTimeout(r, 20)); // drawn
+    });
+    go();
+    await screen.findByText("Article number 9");
+    expect(screen.getByText("Article number 1")).toBeInTheDocument();
+    expect(screen.queryByText("Article number 2")).toBeNull();
   });
 
   it("leaves the list as it is when the look finds nothing new for it", async () => {
