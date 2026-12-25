@@ -511,10 +511,13 @@ function sayOfArticle(qc: QueryClient, id: string, say: () => number): boolean {
   return true;
 }
 
-/** Says that the feed keeps the choice the reader wanted changed. It names the feed, so it is right over any article. */
-function sayFeedKept(qc: QueryClient, feedId: string, e: unknown): void {
+/**
+ * Says that the feed keeps the choice the reader wanted changed. It names the feed, so it is right over any article.
+ * Returns the message's id: it is taken away when the server turns out to have stored the change.
+ */
+function sayFeedKept(qc: QueryClient, feedId: string, e: unknown): number {
   const name = qc.getQueryData<Bootstrap>(keys.bootstrap)?.feeds.find((f) => f.id === feedId)?.title ?? "the feed";
-  toast(failed(`change how ${name} opens`, e), "error");
+  return toast(failed(`change how ${name} opens`, e), "error");
 }
 
 /** Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. */
@@ -531,13 +534,14 @@ function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedT
           return showText(qc, id, res);
         },
         onError: (e: Error) => {
-          sayFeedKept(qc, feedId, e);
+          const kept = sayFeedKept(qc, feedId, e);
           // The server may have stored it before its answer was lost: both ways back are offered again only while
           // the switch still stands.
           whenServerHolds(qc, id, (held) => {
             if (held === now) sayFeedSwitched(qc, id, feedId, now, before);
             else if (held === before.feed_mode) {
               forgetFeedText(qc, feedId, id);
+              dismissToast(kept);
               toast("Changed back.", "info");
             }
           });
@@ -587,14 +591,16 @@ export function useFulltext() {
       const before = ctx?.was;
       const was = before?.feed_mode;
       const said = !quiet && sayOfArticle(qc, id, () => toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error"));
-      if (!said && feedId && feed_mode && was && feed_mode !== was) sayFeedKept(qc, feedId, e);
+      const kept = !said && feedId && feed_mode && was && feed_mode !== was ? sayFeedKept(qc, feedId, e) : undefined;
       if (!feedId || !feed_mode || !before || !was) return;
       // The server may have stored the switch before its answer was lost. When the feed's choice did change, what is
       // held for the feed is read again; when it changed to what this request asked, that is said with the ways back.
       whenServerHolds(qc, id, (now) => {
         if (!now || now === was) return;
         forgetFeedText(qc, feedId, id);
-        if (now === feed_mode) sayFeedSwitched(qc, id, feedId, now, { mode: before.mode, feed_mode: was });
+        if (now !== feed_mode) return;
+        if (kept !== undefined) dismissToast(kept);
+        sayFeedSwitched(qc, id, feedId, now, { mode: before.mode, feed_mode: was });
       });
     },
   });
