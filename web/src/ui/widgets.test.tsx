@@ -115,6 +115,11 @@ describe("ResizeHandle grip", () => {
 });
 
 describe("ResizeHandle drag", () => {
+  it("selects nothing on a double-click: the browser would drag a selection in place of the edge", () => {
+    render(<ResizeHandle label="Resize x" value={300} min={200} max={400} onChange={() => {}} />);
+    expect(screen.getByRole("separator", { name: "Resize x" }).className).toMatch(/(^| )select-none( |$)/);
+  });
+
   const p = (type: "pointerDown" | "pointerMove" | "pointerUp" | "pointerCancel", el: Element, x: number) =>
     fireEvent[type](el, { pointerId: 1, clientX: x, button: 0 });
 
