@@ -51,9 +51,11 @@ function Invoke-Native {
   .SYNOPSIS
     Runs one native command, captures its output and throws a descriptive error when it exits non-zero.
   .DESCRIPTION
-    The only way scripts run git, gh, node, npm, go or cosign. Output (stdout and stderr, merged) is returned in
-    the result object; with -LogPath it is also written to that file, so long runs can be summarised instead of
-    streamed. Never pass secrets as arguments: the command line is shown in error messages.
+    The only way scripts run git, gh, node, npm, go or cosign. When the command succeeds, Output is what it printed on
+    stdout: the data, without the hints and warnings tools such as gh add on stderr. When it fails, Output is
+    everything it printed, because the reason is on stderr. All always holds both streams; with -LogPath they are also
+    written to that file, so long runs can be summarised instead of streamed. Never pass secrets as arguments: the
+    command line is shown in error messages.
   .PARAMETER FilePath
     The executable (a name on PATH or a full path).
   .PARAMETER Arguments
@@ -69,7 +71,7 @@ function Invoke-Native {
   .PARAMETER LogPath
     Also write the full output to this file.
   .OUTPUTS
-    PSCustomObject with ExitCode, Output (string[]) and CommandLine.
+    PSCustomObject with ExitCode, Output (string[]), All (string[]) and CommandLine.
   .EXAMPLE
     (Invoke-Native -FilePath git -Arguments 'rev-parse', 'HEAD' -Step 'read HEAD').Output[0]
   #>
@@ -89,8 +91,11 @@ function Invoke-Native {
   $pushed = $false
   try {
     if ($WorkingDirectory) { Push-Location -LiteralPath $WorkingDirectory; $pushed = $true }
-    $lines = @(& $FilePath @Arguments 2>&1 | ForEach-Object { "$_" })
+    # In the merged stream, a line from stderr is an ErrorRecord and a line from stdout is a string.
+    $merged = @(& $FilePath @Arguments 2>&1)
     $code = $LASTEXITCODE
+    $lines = @($merged | ForEach-Object { "$_" })
+    $data = if ($code -eq 0) { @($merged | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) } else { $lines }
   } catch [System.Management.Automation.CommandNotFoundException] {
     throw "Step '$Step' could not start '$FilePath': it is not installed or not on PATH. Likely fix: install it and put it on PATH."
   } catch {
@@ -103,7 +108,7 @@ function Invoke-Native {
     $tail = ($lines | Select-Object -Last 15) -join [Environment]::NewLine
     throw "Step '$Step' failed: '$commandLine' exited $code. Likely fix: $Fix.$([Environment]::NewLine)Last output:$([Environment]::NewLine)$tail"
   }
-  return [pscustomobject]@{ ExitCode = $code; Output = $lines; CommandLine = $commandLine }
+  return [pscustomobject]@{ ExitCode = $code; Output = @($data); All = $lines; CommandLine = $commandLine }
 }
 
 function Get-RepoRoot {
