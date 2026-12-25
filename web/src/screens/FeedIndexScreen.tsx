@@ -288,7 +288,7 @@ export function FeedIndexScreen() {
             </select>
           </div>
         ) : null}
-        <div data-feed-index="" className={cn("pb-10", LIST_COLUMN)} onKeyDownCapture={onKey} onFocus={onFocus}>
+        <div data-feed-index="" className={cn("pb-10 in-data-pill:pb-0", LIST_COLUMN)} onKeyDownCapture={onKey} onFocus={onFocus}>
           {blocks.map((b) => {
             if (!reveal.shown(b.feed.id)) return null;
             const folder = groupAt.get(b.feed.id);
@@ -316,7 +316,7 @@ export function FeedIndexScreen() {
       <header className="pt-safe shrink-0 border-b border-line px-4 pb-2">
         <div className={cn("flex items-center gap-1 pt-2", LIST_COLUMN)}>
           {!wide ? <BackButton to="/feeds" ariaLabel="Back to Feeds" /> : null}
-          <h1 className="min-w-0 flex-1 truncate text-xl font-bold" tabIndex={-1} data-route-heading>
+          <h1 className="min-w-0 flex-1 text-xl font-bold [overflow-wrap:anywhere]" tabIndex={-1} data-route-heading>
             Latest by feed
           </h1>
           <DropdownMenu.Root>
@@ -333,7 +333,7 @@ export function FeedIndexScreen() {
           </DropdownMenu.Root>
         </div>
       </header>
-      <div ref={scroller} data-reveal-root="" data-testid="feed-index-scroll" className="min-h-0 flex-1 overflow-y-auto bg-bg text-fg">
+      <div ref={scroller} data-reveal-root="" data-testid="feed-index-scroll" className="kp-end-room min-h-0 flex-1 overflow-y-auto bg-bg text-fg">
         {body}
       </div>
       {feedMenu.dialogs}

@@ -1,13 +1,13 @@
-import { Suspense } from "react";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { liveStore } from "@/api/events";
 import { useFilters } from "@/api/filters";
 import { useBootstrap } from "@/api/queries";
-import { filterEditorStore } from "@/lib/similar";
+import { closeFilterEditor, filterEditorStore } from "@/lib/similar";
 import { closeFeedEditor, feedEditorStore } from "@/lib/feedEditor";
 import { useStore, useStoreSelector } from "@/lib/store";
 import { visibleFeeds } from "@/lib/visibleFeeds";
 import type { RunStatus } from "@/api/types";
+import { LazyDialog } from "./ErrorBoundary";
 
 // The editor is loaded the first time it is opened, so the main chunk does not carry it.
 const FilterEditor = lazyScreen(() => import("@/screens/filters/FilterEditor").then((m) => ({ default: m.FilterEditor })));
@@ -18,9 +18,9 @@ export function FilterEditorHost() {
   const request = useStore(filterEditorStore);
   if (!request) return null;
   return (
-    <Suspense fallback={null}>
+    <LazyDialog onClose={closeFilterEditor}>
       <FilterEditor request={request} />
-    </Suspense>
+    </LazyDialog>
   );
 }
 
@@ -32,9 +32,9 @@ export function FeedEditorHost() {
   const feed = feedId ? visibleFeeds(boot.data?.feeds).find((f) => f.id === feedId) : undefined;
   if (!feed) return null;
   return (
-    <Suspense fallback={null}>
+    <LazyDialog onClose={closeFeedEditor}>
       <FeedEditor feed={feed} onClose={closeFeedEditor} />
-    </Suspense>
+    </LazyDialog>
   );
 }
 

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -955,33 +956,37 @@ func TestFailedCheckIsReportedAndCleared(t *testing.T) {
 
 func TestUnconfirmedUploadExpires(t *testing.T) {
 	t.Parallel()
-	r, dir := newRestorer(t, func(o *RestorerOptions) { o.TTL = 50 * time.Millisecond })
-	_, err := upload(r, hostBackup(t))
-	require.NoError(t, err)
-	require.Eventually(t, func() bool { return r.State() == RestoreNone }, 5*time.Second, 10*time.Millisecond)
-	require.NoFileExists(t, filepath.Join(dir, StagedFile))
+	synctest.Test(t, func(t *testing.T) {
+		r, dir := newRestorer(t, func(o *RestorerOptions) { o.TTL = 50 * time.Millisecond })
+		_, err := upload(r, hostBackup(t))
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return r.State() == RestoreNone }, 5*time.Second, 10*time.Millisecond)
+		require.NoFileExists(t, filepath.Join(dir, StagedFile))
+	})
 }
 
 // A refused upload expires like an unconfirmed one, and reading the state does
 // not renew either: the TTL runs from when the upload became ready or failed.
-// Not parallel: it measures wall time.
 func TestRefusedUploadExpiresAndNothingRenewsTheTTL(t *testing.T) {
-	r, _ := newRestorer(t, func(o *RestorerOptions) { o.TTL = 300 * time.Millisecond })
-	_, err := upload(r, hostBackup(t)[:100])
-	require.Error(t, err)
-	require.Equal(t, RestoreFailed, r.Status(me).State)
-	require.Eventually(t, func() bool { return r.Status(me).State == RestoreNone }, 5*time.Second, 10*time.Millisecond)
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r, _ := newRestorer(t, func(o *RestorerOptions) { o.TTL = 300 * time.Millisecond })
+		_, err := upload(r, hostBackup(t)[:100])
+		require.Error(t, err)
+		require.Equal(t, RestoreFailed, r.Status(me).State)
+		require.Eventually(t, func() bool { return r.Status(me).State == RestoreNone }, 5*time.Second, 10*time.Millisecond)
 
-	_, err = upload(r, hostBackup(t))
-	require.NoError(t, err)
-	ready := time.Now()
-	for r.State() == RestoreReady {
-		_ = r.Status(me) // a page polling, and every other read
-		_, _, _ = r.Uploaded(me)
-		require.Less(t, time.Since(ready), 5*time.Second, "the TTL was renewed")
-		time.Sleep(10 * time.Millisecond)
-	}
-	require.Equal(t, RestoreNone, r.State())
+		_, err = upload(r, hostBackup(t))
+		require.NoError(t, err)
+		ready := time.Now()
+		for r.State() == RestoreReady {
+			_ = r.Status(me) // a page polling, and every other read
+			_, _, _ = r.Uploaded(me)
+			require.Less(t, time.Since(ready), 5*time.Second, "the TTL was renewed")
+			time.Sleep(10 * time.Millisecond)
+		}
+		require.Equal(t, RestoreNone, r.State())
+	})
 }
 
 // Every state a crash can leave is finished or cleaned at the next start.

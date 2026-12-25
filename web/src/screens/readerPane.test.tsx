@@ -93,6 +93,17 @@ describe("reader pane: per-article state", () => {
     expect(ft()).not.toHaveAttribute("aria-disabled");
     release();
   });
+
+  it("the star button keeps its name, and its pressed state says the rest", async () => {
+    routes({ "PUT /api/items/1001/star": () => json({ starred: true, restored: false }) });
+    go("/i/1001?from=unread");
+    await screen.findByTestId("article-body");
+    const star = within(screen.getByRole("toolbar", { name: "Article actions" })).getByRole("button", { name: "Star" });
+    expect(star).toHaveAttribute("aria-pressed", "false");
+    await userEvent.setup().click(star);
+    await waitFor(() => expect(star).toHaveAttribute("aria-pressed", "true"));
+    expect(star).toHaveAccessibleName("Star");
+  });
 });
 
 describe("Next on the last loaded article", () => {

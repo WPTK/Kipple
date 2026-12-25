@@ -19,18 +19,18 @@ import (
 
 func TestTurnMakesLargeDocumentsWait(t *testing.T) {
 	ctx := t.Context()
-	done, err := Turn(ctx, largeDocument)
+	done, err := Turn(ctx, largeDocument, false)
 	require.NoError(t, err)
 
 	for range 8 { // a small one never waits
-		small, err := Turn(ctx, mediumDocument-1)
+		small, err := Turn(ctx, mediumDocument-1, false)
 		require.NoError(t, err)
 		defer small()
 	}
 
 	second := make(chan func())
 	go func() {
-		d, err := Turn(ctx, largeDocument)
+		d, err := Turn(ctx, largeDocument, false)
 		if err == nil {
 			second <- d
 		}
@@ -44,14 +44,14 @@ func TestTurnMakesLargeDocumentsWait(t *testing.T) {
 	(<-second)()
 
 	// A wait ends with its context, and leaves nothing behind.
-	done, err = Turn(ctx, largeDocument)
+	done, err = Turn(ctx, largeDocument, false)
 	require.NoError(t, err)
 	short, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()
-	_, err = Turn(short, largeDocument)
+	_, err = Turn(short, largeDocument, false)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	done()
-	done, err = Turn(ctx, largeDocument)
+	done, err = Turn(ctx, largeDocument, false)
 	require.NoError(t, err)
 	done()
 }
@@ -59,14 +59,14 @@ func TestTurnMakesLargeDocumentsWait(t *testing.T) {
 // Those between small and large are worked on together up to the size of one large document, in the order they came, and
 // do not wait for a large one.
 func TestMediumDocumentsShareTheirRoom(t *testing.T) {
-	largeDone, err := Turn(t.Context(), largeDocument)
+	largeDone, err := Turn(t.Context(), largeDocument, false)
 	require.NoError(t, err)
 	defer largeDone()
 
 	const half = largeDocument / 2
-	first, err := Turn(t.Context(), half)
+	first, err := Turn(t.Context(), half, false)
 	require.NoError(t, err)
-	second, err := Turn(t.Context(), half)
+	second, err := Turn(t.Context(), half, false)
 	require.NoError(t, err)
 
 	waiting := func() int {
@@ -78,7 +78,7 @@ func TestMediumDocumentsShareTheirRoom(t *testing.T) {
 		before := waiting()
 		in := make(chan func(), 1)
 		go func() {
-			done, err := Turn(ctx, size)
+			done, err := Turn(ctx, size, false)
 			if err != nil {
 				close(in)
 				return
@@ -255,7 +255,7 @@ func TestWebPagesLeaveFeedsTheirRoom(t *testing.T) {
 	again()
 	require.Empty(t, bodies)
 	require.Empty(t, pages)
-	require.Empty(t, large)
+	require.False(t, large.taken)
 }
 
 // The time a feed waits for others is not its server's: it still has all of its own after it. What the server takes is
@@ -290,7 +290,7 @@ func TestWaitingIsNotTheServersTime(t *testing.T) {
 	require.Equal(t, ClassTimeout, res.ErrClass)
 	require.False(t, res.Cancelled)
 	require.Empty(t, bodies)
-	require.Empty(t, large)
+	require.False(t, large.taken)
 }
 
 // Large documents are in memory whatever the collector does, so the soft limit allows for each while it is there.
@@ -299,13 +299,13 @@ func TestTheMemoryLimitAllowsForLargeDocuments(t *testing.T) {
 	defer debug.SetMemoryLimit(before)
 	limit := func() int64 { return debug.SetMemoryLimit(-1) }
 
-	done, err := Turn(t.Context(), largeDocument)
+	done, err := Turn(t.Context(), largeDocument, false)
 	require.NoError(t, err)
 	require.EqualValues(t, 1<<40+largeDocument+workRoom, limit(), "it, and what is made of it")
 	ctx, cancel := context.WithCancel(t.Context())
 	left := make(chan error)
 	for range 2 {
-		go func() { _, err := Turn(ctx, 10<<20); left <- err }()
+		go func() { _, err := Turn(ctx, 10<<20, false); left <- err }()
 	}
 	require.Eventually(t, func() bool { return limit() == 1<<40+largeDocument+workRoom+20<<20 }, 10*time.Second, time.Millisecond)
 	cancel()
@@ -322,13 +322,9 @@ func TestFetchHoldsItsTurn(t *testing.T) {
 	big := strings.Replace(rssBody, "<item>", "<!--"+strings.Repeat("x", largeDocument)+"--><item>", 1)
 	srv, c := feedServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(big)) })
 	free := func() bool {
-		select {
-		case large <- struct{}{}:
-			<-large
-			return true
-		default:
-			return false
-		}
+		large.mu.Lock()
+		defer large.mu.Unlock()
+		return !large.taken
 	}
 
 	res := c.Fetch(t.Context(), snapFor(srv.URL), t0)
@@ -353,7 +349,7 @@ func TestFetchHoldsItsTurn(t *testing.T) {
 	new(Result).Done()
 
 	require.PanicsWithValue(t, "the parser", func() {
-		done, err := Turn(t.Context(), largeDocument)
+		done, err := Turn(t.Context(), largeDocument, false)
 		require.NoError(t, err)
 		defer giveUp(done)
 		panic("the parser")
@@ -429,4 +425,76 @@ func TestServerTimeStandsStill(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 		require.Equal(t, context.DeadlineExceeded, context.Cause(timed))
 	})
+}
+
+// A person waits for the one that has its turn and for other people, not for the rest.
+func TestTurnsPeopleFirst(t *testing.T) {
+	var turns Turns
+	require.NoError(t, turns.Take(t.Context(), false))
+	order := make(chan string)
+	standing := func() int {
+		turns.mu.Lock()
+		defer turns.mu.Unlock()
+		return len(turns.people) + len(turns.others)
+	}
+	for i, who := range []string{"feed 1", "feed 2", "person 1", "feed 3", "person 2"} {
+		go func() {
+			err := turns.Take(t.Context(), strings.HasPrefix(who, "person"))
+			if err != nil {
+				who = err.Error()
+			}
+			order <- who
+			turns.Give()
+		}()
+		require.Eventually(t, func() bool { return standing() == i+1 }, 10*time.Second, time.Millisecond)
+	}
+	soon, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	for _, person := range []bool{true, false} {
+		require.ErrorIs(t, turns.Take(soon, person), context.DeadlineExceeded)
+	}
+	turns.Give()
+	for _, who := range []string{"person 1", "person 2", "feed 1", "feed 2", "feed 3"} {
+		require.Equal(t, who, <-order)
+	}
+
+	// One whose time is up as it gets its turn has it or gives it on: there is always a next.
+	for range 200 {
+		require.NoError(t, turns.Take(t.Context(), false))
+		ctx, cancel := context.WithCancel(t.Context())
+		took := make(chan error)
+		go func() { took <- turns.Take(ctx, true) }()
+		go cancel()
+		turns.Give()
+		if <-took == nil {
+			turns.Give()
+		}
+	}
+	require.NoError(t, turns.Take(t.Context(), true))
+	require.Zero(t, standing())
+}
+
+// So does a large document that a person waits for, however many feeds came before.
+func TestALargeDocumentAPersonWaitsForIsNext(t *testing.T) {
+	done, err := Turn(t.Context(), largeDocument, false)
+	require.NoError(t, err)
+	order := make(chan bool)
+	for i, kind := range []Kind{{}, {}, {Person: true}} {
+		go func() {
+			_, done, err := ReadBody(t.Context(), strings.NewReader(strings.Repeat("x", largeDocument)), func() func() { return func() {} }, kind)
+			if err == nil {
+				order <- kind.Person
+				done()
+			}
+		}()
+		require.Eventually(t, func() bool {
+			large.mu.Lock()
+			defer large.mu.Unlock()
+			return len(large.people)+len(large.others) == i+1
+		}, 10*time.Second, time.Millisecond)
+	}
+	done()
+	for _, person := range []bool{true, false, false} {
+		require.Equal(t, person, <-order)
+	}
 }

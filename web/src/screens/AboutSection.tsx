@@ -26,11 +26,12 @@ const KEYBOARD_KEYS: readonly { keys: readonly string[]; does: string }[] = [
 function KeyboardList() {
   return (
     <SettingAnchor id="about.keyboard">
-    <section aria-labelledby="about-keyboard" className="flex flex-col gap-2">
+    <section aria-labelledby="about-keyboard" className="@container flex flex-col gap-2">
       <h2 id="about-keyboard" className="text-sm font-semibold">
         Keyboard
       </h2>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      {/* The keys stand over their explanation where the two do not fit side by side (a large text size on a phone). */}
+      <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm @[20rem]:grid-cols-[auto_1fr]">
         {KEYBOARD_KEYS.map((k) => (
           <div key={k.keys.join("/")} className="contents">
             <dt className="flex flex-wrap items-start gap-1 text-fg2">
@@ -40,7 +41,7 @@ function KeyboardList() {
                 </kbd>
               ))}
             </dt>
-            <dd className="min-w-0 break-words">{k.does}</dd>
+            <dd className="min-w-0 pb-2 break-words @[20rem]:pb-0">{k.does}</dd>
           </div>
         ))}
       </dl>

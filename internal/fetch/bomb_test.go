@@ -54,7 +54,7 @@ func TestFeedFetchRefusesAGzipBomb(t *testing.T) {
 func TestDiscoveryRefusesAGzipBomb(t *testing.T) {
 	srv := bombServer(t, "text/html")
 	c := fetch.NewClient(fetch.ClientOptions{})
-	_, err := discover.Find(context.Background(), c.Transport(true, false, false), "ua", "", srv.URL, true)
+	_, err := discover.Find(context.Background(), c.Transport(true, false, false), "ua", "", srv.URL, true, time.Now())
 	require.ErrorIs(t, err, discover.ErrTooLarge)
 }
 

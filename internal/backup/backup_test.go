@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -466,14 +467,16 @@ func TestTokenSingleUseAndExpiry(t *testing.T) {
 
 func TestExpiryTimerDeletesTheFile(t *testing.T) {
 	t.Parallel()
-	db := openDB(t)
-	seed(t, db, 10)
-	m := newManager(t, db, func(o *Options) { o.TTL = 100 * time.Millisecond })
-	exp, err := m.Create(context.Background())
-	require.NoError(t, err)
-	// Not looked for on disk: a busy machine can take longer than the TTL to get here.
-	require.Positive(t, exp.Bytes)
-	require.Eventually(t, func() bool { return len(exportFiles(t, m)) == 0 }, 10*time.Second, 20*time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		db := openDB(t)
+		seed(t, db, 10)
+		m := newManager(t, db, func(o *Options) { o.TTL = 100 * time.Millisecond })
+		exp, err := m.Create(context.Background())
+		require.NoError(t, err)
+		require.Positive(t, exp.Bytes)
+		require.Len(t, exportFiles(t, m), 1)
+		require.Eventually(t, func() bool { return len(exportFiles(t, m)) == 0 }, 10*time.Second, 20*time.Millisecond)
+	})
 }
 
 func TestNewExportReplacesTheOldOne(t *testing.T) {

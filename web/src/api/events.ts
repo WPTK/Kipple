@@ -6,7 +6,7 @@ import { api, authStore } from "./client";
 import { filtersKey } from "./filters";
 import { wasFilterTouched } from "./filterEdits";
 import { countsBumps, countsGuardLeft, dropFromLists, invalidateLists, isMutedList, isNotMutedList, keys, patchItems, resetCountsGuard as resetBumpWindow, type BootstrapAnswer, type ItemPatch } from "./queries";
-import { invalidateGoneFeeds, SECTION_SUFFIX } from "./queryKeys";
+import { invalidateGoneFeeds, notMarkedSince, SECTION_SUFFIX, unreadSaved } from "./queryKeys";
 import { SAVED_COUNTS_MIN_MS, invalidateSavedSearches, refreshSavedSearchCounts, resetSavedSearchCounts } from "./savedSearches";
 import { offlineStore } from "@/lib/offlineState";
 import { announce } from "@/shell/toasts";
@@ -309,7 +309,7 @@ const omit = <T,>(o: Record<string, T>, ids: string[]) => Object.fromEntries(Obj
 
 /** Text for the polite live region, or null when the event is not announced. */
 export function announcementFor(ev: ServerEvent, runKind?: string): string | null {
-  const plural = (n: number) => `${n} new article${n === 1 ? "" : "s"}`;
+  const plural = (n: number) => `${n.toLocaleString()} new article${n === 1 ? "" : "s"}`;
   if (ev.type === "run.done") {
     const kind = runKind ?? ev.data.kind;
     if (kind === "filter_apply") {
@@ -322,7 +322,7 @@ export function announcementFor(ev: ServerEvent, runKind?: string): string | nul
       if (ev.data.error && wasFilterTouched(ev.data.filter_id)) return "Stopped because the rule changed";
       if (ev.data.error || ev.data.errors > 0) return "Couldn't finish applying the filter";
       const n = ev.data.changed ?? 0;
-      return n > 0 ? `Filter applied: ${n} article${n === 1 ? "" : "s"} changed` : "Filter applied: no articles changed";
+      return n > 0 ? `Filter applied: ${n.toLocaleString()} article${n === 1 ? "" : "s"} changed` : "Filter applied: no articles changed";
     }
     if (kind === "auto_read") return ev.data.error ? "Couldn't finish marking old articles as read" : null;
     // The retention sweep is housekeeping, not a refresh: nothing to announce.
@@ -480,13 +480,14 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
     case "items.state": {
       const { ids, read, starred, muted } = ev.data;
       const patch: ItemPatch = {};
-      if (read !== undefined) patch.read = read;
       if (starred !== undefined) patch.starred = starred;
       if (muted === false) {
         patch.muted_by = null;
         patch.muted_by_name = null;
       }
       if (Object.keys(patch).length) patchItems(qc, ids, patch);
+      if (read !== undefined) patchItems(qc, notMarkedSince(ids, read), { read });
+      if (read === false) unreadSaved(qc, ids);
       if (muted === true) {
         // A mute leaves All and search (the item is read now); the Muted list loads it next time it is shown.
         dropFromLists(qc, ids, (k) => k.startsWith("all") || k.includes("|q:"));

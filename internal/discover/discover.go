@@ -41,12 +41,13 @@ type Result struct {
 	Final string
 }
 
-// findTimeout is the time a site has to answer one Find, headers and body together, and FindWait the most a large answer
-// waits for other documents (fetch.ReadBody). Adding a feed can take two, and must end within the server's own limit for
-// an answer. Variables so tests can shorten them.
+// findTimeout is the time a site has to answer one Find, headers and body together, and FindWait the most that large
+// answers wait for other documents (fetch.ReadBody). One of those can take a very slow server longer than that, but adding
+// a feed must end within the server's own limit for an answer (60 s), and can take two Finds, which share that wait, and the
+// first fetch. Variables so tests can shorten them.
 var (
 	findTimeout = 10 * time.Second
-	FindWait    = 10 * time.Second
+	FindWait    = 25 * time.Second
 )
 
 // ErrBusy means that the answer was too large to be read while Kipple works on others. It says nothing about the address.
@@ -76,14 +77,14 @@ func (e *StatusError) Error() string {
 // (403, 406, or a Cloudflare challenge served as a 503) and retryUA is set and
 // different, it asks once more with retryUA, as the feed fetcher does.
 // allowPrivate keeps candidates on private addresses (the caller's rt must then
-// allow them too).
-func Find(ctx context.Context, rt http.RoundTripper, userAgent, retryUA, raw string, allowPrivate bool) (Result, error) {
+// allow them too). asked is when the person asked, from which FindWait is counted.
+func Find(ctx context.Context, rt http.RoundTripper, userAgent, retryUA, raw string, allowPrivate bool, asked time.Time) (Result, error) {
 	if rt == nil {
 		// http.Client sends through http.DefaultTransport when Transport is nil: no dial guard, and the
 		// environment's proxy. A caller passes the guarded transport.
 		return Result{}, errors.New("discover: no transport")
 	}
-	timed, waits, pause, stop := fetch.Times(ctx, findTimeout, FindWait)
+	timed, waits, pause, stop := fetch.Times(ctx, findTimeout, max(time.Until(asked.Add(FindWait)), time.Millisecond))
 	defer stop()
 	failed := func(err error) error {
 		if fetch.Busy(timed, waits) {

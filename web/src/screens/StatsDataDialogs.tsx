@@ -128,7 +128,7 @@ function ExportBody({ onOpenChange, defaultRange }: { onOpenChange: (o: boolean)
       <Segmented<ExportRange> legend="Range" value={range} onChange={setRange} options={[...RANGES, { value: "custom" as const, label: "Custom" }]} />
       {range === "custom" ? (
         <>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
             <Field label="From" error={problem}>
               {(p) => <input {...p} type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={inputCls} />}
             </Field>
@@ -243,7 +243,7 @@ function DeleteRangeBody({ onOpenChange, onSettled }: { onOpenChange: (o: boolea
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
         <Field label="From" error={problem}>
           {(p) => <input {...p} type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={inputCls} />}
         </Field>

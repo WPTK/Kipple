@@ -95,93 +95,206 @@ export function itemsParams(scope: Scope, cursor?: string, limit = PAGE_SIZE) {
 type ListMatch = (scopeKey: string) => boolean;
 export type ItemPatch = Partial<Pick<Card, "read" | "starred" | "muted_by" | "muted_by_name">>;
 
-/** One change of the articles `ids` in the cached lists. */
-interface ListChange {
+/** One change of the articles `ids`, in the lists whose scope key passes `match`: `patch` them, or without one take them out. */
+interface Change {
   ids: ReadonlySet<string>;
-  change: (items: Card[], ids: ReadonlySet<string>) => Card[];
+  patch?: ItemPatch;
+  match: ListMatch;
+  /** The change made after this one. */
+  next?: Change;
 }
 
 /**
- * The changes made to a list while a request for it runs, oldest first. Its end writes what is older than they are: the
- * pages there were when the next one was asked for (the library keeps a copy of them), or articles as the server had
- * them before the change reached it. So they are made once more then, unless another request has taken the place of that
- * one: it was asked after them, and what it brings is newer.
+ * The last change made. Each knows the one after it, so whoever asks the server for articles notes the last one as it
+ * asks, and can make those that came after it once more in the answer (`changedSince`): the server may have sent that
+ * before they reached it. Nothing is cleared up: the changes no one asks after are forgotten by themselves.
  */
-const duringRead = new WeakMap<Query, { request: Query["promise"]; changes: ListChange[] }>();
+let last: Change = { ids: new Set(), match: () => false };
+export type ChangePoint = Readonly<Change>;
+export const lastChange = (): ChangePoint => last;
+
+/** `items` with the changes made after `from`. `key`: the scope key of the list they are for, or none for an article by itself. */
+export function changedSince<T extends { id: string }>(items: T[], from: ChangePoint, key?: string): T[] {
+  let out = items;
+  for (let c = from.next; c; c = c.next) {
+    const { ids, patch, match } = c;
+    if (!(key === undefined ? patch : match(key)) || !out.some((i) => ids.has(i.id))) continue;
+    out = patch ? out.map((i) => (ids.has(i.id) ? { ...i, ...patch } : i)) : out.filter((i) => !ids.has(i.id));
+  }
+  return out;
+}
+
+/** What a query holds, by the first word of its key, with the changes made after `from`: the same object when they change nothing in it. */
+function dataSince({ queryKey: [what, key], state: { data } }: Query, from: ChangePoint): unknown {
+  if (data === undefined) return data;
+  if (what === "item") return changedSince([data as ItemDetail], from)[0];
+  if (what === keys.feedsLatest[0]) {
+    const old = data as Map<string, Headline[]>;
+    const next = new Map([...old].map(([feed, cards]) => [feed, changedSince(cards, from)]));
+    return [...next].every(([feed, cards]) => cards === old.get(feed)) ? old : next;
+  }
+  const old = data as InfiniteData<ItemsPage>;
+  const pages = old.pages.map((p) => {
+    const items = changedSince(p.items, from, String(key));
+    return items === p.items ? p : { ...p, items };
+  });
+  return pages.every((p, i) => p === old.pages[i]) ? old : { ...old, pages };
+}
+
+/**
+ * Queries that hold articles and were changed while a request for them ran: the request, the point from which its answer
+ * lacks changes, and whether the query was marked to be read again. Its end writes what is older than the changes: the
+ * pages there were when the next one was asked for (the library keeps a copy of them), or articles as the server had them.
+ * So they are made once more then, unless another request has taken the place of that one: it was asked after them, and
+ * what it brings is newer.
+ */
+const duringRead = new WeakMap<Query, { request: Query["promise"]; from: ChangePoint; again: boolean }>();
 const watched = new WeakSet<QueryCache>();
+/** Which answer each query holds, numbered as they came: a list with one newer than a mark was read after it. */
+const answered = new WeakMap<Query, number>();
+let answers = 0;
+export const answersSoFar = (): number => answers;
 
 function watchReads(qc: QueryClient): void {
   const cache = qc.getQueryCache();
   if (watched.has(cache)) return;
   watched.add(cache);
   cache.subscribe((e) => {
+    if (e.type === "updated" && e.action.type === "success") answered.set(e.query, ++answers);
     if (e.type !== "updated" || e.query.state.fetchStatus !== "idle") return;
     const made = duringRead.get(e.query);
     if (!made) return;
     duringRead.delete(e.query);
-    // A request that failed or was dropped wrote nothing: the changes are still there.
-    if (e.action.type === "success" && made.request === e.query.promise) for (const c of made.changes) writeList(qc, e.query, c);
+    if (e.action.type !== "success") {
+      // A request that failed or was dropped wrote nothing: the changes are still there. The mark "read again" is not:
+      // the library goes back to the query as the last write left it.
+      if (made.again) e.query.invalidate();
+    } else if (made.request === e.query.promise) write(qc, e.query, made.from);
   });
 }
 
 /**
- * Make a change in one cached list, if it holds one of the articles. A write by itself says that a list is as the server
- * has it, and so takes off the mark "read again when next opened". It is put back: a changed article does not bring in
- * the ones the mark is there for.
+ * Make the changes after `from` in what a query holds. A write by itself says that a list is as the server has it, and
+ * so takes off the mark "read again when next opened". It is put back: a changed article does not bring in the ones the
+ * mark is there for. Nor is it a newer answer.
  */
-function writeList(qc: QueryClient, q: Query, { ids, change }: ListChange): void {
-  const old = q.state.data as InfiniteData<ItemsPage> | undefined;
-  if (!old?.pages.some((p) => p.items.some((i) => ids.has(i.id)))) return;
+function write(qc: QueryClient, q: Query, from: ChangePoint): void {
+  const data = dataSince(q, from);
+  if (data === q.state.data) return;
   const again = q.state.isInvalidated;
-  qc.setQueryData<InfiniteData<ItemsPage>>(q.queryKey, { ...old, pages: old.pages.map((p) => (p.items.some((i) => ids.has(i.id)) ? { ...p, items: change(p.items, ids) } : p)) });
+  const answer = answered.get(q) ?? 0;
+  qc.setQueryData(q.queryKey, data);
+  answered.set(q, answer);
   if (again) q.invalidate();
 }
 
-/** Change the articles `ids` in the cached lists whose scope key passes `match`. */
-function writeLists(qc: QueryClient, ids: string[], change: ListChange["change"], match: ListMatch = () => true): void {
+const HOLDS_ARTICLES: readonly unknown[] = [keys.itemsAll[0], "item", keys.feedsLatest[0]];
+
+/** Make one change everywhere in the cache. */
+function change(qc: QueryClient, ids: string[], match: ListMatch, patch?: ItemPatch): void {
   watchReads(qc);
-  const c: ListChange = { ids: new Set(ids), change };
-  for (const q of qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (x) => match(String(x.queryKey[1])) })) {
+  const from = last;
+  last = last.next = { ids: new Set(ids), match, patch };
+  for (const q of qc.getQueryCache().findAll({ predicate: (x) => HOLDS_ARTICLES.includes(x.queryKey[0]) })) {
     if (q.state.fetchStatus !== "idle") {
       const made = duringRead.get(q);
-      duringRead.set(q, { request: q.promise, changes: made?.request === q.promise ? [...made!.changes, c] : [c] });
+      const same = made && made.request === q.promise;
+      duringRead.set(q, { request: q.promise, from: same ? made.from : from, again: q.state.isInvalidated || (!!same && made.again) });
     }
-    writeList(qc, q, c);
+    write(qc, q, from);
   }
+}
+
+const unreadListeners = new Set<(ids: readonly string[]) => void>();
+/**
+ * Called with articles as they turn unread, whoever did it: an undo, a mark unread, another device. An Unread list keeps
+ * the rows taken out of it by id, on screen or not; this is how it hears that they are back.
+ */
+export function onBecameUnread(fn: (ids: readonly string[]) => void): () => void {
+  unreadListeners.add(fn);
+  return () => unreadListeners.delete(fn);
 }
 
 /** Apply a state patch to every cached list and detail that holds these ids. */
 export function patchItems(qc: QueryClient, ids: string[], patch: ItemPatch): void {
-  const set = new Set(ids);
-  writeLists(qc, ids, (items) => items.map((i) => (set.has(i.id) ? { ...i, ...patch } : i)));
-  for (const id of ids) {
-    qc.setQueryData<ItemDetail>(keys.item(id), (old) => (old ? { ...old, ...patch } : old));
-  }
+  change(qc, ids, () => true, patch);
+  if (patch.read === false) for (const fn of unreadListeners) fn(ids);
   // Latest by feed's headlines: read and starred show in place; a mute or restore changes which articles are the newest.
-  qc.setQueriesData<Map<string, Headline[]>>({ queryKey: keys.feedsLatest }, (old) => {
-    if (!old) return old;
-    const next = new Map<string, Headline[]>();
-    for (const [feed, cards] of old) next.set(feed, cards.some((c) => set.has(c.id)) ? cards.map((c) => (set.has(c.id) ? { ...c, ...patch } : c)) : cards);
-    return next;
-  });
   if ("muted_by" in patch) void qc.invalidateQueries({ queryKey: keys.feedsLatest });
 }
 
-/** Those of `ids` that are read in every cached list that has them: one list alone can be older than the last change. */
-export function readInLists(qc: QueryClient, ids: readonly string[]): Set<string> {
-  const read = new Set<string>();
-  const unread = new Set<string>();
-  for (const [, list] of qc.getQueriesData<InfiniteData<ItemsPage>>({ queryKey: keys.itemsAll }))
-    for (const p of list?.pages ?? []) for (const i of p.items) (i.read ? read : unread).add(i.id);
-  return new Set(ids.filter((id) => read.has(id) && !unread.has(id)));
+/** The marks on their way to the server, by article: the newest there is of each. `waits`: on this device, for the network. */
+const marking = new Map<string, { read: boolean; waits?: boolean }>();
+/** Sends a mark. `saved` hears of the articles no newer mark was made of meanwhile. */
+export async function whileMarking<T>(ids: readonly string[], read: boolean, send: () => Promise<T>, saved?: (ids: string[]) => void): Promise<T> {
+  const mark = { read };
+  for (const id of ids) marking.set(id, mark);
+  try {
+    const res = await send();
+    saved?.(ids.filter((id) => marking.get(id) === mark));
+    return res;
+  } finally {
+    for (const id of ids) if (marking.get(id) === mark) marking.delete(id);
+  }
+}
+/** Marks the queue keeps until there is a network (lib/offline.ts). */
+export function markWaits(ids: readonly string[], read: boolean): void {
+  for (const id of ids) marking.set(id, { read, waits: true });
+}
+/** The queue has been sent, all but the marks of `left`. */
+export function marksSent(left: ReadonlySet<string>): void {
+  for (const [id, mark] of marking) if (mark.waits && !left.has(id)) marking.delete(id);
+}
+/** Those of `ids` that can be believed to be `read` when the server says so: of one the reader is marking the other way
+ * just now, it only knows how it was before. */
+export const notMarkedSince = (ids: readonly string[], read: boolean): string[] => ids.filter((id) => (marking.get(id)?.read ?? read) === read);
+
+const savedListeners = new Set<(qc: QueryClient, ids: string[]) => void>();
+/** Called with articles once the server has them unread again. */
+export function onUnreadSaved(fn: (qc: QueryClient, ids: string[]) => void): void {
+  savedListeners.add(fn);
+}
+export function unreadSaved(qc: QueryClient, ids: readonly string[]): void {
+  const unread = notMarkedSince(ids, false);
+  if (unread.length) for (const fn of savedListeners) fn(qc, unread);
+}
+
+/** The mark of an article the list had: it can be missing only because the list was read since. */
+export const WAS_LOADED = -1;
+/**
+ * The Unread list `key` is to have the articles `marks`, which were marked read in it, again: each with the answers there
+ * had been by then (`answersSoFar`), or WAS_LOADED. What has been read since, or is being read now, came without them, and
+ * a change brings no article in: it is read once more, at once when it is on screen, else when it is next opened. A list
+ * not read since brings them with its later pages. A Digest's lists are its sections, of which only those on screen are
+ * looked at, and only when it is a Digest of that list: any other section is read again when it is next opened.
+ * Returns whether the list the reader is in is read again for them.
+ */
+export function bringBack(qc: QueryClient, key: string, marks: ReadonlyMap<string, number>): boolean {
+  let again = false;
+  const all = qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (q) => q.state.data !== undefined || q.state.fetchStatus !== "idle" });
+  const inDigest = openList === `${key}${SECTION_SUFFIX}`;
+  const sections = inDigest ? all.filter((q) => isUnreadSection(String(q.queryKey[1])) && q.getObserversCount() > 0) : [];
+  invalidateLists(qc, isUnreadSection);
+  for (const lists of [all.filter((q) => q.queryKey[1] === key), sections]) {
+    const has = new Set(lists.flatMap((q) => ((q.state.data as InfiniteData<ItemsPage> | undefined)?.pages ?? []).flatMap((p) => p.items.map((i) => i.id))));
+    let since = Infinity; // none is missing
+    for (const [id, at] of marks) if (!has.has(id)) since = Math.min(since, at);
+    const without = lists.filter((q) => (q.state.fetchStatus === "idle" ? (answered.get(q) ?? 0) > since : since < Infinity || !q.state.fetchMeta?.fetchMore));
+    if (without.length === 0) continue;
+    again = true;
+    const which = { queryKey: keys.itemsAll, predicate: (q: Query) => without.includes(q) };
+    void qc.cancelQueries(which).then(() => qc.invalidateQueries(which));
+  }
+  return again && (inDigest || openList === key);
 }
 
 /** Take these ids out of the cached lists whose scope key passes `match` (a Muted list after a restore, All after a mute). */
 export function dropFromLists(qc: QueryClient, ids: string[], match: ListMatch): void {
-  writeLists(qc, ids, (items, gone) => items.filter((i) => !gone.has(i.id)), match);
+  change(qc, ids, match);
 }
 
 export const isUnreadList: ListMatch = (k) => k.startsWith("unread");
+const isUnreadSection: ListMatch = (k) => isUnreadList(k) && k.endsWith(SECTION_SUFFIX);
 export const isMutedList: ListMatch = (k) => k.startsWith("muted");
 export const isNotMutedList: ListMatch = (k) => !k.startsWith("muted");
 

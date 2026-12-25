@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/WPTK/kipple/internal/discover"
 	"github.com/WPTK/kipple/internal/feedurl"
@@ -113,7 +114,8 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 	if ua == "" {
 		ua = s.outgoingUA()
 	}
-	found, err := discover.Find(ctx, fetch.ScopedTransport(s.opt.Guard, feedHost, privateFor(feedHost), false, false), ua, retryUA, norm, privateFor(feedHost))
+	asked := time.Now()
+	found, err := discover.Find(ctx, fetch.ScopedTransport(s.opt.Guard, feedHost, privateFor(feedHost), false, false), ua, retryUA, norm, privateFor(feedHost), asked)
 	if err != nil {
 		code, msg := discoveryError(err)
 		if code == "private_address" {
@@ -153,7 +155,7 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 	// address that answered, not the one typed or linked, before anything is created. The probe of a
 	// linked feed runs with what the saved feed may reach, so it also finds a linked name the guard
 	// refuses (one on another site that resolves to a private address).
-	owner, refused, err := s.redirectOwner(ctx, found, ua, retryUA, func(h string) (http.RoundTripper, bool) {
+	owner, refused, err := s.redirectOwner(ctx, found, ua, retryUA, asked, func(h string) (http.RoundTripper, bool) {
 		priv := privateFor(h)
 		return fetch.ScopedTransport(s.opt.Guard, h, priv, false, false), priv
 	})
@@ -367,7 +369,7 @@ func redirectTail(typed bool) string {
 // that address, so the caller can say so instead of saving a feed that cannot be fetched. The other is discover.ErrBusy,
 // which is returned: the feed may be one you have. Add and the feed editor both ask this, so a duplicate is refused the
 // same way in both.
-func (s *Server) redirectOwner(ctx context.Context, found discover.Result, ua, retryUA string,
+func (s *Server) redirectOwner(ctx context.Context, found discover.Result, ua, retryUA string, asked time.Time,
 	scope func(host string) (http.RoundTripper, bool)) (owner int64, refused string, err error) {
 	final := found.Final
 	if !found.IsFeed {
@@ -380,7 +382,7 @@ func (s *Server) redirectOwner(ctx context.Context, found discover.Result, ua, r
 			if _, _, _, err := store.ValidateFeedURL(target, private); err != nil {
 				return 0, target, nil
 			}
-			probe, perr := discover.Find(ctx, rt, ua, retryUA, target, private)
+			probe, perr := discover.Find(ctx, rt, ua, retryUA, target, private, asked)
 			if perr == nil {
 				final = probe.Final
 			} else if class, _ := fetch.Classify(perr); class == fetch.ClassSSRF {

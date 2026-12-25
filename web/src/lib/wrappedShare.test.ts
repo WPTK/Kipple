@@ -51,6 +51,7 @@ describe("renderCardPng", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       fillRect: drawn,
       fillText: drawn,
+      measureText: (t: string) => ({ width: t.length * 10 }),
       beginPath() {},
       moveTo() {},
       arcTo() {},
@@ -78,6 +79,7 @@ describe("renderCardPng", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       fillRect() {},
       fillText() {},
+      measureText: (t: string) => ({ width: t.length * 10 }),
       beginPath() {},
       moveTo() {},
       arcTo() {},

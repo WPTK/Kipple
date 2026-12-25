@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage } from "@/api/client";
 import { useBootstrap } from "@/api/queries";
-import { addFeed, invalidateFeeds, type AddFeedResult, type Candidate, type FeedDetail, type FetchOutcome } from "@/api/admin";
+import { addFeed, invalidateFeeds, type AddFeedResult, type Candidate, type FeedDetail, type FetchOutcome, useLateFetch } from "@/api/admin";
 import { Button } from "@/ui/button";
 import { Checkbox, Disclosure, Field, Modal, Notice, RadioCard, inputCls } from "@/ui/kit";
 import { failureReason, midSentence } from "@/lib/feedStatus";
@@ -39,9 +39,8 @@ export const sentence = (s: string) => {
  * Not how many: of a very long feed the server reads only the newest entries, and does not count the rest.
  */
 function firstFetch(r: FetchOutcome): string {
-  const left = r.trimmed_items ?? 0;
-  const kept = Math.max(0, (r.new_items ?? 0) - left);
-  return `First fetch finished: ${kept.toLocaleString()} article${kept === 1 ? "" : "s"}.${left ? " Older ones were left out. Edit feed sets how many to keep." : ""}`;
+  const kept = r.new_items ?? 0;
+  return `First fetch finished: ${kept.toLocaleString()} article${kept === 1 ? "" : "s"}.${r.trimmed_items ? " Older ones were left out. Edit feed sets how many to keep." : ""}`;
 }
 
 /** Plain-English message for a failed add. */
@@ -140,8 +139,13 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
     }
   };
 
+  const pending = step.kind === "done" && !step.existed && (!step.fetch || !!step.fetch.pending);
+  const late = useLateFetch(pending ? step.feed.id : null);
+
   if (step.kind === "done") {
-    const { feed, existed, fetch } = step;
+    const { feed, existed } = step;
+    const { gone } = late;
+    const fetch = late.fetch ?? step.fetch;
     // `title` is the server's display name (custom title, else the feed's own, blanks ignored, else the URL), never
     // empty, so the dialog applies no rule of its own. The feed list's copy is the live one: a first fetch that
     // finishes after this answer names the feed there.
@@ -153,7 +157,7 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
         title={existed ? "You already have this feed" : "Feed added"}
         footer={
           <>
-            {onOpenFeed ? (
+            {onOpenFeed && !gone ? (
               <Button variant="solid" onClick={() => onOpenFeed(feed.id)}>
                 Open feed
               </Button>
@@ -172,7 +176,8 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
         {!existed && fetch && !fetch.error && !fetch.pending && fetch.outcome ? (
           <Notice>{firstFetch(fetch)}</Notice>
         ) : null}
-        {!existed && (!fetch || fetch.pending) ? <Notice>Kipple is still fetching this feed. Articles appear in a moment.</Notice> : null}
+        {gone ? <Notice>This feed was removed while it was being added, most likely because you already have it. Look through your feeds, and add it again if it is not there.</Notice> : null}
+        {!existed && !gone && (!fetch || fetch.pending) ? <Notice>Kipple is still fetching this feed. Articles appear in a moment.</Notice> : null}
       </Modal>
     );
   }

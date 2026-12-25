@@ -95,7 +95,7 @@ func (s *Server) backupPayload(exp backup.Export) map[string]any {
 		"filename":   exp.Filename,
 		"bytes":      exp.Bytes,
 		"expires_at": exp.ExpiresAt.Unix(),
-		"expires_in": int(s.backups.TTL() / time.Second),
+		"expires_in": int(s.backups.Left(exp) / time.Second),
 		"warning":    backup.Warning,
 		"contents": map[string]any{
 			"kipple_version": exp.Manifest.KippleVersion,

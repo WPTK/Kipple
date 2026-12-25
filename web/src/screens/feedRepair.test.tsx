@@ -196,6 +196,42 @@ describe("the repair surface", () => {
     await waitFor(() => expect(within(dlg).getByLabelText("Feed address")).toHaveFocus());
   });
 
+  it("Edit address brings the whole address field into view, not only the text cursor in it", async () => {
+    const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+    go("/health");
+    await userEvent.setup().click((await screen.findAllByRole("button", { name: /^Edit address of/ }))[0]!);
+    const address = await within(await screen.findByRole("dialog", { name: "Edit feed" })).findByLabelText("Feed address");
+    await waitFor(() => expect(address).toHaveFocus());
+    expect(seen.mock.contexts).toContain(address);
+    seen.mockRestore();
+  });
+
+  it("Enter in a field of Edit feed saves, and does nothing before anything changed", async () => {
+    const m = go("/health", [health()], { "PATCH /api/feeds/1": () => json(detail) });
+    const user = userEvent.setup();
+    await user.click((await screen.findAllByRole("button", { name: /^Edit address of/ }))[0]!);
+    const dlg = await screen.findByRole("dialog", { name: "Edit feed" });
+    const title = await within(dlg).findByLabelText("Title");
+    await user.type(title, "{Enter}");
+    expect(dlg).toBeInTheDocument();
+    await user.type(title, "Mine");
+    // An address without its https:// is the server's to judge, not the browser's.
+    const address = within(dlg).getByLabelText("Feed address");
+    await user.clear(address);
+    await user.type(address, "y.test/feed{Enter}");
+    await waitFor(() => expect(dlg).not.toBeInTheDocument());
+    expect(m.calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(String(c.init?.body)) as unknown)).toEqual([{ custom_title: "Mine", url: "y.test/feed" }]);
+  });
+
+  it("an emptied Title in Edit feed shows the feed's own title, not the name it was given", async () => {
+    go("/health", [health()], { "GET /api/feeds/1": () => json({ ...detail, title: "Mine", custom_title: "Mine", own_title: "The feed's own" }) });
+    const user = userEvent.setup();
+    await user.click((await screen.findAllByRole("button", { name: /^Edit address of/ }))[0]!);
+    const title = await within(await screen.findByRole("dialog", { name: "Edit feed" })).findByLabelText("Title");
+    expect(title).toHaveValue("Mine");
+    expect(title).toHaveAttribute("placeholder", "The feed's own");
+  });
+
   it("the summary line is the filter", async () => {
     go("/health", [health(), health({ id: "9", title: "Fine", status: "ok", last_error: null, last_error_class: null, consecutive_failures: 0 })]);
     const user = userEvent.setup();
@@ -456,5 +492,92 @@ describe("the empty library's first add", () => {
     expect(screen.getByRole("dialog", { name: "Feed added" })).toBeInTheDocument();
     await user.click(within(done).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("a first fetch still running after its log could not be read is asked about again", async () => {
+    let log: () => Response = () => json({ error: "server_error", message: "boom" }, 500);
+    const m = go("/feeds", [], {
+      "POST /api/feeds": () => json({ status: "ok", feed: { id: "1", title: "Brand new" }, fetch: { pending: true } }),
+      "GET /api/health/feeds/1/log": () => log(),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    await user.type(await screen.findByLabelText("Feed or website address"), "https://x.test/feed{Enter}");
+    const done = await screen.findByRole("dialog", { name: "Feed added" });
+    await waitFor(() => expect(m.calls.some((c) => c.url.pathname.endsWith("/log"))).toBe(true));
+    log = () => json([{ id: "8", started_at: nowS, duration_ms: 9000, outcome: "ok", new_items: 3, trimmed_items: 0 }]);
+    expect(await within(done).findByText("First fetch finished: 3 articles.", undefined, { timeout: 8000 })).toBeInTheDocument();
+  }, 20_000);
+
+  it("a new feed that was removed while its first fetch ran is not said to be fetching", async () => {
+    go("/feeds", [], {
+      "POST /api/feeds": () => json({ status: "ok", feed: { id: "1", title: "Brand new" }, fetch: { pending: true } }),
+      "GET /api/health/feeds/1/log": () => json({ error: "not_found" }, 404),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    await user.type(await screen.findByLabelText("Feed or website address"), "https://x.test/feed{Enter}");
+    const done = await screen.findByRole("dialog", { name: "Feed added" });
+    expect(await within(done).findByText(/^This feed was removed while it was being added, most likely because you already have it\./)).toBeInTheDocument();
+    expect(done).not.toHaveTextContent("still fetching");
+    expect(within(done).queryByRole("button", { name: "Open feed" })).toBeNull();
+  });
+
+  it.each([
+    ["how many articles came", { outcome: "ok", new_items: 12, trimmed_items: 2 }, "First fetch finished: 10 articles. Older ones were left out. Edit feed sets how many to keep."],
+    ["why it failed", { outcome: "error", new_items: 0, trimmed_items: 0, error: "HTTP 500", error_class: "http" }, /Kipple can't fetch this feed yet: the site had a problem answering\./],
+  ])("a first fetch that ends after the answer says %s", async (_what, row, text) => {
+    let log: object[] = [{ id: "7", started_at: nowS, duration_ms: 0, outcome: "skipped", new_items: 0, trimmed_items: 0 }];
+    const m = go("/feeds", [], {
+      "POST /api/feeds": () => json({ status: "ok", feed: { id: "1", title: "Brand new" }, fetch: { pending: true } }),
+      "GET /api/health/feeds/1/log": () => json(log),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    await user.type(await screen.findByLabelText("Feed or website address"), "https://x.test/feed{Enter}");
+    const done = await screen.findByRole("dialog", { name: "Feed added" });
+    expect(done).toHaveTextContent("Kipple is still fetching this feed. Articles appear in a moment.");
+    log = [{ id: "8", started_at: nowS, duration_ms: 9000, ...row }, ...log];
+    expect(await within(done).findByText(text, undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(done).not.toHaveTextContent("still fetching");
+    // Told, it stops asking.
+    const asked = () => m.calls.filter((c) => c.url.pathname.endsWith("/log")).length;
+    const before = asked();
+    await act(() => new Promise((r) => setTimeout(r, 2500)));
+    expect(asked()).toBe(before);
+  }, 20_000);
+
+  it("a page that only led to the feed is not the first fetch: the dialog asks on until the feed itself was fetched", async () => {
+    let log: object[] = [{ id: "7", started_at: nowS, duration_ms: 9000, outcome: "ok", new_items: 0, trimmed_items: 0, note: "discovered: https://x.test/ -> https://x.test/feed" }];
+    const m = go("/feeds", [], {
+      "POST /api/feeds": () => json({ status: "ok", feed: { id: "1", title: "Brand new" }, fetch: { pending: true } }),
+      "GET /api/health/feeds/1/log": () => json(log),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    await user.type(await screen.findByLabelText("Feed or website address"), "https://x.test/{Enter}");
+    const done = await screen.findByRole("dialog", { name: "Feed added" });
+    await waitFor(() => expect(m.calls.filter((c) => c.url.pathname.endsWith("/log")).length).toBeGreaterThan(1), { timeout: 8000 });
+    expect(done).toHaveTextContent("Kipple is still fetching this feed. Articles appear in a moment.");
+    log = [{ id: "8", started_at: nowS, duration_ms: 300, outcome: "ok", new_items: 3, trimmed_items: 0, note: null }, ...log];
+    expect(await within(done).findByText("First fetch finished: 3 articles.", undefined, { timeout: 8000 })).toBeInTheDocument();
+  }, 20_000);
+
+  // The log is not asked for while the page is hidden, so a reader can come back to more than the first fetch.
+  it.each([
+    ["found nothing new", { outcome: "ok", new_items: 0, trimmed_items: 0 }, { outcome: "ok", new_items: 50, trimmed_items: 0 }],
+    ["trimmed more than came", { outcome: "ok", new_items: 1, trimmed_items: 3 }, { outcome: "ok", new_items: 50, trimmed_items: 0 }],
+    ["failed", { outcome: "error", new_items: 0, trimmed_items: 0, error: "HTTP 500", error_class: "http" }, { outcome: "ok", new_items: 50, trimmed_items: 0 }],
+    ["brought them, the first having failed", { outcome: "ok", new_items: 50, trimmed_items: 0 }, { outcome: "error", new_items: 0, trimmed_items: 0, error: "HTTP 500", error_class: "http" }],
+  ])("the articles that came are said, though a later fetch %s", async (_what, later, first) => {
+    go("/feeds", [], {
+      "POST /api/feeds": () => json({ status: "ok", feed: { id: "1", title: "Brand new" }, fetch: { pending: true } }),
+      "GET /api/health/feeds/1/log": () => json([{ id: "9", started_at: nowS, duration_ms: 300, ...later }, { id: "8", started_at: nowS, duration_ms: 9000, ...first }]),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    await user.type(await screen.findByLabelText("Feed or website address"), "https://x.test/feed{Enter}");
+    const done = await screen.findByRole("dialog", { name: "Feed added" });
+    expect(await within(done).findByText("First fetch finished: 50 articles.")).toBeInTheDocument();
   });
 });

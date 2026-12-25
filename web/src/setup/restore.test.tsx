@@ -197,7 +197,7 @@ describe("restore in the setup wizard", () => {
     const user = userEvent.setup();
     await chooseFile(user);
     expect(await screen.findByTestId("backup-summary")).toHaveTextContent("You will sign in as reader");
-    expect(screen.getByTestId("backup-summary")).toHaveTextContent("42 feeds, 1200 items, 7 starred");
+    expect(screen.getByTestId("backup-summary")).toHaveTextContent("42 feeds, 1,200 items, 7 starred");
     expect(screen.getByTestId("backup-summary")).toHaveTextContent("Made by Kipple 0.8.0");
     expect(screen.queryByLabelText(/^Feeds only/)).toBeNull();
     expect(screen.queryByText(/Feeds only/)).toBeNull();
@@ -350,7 +350,7 @@ describe("restore in the setup wizard", () => {
     const user = userEvent.setup();
     const summary = await screen.findByTestId("backup-summary");
     expect(summary).toHaveTextContent("You will sign in as reader");
-    expect(summary).toHaveTextContent("42 feeds, 1200 items, 7 starred");
+    expect(summary).toHaveTextContent("42 feeds, 1,200 items, 7 starred");
     await user.click(screen.getByRole("button", { name: "Restore this backup" }));
     await screen.findByRole("heading", { name: "Restoring your library" });
     expect(calls.filter((c) => c.url.pathname === "/api/setup/restore/confirm")).toHaveLength(1);

@@ -63,7 +63,8 @@ func (c *call) streamItemIDs() {
 			c.serverError("stream ids", err)
 			return
 		}
-		c.a.log.Error("greader: stream ids aborted", "err", err) // truncated response; the client retries
+		// Truncated response; the client retries. A write that failed because the client went away is a dropped request too.
+		store.LogFailure(c.a.log, slog.LevelError, "greader: stream ids aborted", errors.Join(err, c.r.Context().Err()))
 		return
 	}
 	if bw == nil {

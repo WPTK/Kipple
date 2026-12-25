@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { idAfter } from "@/api/events";
 import { keys, readItems, useItems } from "@/api/queries";
-import { PAGE_SIZE } from "@/api/queryKeys";
+import { PAGE_SIZE, changedSince, lastChange, scopeKey } from "@/api/queryKeys";
 import { listCards } from "@/lib/listSnapshot";
 import type { Card, ItemsPage, Scope } from "@/api/types";
 import type { DigestView } from "@/layouts/types";
@@ -114,6 +114,7 @@ export function useItemsSource(scope: Scope, paged: boolean, enabled = true): Li
   }, [qc, scope]);
   const readStart = useCallback(
     async (limit = PAGE_SIZE, signal?: AbortSignal, quiet = false): Promise<ListStart> => {
+      const asked = lastChange();
       const { page, cached } = await readItems(scope, "", limit, signal, { fresh: true, quiet });
       return {
         cards: page.items,
@@ -123,7 +124,9 @@ export function useItemsSource(scope: Scope, paged: boolean, enabled = true): Li
           const queryKey = keys.items(scope);
           // A request for the old rows still on its way (the next page) must not land on the new ones.
           await qc.cancelQueries({ queryKey, exact: true });
-          qc.setQueryData<InfiniteData<ItemsPage, string>>(queryKey, { pages: [page], pageParams: [""] });
+          // Nor may what was read from before a mark take it back.
+          const items = changedSince(page.items, asked, scopeKey(scope));
+          qc.setQueryData<InfiniteData<ItemsPage, string>>(queryKey, { pages: [{ ...page, items }], pageParams: [""] });
           return [scope];
         },
       };

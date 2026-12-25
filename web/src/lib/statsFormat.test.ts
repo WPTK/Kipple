@@ -10,6 +10,7 @@ import {
   hourLabel,
   parseDay,
   pctLabel,
+  plural,
   readRateNote,
   shortDate,
   sortRows,
@@ -34,6 +35,13 @@ describe("readRateNote", () => {
     const src: StatsSource[] = [{ ...base, read_rate: r(1, 4) }, { ...base, feed_id: "2" }];
     expect(feedRows(src).map((x) => x.read_rate)).toEqual([0.25, null]);
     expect(folderRows(src)[0]!.read_rate).toBeNull();
+  });
+});
+
+describe("plural", () => {
+  it("writes the number as the reader's locale does", () => {
+    expect(plural(1, "article")).toBe("1 article");
+    expect(plural(1437, "article")).toBe("1,437 articles");
   });
 });
 

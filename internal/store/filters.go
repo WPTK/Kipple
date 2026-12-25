@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -163,7 +164,7 @@ func (d *DB) ListFilters(ctx context.Context) ([]Filter, error) {
 		if _, err := d.SanitizeFilters(ctx); err != nil {
 			// Best effort (the writer may be busy): the list still answers, and the next
 			// list, filter write or fetch commit tries again.
-			d.log.Warn("store: disable stored filters the current limits refuse", "err", err)
+			LogFailure(d.log, slog.LevelWarn, "store: disable stored filters the current limits refuse", err)
 			attachReasons(fs, reasons)
 			return fs, nil
 		}

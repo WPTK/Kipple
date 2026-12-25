@@ -23,6 +23,21 @@ describe("article headings", () => {
   }
 });
 
+describe("room under the offline notice", () => {
+  it("is kept at the end of whatever scrolls a screen", () => {
+    expect(rules().find((r) => r.sel === "[data-pill] .kp-end-room")?.body).toMatch(/padding-bottom:\s*min\(10rem, 40vh\);/);
+    const scrollers = readdirSync("src/screens")
+      .filter((f) => f.endsWith("Screen.tsx"))
+      .flatMap((f) => [...readFileSync(`src/screens/${f}`, "utf8").matchAll(/^.*min-h-0 flex-1 overflow-y-auto.*$/gm)].map((m) => ({ f, line: m[0] })));
+    expect(scrollers.length).toBeGreaterThan(6);
+    // What stands for a screen that could not be downloaded is there exactly while the notice is.
+    const f = "shell/ErrorBoundary.tsx";
+    scrollers.push(...[...readFileSync(`src/${f}`, "utf8").matchAll(/^.*<div ref=\{handFocusOn\}.*$/gm)].map((m) => ({ f, line: m[0] })));
+    expect(scrollers.at(-1)?.line).toContain("overflow-y-auto");
+    expect(scrollers.filter((s) => !s.line.includes("kp-end-room"))).toEqual([]);
+  });
+});
+
 describe("top safe-area inset", () => {
   it("is taken once per column: banners after the first, and the screen header under them, drop it", () => {
     const r = rules().find((x) => x.sel.includes(".kp-stack > .pt-safe ~ .pt-safe"));
@@ -58,7 +73,7 @@ describe("choice rows keep a 44px touch size", () => {
     const src = read("src/ui/segmented.tsx");
     // The label is at least as wide as its text, and its text box is at least 44px (min-w-11).
     expect(src).toMatch(/min-h-11 min-w-fit flex-1/);
-    expect(src).toMatch(/min-w-11 px-1/);
+    expect(src).toMatch(/min-w-11"/);
     expect(src).toMatch(/flex w-full flex-wrap/);
   });
   it("the layout menu's descriptions wrap instead of being cut off", () => {
@@ -137,6 +152,15 @@ describe("a focus ring is the keyboard's (#971)", () => {
   it("takes the browser's own ring away after a press", () => {
     const r = rules().find((x) => last(x.sel) === ":where(:root[data-pointer-focus]) :focus-visible");
     expect(r?.body.trim()).toBe("outline: none;");
+  });
+});
+
+describe("the ring of a selected card", () => {
+  it("is drawn inside the card, which its swipe container clips, and the focus ring starts inside it", () => {
+    const selected = /selected && "([^"]*)"/.exec(readFileSync("src/layouts/cards.tsx", "utf8"))?.[1]?.split(" ");
+    expect(selected).toEqual(expect.arrayContaining(["outline-2", "-outline-offset-2", "[--kp-ring-sel:3px]"]));
+    const focus = rules().find((r) => last(r.sel).endsWith(".row-link:focus-visible::before"));
+    expect(focus?.body).toMatch(/outline-offset:\s*calc\(var\(--kp-ring-w\) \* -1 - var\(--kp-ring-sel, 0px\)\)/);
   });
 });
 

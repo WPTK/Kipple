@@ -36,6 +36,7 @@ describe("undo toast", () => {
     expect(undoText("read", 4, false)).toBe("4 articles marked read");
     expect(undoText("unread", 2, false)).toBe("2 articles marked unread");
     expect(undoText("read", 42, true)).toBe("Marked 42 as read");
+    expect(undoText("read", 1437, true)).toBe("Marked 1,437 as read");
   });
 
   it("merges repeated same-kind actions into one toast and undoes the whole batch", async () => {

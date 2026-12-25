@@ -172,8 +172,8 @@ func New(o Options) *Manager {
 // SyncWait is how long a caller should wait for a job before polling.
 func (m *Manager) SyncWait() time.Duration { return m.o.SyncWait }
 
-// TTL is how long an export stays downloadable.
-func (m *Manager) TTL() time.Duration { return m.o.TTL }
+// Left is how much longer an export stays downloadable.
+func (m *Manager) Left(e Export) time.Duration { return max(0, e.ExpiresAt.Sub(m.o.Now())) }
 
 // cleanDir empties the export directory (startup, and before a build).
 func (m *Manager) cleanDir() {

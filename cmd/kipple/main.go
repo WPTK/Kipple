@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -99,10 +100,37 @@ func main() {
 	}
 }
 
+// helpText is what `kipple help` prints. docs/cli.md says more about each command.
+const helpText = `usage: kipple <command> [options]
+
+  kipple serve [--listen ADDR] [--data DIR]
+      Runs the server, as kipple alone does.
+  kipple import [--data DIR] [-mark-read-older-than-days N] [-move-existing] <file.opml|->
+      Imports an OPML file.
+  kipple restore <backup.zip|kipple.db|-> [--yes] [--data DIR]
+      Restores a backup over the library.
+  kipple password [--stdin] [--data DIR]
+      Sets the web password.
+  kipple api-password [--data DIR]
+      Sets a new Reader API password and prints it once.
+  kipple address [--data DIR]
+  kipple address clear <public-url|allowed-hosts|proxies|access|all> [--yes] [--data DIR]
+      Prints or empties the address and access settings.
+  kipple healthcheck [--listen ADDR]
+      Exits 0 when the server answers.
+  kipple version [-v]
+      Prints the version; -v adds the build details.
+
+--data is /data and --listen is :1919 when not given. A file named - is read from standard input.`
+
 func run(args []string) error {
 	cmd := "serve"
 	if len(args) > 0 {
 		cmd = args[0]
+	}
+	if cmd == "help" || slices.ContainsFunc(args, func(a string) bool { return a == "--help" || a == "-help" || a == "-h" }) {
+		_, err := fmt.Println(helpText)
+		return err
 	}
 
 	switch cmd {
@@ -129,13 +157,13 @@ func run(args []string) error {
 		return runImport(args[1:])
 	case "healthcheck":
 		return runHealthcheck(args[1:], os.Stderr)
-	case "version":
+	case "version", "--version":
 		return runVersion(args[1:], os.Stdout)
 	case readPage: // not for people: serve starts it, and ends it
 		signal.Ignore(os.Interrupt, syscall.SIGTERM)
 		return extract.ReadPage(os.Stdin, os.Stdout)
 	default:
-		return fmt.Errorf("unknown command %q (want serve, healthcheck, import, api-password, password, address, restore or version)", cmd)
+		return fmt.Errorf("unknown command %q (`kipple help` lists them)", cmd)
 	}
 }
 
@@ -195,7 +223,7 @@ func runServe(opts serveOptions) error {
 	var budget shutdownBudget
 	db, err := store.Open(context.Background(), store.Options{Path: filepath.Join(opts.Data, "kipple.db"), Logger: logger, Version: version})
 	if err != nil {
-		return fmt.Errorf("store: %w", err)
+		return err
 	}
 	// db.Close (WAL checkpoint, pools) runs last, after the scheduler has drained.
 	defer closeWithin(&budget, logger, "closing store", 0, db.Close)

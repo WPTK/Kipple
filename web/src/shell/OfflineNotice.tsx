@@ -34,7 +34,7 @@ function describe(q: Queued, title: (id: string) => string | undefined): string 
   if (q.kind === "star") return `${q.starred ? "Starred" : "Unstarred"} ${title(q.id) ?? "an article"}`;
   const state = q.read ? "read" : "unread";
   const [only] = q.ids;
-  return q.ids.length === 1 && only ? `Marked ${title(only) ?? "an article"} ${state}` : `Marked ${q.ids.length} articles ${state}`;
+  return q.ids.length === 1 && only ? `Marked ${title(only) ?? "an article"} ${state}` : `Marked ${q.ids.length.toLocaleString()} articles ${state}`;
 }
 
 /** The changes waiting to be sent, named. Read when opened, and again when the count moves. */
@@ -71,7 +71,7 @@ export function OfflineNotice() {
   const browserOnline = useStore(browserOnlineStore);
   const n = noticeFor(state, browserOnline);
   const [open, setOpen] = useState(false);
-  // The list keeps more room at its end while the pill stands over it (screens/ListPane.tsx).
+  // Every screen keeps room at its end while the pill stands over it (kp-end-room, index.css).
   const showingPill = n !== null;
   useEffect(() => {
     document.documentElement.toggleAttribute("data-pill", showingPill);
@@ -86,7 +86,8 @@ export function OfflineNotice() {
       {n?.icon === "offline" ? <CloudOff aria-hidden="true" className="size-4 shrink-0 text-fg2" /> : null}
       {n?.icon === "update" ? <RefreshCw aria-hidden="true" className="size-4 shrink-0 text-accent" /> : null}
       {n?.icon === "session" ? <LogIn aria-hidden="true" className="size-4 shrink-0 text-danger" /> : null}
-      <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 flex-1">
+      {/* The button goes under a text it would leave less than 8 rem: large text on a phone. */}
+      <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 flex-1 basis-32">
         {n?.text ?? ""}
       </p>
       {n?.changes ? (

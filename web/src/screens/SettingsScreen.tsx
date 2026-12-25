@@ -575,7 +575,7 @@ const PAGES: Record<SettingsGroupId, () => ReactNode> = {
 /** Wide: the rail of groups beside the page, with the app sidebar's own item look. */
 function Rail({ shown }: { shown: SettingsGroupId }) {
   return (
-    <nav aria-label="Settings sections" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+    <nav aria-label="Settings sections" className="kp-end-room min-h-0 flex-1 overflow-y-auto px-2 py-3">
       <ul className="flex flex-col gap-1">
         {SETTINGS_GROUPS.map(({ id, label, icon: Icon }) => (
           <li key={id}>
@@ -622,7 +622,7 @@ function GroupList({ returnTo }: { returnTo: SettingsGroupId | undefined }) {
 function GroupPage({ group, wide, focusHeading }: { group: SettingsGroup; wide: boolean; focusHeading: boolean }) {
   const Page = PAGES[group.id];
   return (
-    <div className="mx-auto w-full max-w-[720px] px-4 pb-10">
+    <div className="mx-auto w-full max-w-[720px] px-4 pb-10 in-data-pill:pb-0">
       {wide ? (
         <h2 tabIndex={-1} data-route-focus={focusHeading ? "" : undefined} className="pt-5 text-xl font-bold outline-none">
           {group.label}
@@ -698,7 +698,7 @@ export function SettingsScreen() {
         {drilled ? (
           <div className="mx-auto flex w-full max-w-[720px] items-center gap-1 px-2 py-1">
             <BackButton to="/settings" ariaLabel="Back to Settings" />
-            <h1 className="min-w-0 flex-1 truncate text-xl font-bold" tabIndex={-1} data-route-heading>
+            <h1 className="min-w-0 flex-1 text-xl font-bold [overflow-wrap:anywhere]" tabIndex={-1} data-route-heading>
               {drilled.label}
             </h1>
           </div>
@@ -717,7 +717,7 @@ export function SettingsScreen() {
           </div>
         ) : null}
         {/* Keyed by group so each page starts at the top and with fresh state. */}
-        <div key={found ? "search" : (shown?.id ?? "list")} className="min-h-0 flex-1 overflow-y-auto">
+        <div key={found ? "search" : (shown?.id ?? "list")} className="kp-end-room min-h-0 flex-1 overflow-y-auto">
           {found ? (
             <SettingsResults found={found} query={query} />
           ) : (

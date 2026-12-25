@@ -385,7 +385,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
         {!pane && <TopBar onBack={back} />}
         {pane && toolbar(true)}
         {failed ? (
-          <div className="relative flex min-h-0 flex-1 items-center justify-center">
+          <div className="kp-end-room relative flex min-h-0 flex-1 overflow-y-auto *:my-auto">
             {pane && closeButton}
             {gone ? (
               <NotFoundBlock noun="article" why="It may have been removed by a feed's retention limit or deleted." action={pane ? null : <Button onClick={back}>Back to the list</Button>} />
@@ -619,7 +619,7 @@ function Toolbar(p: ToolbarProps) {
         onClick={p.onStar}
         aria-disabled={!p.a || undefined}
         aria-pressed={!!p.a?.starred}
-        aria-label={p.a?.starred ? "Unstar" : "Star"}
+        aria-label="Star"
         className={p.a?.starred ? "text-star" : undefined}
       >
         <Star aria-hidden="true" fill={p.a?.starred ? "currentColor" : "none"} />

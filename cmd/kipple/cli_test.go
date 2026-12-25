@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,11 +18,19 @@ func TestCLIRefusesToCreateOrMigrateTheDatabase(t *testing.T) {
 	opmlFile := filepath.Join(dir, "in.opml")
 	require.NoError(t, os.WriteFile(opmlFile, []byte(`<opml><body><outline text="A" xmlUrl="http://a.test/rss"/></body></opml>`), 0o600))
 
-	// no database yet: both subcommands refuse and leave nothing behind
-	require.ErrorContains(t, runAPIPassword([]string{"--data", dir}), "start `kipple serve`")
-	require.ErrorContains(t, runImport([]string{"--data", dir, opmlFile}), "start `kipple serve`")
+	// no database yet, or no such folder: every subcommand that needs one refuses and leaves nothing behind
+	none := filepath.Join(dir, "none")
+	for _, d := range []string{dir, none} {
+		_, address := addr(t, "--data", d)
+		_, clear := addr(t, "clear", "all", "--yes", "--data", d)
+		for _, err := range []error{address, clear, runAPIPassword([]string{"--data", d}), runImport([]string{"--data", d, opmlFile})} {
+			require.EqualError(t, err, "store: database does not exist yet; start `kipple serve` once first")
+		}
+	}
 	_, err := os.Stat(filepath.Join(dir, "kipple.db"))
 	require.True(t, os.IsNotExist(err), "a CLI never creates the database")
+	_, err = os.Stat(none)
+	require.True(t, os.IsNotExist(err), "nor the folder")
 
 	// once serve has initialised it, import works and leaves the server's WAL alone
 	server, err := store.Open(context.Background(), store.Options{Path: filepath.Join(dir, "kipple.db"), Logger: quiet})
@@ -34,6 +43,35 @@ func TestCLIRefusesToCreateOrMigrateTheDatabase(t *testing.T) {
 	var n int
 	require.NoError(t, server.Reader().QueryRow("SELECT count(*) FROM feeds WHERE url = 'http://a.test/rss'").Scan(&n))
 	require.Equal(t, 1, n)
+}
+
+// Asking for help, after a command too, prints every command and is no error; --version is `kipple version`.
+func TestCLIHelpAndVersion(t *testing.T) {
+	said := func(args ...string) string {
+		t.Helper()
+		old := os.Stdout
+		f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+		require.NoError(t, err)
+		defer f.Close()
+		os.Stdout = f
+		defer func() { os.Stdout = old }()
+		require.NoError(t, run(args), args)
+		b, err := os.ReadFile(f.Name())
+		require.NoError(t, err)
+		return string(b)
+	}
+	help := said("help")
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"serve", "--help"}, {"healthcheck", "-h"}, {"import", "--help"}, {"address", "clear", "--help"},
+		{"restore", "--help"}, {"password", "--help"}, {"api-password", "-help"}, {"version", "--help"}} {
+		require.Equal(t, help, said(args...), args)
+	}
+	usages := append(strings.Split(addressUsage, "\n"), "kipple serve", "kipple import", "kipple password", "kipple api-password", "kipple healthcheck", "kipple version", strings.Split(restoreUsage, "  (")[0])
+	for _, u := range usages {
+		require.Contains(t, help, strings.TrimSpace(strings.TrimPrefix(u, "usage:")))
+	}
+	require.NotContains(t, help, readPage)
+	require.Equal(t, said("version"), said("--version"))
+	require.EqualError(t, run([]string{"no-such"}), "unknown command \"no-such\" (`kipple help` lists them)")
 }
 
 // The refusals of the web import hold for the command line too: a file of folders only, an empty file and a

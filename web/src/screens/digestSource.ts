@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { InfiniteQueryObserver, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { arrivalsAmong, eventSeq, liveStore } from "@/api/events";
 import { itemsQuery, keys, LIST_KEEP_MS, readBootstrapBoth, readItems, scopeKey, SECTION_SUFFIX, useBootstrap, useHold, type BootstrapAnswer } from "@/api/queries";
+import { changedSince, lastChange } from "@/api/queryKeys";
 import type { Card, Feed, Folder, ItemsPage, Scope } from "@/api/types";
 import { sectionsFor, useDevicePrefs, type DigestOrder, type DigestSections } from "@/lib/devicePrefs";
 import { chainOf, folderTree } from "@/lib/folderTree";
@@ -528,6 +529,7 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
       // be from before a long absence, and a folder that gained its first unread article since would be left off. A
       // quiet look only counts what arrived, so it reads no bootstrap.
       const began = Date.now();
+      const since = lastChange();
       const [reads, both] = await Promise.all([
         Promise.all(asked.map(async (a) => ({ ...a, ...(await readItems(a.sc, "", SECTION_PAGE, signal, { fresh: true, quiet })) }))),
         quiet ? undefined : readBootstrapBoth(qc, signal, { fresh: true, quiet }),
@@ -546,7 +548,11 @@ export function useDigestSource(scope: Scope, on: boolean, live = true): DigestS
           opened.delete(listKey);
           // Reset, not removed: a section asked for while this read was out keeps its observer, which asks again.
           void qc.resetQueries({ queryKey: keys.itemsAll, predicate: (q) => isSection(q) && !read.has(String(q.queryKey[1])) });
-          for (const r of reads) qc.setQueryData<InfiniteData<ItemsPage, string>>(keys.section(r.sc), { pages: [r.page], pageParams: [""] });
+          // What was read from before a mark does not take it back.
+          for (const r of reads) {
+            const queryKey = keys.section(r.sc);
+            qc.setQueryData<InfiniteData<ItemsPage, string>>(queryKey, { pages: [{ ...r.page, items: changedSince(r.page.items, since, queryKey[1]) }], pageParams: [""] });
+          }
           // The cache takes the bootstrap read here unless it holds a newer server answer: a patch of the counts keeps
           // its answer's event id, so it does not count as newer. Such a patch made while the read was out is lost under
           // the read's answer, so the bootstrap is asked for once more; a refetch starts no read of the page.

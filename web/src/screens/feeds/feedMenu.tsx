@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { FolderInput, Globe, RefreshCw, Trash2 } from "lucide-react";
 import { Link, type LinkProps } from "react-router";
@@ -21,6 +21,7 @@ import { refreshMessage } from "@/lib/refreshResult";
 import { safeHttpUrl } from "@/lib/safeUrl";
 import { useStore, useStoreSelector } from "@/lib/store";
 import { useLatestRef } from "@/lib/useLatestRef";
+import { LazyDialog } from "@/shell/ErrorBoundary";
 import { dismissToast, progressToast, toast } from "@/shell/toasts";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/Icon";
@@ -133,13 +134,13 @@ export function useFeedMenu(place: Place = {}): { actions: FeedMenuActions; dial
 function FeedDialog({ asking: { kind, feed, from }, place, onClose }: { asking: Asking; place: Place; onClose: () => void }) {
   const boot = useBootstrap();
   return (
-    <Suspense fallback={null}>
+    <LazyDialog onClose={onClose}>
       {kind === "move" ? (
         <MoveDialog feeds={[feed]} folders={boot.data?.folders ?? []} allFeeds={boot.data?.feeds ?? []} onClose={onClose} onDone={(folder) => place.onMoved?.(feed, folder, from)} />
       ) : (
         <DeleteDialog feeds={[feed]} onClose={onClose} onDone={() => place.onDeleted?.(feed, from)} />
       )}
-    </Suspense>
+    </LazyDialog>
   );
 }
 

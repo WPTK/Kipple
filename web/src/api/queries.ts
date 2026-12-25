@@ -41,9 +41,9 @@ import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
 import { useEffect, useLayoutEffect, useMemo } from "react";
 import { dismissToast, settleToasts, toast } from "@/shell/toasts";
-import { PAGE_SIZE, enterList, itemsParams, keys, patchItems, scopeKey, undoKept } from "./queryKeys";
+import { PAGE_SIZE, changedSince, enterList, itemsParams, keys, lastChange, patchItems, scopeKey, undoKept, unreadSaved, whileMarking } from "./queryKeys";
 
-export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, readInLists, type ItemPatch } from "./queryKeys";
+export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, onBecameUnread, onUnreadSaved, unreadSaved, whileMarking, notMarkedSince, bringBack, answersSoFar, WAS_LOADED, type ItemPatch } from "./queryKeys";
 
 /** The toast for a failed change: one made offline that could not be stored says so, not "the server". */
 export function changeError(e: unknown, action: string): string {
@@ -314,10 +314,10 @@ export function useOpenItem() {
     onMutate: ({ id }) => {
       const text = qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext;
       const cached = findCached(qc, id);
-      if (!cached || cached.read) return { bumped: null as string | null, text };
+      if (!cached || cached.read) return { bumped: null as string | null, text, asked: lastChange() };
       patchItems(qc, [id], { read: true });
       bumpUnread(qc, cached.feed_id, -1);
-      return { bumped: cached.feed_id as string | null, text };
+      return { bumped: cached.feed_id as string | null, text, asked: lastChange() };
     },
     onError: (e, { id }, ctx) => {
       // The article itself is still on screen (it is held on the device); only the read could not be kept.
@@ -327,12 +327,14 @@ export function useOpenItem() {
       bumpUnread(qc, ctx.bumped, 1);
     },
     onSuccess: (res, { id }, ctx) => {
+      // Starred, or marked unread again, while the read was being recorded: that is newer than the answer.
+      const item = changedSince([{ ...res.item, read: true }], ctx.asked)[0]!;
       qc.setQueryData(keys.item(id), (old: ItemDetail | undefined) => {
         // The text changed while the read was being recorded (a switch, or the web page arriving): what is held is newer.
-        if (old && ctx.text && old.fulltext !== ctx.text) return { ...old, read: res.item.read };
-        return { ...(old ?? res.item), ...res.item };
+        if (old && ctx.text && old.fulltext !== ctx.text) return { ...old, read: item.read };
+        return { ...(old ?? item), ...item };
       });
-      patchItems(qc, [id], { read: true });
+      patchItems(qc, [id], { read: item.read });
     },
   });
 }
@@ -493,13 +495,33 @@ function whenServerHolds(qc: QueryClient, id: string, act: (feedMode: FeedTextMo
 }
 
 /**
- * Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. Said
- * only while the article is open, and taken away when it is left: the ways back act on that article.
+ * Says something about an article only while it is open, and takes it away when the article is left: over another one it
+ * would be read as about that one. `say` puts the message up and returns its id. False when the article is not open.
  */
-function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedTextMode, before: NonNullable<FulltextResponse["replaced"]>): void {
+function sayOfArticle(qc: QueryClient, id: string, say: () => number): boolean {
   const cache = qc.getQueryCache();
   const article = cache.find({ queryKey: keys.item(id), exact: true });
-  if (!article?.isActive()) return;
+  if (!article?.isActive()) return false;
+  const said = say();
+  const off = cache.subscribe((e) => {
+    if (e.query !== article || e.type !== "observerRemoved" || article.isActive()) return;
+    off();
+    dismissToast(said);
+  });
+  return true;
+}
+
+/**
+ * Says that the feed keeps the choice the reader wanted changed. It names the feed, so it is right over any article.
+ * Returns the message's id: it is taken away when the server turns out to have stored the change.
+ */
+function sayFeedKept(qc: QueryClient, feedId: string, e: unknown): number {
+  const name = qc.getQueryData<Bootstrap>(keys.bootstrap)?.feeds.find((f) => f.id === feedId)?.title ?? "the feed";
+  return toast(failed(`change how ${name} opens`, e), "error");
+}
+
+/** Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. */
+function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedTextMode, before: NonNullable<FulltextResponse["replaced"]>): void {
   const back = (r: TextRequest) => () => {
     // Through the mutation cache, so the article counts it among its requests while it runs.
     void qc
@@ -512,13 +534,14 @@ function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedT
           return showText(qc, id, res);
         },
         onError: (e: Error) => {
-          toast(failed("change that back", e), "error");
+          const kept = sayFeedKept(qc, feedId, e);
           // The server may have stored it before its answer was lost: both ways back are offered again only while
           // the switch still stands.
           whenServerHolds(qc, id, (held) => {
             if (held === now) sayFeedSwitched(qc, id, feedId, now, before);
             else if (held === before.feed_mode) {
               forgetFeedText(qc, feedId, id);
+              dismissToast(kept);
               toast("Changed back.", "info");
             }
           });
@@ -527,18 +550,15 @@ function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedT
       .execute(r)
       .catch(() => {}); // said above
   };
-  const said = toast(
-    now === "web" ? "This feed now opens on the web page." : "This feed now opens on its feed text.",
-    "info",
-    { label: "Undo", run: back({ id, mode: before.mode, feed_mode: before.feed_mode }) },
-    undefined,
-    { label: "Just this article", run: back({ id, feed_mode: before.feed_mode }) },
+  sayOfArticle(qc, id, () =>
+    toast(
+      now === "web" ? "This feed now opens on the web page." : "This feed now opens on its feed text.",
+      "info",
+      { label: "Undo", run: back({ id, mode: before.mode, feed_mode: before.feed_mode }) },
+      undefined,
+      { label: "Just this article", run: back({ id, feed_mode: before.feed_mode }) },
+    ),
   );
-  const off = cache.subscribe((e) => {
-    if (e.query !== article || e.type !== "observerRemoved" || article.isActive()) return;
-    off();
-    dismissToast(said);
-  });
 }
 
 export function useFulltext() {
@@ -561,23 +581,26 @@ export function useFulltext() {
       // A stored choice whose page was not fetched, with no failure stored (the site, or Kipple with large feeds, was busy):
       // no banner says so, so it is said here. One with a failure stored is said by the banner under the header.
       if (res.status === "error" && !quiet && res.fulltext && !res.fulltext.error) {
-        toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", null, "Kipple is busy with other feeds and pages. Try again in a few seconds."), "error");
+        sayOfArticle(qc, id, () => toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", null, "Kipple is busy with other feeds and pages. Try again in a few seconds."), "error"));
       }
       // Pending until the text it asked for is on screen.
       return showText(qc, id, res);
     },
     // Ends the request at once: what the server holds is found out apart from it, so the article is free meanwhile.
     onError: (e, { id, mode, feed_mode, feedId, quiet }, ctx) => {
-      if (!quiet) toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error");
       const before = ctx?.was;
       const was = before?.feed_mode;
+      const said = !quiet && sayOfArticle(qc, id, () => toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error"));
+      const kept = !said && feedId && feed_mode && was && feed_mode !== was ? sayFeedKept(qc, feedId, e) : undefined;
       if (!feedId || !feed_mode || !before || !was) return;
       // The server may have stored the switch before its answer was lost. When the feed's choice did change, what is
       // held for the feed is read again; when it changed to what this request asked, that is said with the ways back.
       whenServerHolds(qc, id, (now) => {
         if (!now || now === was) return;
         forgetFeedText(qc, feedId, id);
-        if (now === feed_mode) sayFeedSwitched(qc, id, feedId, now, { mode: before.mode, feed_mode: was });
+        if (now !== feed_mode) return;
+        if (kept !== undefined) dismissToast(kept);
+        sayFeedSwitched(qc, id, feedId, now, { mode: before.mode, feed_mode: was });
       });
     },
   });
@@ -604,11 +627,16 @@ export async function applyRead(
   const shift = unreadShift(qc, ids, read);
   const undo = opts.undo === true;
   patchItems(qc, ids, { read });
-  await supersede({ read: ids });
   try {
     try {
-      const res = await api<MarkReadResponse>("/api/items/mark-read", { method: "POST", body: { ids, read, reason, ...(undo ? { undo } : {}) } });
+      const send = async () => {
+        await supersede({ read: ids });
+        return api<MarkReadResponse>("/api/items/mark-read", { method: "POST", body: { ids, read, reason, ...(undo ? { undo } : {}) } });
+      };
+      // A list read again before the server had the mark came without it: it is made there once more.
+      const res = await whileMarking(ids, read, send, (newest) => read && patchItems(qc, newest, { read }));
       undoKept(qc, res?.kept);
+      if (!read) unreadSaved(qc, ids.filter((id) => !res?.kept?.includes(id)));
       settleToasts("read");
       return res;
     } catch (e) {

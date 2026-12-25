@@ -95,6 +95,24 @@ func TestAddressClearOneAndAll(t *testing.T) {
 	require.Equal(t, store.Security{AllowedHosts: []string{}}, normalizeSecurity(sec), "everything is back to the default")
 }
 
+// An entry with nothing in it is not called cleared. A restart may still be due: one cleared earlier is in force until then.
+func TestAddressClearSaysWhatWasEmpty(t *testing.T) {
+	dir := lockedOut(t)
+	_, err := addr(t, "clear", "access", "--yes", "--data", dir)
+	require.NoError(t, err)
+	out, err := addr(t, "clear", "all", "--data", dir)
+	require.Error(t, err)
+	require.Equal(t, "would clear the public address\nwould clear the other names for this server\nwould clear the proxy addresses\nalready empty: Cloudflare Access\n", out)
+	out, err = addr(t, "clear", "all", "--yes", "--data", dir)
+	require.NoError(t, err)
+	require.Equal(t, "cleared the public address\ncleared the other names for this server\ncleared the proxy addresses\nalready empty: Cloudflare Access\n"+
+		"Kipple reads these only when it starts: restart Kipple now (with Docker: docker restart kipple).\n", out)
+	out, err = addr(t, "clear", "all", "--yes", "--data", dir)
+	require.NoError(t, err)
+	require.Equal(t, "already empty: the public address\nalready empty: the other names for this server\nalready empty: the proxy addresses\nalready empty: Cloudflare Access\n"+
+		"Kipple reads these only when it starts: if you cleared one earlier and have not restarted Kipple since, do it now (with Docker: docker restart kipple).\n", out)
+}
+
 // normalizeSecurity turns nil lists into empty ones, so an empty list stored and a missing one compare equal.
 func normalizeSecurity(s store.Security) store.Security {
 	if s.AllowedHosts == nil {

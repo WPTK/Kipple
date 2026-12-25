@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import { useNavigate } from "react-router";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,6 +29,7 @@ import { EmptyState } from "@/ui/EmptyState";
 import { TitleRow } from "@/ui/TitleRow";
 import { cn } from "@/lib/cn";
 import { focusFromScript } from "@/lib/lastInput";
+import { LazyDialog } from "@/shell/ErrorBoundary";
 import { announce, toast } from "@/shell/toasts";
 import { RevealMore, useReveal } from "@/lib/reveal";
 import { StatusChip } from "./StatusChip";
@@ -111,7 +112,7 @@ function LogDialog({ feed, onClose }: { feed: HealthFeed; onClose: () => void })
     try {
       const r = await api<{ changed: number | string[] }>(`/api/feeds/${feed.id}/mark-fetch-read`, { method: "POST", body: { fetch_log_id: rowId } });
       const n = Array.isArray(r.changed) ? r.changed.length : r.changed;
-      toast(`${n} article${n === 1 ? "" : "s"} marked read`);
+      toast(`${n.toLocaleString()} article${n === 1 ? "" : "s"} marked read`);
       void qc.invalidateQueries({ queryKey: keys.bootstrap });
       // The reply is only a count, and the items.state event that patches the rows in place can be missed (live
       // updates down): the loaded lists reload the next time they are shown instead of keeping these articles unread.
@@ -133,11 +134,11 @@ function LogDialog({ feed, onClose }: { feed: HealthFeed; onClose: () => void })
               <span className="text-xs text-fg2">{fullDate(r.started_at)}</span>
             </div>
             <p className="text-fg2">
-              {[r.http_status ? `HTTP ${r.http_status}` : null, `${r.new_items} new`, r.updated_items ? `${r.updated_items} updated` : null, r.trimmed_items ? `${r.trimmed_items} trimmed` : null, `${r.duration_ms} ms`, r.bytes ? bytesLabel(r.bytes) : null]
+              {[r.http_status ? `HTTP ${r.http_status}` : null, `${r.new_items.toLocaleString()} new`, r.updated_items ? `${r.updated_items.toLocaleString()} updated` : null, r.trimmed_items ? `${r.trimmed_items.toLocaleString()} trimmed` : null, `${r.duration_ms} ms`, r.bytes ? bytesLabel(r.bytes) : null]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
-            {r.error ? <p className="mt-1 break-words text-danger">{r.error}</p> : null}
+            {r.error ? <p className="mt-1 break-words text-danger">{failureReason({ last_error: r.error, last_error_class: r.error_class })}.</p> : null}
             {fetchNotes(r.note, r.started_at).map((n) => (
               <p key={n} className="mt-1 break-words text-fg2">
                 {n}
@@ -573,7 +574,7 @@ export function HealthScreen() {
           )}
         </TitleRow>
       </header>
-      <div data-reveal-root="" {...rowFocus} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div data-reveal-root="" {...rowFocus} className="kp-end-room min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {h.isPending ? <Skeleton rows={5} label="Loading feed health" /> : null}
         {h.isError ? (
           <Notice tone="error">
@@ -796,9 +797,9 @@ export function HealthScreen() {
       ) : null}
       {log ? <LogDialog feed={log} onClose={() => setLog(null)} /> : null}
       {editing ? (
-        <Suspense fallback={null}>
+        <LazyDialog onClose={() => setEdit(null)}>
           <FeedEditor feed={editing} focusAddress={edit?.address} onClose={() => setEdit(null)} />
-        </Suspense>
+        </LazyDialog>
       ) : null}
       {bulk === "delete" ? (
         <DeleteDialog

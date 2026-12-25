@@ -47,7 +47,7 @@ func TestExtractTakesTurnsWithLargeFeeds(t *testing.T) {
 	target := func(path string) Target {
 		return Target{URL: srv.URL + path, AllowPrivate: true, FeedHost: "127.0.0.1", Timeout: limit}
 	}
-	feed, err := fetch.Turn(t.Context(), 1<<20)
+	feed, err := fetch.Turn(t.Context(), 1<<20, false)
 	require.NoError(t, err)
 	type outcome struct {
 		res Result
@@ -76,7 +76,7 @@ func TestExtractTakesTurnsWithLargeFeeds(t *testing.T) {
 	require.ErrorAs(t, err, &ee)
 	require.True(t, ee.Transient)
 	require.Less(t, time.Since(start), 10*time.Second, "the extractor's own limit is 15 seconds")
-	next, err := fetch.Turn(t.Context(), 1<<20) // both gave up their turn
+	next, err := fetch.Turn(t.Context(), 1<<20, false) // both gave up their turn
 	require.NoError(t, err)
 	next()
 }
@@ -100,7 +100,7 @@ func TestExtractWaitsForOthersOnlySoLong(t *testing.T) {
 	_, err := newExtractor().Extract(t.Context(), target("/slow"))
 	require.NoError(t, err)
 
-	feed, err := fetch.Turn(t.Context(), 1<<20)
+	feed, err := fetch.Turn(t.Context(), 1<<20, false)
 	require.NoError(t, err)
 	waits.Store(0)
 	start := time.Now()

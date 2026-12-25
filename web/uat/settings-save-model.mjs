@@ -7,7 +7,9 @@
 // For each width (desktop 1280x800, phone 375x812) it checks:
 //   M1  Appearance has the mode control (One theme, Follow device, On a schedule) above the swatches, and Follow device
 //       shows a Day and a Night grid of swatches, not selects;
-//   M2  at text size Largest the size buttons are whole (none clipped) and the page does not scroll sideways;
+//   M2  at text size Largest the size buttons are whole (none clipped) and the page does not scroll sideways, every theme's
+//       name is inside its button, the keys in About leave their explanations at least 12rem, and the line beside the
+//       buttons of a new filter takes three lines at most;
 //   V1  a switch that saves shows a visible Saved beside it;
 //   V2  a text setting saves with Save, Revert puts the saved text back, and a refused value keeps what was typed with
 //       the reason in words;
@@ -20,7 +22,7 @@
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 19);
+const t = await start(import.meta.url, 21);
 const { check, step } = t;
 
 await t.eachViewport(async (page, vp) => {
@@ -62,7 +64,31 @@ await t.eachViewport(async (page, vp) => {
     const clipped = await page.getByRole("group", { name: "Text size" }).locator("label").evaluateAll((els) => els.filter((l) => l.scrollWidth > l.clientWidth + 1).map((l) => l.textContent));
     check(clipped.length === 0, `${tag} M2 sizes`, "no text size button is clipped", `clipped: ${JSON.stringify(clipped)}`);
     check((await sideways()) <= 0, `${tag} M2 fit`, "the page does not scroll sideways", `${await sideways()}px over`);
+    for (const more of await page.getByRole("button", { name: /^More .*themes$/ }).all()) if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
+    const past = await page.locator("label").filter({ hasText: "Aa" }).evaluateAll((els) =>
+      els
+        .filter((l) =>
+          [...l.querySelectorAll("*")].some((e) => {
+            const words = document.createRange();
+            words.selectNodeContents(e);
+            return words.getBoundingClientRect().right > l.getBoundingClientRect().right;
+          }),
+        )
+        .map((l) => l.textContent),
+    );
+    check(past.length === 0, `${tag} M2 themes`, "every theme's name is inside its button", `these run past it: ${JSON.stringify(past)}`);
     await t.shot(page, `${tag}-text-largest`);
+    await open("about");
+    const does = await page.getByRole("region", { name: "Keyboard" }).locator("dd").first().evaluate((dd) => dd.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize));
+    check(does >= 12, `${tag} M2 keys`, "the explanation of a key has at least 12rem", `it has ${does.toFixed(1)}rem`);
+    await open("filters");
+    await page.getByRole("button", { name: "New filter" }).click();
+    const hint = page.getByRole("dialog", { name: "New filter" }).getByText("Add a word to match to save this filter.");
+    await hint.waitFor();
+    const line = await hint.evaluate((p) => p.getBoundingClientRect().height / parseFloat(getComputedStyle(p).lineHeight));
+    check(line < 3.5, `${tag} M2 hint`, "the line beside the filter's buttons takes three lines at most", `it takes ${Math.round(line)}`);
+    await page.keyboard.press("Escape");
+    await open("appearance");
     await pick(page.getByRole("group", { name: "Text size" }), "Default");
   });
 

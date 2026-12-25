@@ -267,7 +267,7 @@ func (a *API) serve(w http.ResponseWriter, r *http.Request, rest string) {
 	rt, found := a.lookup(c.name)
 	acct, err := a.account(r.Context())
 	if err != nil {
-		a.log.Error("greader: load account", "err", err)
+		store.LogFailure(a.log, slog.LevelError, "greader: load account", err)
 		c.text(http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
@@ -451,7 +451,7 @@ func (c *call) clientLogin() {
 	}
 	s, err := a.account(ctx)
 	if err != nil {
-		a.log.Error("greader: load account", "err", err)
+		store.LogFailure(a.log, slog.LevelError, "greader: load account", err)
 		c.text(http.StatusInternalServerError, "Internal Server Error")
 		return
 	}
@@ -594,7 +594,7 @@ func (c *call) serverError(what string, err error) {
 		c.text(http.StatusServiceUnavailable, "Service Unavailable")
 		return
 	}
-	c.a.log.Error("greader: "+what, "err", err, "path", c.path)
+	store.LogFailure(c.a.log, slog.LevelError, "greader: "+what, err, "path", c.path)
 	c.text(http.StatusInternalServerError, "Internal Server Error")
 }
 

@@ -67,7 +67,7 @@ function BarChart({ bars, summary, slot }: { bars: Bar[]; summary: string; slot:
     <div>
       <div className="flex gap-2">
         <div aria-hidden="true" className="flex h-32 w-8 shrink-0 flex-col justify-between text-right text-xs leading-none tabular-nums text-fg2">
-          <span>{max}</span>
+          <span>{max.toLocaleString()}</span>
           <span>0</span>
         </div>
         <div className="min-w-0 flex-1">
@@ -140,7 +140,7 @@ export function DailyChart({ data, empty }: { data: StatsSummary; empty: boolean
             .map((d) => (
               <tr key={d.date}>
                 <th scope="row">{dateWithYear(d.date)}</th>
-                <td>{d.items_read}</td>
+                <td>{d.items_read.toLocaleString()}</td>
                 <td>{durationLabel(d.active_seconds)}</td>
               </tr>
             ))}
@@ -179,7 +179,7 @@ export function MonthlyChart({ data, empty }: { data: StatsSummary; empty: boole
           {months.map((m) => (
             <tr key={m.month}>
               <th scope="row">{monthName(m.month, "long")}</th>
-              <td>{m.items_read}</td>
+              <td>{m.items_read.toLocaleString()}</td>
               <td>{durationLabel(m.active_seconds)}</td>
             </tr>
           ))}

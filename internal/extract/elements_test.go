@@ -3,6 +3,7 @@ package extract
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -75,4 +76,23 @@ func TestExtractedArticleIsCutBeforeTheCleaner(t *testing.T) {
 	require.LessOrEqual(t, given, sanitize.MaxItemHTMLBytes)
 	require.Greater(t, given, sanitize.MaxItemHTMLBytes/2) // cut, not dropped
 	require.LessOrEqual(t, len(res.HTML), sanitize.MaxItemHTMLBytes)
+
+	// A reader is told, at the end. The words of that are not the article's: search and the word count are without them.
+	require.True(t, strings.HasSuffix(res.HTML, cutNote))
+	require.Equal(t, res.HTML, sanitize.Resanitize(res.HTML), "a later cleaning leaves it")
+	require.NotContains(t, res.Text, "cut short")
+	require.Equal(t, sanitize.WordCount(res.Text), res.WordCount)
+	res, err = readable([]byte(article(longBody())), u.String(), u)
+	require.NoError(t, err)
+	require.NotContains(t, res.HTML, cutNote, "a whole one")
+
+	// Whatever the cut is in ends before that line.
+	row := "<tr><td><ul><li>" + strings.Repeat(para, 9) + ` <a href="https://example.com/b">` + para + "</a></li></ul></td></tr>"
+	res, err = readable([]byte(article(longBody()+"<table>"+strings.Repeat(row, sanitize.MaxItemHTMLBytes/len(row)*2)+"</table>")), u.String(), u)
+	require.NoError(t, err)
+	require.Regexp(t, `</li></ul></td></tr></tbody>(</\w+>)*`+regexp.QuoteMeta(cutNote)+"$", res.HTML[len(res.HTML)-500:])
+	res, err = readable([]byte("<html><body><article>"+longBody()+"<plaintext>"+strings.Repeat(para, sanitize.MaxItemHTMLBytes/len(para)*2)), u.String(), u)
+	require.NoError(t, err)
+	require.True(t, strings.HasSuffix(res.HTML, cutNote))
+	require.NotContains(t, res.Text, "</", "nothing ends a <plaintext>")
 }

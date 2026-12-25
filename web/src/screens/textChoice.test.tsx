@@ -391,7 +391,7 @@ describe("switching by hand", () => {
     await shows("web", 1);
     await user.click(screen.getByRole("button", { name: "Show feed text" }));
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    expect((await screen.findAllByText(/Couldn't change that back/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Couldn't change how Example Feed opens/)).length).toBeGreaterThan(0);
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(asked(calls)).toHaveLength(3));
   });
@@ -433,6 +433,67 @@ describe("switching by hand", () => {
     await waitFor(() => expect(reads(calls, 2)).toBeGreaterThan(before));
     await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(screen.queryByText(/This feed now/)).toBeNull();
+  });
+
+  it.each([
+    ["failed", () => json({ error: "busy", message: "Kipple is busy with other feeds and pages. Try again in about 5 seconds." }, 503)],
+    ["was too busy to fetch it", () => answer(onFeed(1, { mode: 1, effective: 1, feed_mode: "web", source: "article" }), { status: "error", chose: true })],
+  ])("says a page could not be loaded only over its own article: a request that %s", async (_how, busy) => {
+    let release!: () => void;
+    let answering = Promise.resolve();
+    server({ 1: onFeed(1), 2: onFeed(2) }, { 1: async () => (await answering, busy()) });
+    open(1);
+    const user = userEvent.setup();
+    const said = () => within(screen.getByTestId("toast-region"));
+    await shows("feed", 1);
+    // Said over its own article, it goes once the reader moves on.
+    await user.click(screen.getByRole("button", { name: "Show web page" }));
+    expect(await said().findByText(/^Couldn't load the full article/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    expect(said().queryByText(/Couldn't load the full article/)).toBeNull();
+
+    // Answered after the reader moved on, it is not said.
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 1"));
+    answering = new Promise<void>((r) => (release = r));
+    await user.click(toolbarButton());
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    release();
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(said().queryByText(/Couldn't load the full article/)).toBeNull();
+  });
+
+  it.each([
+    ["Undo", true],
+    ["Just this article", true],
+    ["a switch", false],
+  ])("says by the feed's name that %s failed after the reader moved on", async (press, back) => {
+    let release!: () => void;
+    const answering = new Promise<void>((r) => (release = r));
+    const held = { 1: onPage(1), 2: onFeed(2) };
+    server(held, {
+      1: async (_u, sent) => {
+        if (back && (sent as { mode?: 0 | null }).mode === 0) {
+          held[1] = onFeed(1, { mode: 0, feed_mode: "feed", source: "article" });
+          return answer(held[1], { chose: true, replaced: { mode: null, feed_mode: "adapt" } });
+        }
+        await answering;
+        return json({ error: "server_error", message: "boom" }, 500);
+      },
+    });
+    open(1);
+    const user = userEvent.setup();
+    await shows("web", 1);
+    await user.click(screen.getByRole("button", { name: "Show feed text" }));
+    if (back) await user.click(await screen.findByRole("button", { name: press }));
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    release();
+    const said = within(screen.getByTestId("toast-region"));
+    expect(await said.findByText(/^Couldn't change how Example Feed opens\./)).toBeInTheDocument();
+    expect(said.queryByText(/Couldn't switch to the feed text/)).toBeNull();
   });
 
   it("says nothing about the feed when the feed already had that choice", async () => {
@@ -661,11 +722,11 @@ describe("a switch whose answer is lost", () => {
    * answered by `fails`; while `later` is set, the next switch is answered by it instead. Reads of article 1 answer as
    * `read.now`: live, from the service worker's copy of before the switch, with an error, or once a promise settles.
    */
-  function lost({ fails = boom, stores = "web" as FeedTextMode } = {}) {
+  function lost({ fails = boom as () => Response | Promise<Response>, stores = "web" as FeedTextMode } = {}) {
     const held: Record<number, ItemDetail> = { 1: onFeed(1), 2: onFeed(2) };
     const before = onFeed(1);
-    // `once`: the next read to finish after waiting on `now` answers from the service worker's copy.
-    const read: { now: "live" | "cached" | "failing" | Promise<void>; once?: "cached" } = { now: "live" };
+    // `once`: the next read to finish after waiting on `now` answers from the service worker's copy, or with an error.
+    const read: { now: "live" | "cached" | "failing" | Promise<void>; once?: "cached" | "failing" } = { now: "live" };
     const next: { later?: () => Response } = {};
     const { calls } = server(
       held,
@@ -682,10 +743,10 @@ describe("a switch whose answer is lost", () => {
           if (r === "cached") return json(before, 200, { "X-Kipple-Cache": "1" });
           if (r === "failing") return boom();
           if (r !== "live") await r;
-          if (read.once === "cached") {
-            read.once = undefined;
-            return json(before, 200, { "X-Kipple-Cache": "1" });
-          }
+          const once = read.once;
+          read.once = undefined;
+          if (once === "cached") return json(before, 200, { "X-Kipple-Cache": "1" });
+          if (once === "failing") return boom();
           return json(held[1]);
         },
         "PUT /api/items/1001/star": () => json({ starred: true, restored: false }),
@@ -785,6 +846,32 @@ describe("a switch whose answer is lost", () => {
     expect(reads(calls, 1)).toBe(before);
   });
 
+  it.each([
+    ["takes back that the feed kept its choice once the server is found to hold the switch", "live", 0],
+    ["goes on saying that the feed kept its choice when the read after it fails too", "failing", 1],
+  ] as const)("%s, the article being left", async (_what, then, left) => {
+    let fail!: () => void;
+    const { read, calls } = lost({ fails: () => new Promise<Response>((r) => (fail = () => r(boom()))) });
+    open(1);
+    const user = userEvent.setup();
+    await shows("feed", 1);
+    await user.click(lineButton());
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    let answer!: () => void;
+    read.now = new Promise<void>((r) => (answer = r));
+    const before = reads(calls, 1);
+    fail();
+    const said = within(screen.getByTestId("toast-region"));
+    expect(await said.findByText(/^Couldn't change how Example Feed opens\./)).toBeInTheDocument();
+    await waitFor(() => expect(reads(calls, 1)).toBe(before + 1));
+    if (then === "failing") read.once = then;
+    answer();
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(said.queryAllByText(/^Couldn't change how Example Feed opens\./)).toHaveLength(left);
+    expect(said.queryByText(/This feed now/)).toBeNull();
+  });
+
   it("drops the comparison when a newer request about the article starts", async () => {
     const { read, next, held } = lost({ fails: offline });
     open(1);
@@ -858,9 +945,11 @@ describe("a switch whose answer is lost", () => {
     await shows("web", 1);
     await user.click(screen.getByRole("button", { name: "Show feed text" }));
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    expect((await screen.findAllByText(/Couldn't change that back/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Couldn't change how Example Feed opens/)).length).toBeGreaterThan(0);
     await shows("web", 1);
     expect((await screen.findAllByText("Changed back.")).length).toBeGreaterThan(0);
+    // The feed did change, so the message that it could not be is gone.
+    expect(within(screen.getByTestId("toast-region")).queryByText(/Couldn't change how/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(asked(calls)).toHaveLength(2);
   });

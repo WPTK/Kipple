@@ -269,13 +269,20 @@ body {
 }
 :where(:root:not([data-pointer-focus])) .row-link:focus-visible::before {
   outline: var(--kp-ring-w) solid var(--kp-ring-color);
-  outline-offset: calc(var(--kp-ring-w) * -1);
+  outline-offset: calc(var(--kp-ring-w) * -1 - var(--kp-ring-sel, 0px));
 }
 
 /* A focusable scroll region that fills its pane (Your year): the ring goes inside, where the screen edges and
    #root's overflow cannot clip it. Unlayered like the rules above, which a Tailwind utility could not override. */
 .kp-scroll-region:focus-visible {
   outline-offset: -3px;
+}
+
+/* The part of a screen that scrolls keeps room at its end while the offline notice stands over it (data-pill, set by
+   OfflineNotice.tsx), so the last button can be scrolled clear of it. Less in a low window (a phone held sideways), where
+   10 rem of large text is the whole screen. Unlayered, over the screen's own padding. */
+[data-pill] .kp-end-room {
+  padding-bottom: min(10rem, 40vh);
 }
 
 /* App frame: 100dvh with a scrolling region per pane, never the body. Clipped, not hidden: a hidden overflow can still be
@@ -609,6 +616,9 @@ a.sr-only-live:focus {
 :root[data-targets="large"] #root :is(button, [role="menuitem"]):not(.article-body *):not(.kp-row *) { min-width: 3.5rem; }
 :root[data-targets="large"] #root :is(nav a, a.row-link, label.min-h-11, .hit, .hit-row) { min-height: 3.5rem; min-width: 3.5rem; }
 :root[data-targets="large"] .row-host { --row-min: 4.25rem; }
+/* The article toolbar's controls are 56 px wide where all seven fit, and share one row down to 44 px each on a narrower
+   phone. The doubled #root makes this beat the 56 px rule above. */
+:root[data-targets="large"] #root#root [aria-label="Article actions"] > button { flex: 1 1 2.75rem; min-width: 2.75rem; max-width: 3.5rem; }
 
 /* A short screen (a phone held sideways; the app shell sets data-short from SHORT_QUERY): the tab bar is one row of
    icon and name, 44 px tall. The doubled #root makes this rule beat the large-targets rule above whatever the order of
@@ -840,8 +850,8 @@ a.sr-only-live:focus {
 :root[data-motion="off"] .wrapped-card { animation: kp-wrapped-in 0.4s ease-out both; }
 
 /* The setting a Settings search result opened: an outline and the word "Found", so it is not marked by colour alone.
-   It clears on the next input (SettingsSearch.tsx). */
-[data-setting-anchor][data-found] { position: relative; outline: 2px solid var(--color-accent); outline-offset: 6px; border-radius: 0.5rem; }
+   It clears on the next input (SettingsSearch.tsx). The word stands over the setting, in the margin scrolling leaves. */
+[data-setting-anchor][data-found] { position: relative; scroll-margin-top: 2rem; outline: 2px solid var(--color-accent); outline-offset: 6px; border-radius: 0.5rem; }
 [data-setting-anchor][data-found]::before {
   content: "Found";
   position: absolute;

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -35,28 +36,30 @@ func TestFilterDeleteGateWaitPastBudgetIsResumable(t *testing.T) {
 	oldB, oldS := deleteFilterBudget, deleteFilterSlack
 	deleteFilterBudget, deleteFilterSlack = 50*time.Millisecond, 300*time.Millisecond
 	t.Cleanup(func() { deleteFilterBudget, deleteFilterSlack = oldB, oldS })
-	h := newHarness(t)
-	c := h.login()
-	feed := h.addFeed("A", 0)
-	h.bulkItems(feed, 40)
-	id := h.mustFilter(c, map[string]any{"action": "mute", "terms": []string{"spam"}, "apply_existing": map[string]any{}})
-	require.Eventually(t, func() bool {
-		return h.srv.applyStatus() == nil && h.count("SELECT count(*) FROM items WHERE muted_by IS NOT NULL") == 20
-	}, 10*time.Second, 20*time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		c := h.login()
+		feed := h.addFeed("A", 0)
+		h.bulkItems(feed, 40)
+		id := h.mustFilter(c, map[string]any{"action": "mute", "terms": []string{"spam"}, "apply_existing": map[string]any{}})
+		require.Eventually(t, func() bool {
+			return h.srv.applyStatus() == nil && h.count("SELECT count(*) FROM items WHERE muted_by IS NOT NULL") == 20
+		}, 10*time.Second, 20*time.Millisecond)
 
-	release, err := h.db.AcquireGate(context.Background()) // a long fetch commit holds the gate
-	require.NoError(t, err)
-	code, out, _ := h.api(c, "DELETE", "/api/filters/"+id+"?unmute=read", "")
-	require.Equal(t, http.StatusAccepted, code, "%v", out)
-	require.Equal(t, false, out["done"])
-	require.Equal(t, 1, h.count("SELECT count(*) FROM filters WHERE enabled = 0"), "the rule stays, disabled")
-	release()
+		release, err := h.db.AcquireGate(context.Background()) // a long fetch commit holds the gate
+		require.NoError(t, err)
+		code, out, _ := h.api(c, "DELETE", "/api/filters/"+id+"?unmute=read", "")
+		require.Equal(t, http.StatusAccepted, code, "%v", out)
+		require.Equal(t, false, out["done"])
+		require.Equal(t, 1, h.count("SELECT count(*) FROM filters WHERE enabled = 0"), "the rule stays, disabled")
+		release()
 
-	code, out, _ = h.api(c, "DELETE", "/api/filters/"+id+"?unmute=read", "")
-	require.Equal(t, http.StatusOK, code, "%v", out)
-	require.Equal(t, true, out["done"])
-	require.Zero(t, h.count("SELECT count(*) FROM items WHERE muted_by IS NOT NULL"))
-	require.Zero(t, h.count("SELECT count(*) FROM filters"))
+		code, out, _ = h.api(c, "DELETE", "/api/filters/"+id+"?unmute=read", "")
+		require.Equal(t, http.StatusOK, code, "%v", out)
+		require.Equal(t, true, out["done"])
+		require.Zero(t, h.count("SELECT count(*) FROM items WHERE muted_by IS NOT NULL"))
+		require.Zero(t, h.count("SELECT count(*) FROM filters"))
+	})
 }
 
 // A run is listed (bootstrap, /api/status) while it counts its candidates, so it ends with a run.done even when the

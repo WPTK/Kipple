@@ -3,7 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { makeQueryClient } from "@/App";
-import { keys } from "@/api/queries";
+import { keys, patchItems } from "@/api/queries";
 import type { Bootstrap, Feed } from "@/api/types";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore } from "@/api/events";
@@ -35,6 +35,27 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it("a new page keeps what was marked while it was being read", async () => {
+  const starts: (() => void)[] = [];
+  mockFetch({
+    "GET /api/bootstrap": () => json(library([2])),
+    "GET /api/items": (_u, init) => {
+      const answer = () => json(pageOf([card(1, { feed_id: "20" }), card(2, { feed_id: "20" })], null, "900000"));
+      return new Headers(init?.headers).has("X-Kipple-Fresh") ? new Promise<Response>((r) => starts.push(() => r(answer()))) : answer();
+    },
+    "GET /api/settings": () => json({ settings: [], values: {} }),
+  });
+  const qc = makeQueryClient({ retry: false });
+  const { result } = renderHook(() => useDigestSource({ view: "unread" }, true), { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> });
+  await waitFor(() => expect(result.current.cards).toHaveLength(2));
+  const reading = result.current.readStart!();
+  await waitFor(() => expect(starts).toHaveLength(1));
+  patchItems(qc, [card(1).id], { read: true });
+  starts[0]!();
+  await (await reading).apply();
+  await waitFor(() => expect(result.current.cards.map((c) => c.read)).toEqual([true, false]));
 });
 
 describe("the server counts held for a new page", () => {

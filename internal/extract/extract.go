@@ -14,11 +14,13 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"codeberg.org/readeck/go-readability/v2"
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"github.com/WPTK/kipple/internal/feedurl"
 	"github.com/WPTK/kipple/internal/fetch"
@@ -251,18 +253,52 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 	if len(e.opt.Process) == 0 {
 		return read(bytes.NewReader(raw), j)
 	}
-	if err := reading.take(waits, t.Wait > 0); err != nil {
+	if err := reading.Take(waits, t.Wait > 0); err != nil {
 		if ctx.Err() == nil {
 			err = ErrBusy
 		}
 		return Result{}, err
 	}
-	defer reading.give()
+	defer reading.Give()
 	return inProcess(ctx, e.opt.Process, j, raw, e.opt.Logger)
 }
 
 // cleanArticle is what the extracted article goes through; a test replaces it to see what it is given.
 var cleanArticle = sanitize.Content
+
+// cutNote ends the HTML of an article that was cut. It is no part of its text, which is searched and counted. A new
+// sanitize.PolicyVersion makes the text again from the HTML of each article it changes: the note is then in it.
+const cutNote = "<p><em>This article was too long and was cut short here. The rest is on its web page.</em></p>"
+
+// endsRoom is more than openEnds and cutNote take: the parser refuses more than 512 elements inside each other.
+const endsRoom = 8 << 10
+
+// openEnds returns the end tags that article lacks because it was cut. As it was rendered from a tree, every other element
+// in it has its own. The cleaner drops an element with a name HTML does not have, however long that is.
+func openEnds(article string) string {
+	var open []atom.Atom
+	z := html.NewTokenizer(strings.NewReader(article))
+	for {
+		switch z.Next() {
+		case html.StartTagToken:
+			name, _ := z.TagName()
+			open = append(open, atom.Lookup(name))
+		case html.EndTagToken:
+			open = open[:max(len(open)-1, 0)]
+		case html.ErrorToken:
+			var ends strings.Builder
+			for _, a := range slices.Backward(open) {
+				if a == atom.Plaintext { // nothing ends it: the tags would be words of the article
+					return ""
+				}
+				if a != 0 {
+					ends.WriteString("</" + a.String() + ">")
+				}
+			}
+			return ends.String()
+		}
+	}
+}
 
 // readable turns an HTML page, in UTF-8, into the reading view. It is the part of Extract that handles untrusted markup.
 // pageURL is the article address from the feed item, final where redirects ended.
@@ -303,7 +339,10 @@ func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	}
 	// The same pipeline as feed content: absolutize against where redirects
 	// ended, then the feed policy.
-	article, _ := sanitize.CutHTML(buf.String(), sanitize.MaxItemHTMLBytes)
+	article, cut := sanitize.CutHTML(buf.String(), sanitize.MaxItemHTMLBytes-endsRoom)
+	if cut {
+		article += openEnds(article)
+	}
 	htmlOut, text := cleanArticle(article, final.String())
 	wc := sanitize.WordCount(text)
 	if wc == 0 {
@@ -315,6 +354,9 @@ func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	}
 	if len(img) > feedurl.MaxLen { // the image proxy takes none that long, and a list of articles holds each of theirs
 		img = ""
+	}
+	if cut {
+		htmlOut += cutNote
 	}
 	return Result{HTML: htmlOut, Text: text, WordCount: wc, ImageURL: img, SourceURL: final.String()}, nil
 }

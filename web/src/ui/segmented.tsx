@@ -64,6 +64,8 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
     onChange(v);
   };
 
+  // Five or more on one row (Spacing, Text size) have short labels and fit the Aa panel only with 4 px at each side.
+  const pad = options.length > 4 && !wrap ? "px-1" : "px-2";
   return (
     <fieldset className="@container min-w-0">
       <legend className="text-sm font-semibold">{legend}</legend>
@@ -122,7 +124,7 @@ export function Segmented<T extends string | number>({ legend, hint, value, opti
                 }}
                 className="sr-only-live"
               />
-              <span className="min-w-11 px-1">{o.label}</span>
+              <span className={cn("min-w-11", pad)}>{o.label}</span>
             </label>
           );
         })}

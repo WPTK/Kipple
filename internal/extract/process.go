@@ -14,12 +14,12 @@ import (
 	"os/exec"
 	"runtime/debug"
 	"runtime/metrics"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/net/html/charset"
+
+	"github.com/WPTK/kipple/internal/fetch"
 )
 
 // What readability does with a page cannot be stopped, and the page does not tell how long that takes or how much memory:
@@ -49,59 +49,7 @@ func memoryFor(size int) int { return min(leastMemory+memoryPerByte*size, mostMe
 func timeFor(size int) time.Duration { return leastTime + time.Duration(size>>20)*time.Second }
 
 // One page is read at a time: two could take twice the memory, and most take a few hundredths of a second.
-var reading turns
-
-// turns gives one turn at a time, first come, first served, but to those a person waits for before all others.
-type turns struct {
-	mu     sync.Mutex
-	taken  bool
-	people []chan struct{} // each closed once it has its turn
-	others []chan struct{}
-}
-
-// take waits for a turn, which give ends.
-func (t *turns) take(ctx context.Context, person bool) error {
-	in, line := make(chan struct{}), &t.others
-	if person {
-		line = &t.people
-	}
-	t.mu.Lock()
-	*line = append(*line, in)
-	t.let()
-	t.mu.Unlock()
-	select {
-	case <-in:
-		return nil
-	case <-ctx.Done():
-	}
-	t.mu.Lock()
-	i := slices.Index(*line, in)
-	if i >= 0 {
-		*line = slices.Delete(*line, i, i+1)
-	}
-	t.mu.Unlock()
-	if i < 0 {
-		t.give() // it came at the same moment
-	}
-	return ctx.Err()
-}
-
-func (t *turns) give() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.taken = false
-	t.let()
-}
-
-func (t *turns) let() {
-	for _, line := range []*[]chan struct{}{&t.people, &t.others} {
-		if !t.taken && len(*line) > 0 {
-			t.taken = true
-			close((*line)[0])
-			*line = (*line)[1:]
-		}
-	}
-}
+var reading fetch.Turns
 
 // job is what the process is told. The page follows it, as it was sent.
 type job struct {

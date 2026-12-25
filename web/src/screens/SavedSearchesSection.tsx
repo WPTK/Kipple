@@ -6,6 +6,7 @@ import { deleteSavedSearch, invalidateSavedSearches, patchSavedSearch, savedSear
 import type { Bootstrap, SavedSearch } from "@/api/types";
 import { errorMessage } from "@/api/client";
 import { DND_ROW_CLASS, arrayMove, insertBefore, useRowDnd, type DragSource } from "@/lib/dnd";
+import { handFocusOn } from "@/lib/handFocusOn";
 import { SEARCH_ORDER_LABELS } from "@/lib/searchPrefs";
 import { cn } from "@/lib/cn";
 import { visibleFeeds } from "@/lib/visibleFeeds";
@@ -81,12 +82,13 @@ function EditDialog({ search, onClose }: { search: SavedSearch; onClose: () => v
       open
       onOpenChange={(o) => !o && !busy && onClose()}
       title="Edit saved search"
+      onSubmit={() => void save()}
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="solid" onClick={() => void save()} disabled={busy || !name.trim() || !q.trim()}>
+          <Button variant="solid" type="submit" disabled={busy || !name.trim() || !q.trim()}>
             {busy ? "Saving" : "Save"}
           </Button>
         </>
@@ -200,7 +202,7 @@ export function SavedSearchesSection() {
       ) : null}
       {!loading && !error && searches.length === 0 ? <p className="text-sm text-fg2">None yet. Search for something, then choose Save this search.</p> : null}
       {searches.length ? (
-        <ul id={listId} ref={box} aria-label="Saved searches" className="flex flex-col gap-2">
+        <ul id={listId} ref={box} aria-label="Saved searches" tabIndex={-1} className="flex flex-col gap-2">
           {searches.map((s, i) => {
             const src: DragSource = { kind: "saved", id: s.id, group: "saved" };
             const dragged = dragging?.id === s.id;
@@ -209,6 +211,7 @@ export function SavedSearchesSection() {
             return (
               <li
                 key={s.id}
+                ref={handFocusOn}
                 {...dnd.rowProps(src)}
                 style={dragged ? { transform: `translateY(${dnd.state.dy}px)` } : undefined}
                 className={cn(

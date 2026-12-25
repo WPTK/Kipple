@@ -408,10 +408,9 @@ describe("Settings > Saved searches", () => {
     const dlg = await screen.findByRole("dialog", { name: "Edit saved search" });
     const name = within(dlg).getByRole("textbox", { name: "Name" });
     await user.clear(name);
-    await user.type(name, "Rust!");
     await user.selectOptions(within(dlg).getByRole("combobox", { name: "Where" }), "feed:1");
     await user.selectOptions(within(dlg).getByRole("combobox", { name: "Sort by" }), "oldest");
-    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    await user.type(name, "Rust!{Enter}");
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(body(calls.find((c) => c.method === "PATCH"))).toEqual({ name: "Rust!", scope: { feed_id: "1" }, order: "oldest" });
   });
@@ -430,7 +429,14 @@ describe("Settings > Saved searches", () => {
   });
 
   it("deletes after a confirm", async () => {
-    const { calls } = base({ "DELETE /api/saved-searches/s3": () => new Response(null, { status: 204 }) });
+    let saved = SAVED;
+    const { calls } = base({
+      "GET /api/saved-searches": () => json({ saved_searches: saved }),
+      "DELETE /api/saved-searches/s3": () => {
+        saved = saved.filter((s) => s.id !== "s3");
+        return new Response(null, { status: 204 });
+      },
+    });
     go("/settings/filters");
     const user = userEvent.setup();
     const list = await screen.findByRole("list", { name: "Saved searches" });
@@ -440,6 +446,9 @@ describe("Settings > Saved searches", () => {
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     await user.click(within(dlg).getByRole("button", { name: "Delete saved search" }));
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url.pathname === "/api/saved-searches/s3")).toBe(true));
+    // Its row is gone, and the focus is on the list, not at the top of the page.
+    await waitFor(() => expect(within(list).queryByRole("button", { name: "Delete Starred go" })).toBeNull());
+    await waitFor(() => expect(list).toHaveFocus());
   });
 
   it("reorders with the buttons through POST /api/saved-searches/reorder", async () => {

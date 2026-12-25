@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { applyRead, applyStar, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, keys, staleLists, undoKept, patchItems, readInLists } from "@/api/queries";
+import { applyRead, applyStar, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, keys, onBecameUnread, staleLists, undoKept, unreadSaved, patchItems, whileMarking } from "@/api/queries";
 import { api, failed } from "@/api/client";
 import { markAllRead, markRange, type RangeParams } from "@/api/bulk";
 import type { BulkMarkResponse, Card, ItemsPage, MarkReadResponse, Scope } from "@/api/types";
@@ -10,33 +10,18 @@ import { beginUndo, type UndoChange } from "./undo";
 
 /**
  * Articles the user marked read on purpose, with a button, a key or the menu (not by opening them, and not by a
- * swipe, which removes its row itself). The Unread list lets those rows leave after a moment; marking one
- * unread again, or undoing, takes it back out of this set and the row stays.
+ * swipe, which removes its row itself). The Unread list lets those rows leave after a moment; one that becomes
+ * unread again goes back out of this set and the row stays.
  */
 export const readIntent = createStore<ReadonlySet<string>>(new Set());
 function addIntent(ids: string[]): void {
   readIntent.set((s) => new Set([...s, ...ids]));
 }
-function dropIntent(ids: string[]): void {
-  readIntent.set((s) => (ids.some((i) => s.has(i)) ? new Set([...s].filter((x) => !ids.includes(x))) : s));
+function dropIntent(ids: readonly string[]): void {
+  const gone = new Set(ids);
+  readIntent.set((s) => ([...s].some((i) => gone.has(i)) ? new Set([...s].filter((i) => !gone.has(i))) : s));
 }
-
-const unreadListeners = new Set<(ids: string[]) => void>();
-/**
- * Called with ids that became unread again (an undo of a mark-read, or a mark-unread). A list that was left since (a phone
- * shows the article in a new screen) keeps remembered hidden rows, and so does the one that is on screen now; this is
- * how they hear those are back.
- */
-export function onBecameUnread(fn: (ids: string[]) => void): () => void {
-  unreadListeners.add(fn);
-  return () => unreadListeners.delete(fn);
-}
-/** Not the ones the reader has marked read again since: the server's answer can come after that. */
-function notifyUnread(qc: QueryClient, ids: string[]): void {
-  const again = readInLists(qc, ids);
-  const unread = ids.filter((id) => !again.has(id));
-  if (unread.length) for (const fn of unreadListeners) fn(unread);
-}
+onBecameUnread(dropIntent);
 
 /** Read, unread and star changes with their undo entries. One place, so every gesture agrees. */
 export function useItemActions() {
@@ -53,7 +38,9 @@ function allKept(ids: string[], kept: string[] | undefined): true | "kept" {
 async function undoBulk(qc: QueryClient, ids: string[], ledger: string[]): Promise<boolean | "kept"> {
   const requests = undoRequests(ids, ledger);
   patchItems(qc, ids, { read: false });
-  const sent = await Promise.allSettled(requests.map((r) => api<MarkReadResponse>("/api/items/mark-read", { method: "POST", body: { ids: r.ids, ...(r.ledger.length ? { ledger_ids: r.ledger } : {}), read: false, reason: "bulk", undo: true } })));
+  const sent = await whileMarking(ids, false, () =>
+    Promise.allSettled(requests.map((r) => api<MarkReadResponse>("/api/items/mark-read", { method: "POST", body: { ids: r.ids, ...(r.ledger.length ? { ledger_ids: r.ledger } : {}), read: false, reason: "bulk", undo: true } }))),
+  );
   const lost = requests.filter((_, i) => sent[i]!.status === "rejected");
   const kept: string[] = [];
   for (const s of sent) {
@@ -70,7 +57,7 @@ async function undoBulk(qc: QueryClient, ids: string[], ledger: string[]): Promi
   }
   const still = new Set([...kept, ...lost.flatMap((r) => r.ids)]);
   invalidateUnreadLists(qc);
-  notifyUnread(qc, ids.filter((id) => !still.has(id)));
+  unreadSaved(qc, ids.filter((id) => !still.has(id)));
   // Ledger rows the undo flipped back are a change even when every stored article was kept.
   return ledger.length > 0 ? true : allKept(ids, kept);
 }
@@ -112,9 +99,9 @@ export function arrivedAfter(id: string, asOf: string | undefined): boolean {
 export function restoredMessage(n: number, unread: number): string {
   if (n === 0) return "Nothing to restore";
   if (n === 1) return unread ? "Restored. It is unread again." : "Restored. It stays read, as it was before it was muted.";
-  if (unread === n) return `Restored ${n} articles. They are unread again.`;
-  if (unread === 0) return `Restored ${n} articles. They stay read, as they were before they were muted.`;
-  return `Restored ${n} articles. ${unread} of them ${unread === 1 ? "is" : "are"} unread again; the others stay read, as they were before they were muted.`;
+  if (unread === n) return `Restored ${n.toLocaleString()} articles. They are unread again.`;
+  if (unread === 0) return `Restored ${n.toLocaleString()} articles. They stay read, as they were before they were muted.`;
+  return `Restored ${n.toLocaleString()} articles. ${unread.toLocaleString()} of them ${unread === 1 ? "is" : "are"} unread again; the others stay read, as they were before they were muted.`;
 }
 
 /** The most ids GET /api/items?ids= takes in one request (the server's card limit). */
@@ -140,10 +127,7 @@ export function itemActions(qc: QueryClient) {
     }
     if (read && reason === "key") addIntent(ids);
     else dropIntent(ids);
-    if (!read) {
-      invalidateUnreadLists(qc);
-      notifyUnread(qc, ids);
-    }
+    if (!read) invalidateUnreadLists(qc);
     if (!ticket) {
       announce(read ? "Marked read" : "Marked unread");
       return;
@@ -152,14 +136,10 @@ export function itemActions(qc: QueryClient) {
       ids,
       restore,
       undo: async (undoIds) => {
-        dropIntent(undoIds);
         // Undoing a mark read is a mark unread, which would also un-mute an article a filter muted since: `undo`
         // has the server leave those alone (an undo of a mark unread marks read, which never un-mutes).
         const res = await applyRead(qc, undoIds, !read, "key", { undo: read });
-        if (res && read) {
-          invalidateUnreadLists(qc);
-          notifyUnread(qc, undoIds.filter((id) => !res.kept?.includes(id)));
-        }
+        if (res && read) invalidateUnreadLists(qc);
         return res === undefined ? false : read ? allKept(undoIds, res.kept) : true;
       },
     });
@@ -220,13 +200,15 @@ export function itemActions(qc: QueryClient) {
    * After a bulk call: patch the ids the server changed. `local` are the rows the caller optimistically marked (and
    * possibly hid). Of the ones the server did not change, those above the list's `as_of` (`asOf`) were left alone because
    * of the bound: they go back to unread and `unhide` brings them back on screen. For the rest the server is asked what
-   * they are now (recheckUnchanged). Says what the call came to; the caller announces and offers the undo.
+   * they are now (recheckUnchanged). `marked` hears of all it changed, which can be more than the caller had loaded. Says
+   * what the call came to; the caller announces and offers the undo.
    */
   async function settleBulk(
     res: { changed: string[]; count?: number; undoable?: boolean; ledger_ids?: string[] },
     local: string[],
     asOf: string | undefined,
     unhide?: (ids: string[]) => void,
+    marked?: (ids: string[]) => void,
   ): Promise<{ changed: string[]; ledger: string[]; count: number; overCap: boolean }> {
     const overCap = res.undoable === false && res.changed.length === 0 && (res.count ?? 0) > 0;
     if (overCap) {
@@ -237,6 +219,7 @@ export function itemActions(qc: QueryClient) {
     // Only what the server says it changed is undoable: local guesses would flip items another client read.
     const changed = res.undoable === false ? [] : res.changed;
     if (changed.length) patchItems(qc, changed, { read: true });
+    marked?.(changed);
     const kept = new Set(changed);
     const skipped = local.filter((id) => !kept.has(id) && arrivedAfter(id, asOf));
     if (skipped.length) {
@@ -255,25 +238,26 @@ export function itemActions(qc: QueryClient) {
     asOf: string | undefined,
     restore?: () => void,
     unhide?: (ids: string[]) => void,
+    marked?: (ids: string[]) => void,
   ): Promise<UndoChange | null> {
-    const r = await settleBulk(res, local, asOf, unhide);
+    const r = await settleBulk(res, local, asOf, unhide, marked);
     if (r.overCap) {
-      announce(`Marked ${r.count} as read`);
+      announce(`Marked ${r.count.toLocaleString()} as read`);
       return null;
     }
     if (r.changed.length === 0) {
-      announce(r.count === 0 ? "Nothing to mark" : `Marked ${r.count} as read`);
+      announce(r.count === 0 ? "Nothing to mark" : `Marked ${r.count.toLocaleString()} as read`);
       return null;
     }
     return { ids: r.changed, restore, undo: (ids) => undoBulk(qc, ids, r.ledger) };
   }
 
   /** A bulk mark: its undo group is on the stack from the moment the rows turn read, filled in by the answer. */
-  async function bulkMark(send: () => Promise<BulkMarkResponse>, local: string[], asOf: string | undefined, restore?: () => void, unhide?: (ids: string[]) => void): Promise<void> {
+  async function bulkMark(send: () => Promise<BulkMarkResponse>, local: string[], asOf: string | undefined, restore?: () => void, unhide?: (ids: string[]) => void, marked?: (ids: string[]) => void): Promise<void> {
     const ticket = beginUndo("read", { bulk: true });
     patchItems(qc, local, { read: true });
     try {
-      ticket.settle(await finishBulk(await send(), local, asOf, restore, unhide));
+      ticket.settle(await finishBulk(await whileMarking(local, true, send), local, asOf, restore, unhide, marked));
     } catch (e) {
       ticket.settle(null);
       patchItems(qc, local, { read: false });
@@ -291,10 +275,11 @@ export function itemActions(qc: QueryClient) {
     requests: { send: () => Promise<BulkMarkResponse>; local: string[]; asOf: string | undefined }[],
     restore?: () => void,
     unhide?: (ids: string[]) => void,
+    marked?: (ids: string[]) => void,
   ): Promise<void> {
     const ticket = beginUndo("read", { bulk: true });
     patchItems(qc, requests.flatMap((r) => r.local), { read: true });
-    const sent = await Promise.allSettled(requests.map((r) => r.send()));
+    const sent = await Promise.allSettled(requests.map((r) => whileMarking(r.local, true, r.send)));
     const lost = requests.filter((_, i) => sent[i]!.status === "rejected");
     const failedLocal = lost.flatMap((r) => r.local);
     if (lost.length === requests.length) {
@@ -311,7 +296,7 @@ export function itemActions(qc: QueryClient) {
     const done = await Promise.all(
       requests.flatMap((r, i) => {
         const s = sent[i]!;
-        return s.status === "fulfilled" ? [settleBulk(s.value, r.local, r.asOf, unhide)] : [];
+        return s.status === "fulfilled" ? [settleBulk(s.value, r.local, r.asOf, unhide, marked)] : [];
       }),
     );
     const count = done.reduce((n, d) => n + d.count, 0);
@@ -322,19 +307,19 @@ export function itemActions(qc: QueryClient) {
     const note = (lost.length ? " Some of it could not be marked." : "") + (capped && ids.length ? " Part of it is too large to undo." : "");
     if (ids.length === 0) {
       ticket.settle(null);
-      announce(count === 0 && !lost.length ? "Nothing to mark" : `Marked ${count} as read.${note}`.trim());
+      announce(count === 0 && !lost.length ? "Nothing to mark" : `Marked ${count.toLocaleString()} as read.${note}`.trim());
       return;
     }
     ticket.settle({ ids, restore, undo: (undoIds) => undoBulk(qc, undoIds, ledger) });
-    if (note) announce(`Marked ${count} as read.${note}`);
+    if (note) announce(`Marked ${count.toLocaleString()} as read.${note}`);
   }
 
-  function markSide(p: RangeParams, local: string[], restore?: () => void, unhide?: (ids: string[]) => void): Promise<void> {
-    return bulkMark(() => markRange(p), local, p.maxId, restore, unhide);
+  function markSide(p: RangeParams, local: string[], restore?: () => void, unhide?: (ids: string[]) => void, marked?: (ids: string[]) => void): Promise<void> {
+    return bulkMark(() => markRange(p), local, p.maxId, restore, unhide, marked);
   }
 
-  function markAll(scope: Scope, maxId: string | undefined, local: string[], restore?: () => void, unhide?: (ids: string[]) => void): Promise<void> {
-    return bulkMark(() => markAllRead(scope, maxId), local, maxId, restore, unhide);
+  function markAll(scope: Scope, maxId: string | undefined, local: string[], restore?: () => void, unhide?: (ids: string[]) => void, marked?: (ids: string[]) => void): Promise<void> {
+    return bulkMark(() => markAllRead(scope, maxId), local, maxId, restore, unhide, marked);
   }
 
   /**
@@ -360,7 +345,7 @@ export function itemActions(qc: QueryClient) {
     dropFromLists(qc, ids, isMutedList);
     // Back in All and search (and, the unread ones, in Unread) the next time those are shown, the list this was asked from too.
     staleLists(qc, isNotMutedList);
-    notifyUnread(qc, unread);
+    unreadSaved(qc, unread);
     // Asked for, not reckoned: the server's own `counts` event may have come before this answer.
     void qc.invalidateQueries({ queryKey: keys.bootstrap });
     announce(restoredMessage(changed.length, unread.length));
@@ -368,8 +353,8 @@ export function itemActions(qc: QueryClient) {
   }
 
   /** Mark all on a list made of lists (the Digest): see bulkMarkMany. */
-  function markAllIn(requests: { scope: Scope; maxId: string | undefined; local: string[] }[], restore?: () => void, unhide?: (ids: string[]) => void): Promise<void> {
-    return bulkMarkMany(requests.map((r) => ({ send: () => markAllRead(r.scope, r.maxId), local: r.local, asOf: r.maxId })), restore, unhide);
+  function markAllIn(requests: { scope: Scope; maxId: string | undefined; local: string[] }[], restore?: () => void, unhide?: (ids: string[]) => void, marked?: (ids: string[]) => void): Promise<void> {
+    return bulkMarkMany(requests.map((r) => ({ send: () => markAllRead(r.scope, r.maxId), local: r.local, asOf: r.maxId })), restore, unhide, marked);
   }
 
   return { setRead, toggleRead, toggleStar, markSide, markAll, markAllIn, restoreMuted };

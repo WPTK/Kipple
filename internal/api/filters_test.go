@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -323,60 +324,62 @@ func TestFilterPreviewBudget(t *testing.T) {
 
 func TestFilterApplyRunBatchesAndEvents(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, func(o *Options) { o.CountsInterval = 20 * time.Millisecond })
-	c := h.login()
-	feed := h.addFeed("A", 0)
-	h.bulkItems(feed, 1300)
-	h.exec("UPDATE items SET starred = 1 WHERE title = 'spam 4'")
-	id := h.mustFilter(c, map[string]any{"action": "mute", "terms": []string{"spam"}})
-	sub := h.hub.Subscribe(0)
-	defer sub.Close()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, func(o *Options) { o.CountsInterval = 20 * time.Millisecond })
+		c := h.login()
+		feed := h.addFeed("A", 0)
+		h.bulkItems(feed, 1300)
+		h.exec("UPDATE items SET starred = 1 WHERE title = 'spam 4'")
+		id := h.mustFilter(c, map[string]any{"action": "mute", "terms": []string{"spam"}})
+		sub := h.hub.Subscribe(0)
+		defer sub.Close()
 
-	code, out, _ := h.api(c, "POST", "/api/filters/"+id+"/apply", "")
-	require.Equal(t, http.StatusAccepted, code, "%v", out)
-	require.Equal(t, "filter_apply", out["kind"])
-	require.Equal(t, id, out["filter_id"])
-	require.NotEmpty(t, out["id"])
-	require.EqualValues(t, 1299, out["total"])
+		code, out, _ := h.api(c, "POST", "/api/filters/"+id+"/apply", "")
+		require.Equal(t, http.StatusAccepted, code, "%v", out)
+		require.Equal(t, "filter_apply", out["kind"])
+		require.Equal(t, id, out["filter_id"])
+		require.NotEmpty(t, out["id"])
+		require.EqualValues(t, 1299, out["total"])
 
-	evs := collect(t, sub, "run.done", 10*time.Second)
-	start := ofType(evs, "run.start")
-	require.Len(t, start, 1)
-	require.Equal(t, out["id"], start[0]["run_id"])
-	require.Equal(t, "filter_apply", start[0]["kind"])
-	done := ofType(evs, "run.done")[0]
-	require.Equal(t, out["id"], done["run_id"])
-	require.EqualValues(t, 649, done["changed"])
-	require.EqualValues(t, 0, done["errors"])
-	require.EqualValues(t, 1299, done["scanned"])
+		evs := collect(t, sub, "run.done", 10*time.Second)
+		start := ofType(evs, "run.start")
+		require.Len(t, start, 1)
+		require.Equal(t, out["id"], start[0]["run_id"])
+		require.Equal(t, "filter_apply", start[0]["kind"])
+		done := ofType(evs, "run.done")[0]
+		require.Equal(t, out["id"], done["run_id"])
+		require.EqualValues(t, 649, done["changed"])
+		require.EqualValues(t, 0, done["errors"])
+		require.EqualValues(t, 1299, done["scanned"])
 
-	states := ofType(evs, "items.state")
-	total := 0
-	for _, s := range states {
-		ids := s["ids"].([]any)
-		require.LessOrEqual(t, len(ids), 500, "one write batch per event")
-		require.Equal(t, true, s["read"])
-		require.Equal(t, true, s["muted"])
-		total += len(ids)
-	}
-	require.Equal(t, 649, total)
-	require.Len(t, states, 2)
-	require.NotEmpty(t, ofType(evs, "run.progress"), "the first page reports progress at once")
+		states := ofType(evs, "items.state")
+		total := 0
+		for _, s := range states {
+			ids := s["ids"].([]any)
+			require.LessOrEqual(t, len(ids), 500, "one write batch per event")
+			require.Equal(t, true, s["read"])
+			require.Equal(t, true, s["muted"])
+			total += len(ids)
+		}
+		require.Equal(t, 649, total)
+		require.Len(t, states, 2)
+		require.NotEmpty(t, ofType(evs, "run.progress"), "the first page reports progress at once")
 
-	// filters.changed and counts follow the run
-	tail := drain(sub, "", 500*time.Millisecond)
-	require.NotEmpty(t, ofType(tail, "filters.changed"))
-	counts := ofType(append(evs, tail...), "counts")
-	require.NotEmpty(t, counts)
-	last := counts[len(counts)-1]
-	require.EqualValues(t, 649, last["muted"], "the counts event carries the muted total")
-	require.EqualValues(t, 1300-649, last["unread_total"])
+		// filters.changed and counts follow the run
+		tail := drain(sub, "", 500*time.Millisecond)
+		require.NotEmpty(t, ofType(tail, "filters.changed"))
+		counts := ofType(append(evs, tail...), "counts")
+		require.NotEmpty(t, counts)
+		last := counts[len(counts)-1]
+		require.EqualValues(t, 649, last["muted"], "the counts event carries the muted total")
+		require.EqualValues(t, 1300-649, last["unread_total"])
 
-	require.Equal(t, 649, h.count("SELECT count(*) FROM items WHERE muted_by = ?", id))
-	require.Equal(t, 0, h.count("SELECT count(*) FROM items WHERE muted_by IS NOT NULL AND read = 0"))
-	_, out, _ = h.api(c, "GET", "/api/filters", "")
-	require.EqualValues(t, 649, out["filters"].([]any)[0].(map[string]any)["muted_items"])
-	require.EqualValues(t, 649, out["filters"].([]any)[0].(map[string]any)["hits"])
+		require.Equal(t, 649, h.count("SELECT count(*) FROM items WHERE muted_by = ?", id))
+		require.Equal(t, 0, h.count("SELECT count(*) FROM items WHERE muted_by IS NOT NULL AND read = 0"))
+		_, out, _ = h.api(c, "GET", "/api/filters", "")
+		require.EqualValues(t, 649, out["filters"].([]any)[0].(map[string]any)["muted_items"])
+		require.EqualValues(t, 649, out["filters"].([]any)[0].(map[string]any)["hits"])
+	})
 }
 
 func TestFilterApplyRejectsAndSingleFlight(t *testing.T) {
@@ -475,49 +478,51 @@ func TestFilterDeleteUnmute(t *testing.T) {
 		{"?unmute=keep", 0, 0, 700, nil},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			h := newHarness(t, func(o *Options) { o.CountsInterval = 20 * time.Millisecond })
-			c := h.login()
-			feed := h.addFeed("A", 0)
-			h.bulkItems(feed, 1400)
-			id := h.mustFilter(c, map[string]any{"action": "mute", "terms": []string{"spam"}})
-			sub := h.hub.Subscribe(0)
-			defer sub.Close()
-			code, _, _ := h.api(c, "POST", "/api/filters/"+id+"/apply", "")
-			require.Equal(t, http.StatusAccepted, code)
-			collect(t, sub, "run.done", 10*time.Second)
-			drain(sub, "", 300*time.Millisecond)
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t, func(o *Options) { o.CountsInterval = 20 * time.Millisecond })
+				c := h.login()
+				feed := h.addFeed("A", 0)
+				h.bulkItems(feed, 1400)
+				id := h.mustFilter(c, map[string]any{"action": "mute", "terms": []string{"spam"}})
+				sub := h.hub.Subscribe(0)
+				defer sub.Close()
+				code, _, _ := h.api(c, "POST", "/api/filters/"+id+"/apply", "")
+				require.Equal(t, http.StatusAccepted, code)
+				collect(t, sub, "run.done", 10*time.Second)
+				drain(sub, "", 300*time.Millisecond)
 
-			code, out, _ := h.api(c, "DELETE", "/api/filters/"+id+tc.query, "")
-			require.Equal(t, 200, code, "%v", out)
-			require.EqualValues(t, tc.wantChanged, out["changed"])
-			require.Equal(t, 0, h.count("SELECT count(*) FROM filters"))
-			require.Equal(t, tc.wantUnread, h.count("SELECT count(*) FROM items WHERE title LIKE 'spam%' AND read = 0"))
-			require.Equal(t, tc.wantOrphaned, h.count("SELECT count(*) FROM items WHERE muted_by = ?", id))
-			require.Equal(t, 0, h.count("SELECT count(*) FROM items WHERE muted_by IS NOT NULL AND read = 0"))
+				code, out, _ := h.api(c, "DELETE", "/api/filters/"+id+tc.query, "")
+				require.Equal(t, 200, code, "%v", out)
+				require.EqualValues(t, tc.wantChanged, out["changed"])
+				require.Equal(t, 0, h.count("SELECT count(*) FROM filters"))
+				require.Equal(t, tc.wantUnread, h.count("SELECT count(*) FROM items WHERE title LIKE 'spam%' AND read = 0"))
+				require.Equal(t, tc.wantOrphaned, h.count("SELECT count(*) FROM items WHERE muted_by = ?", id))
+				require.Equal(t, 0, h.count("SELECT count(*) FROM items WHERE muted_by IS NOT NULL AND read = 0"))
 
-			evs := drain(sub, "", 400*time.Millisecond)
-			states := ofType(evs, "items.state")
-			total, unreadEvents := 0, 0
-			for _, s := range states {
-				if s["muted"] != nil { // the un-mute batch; a separate event marks the items that went back to unread
-					total += len(s["ids"].([]any))
-					require.Equal(t, false, s["muted"])
-					require.Nil(t, s["read"])
-				} else {
-					unreadEvents += len(s["ids"].([]any))
-					require.Equal(t, tc.read, s["read"])
+				evs := drain(sub, "", 400*time.Millisecond)
+				states := ofType(evs, "items.state")
+				total, unreadEvents := 0, 0
+				for _, s := range states {
+					if s["muted"] != nil { // the un-mute batch; a separate event marks the items that went back to unread
+						total += len(s["ids"].([]any))
+						require.Equal(t, false, s["muted"])
+						require.Nil(t, s["read"])
+					} else {
+						unreadEvents += len(s["ids"].([]any))
+						require.Equal(t, tc.read, s["read"])
+					}
 				}
-			}
-			require.Equal(t, tc.wantChanged, total)
-			if tc.read == false {
-				require.Equal(t, tc.wantUnread, unreadEvents)
-			} else {
-				require.Zero(t, unreadEvents)
-			}
-			require.NotEmpty(t, ofType(evs, "filters.changed"))
-			if tc.wantChanged > 0 {
-				require.NotEmpty(t, ofType(evs, "counts"))
-			}
+				require.Equal(t, tc.wantChanged, total)
+				if tc.read == false {
+					require.Equal(t, tc.wantUnread, unreadEvents)
+				} else {
+					require.Zero(t, unreadEvents)
+				}
+				require.NotEmpty(t, ofType(evs, "filters.changed"))
+				if tc.wantChanged > 0 {
+					require.NotEmpty(t, ofType(evs, "counts"))
+				}
+			})
 		})
 	}
 	h := newHarness(t)

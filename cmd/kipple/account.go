@@ -81,13 +81,10 @@ func runAPIPassword(args []string) error {
 		return errors.New("usage: kipple api-password [--data DIR]")
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	if err := ensureDataDir(dataDir); err != nil {
-		return fmt.Errorf("data dir: %w", err)
-	}
 	ctx := context.Background()
 	db, err := store.Open(ctx, store.Options{Path: filepath.Join(dataDir, "kipple.db"), Logger: logger, NoMigrate: true, NoCheckpoint: true})
 	if err != nil {
-		return fmt.Errorf("store: %w", err)
+		return err
 	}
 	defer func() {
 		if err := db.Close(); err != nil {

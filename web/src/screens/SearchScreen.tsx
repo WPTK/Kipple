@@ -1,6 +1,6 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { BookmarkCheck, BookmarkPlus } from "lucide-react";
 import { markAllLabel, markAllReach, MarkAllIcon } from "@/lib/itemActionTable";
 import { useMarkAllConfirm } from "./MarkAllConfirm";
@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn";
 import { Chip, inputCls } from "@/ui/kit";
 import { ReadingMenu } from "./AppearanceControls";
 import { EmptyState } from "@/ui/EmptyState";
-import { ListPane, type ListControls } from "./ListPane";
+import { FINISH_SEARCH, ListPane, type ListControls } from "./ListPane";
 import { SaveSearchDialog } from "./search/SaveSearchDialog";
 import { SearchHelp } from "./search/SearchHelp";
 import { TitleRow } from "@/ui/TitleRow";
@@ -38,18 +38,17 @@ export function SearchScreen() {
   const urlQ = sp.get("q") ?? "";
   const ssId = sp.get("ss");
   const [text, setText] = useState(urlQ);
-  // What the box last held from typing, and the query last submitted (Enter). Results are "typing" (wider prefix
-  // match) only for a URL `q` that came from the box and differs from the submitted query, so a saved search, an
-  // unrelated `q`, or typing back to the submitted text is never one. Two strings, so nothing grows while the screen
-  // is open. Derived during render: no effect that lags a frame behind the list's own query.
-  const [entry, setEntry] = useState<{ typed: string | null; submitted: string | null }>(() => ({ typed: null, submitted: urlQ }));
-  if ((entry.typed !== null || entry.submitted !== null) && ssId !== null) setEntry({ typed: null, submitted: null });
-  const typing = entry.typed === urlQ && entry.submitted !== urlQ && ssId === null;
+  // The query last submitted (Enter). While the box is typed in it is kept in the history entry beside the URL, so Back
+  // from an article finds the same results; an entry without it (a link, a saved search) is a submitted search. Results
+  // are "typing" (wider prefix match) only where it differs from the URL's `q`, so typing back to it is never that.
+  const submitted = (useLocation().state as { submitted?: string } | null)?.submitted ?? urlQ;
+  const typing = submitted !== urlQ && ssId === null;
   const [saving, setSaving] = useState(false);
   const [controls, setControls] = useState<ListControls | null>(null);
   const markAll = useMarkAllConfirm();
   const inputId = useId();
   const sortId = useId();
+  const finishId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLFormElement>(null);
@@ -67,13 +66,13 @@ export function SearchScreen() {
   // then, or a scope chip or Sort change made inside the window would be put back.
   const latest = useLatestRef(sp);
 
-  /** Change the URL, keeping the scope and saved-search params unless told otherwise. */
-  const setQuery = (q: string, drop: string[] = []) => {
+  /** Change the URL, keeping the scope and saved-search params unless told otherwise. `sent`: the query last submitted. */
+  const setQuery = (q: string, drop: string[] = [], sent = submitted) => {
     const next = new URLSearchParams(latest.current);
     if (q) next.set("q", q);
     else next.delete("q");
     for (const k of drop) next.delete(k);
-    setSp(next, { replace: true });
+    setSp(next, { replace: true, state: { submitted: sent } });
   };
 
   // What the box last pushed to the URL; a different `q` arriving (a saved search tapped while on this screen)
@@ -119,8 +118,7 @@ export function SearchScreen() {
 
   const submit = () => {
     pushed.current = text;
-    setEntry({ typed: null, submitted: text });
-    if (text !== urlQ) setQuery(text, ["ss"]);
+    if (text !== urlQ || typing) setQuery(text, ["ss"], text);
   };
 
   const q = urlQ;
@@ -231,7 +229,7 @@ export function SearchScreen() {
     controls?.error
       ? controls.error
       : controls && !controls.empty && controls.count > 0
-      ? `${controls.count}${controls.more ? "+" : ""} ${controls.count === 1 && !controls.more ? "result" : "results"} for ${trimmed}`
+      ? `${controls.count.toLocaleString()}${controls.more ? "+" : ""} ${controls.count === 1 && !controls.more ? "result" : "results"} for ${trimmed}`
       : controls?.empty
         ? `No results for ${trimmed}`
         : "";
@@ -276,11 +274,7 @@ export function SearchScreen() {
             spellCheck={false}
             placeholder="Search articles"
             value={text}
-            onChange={(e) => {
-              const v = e.target.value;
-              setText(v);
-              setEntry((prev) => ({ ...prev, typed: v }));
-            }}
+            onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") inputRef.current?.blur();
               // Down from the field goes into the results, as it moves between rows in the list itself.
@@ -336,12 +330,17 @@ export function SearchScreen() {
                   markAll.ask(markAllText, markAllReach(scope ?? { ...where, q }, "these results"), () => mark?.());
                 }}
                 disabled={!controls || controls.count === 0 || typing}
-                title={typing ? "Press Enter to search first" : undefined}
+                aria-describedby={typing ? finishId : undefined}
               >
                 <MarkAllIcon aria-hidden="true" />
                 {markAllText}
               </Button>
             </div>
+            {typing ? (
+              <p id={finishId} className="px-2 text-xs text-fg2">
+                {FINISH_SEARCH}
+              </p>
+            ) : null}
           </div>
         ) : null}
         <p role="status" className="sr-only-live" data-testid="result-announce">
@@ -349,7 +348,8 @@ export function SearchScreen() {
         </p>
         {markAll.dialog}
       </header>
-      <div ref={resultsRef} className="search-results min-h-0 flex-1 overflow-y-auto">
+      {/* The list has the room for the offline notice in its own scroller. */}
+      <div ref={resultsRef} className={cn("search-results min-h-0 flex-1 overflow-y-auto", (!scope || noFeeds) && "kp-end-room")}>
         {scope && !noFeeds ? (
           <ListPane key={`${q}|${whereKey}|${order}`} scope={scope} onControls={setControls} />
         ) : (

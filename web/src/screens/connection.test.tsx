@@ -96,6 +96,31 @@ describe("Address and access", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it("says a list takes one entry per line ahead of the More link, not after it", async () => {
+    const w = world();
+    const body = w.body();
+    body.settings[1]!.description = "Extra names you open Kipple by. The public address needs no entry.";
+    mockFetch({ "GET /api/settings": () => json(body), "GET /api/auth/me": () => json({ username: "reader" }) });
+    render(
+      <QueryClientProvider client={makeQueryClient({ retry: false })}>
+        <ConnectionSection />
+      </QueryClientProvider>,
+    );
+    const more = await screen.findByRole("button", { name: "More about Other names for this server" });
+    expect(more.parentElement).toHaveTextContent(/^Extra names you open Kipple by\. One per line\. More$/);
+    await userEvent.click(more);
+    expect(more.parentElement).toHaveTextContent(/^Extra names you open Kipple by\. One per line\. The public address needs no entry\. Less$/);
+  });
+
+  it("gives the focus of a button that has nothing left to do to the setting around it", async () => {
+    show(world());
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Public address"), "x");
+    await user.click(screen.getByRole("button", { name: "Revert Public address" }));
+    expect(screen.queryByRole("button", { name: "Revert Public address" })).toBeNull();
+    expect(document.activeElement).toHaveAttribute("data-setting-anchor");
+  });
+
   it("saves each one on its own: the address trimmed, lists as lists, Access as one value", async () => {
     const { calls } = show(world());
     const user = userEvent.setup();
