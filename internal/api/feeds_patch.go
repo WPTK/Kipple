@@ -327,7 +327,8 @@ func (s *Server) resolveEditedURL(ctx context.Context, id int64, p *store.FeedPa
 		ua = s.outgoingUA()
 	}
 	rt := fetch.ScopedTransport(s.opt.Guard, host, private, insecure, flag("disable_http2", fd.DisableHTTP2))
-	found, err := discover.Find(ctx, rt, ua, retryUA, norm, private)
+	asked := time.Now()
+	found, err := discover.Find(ctx, rt, ua, retryUA, norm, private, asked)
 	switch {
 	case errors.Is(err, discover.ErrNoFeed), errors.Is(err, discover.ErrBusy):
 		return discoveryError(err)
@@ -340,7 +341,7 @@ func (s *Server) resolveEditedURL(ctx context.Context, id int64, p *store.FeedPa
 				return "url_exists", s.existingFeedMessage(ctx, other, "The page you entered links it.")
 			}
 		}
-		owner, refused, oerr := s.redirectOwner(ctx, found, ua, retryUA, func(h string) (http.RoundTripper, bool) {
+		owner, refused, oerr := s.redirectOwner(ctx, found, ua, retryUA, asked, func(h string) (http.RoundTripper, bool) {
 			priv, ins := linkedExceptions(h)
 			return fetch.ScopedTransport(s.opt.Guard, h, priv, ins, flag("disable_http2", fd.DisableHTTP2)), priv
 		})

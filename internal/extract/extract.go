@@ -251,13 +251,13 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 	if len(e.opt.Process) == 0 {
 		return read(bytes.NewReader(raw), j)
 	}
-	if err := reading.take(waits, t.Wait > 0); err != nil {
+	if err := reading.Take(waits, t.Wait > 0); err != nil {
 		if ctx.Err() == nil {
 			err = ErrBusy
 		}
 		return Result{}, err
 	}
-	defer reading.give()
+	defer reading.Give()
 	return inProcess(ctx, e.opt.Process, j, raw, e.opt.Logger)
 }
 

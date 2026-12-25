@@ -28,7 +28,7 @@ func serve(t *testing.T, ct, body string) string {
 
 func find(t *testing.T, ct, body string) (Result, error) {
 	t.Helper()
-	return Find(context.Background(), http.DefaultTransport, "ua", "", serve(t, ct, body), false)
+	return Find(context.Background(), http.DefaultTransport, "ua", "", serve(t, ct, body), false, time.Now())
 }
 
 // sized returns a valid feed padded (inside a comment) to exactly n bytes.
@@ -63,7 +63,7 @@ func TestFindWithoutATransportIsRefused(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
 	t.Cleanup(srv.Close)
-	_, err := Find(context.Background(), nil, "ua", "", srv.URL, false)
+	_, err := Find(context.Background(), nil, "ua", "", srv.URL, false, time.Now())
 	require.ErrorContains(t, err, "no transport")
 	require.Zero(t, hits.Load())
 }
@@ -78,7 +78,7 @@ func TestNotAFeedErrors(t *testing.T) {
 
 	srv := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)
-	_, err = Find(context.Background(), http.DefaultTransport, "ua", "", srv.URL+"/x", false)
+	_, err = Find(context.Background(), http.DefaultTransport, "ua", "", srv.URL+"/x", false, time.Now())
 	var se *StatusError
 	require.ErrorAs(t, err, &se)
 	require.Equal(t, 404, se.Code)
@@ -147,13 +147,13 @@ func TestRetriesOnceWithTheRetryUserAgent(t *testing.T) {
 	t.Cleanup(srv.Close)
 	for _, path := range []string{"/403", "/406", "/cf"} {
 		uas = nil
-		res, err := Find(context.Background(), http.DefaultTransport, "kipple", "browser", srv.URL+path, false)
+		res, err := Find(context.Background(), http.DefaultTransport, "kipple", "browser", srv.URL+path, false, time.Now())
 		require.NoError(t, err, path)
 		require.True(t, res.IsFeed, path)
 		require.Equal(t, []string{"kipple", "browser"}, uas, path)
 	}
 	uas = nil
-	_, err := Find(context.Background(), http.DefaultTransport, "kipple", "", srv.URL+"/403", false)
+	_, err := Find(context.Background(), http.DefaultTransport, "kipple", "", srv.URL+"/403", false, time.Now())
 	require.ErrorContains(t, err, "HTTP 403")
 	require.Len(t, uas, 1, "no retry UA, no retry")
 }
@@ -190,7 +190,7 @@ func TestFindEndsAtItsOwnDeadline(t *testing.T) {
 			srv := httptest.NewServer(serve)
 			defer srv.Close()
 			begin := time.Now()
-			_, err := Find(context.Background(), http.DefaultTransport, "ua", "", srv.URL, false)
+			_, err := Find(context.Background(), http.DefaultTransport, "ua", "", srv.URL, false, time.Now())
 			require.Error(t, err)
 			require.Less(t, time.Since(begin), 5*findTimeout)
 		})
@@ -204,7 +204,7 @@ func TestAPageInACodingNobodyAskedForIsRefused(t *testing.T) {
 		_, _ = w.Write([]byte(`<link rel="alternate" type="application/atom+xml" href="/f">`))
 	}))
 	t.Cleanup(srv.Close)
-	_, err := Find(context.Background(), http.DefaultTransport, "ua", "", srv.URL, false)
+	_, err := Find(context.Background(), http.DefaultTransport, "ua", "", srv.URL, false, time.Now())
 	require.ErrorIs(t, err, ErrUnaskedCoding)
 }
 
@@ -214,12 +214,16 @@ func TestFindOfALargeDocumentTakesItsTurn(t *testing.T) {
 	timeout, wait := findTimeout, FindWait
 	t.Cleanup(func() { findTimeout, FindWait = timeout, wait })
 	findTimeout, FindWait = 5*time.Second, 300*time.Millisecond
-	done, err := fetch.Turn(t.Context(), 1<<20)
+	done, err := fetch.Turn(t.Context(), 1<<20, false)
 	require.NoError(t, err)
 	_, err = find(t, "text/xml", sized(1<<20))
 	require.ErrorIs(t, err, ErrBusy)
 	_, err = find(t, "text/xml", atom)
 	require.NoError(t, err, "a small one waits for nothing")
+
+	FindWait = time.Hour
+	_, err = Find(context.Background(), http.DefaultTransport, "ua", "", serve(t, "text/xml", sized(1<<20)), false, time.Now().Add(-FindWait))
+	require.ErrorIs(t, err, ErrBusy, "the wait is over: it counts from when the person asked")
 
 	findTimeout, FindWait = 500*time.Millisecond, 30*time.Second
 	time.AfterFunc(3*findTimeout, done)

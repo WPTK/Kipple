@@ -199,7 +199,7 @@ func TestFulltextJoinedWaitThatTimesOutIsNotRunAgain(t *testing.T) {
 	site := newFTSite(t)
 	site.extra = "<!--" + strings.Repeat("x", 1<<20) + "-->"
 	_, item := h.ftItem(site, true, true)
-	done, err := fetch.Turn(t.Context(), 1<<20)
+	done, err := fetch.Turn(t.Context(), 1<<20, false)
 	require.NoError(t, err)
 	defer done()
 

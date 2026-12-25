@@ -39,7 +39,7 @@ func TestALargeFeedCannotBeAddedWhileKippleIsBusy(t *testing.T) {
 	c := h.login()
 	id := h.storeFeed(srv.URL+"/old", func(f *store.NewFeed) { f.AllowPrivateNet = true })
 
-	done, err := fetch.Turn(t.Context(), 1<<20)
+	done, err := fetch.Turn(t.Context(), 1<<20, false)
 	require.NoError(t, err)
 	defer done()
 	for _, path := range []string{"/large", "/small"} { // itself, or the feed that it links
