@@ -252,7 +252,10 @@ func readWordsSQL(prefix string, all bool) string {
 // wordsSQL and AddressSQL are a column as a list may show it. The fetch keeps no longer ones (fetch.MaxWords,
 // feedurl.MaxLen), but releases before that stored titles and addresses of megabytes, and a page of those took more
 // memory than a small container has. An address that long is not even read.
-func wordsSQL(col string) string { return cutSQL(col, fetch.MaxWords) }
+func wordsSQL(col string) string {
+	cut := fmt.Sprintf("substr(%s, 1, %d)", col, fetch.MaxWords-len("…"))
+	return fmt.Sprintf("CASE WHEN octet_length(%[1]s) > %[2]d THEN %[3]s || iif(%[3]s = %[1]s, '', '…') ELSE %[1]s END", col, fetch.MaxWords, cut)
+}
 
 // cutSQL is a text column, or its first characters, as many as most, when it has more bytes. One that is not cut comes
 // whole: SQLite's substr would end it at a NUL character, which releases before 2.0.2 could store.
