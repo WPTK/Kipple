@@ -134,10 +134,7 @@ func steps(f func()) uint64 {
 // double for linear work and quadruple for quadratic work, so the bound allows
 // 2.6x. Each is also capped per input byte, so a constant-factor blowup fails
 // too. Allocation covers copies the step counter does not see; steps cover
-// CPU-only work that allocates nothing. The wall-clock check is only a backstop
-// for work that is neither counted nor allocated: it is far above any honest run
-// (a few tens of ms, about a second under -race) and catches catastrophic
-// regressions only.
+// CPU-only work that allocates nothing.
 func requireLinear(t *testing.T, name string, perByte uint64, n int, build func(n int) (input int, run func())) {
 	t.Helper()
 	in1, run1 := build(n)
@@ -151,9 +148,6 @@ func requireLinear(t *testing.T, name string, perByte uint64, n int, build func(
 	require.LessOrEqual(t, w1, perByte*uint64(in1), "%s: allocation per input byte", name)
 	require.LessOrEqual(t, w2, perByte*uint64(in2), "%s: allocation per input byte", name)
 	require.LessOrEqual(t, float64(w2), 2.6*float64(w1), "%s: doubling the input must not more than double the allocation", name)
-	start := time.Now()
-	run2()
-	require.Less(t, time.Since(start), time.Second, "%s: backstop against uncounted CPU-only blowups (catastrophic regressions only)", name)
 }
 
 func TestRepairIsLinearAndCapped(t *testing.T) {

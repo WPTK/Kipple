@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -208,6 +209,11 @@ func drain(sub *events.Sub, typ string, wait time.Duration) []events.Event {
 				out = append(out, ev)
 			}
 		case <-deadline:
+			for len(sub.C) > 0 { // on a busy machine the wait can end before the first look at what was there
+				if ev := <-sub.C; typ == "" || ev.Type == typ {
+					out = append(out, ev)
+				}
+			}
 			return out
 		}
 	}
@@ -1145,65 +1151,69 @@ func TestBootstrapWarningsAndArchive(t *testing.T) {
 
 func TestCountsAreCoalesced(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, func(o *Options) { o.CountsInterval = 150 * time.Millisecond })
-	c := h.login()
-	sub := h.hub.Subscribe(0)
-	defer sub.Close()
-	f := h.addFeed("A", 0)
-	g := h.addFeed("G", 0)
-	var ids []int64
-	for range 6 {
-		ids = append(ids, h.addItem(f, seedItem{}))
-	}
-	gid := h.addItem(g, seedItem{})
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, func(o *Options) { o.CountsInterval = 150 * time.Millisecond })
+		c := h.login()
+		sub := h.hub.Subscribe(0)
+		defer sub.Close()
+		f := h.addFeed("A", 0)
+		g := h.addFeed("G", 0)
+		var ids []int64
+		for range 6 {
+			ids = append(ids, h.addItem(f, seedItem{}))
+		}
+		gid := h.addItem(g, seedItem{})
 
-	for _, id := range ids[:5] { // five quick writes
-		code, _, _ := h.api(c, "POST", "/api/items/mark-read", jsonStr(map[string]any{"ids": strs(id), "read": true}))
-		require.Equal(t, 200, code)
-	}
-	evs := drain(sub, "counts", 450*time.Millisecond)
-	require.Len(t, evs, 2, "one at once, one trailing event for the rest")
-	var first, last struct {
-		Unread int64            `json:"unread_total"`
-		Feeds  map[string]int64 `json:"feeds"`
-	}
-	require.NoError(t, json.Unmarshal(evs[0].Data, &first))
-	require.NoError(t, json.Unmarshal(evs[1].Data, &last))
-	require.Greater(t, first.Unread, last.Unread-1)
-	require.EqualValues(t, 2, last.Unread, "the trailing event carries the final counts")
-	require.Equal(t, map[string]int64{sid(f): 1, sid(g): 1}, last.Feeds)
+		for _, id := range ids[:5] { // five quick writes
+			code, _, _ := h.api(c, "POST", "/api/items/mark-read", jsonStr(map[string]any{"ids": strs(id), "read": true}))
+			require.Equal(t, 200, code)
+		}
+		evs := drain(sub, "counts", 450*time.Millisecond)
+		require.Len(t, evs, 2, "one at once, one trailing event for the rest")
+		var first, last struct {
+			Unread int64            `json:"unread_total"`
+			Feeds  map[string]int64 `json:"feeds"`
+		}
+		require.NoError(t, json.Unmarshal(evs[0].Data, &first))
+		require.NoError(t, json.Unmarshal(evs[1].Data, &last))
+		require.Greater(t, first.Unread, last.Unread-1)
+		require.EqualValues(t, 2, last.Unread, "the trailing event carries the final counts")
+		require.Equal(t, map[string]int64{sid(f): 1, sid(g): 1}, last.Feeds)
 
-	// after quiet, the next write is immediate again
-	time.Sleep(200 * time.Millisecond)
-	h.api(c, "POST", "/api/items/mark-read", jsonStr(map[string]any{"ids": strs(ids[5]), "read": true}))
-	evs = drain(sub, "counts", 50*time.Millisecond)
-	require.Len(t, evs, 1)
-	last.Feeds = nil // decoding into a non-nil map would keep the earlier event's entries
-	require.NoError(t, json.Unmarshal(evs[0].Data, &last))
-	require.Equal(t, map[string]int64{sid(g): 1}, last.Feeds, "an emptied feed is left out: a reader takes a missing feed as zero")
-	require.Contains(t, string(evs[0].Data), `"feeds":{`, "the map is always an object")
+		// after quiet, the next write is immediate again
+		time.Sleep(200 * time.Millisecond)
+		h.api(c, "POST", "/api/items/mark-read", jsonStr(map[string]any{"ids": strs(ids[5]), "read": true}))
+		evs = drain(sub, "counts", 50*time.Millisecond)
+		require.Len(t, evs, 1)
+		last.Feeds = nil // decoding into a non-nil map would keep the earlier event's entries
+		require.NoError(t, json.Unmarshal(evs[0].Data, &last))
+		require.Equal(t, map[string]int64{sid(g): 1}, last.Feeds, "an emptied feed is left out: a reader takes a missing feed as zero")
+		require.Contains(t, string(evs[0].Data), `"feeds":{`, "the map is always an object")
 
-	// Everything read: the event still names the feed map, empty.
-	h.api(c, "POST", "/api/items/mark-read", jsonStr(map[string]any{"ids": strs(gid), "read": true}))
-	evs = drain(sub, "counts", 500*time.Millisecond)
-	require.NotEmpty(t, evs)
-	require.Contains(t, string(evs[len(evs)-1].Data), `"feeds":{}`)
+		// Everything read: the event still names the feed map, empty.
+		h.api(c, "POST", "/api/items/mark-read", jsonStr(map[string]any{"ids": strs(gid), "read": true}))
+		evs = drain(sub, "counts", 500*time.Millisecond)
+		require.NotEmpty(t, evs)
+		require.Contains(t, string(evs[len(evs)-1].Data), `"feeds":{}`)
+	})
 }
 
 func TestNoCountsEventWithoutChange(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, func(o *Options) { o.CountsInterval = 20 * time.Millisecond })
-	c := h.login()
-	sub := h.hub.Subscribe(0)
-	defer sub.Close()
-	f := h.addFeed("A", 0)
-	id := h.addItem(f, seedItem{Read: true})
-	h.api(c, "POST", "/api/items/mark-read", jsonStr(map[string]any{"ids": strs(id), "read": true}))
-	h.api(c, "POST", "/api/items/"+sid(id)+"/open", `{"via":"tap"}`)
-	require.Empty(t, drain(sub, "counts", 100*time.Millisecond))
-	// star changes the starred count only, but still goes out through items.state and counts
-	h.api(c, "PUT", "/api/items/"+sid(id)+"/star", `{"starred":true}`)
-	require.Len(t, drain(sub, "counts", 100*time.Millisecond), 1)
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, func(o *Options) { o.CountsInterval = 20 * time.Millisecond })
+		c := h.login()
+		sub := h.hub.Subscribe(0)
+		defer sub.Close()
+		f := h.addFeed("A", 0)
+		id := h.addItem(f, seedItem{Read: true})
+		h.api(c, "POST", "/api/items/mark-read", jsonStr(map[string]any{"ids": strs(id), "read": true}))
+		h.api(c, "POST", "/api/items/"+sid(id)+"/open", `{"via":"tap"}`)
+		require.Empty(t, drain(sub, "counts", 100*time.Millisecond))
+		// star changes the starred count only, but still goes out through items.state and counts
+		h.api(c, "PUT", "/api/items/"+sid(id)+"/star", `{"starred":true}`)
+		require.Len(t, drain(sub, "counts", 100*time.Millisecond), 1)
+	})
 }
 
 type countingRecorder struct{ n atomic.Int64 }
