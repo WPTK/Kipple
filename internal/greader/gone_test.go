@@ -38,7 +38,7 @@ func TestAListOfIDsTheAppDroppedIsNoError(t *testing.T) {
 	t.Parallel()
 	var logs bytes.Buffer
 	h := newHarness(t, harnessOpts{logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))})
-	seedN(h, h.addFeed("https://a.example/f", "A", ""), 2000, nil) // more than is written at once
+	seedN(h, h.addFeed("https://a.example/f", "A", ""), 1300, nil) // just more than is written at once
 	for _, tc := range []struct {
 		gone  bool
 		level string
@@ -50,7 +50,7 @@ func TestAListOfIDsTheAppDroppedIsNoError(t *testing.T) {
 		if tc.gone {
 			drop = cancel
 		}
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, base+"/reader/api/0/stream/items/ids?s=user/-/state/com.google/reading-list&n=2000", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, base+"/reader/api/0/stream/items/ids?s=user/-/state/com.google/reading-list&n=1300", nil)
 		r.Header.Set("Authorization", "GoogleLogin auth="+h.tok)
 		h.h.ServeHTTP(brokenWriter{httptest.NewRecorder(), drop}, r)
 		require.Contains(t, logs.String(), "level="+tc.level+` msg="greader: stream ids aborted"`)
