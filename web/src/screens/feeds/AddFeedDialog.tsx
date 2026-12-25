@@ -39,9 +39,8 @@ export const sentence = (s: string) => {
  * Not how many: of a very long feed the server reads only the newest entries, and does not count the rest.
  */
 function firstFetch(r: FetchOutcome): string {
-  const left = r.trimmed_items ?? 0;
-  const kept = Math.max(0, (r.new_items ?? 0) - left);
-  return `First fetch finished: ${kept.toLocaleString()} article${kept === 1 ? "" : "s"}.${left ? " Older ones were left out. Edit feed sets how many to keep." : ""}`;
+  const kept = r.new_items ?? 0;
+  return `First fetch finished: ${kept.toLocaleString()} article${kept === 1 ? "" : "s"}.${r.trimmed_items ? " Older ones were left out. Edit feed sets how many to keep." : ""}`;
 }
 
 /** Plain-English message for a failed add. */
