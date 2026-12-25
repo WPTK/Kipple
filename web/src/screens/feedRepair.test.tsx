@@ -494,6 +494,35 @@ describe("the empty library's first add", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("a first fetch still running after its log could not be read is asked about again", async () => {
+    let log: () => Response = () => json({ error: "server_error", message: "boom" }, 500);
+    const m = go("/feeds", [], {
+      "POST /api/feeds": () => json({ status: "ok", feed: { id: "1", title: "Brand new" }, fetch: { pending: true } }),
+      "GET /api/health/feeds/1/log": () => log(),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    await user.type(await screen.findByLabelText("Feed or website address"), "https://x.test/feed{Enter}");
+    const done = await screen.findByRole("dialog", { name: "Feed added" });
+    await waitFor(() => expect(m.calls.some((c) => c.url.pathname.endsWith("/log"))).toBe(true));
+    log = () => json([{ id: "8", started_at: nowS, duration_ms: 9000, outcome: "ok", new_items: 3 }]);
+    expect(await within(done).findByText("First fetch finished: 3 articles.", undefined, { timeout: 8000 })).toBeInTheDocument();
+  }, 20_000);
+
+  it("a new feed that was removed while its first fetch ran is not said to be fetching", async () => {
+    go("/feeds", [], {
+      "POST /api/feeds": () => json({ status: "ok", feed: { id: "1", title: "Brand new" }, fetch: { pending: true } }),
+      "GET /api/health/feeds/1/log": () => json({ error: "not_found" }, 404),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    await user.type(await screen.findByLabelText("Feed or website address"), "https://x.test/feed{Enter}");
+    const done = await screen.findByRole("dialog", { name: "Feed added" });
+    expect(await within(done).findByText(/^This feed was removed while it was being added, most likely because you already have it\./)).toBeInTheDocument();
+    expect(done).not.toHaveTextContent("still fetching");
+    expect(within(done).queryByRole("button", { name: "Open feed" })).toBeNull();
+  });
+
   it.each([
     ["how many articles came", { outcome: "ok", new_items: 12, trimmed_items: 2 }, "First fetch finished: 10 articles. Older ones were left out. Edit feed sets how many to keep."],
     ["why it failed", { outcome: "error", new_items: 0, error: "HTTP 500", error_class: "http" }, /Kipple can't fetch this feed yet: the site had a problem answering\./],

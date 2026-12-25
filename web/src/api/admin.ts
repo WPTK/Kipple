@@ -358,10 +358,12 @@ const feedLog = (id: string | null) => ({
 
 export const useFeedLog = (id: string | null) => useQuery({ ...feedLog(id), select: logRows });
 
-/** What came of a new feed's first fetch, when the add answered before it ended: its log is asked every 2 s until it says. */
-export function useLateFetch(id: string | null): FetchOutcome | undefined {
+/** What came of a new feed's first fetch, when the add answered before it ended: its log is asked every 2 s until it says, or until the feed is gone. */
+export function useLateFetch(id: string | null): { fetch: FetchOutcome | undefined; gone: boolean } {
   const ended = (d: FetchLog) => logRows(d).find((r) => r.outcome === "ok" || r.outcome === "error");
-  return useQuery({ ...feedLog(id), select: ended, refetchInterval: (q) => (q.state.error || (q.state.data && ended(q.state.data)) ? false : 2_000) }).data;
+  const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;
+  const log = useQuery({ ...feedLog(id), select: ended, refetchInterval: (q) => (isGone(q.state.error) || (q.state.data && ended(q.state.data)) ? false : 2_000) });
+  return { fetch: log.data, gone: isGone(log.error) };
 }
 
 // ---- Account and backup ---------------------------------------------------------
