@@ -30,6 +30,10 @@ describe("room under the offline notice", () => {
       .filter((f) => f.endsWith("Screen.tsx"))
       .flatMap((f) => [...readFileSync(`src/screens/${f}`, "utf8").matchAll(/^.*min-h-0 flex-1 overflow-y-auto.*$/gm)].map((m) => ({ f, line: m[0] })));
     expect(scrollers.length).toBeGreaterThan(6);
+    // What stands for a screen that could not be downloaded is there exactly while the notice is.
+    const f = "shell/ErrorBoundary.tsx";
+    scrollers.push(...[...readFileSync(`src/${f}`, "utf8").matchAll(/^.*<div ref=\{handFocusOn\}.*$/gm)].map((m) => ({ f, line: m[0] })));
+    expect(scrollers.at(-1)?.line).toContain("overflow-y-auto");
     expect(scrollers.filter((s) => !s.line.includes("kp-end-room"))).toEqual([]);
   });
 });

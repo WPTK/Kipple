@@ -1,7 +1,7 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { useFocusActions } from "./focusActions";
 import { focusFromScript } from "@/lib/lastInput";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,6 +49,7 @@ import { RevealMore, useReveal } from "@/lib/reveal";
 import { FavStar } from "@/ui/FavStar";
 import { Button } from "@/ui/button";
 import { CheckboxBox, Field, Modal, Notice, Skeleton, inputCls } from "@/ui/kit";
+import { LazyDialog } from "@/shell/ErrorBoundary";
 import { announce, toast } from "@/shell/toasts";
 import { FirstRun } from "./FirstRun";
 import { SavedSearchesNav } from "./SavedSearchesNav";
@@ -1047,7 +1048,13 @@ export function FeedsScreen() {
           </Button>
         </BottomBar>
       ) : null}
-      <Suspense fallback={null}>
+      <LazyDialog
+        onClose={() => {
+          setAdding(false);
+          setImporting(false);
+          setEditing(null);
+        }}
+      >
         {adding ? <AddFeedDialog onClose={() => setAdding(false)} onOpenFeed={(id) => { setAdding(false); navigate(openListTo({ feed: id })); }} /> : null}
         {importing ? (
           <OpmlImportDialog
@@ -1058,7 +1065,7 @@ export function FeedsScreen() {
           />
         ) : null}
         {editing ? <FeedEditor feed={editing} onClose={() => setEditing(null)} /> : null}
-      </Suspense>
+      </LazyDialog>
       {cleaning ? <DeleteEmptyFoldersDialog onClose={() => { setCleaning(false); focusActions(FEED_ACTIONS_ID); }} /> : null}
       {bulk === "move" ? <MoveDialog feeds={selected} folders={folders} allFeeds={feeds} onClose={() => setBulk(null)} onDone={exitSelect} /> : null}
       {bulk === "delete" ? (

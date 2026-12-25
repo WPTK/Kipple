@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateFeeds, refreshFeed, useHealth } from "@/api/admin";
 import { failed } from "@/api/client";
@@ -9,6 +9,7 @@ import { whenLabel } from "@/lib/format";
 import { handFocusOn } from "@/lib/handFocusOn";
 import { refreshMessage } from "@/lib/refreshResult";
 import { Button } from "@/ui/button";
+import { LazyDialog } from "@/shell/ErrorBoundary";
 import { toast } from "@/shell/toasts";
 
 const FeedEditor = lazyScreen(() => import("./feeds/FeedEditor").then((m) => ({ default: m.FeedEditor })));
@@ -91,9 +92,9 @@ export function FeedRepair({ feed }: { feed: Feed }) {
       <FeedFacts id={feed.id} />
       <RepairButtons feed={feed} onEdit={() => setEditing(true)} />
       {editing ? (
-        <Suspense fallback={null}>
+        <LazyDialog onClose={() => setEditing(false)}>
           <FeedEditor feed={feed} focusAddress onClose={() => setEditing(false)} />
-        </Suspense>
+        </LazyDialog>
       ) : null}
     </div>
   );

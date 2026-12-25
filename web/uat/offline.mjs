@@ -15,7 +15,9 @@
 //   O5  O1 again, after the offline reload;
 //   O6  back online: the queued changes are sent (the notice clears) and Stats loads without a click;
 //   O7  without a service worker (plain http), offline, Feeds, whose code was never downloaded, leaves the navigation and
-//       the notice on screen, and loads without a click once back online;
+//       the notice on screen, and loads without a click once back online; on the phone held sideways with the Largest
+//       text, its Try again can be scrolled clear of the notice; an article's Mute similar, never downloaded either, says
+//       so in a dialog and leaves the article on screen;
 //   O8  on a small phone with the Largest text, offline: at the end of each screen the last button is clear of the notice.
 //
 // It opens and stars one article (marking it read and recording reading stats once the queue is sent) on the seed's
@@ -51,7 +53,7 @@ const { values: opt } = (() => {
   }
 })();
 if (opt.help) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 23).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 25).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(0);
 }
 const origin = new URL(opt.url).origin;
@@ -252,15 +254,46 @@ async function withoutWorker(browser, vp) {
     await shot(page, `${vp.id}-o7-offline`);
     if (!(await feeds.isVisible()) || (await noticeText(page)) === "") fail(`${vp.id} O7`, `offline, the navigation or the notice is gone: ${await page.locator("body").innerText()}`);
     else pass(`${vp.id} O7`, "a screen that was never downloaded leaves the navigation and the notice");
+    if (vp.mobile) {
+      await page.setViewportSize({ width: 667, height: 375 });
+      await page.evaluate(() => document.documentElement.style.setProperty("--kp-scale", "1.5"));
+      const r = await endOf(page);
+      await shot(page, `${vp.id}-o7-sideways`);
+      if (r.last.bottom > r.notice) fail(`${vp.id} O7 sideways`, `"${r.last.text}" ends at ${r.last.bottom}, under the notice at ${r.notice}`);
+      else pass(`${vp.id} O7 sideways`, `"${r.last.text}" is clear of the notice`);
+      await page.evaluate(() => document.documentElement.style.removeProperty("--kp-scale"));
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+    }
     await context.setOffline(false);
     const back = await page.getByRole("heading", { name: "Feeds", level: 1 }).waitFor({ timeout: 20000 }).then(() => true, () => false);
     await shot(page, `${vp.id}-o7-online`);
     if (back) pass(`${vp.id} O7 back`, "back online: Feeds loaded without Try again");
     else fail(`${vp.id} O7 back`, `back online, still: ${await mainText(page)}`);
+    await page.goto("/l/unread", { waitUntil: "load" });
+    await page.locator('main article a[href^="/i/"]').first().click();
+    const more = page.locator('button[aria-label="More actions"]:not([aria-disabled])').last();
+    await more.waitFor({ timeout: 20000 });
+    await context.setOffline(true);
+    await more.click();
+    await page.getByRole("menuitem", { name: /^Mute similar/ }).click();
+    const said = await page.getByRole("dialog", { name: "You're offline" }).waitFor({ timeout: 20000 }).then(() => true, () => false);
+    await shot(page, `${vp.id}-o7-dialog`);
+    if (said && (await page.locator("main h1").count()) > 0) pass(`${vp.id} O7 dialog`, "a dialog that was never downloaded says so over the article");
+    else fail(`${vp.id} O7 dialog`, `offline, Mute similar left: ${await page.locator("body").innerText()}`);
   } finally {
     await context.close().catch(() => {});
   }
 }
+
+/** Everything on the screen scrolled to its end: the last thing to press, and where the offline notice starts. */
+const endOf = (page) =>
+  page.evaluate(async () => {
+    const main = document.querySelector("main");
+    for (const el of main.querySelectorAll("*")) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
+    await new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
+    const last = [...main.querySelectorAll("button, a, input, select")].filter((e) => e.checkVisibility() && !e.closest('[role="toolbar"]')).map((e) => ({ text: (e.textContent || e.getAttribute("aria-label") || e.id).trim().slice(0, 40), bottom: Math.round(e.getBoundingClientRect().bottom) })).sort((a, b) => a.bottom - b.bottom).at(-1);
+    return { last, notice: Math.round(document.querySelector('[data-testid="offline-notice"]').getBoundingClientRect().top) };
+  });
 
 /** O8: the last thing to press on each screen can be scrolled clear of the offline notice. */
 async function endsClear(browser) {
@@ -281,13 +314,7 @@ async function endsClear(browser) {
       await page.evaluate(() => document.documentElement.style.setProperty("--kp-scale", "1.5"));
       await context.setOffline(true);
       if (!(await until(page, () => (document.querySelector('[data-testid="offline-notice"]')?.textContent ?? "") !== "", undefined, 10000))) fail(`phone O8 ${path}`, "no offline notice");
-      const r = await page.evaluate(async () => {
-        const main = document.querySelector("main");
-        for (const el of main.querySelectorAll("*")) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
-        await new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
-        const last = [...main.querySelectorAll("button, a, input, select")].filter((e) => e.checkVisibility() && !e.closest('[role="toolbar"]')).map((e) => ({ text: (e.textContent || e.getAttribute("aria-label") || e.id).trim().slice(0, 40), bottom: Math.round(e.getBoundingClientRect().bottom) })).sort((a, b) => a.bottom - b.bottom).at(-1);
-        return { last, notice: Math.round(document.querySelector('[data-testid="offline-notice"]').getBoundingClientRect().top) };
-      });
+      const r = await endOf(page);
       await shot(page, `phone-o8-${path.replace(/\W+/g, "-")}`);
       if (r.last.bottom > r.notice) fail(`phone O8 ${path}`, `"${r.last.text}" ends at ${r.last.bottom}, under the notice at ${r.notice}`);
       else pass(`phone O8 ${path}`, `"${r.last.text}" is clear of the notice`);

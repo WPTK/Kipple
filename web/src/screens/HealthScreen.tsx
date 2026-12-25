@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import { useNavigate } from "react-router";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,6 +29,7 @@ import { EmptyState } from "@/ui/EmptyState";
 import { TitleRow } from "@/ui/TitleRow";
 import { cn } from "@/lib/cn";
 import { focusFromScript } from "@/lib/lastInput";
+import { LazyDialog } from "@/shell/ErrorBoundary";
 import { announce, toast } from "@/shell/toasts";
 import { RevealMore, useReveal } from "@/lib/reveal";
 import { StatusChip } from "./StatusChip";
@@ -796,9 +797,9 @@ export function HealthScreen() {
       ) : null}
       {log ? <LogDialog feed={log} onClose={() => setLog(null)} /> : null}
       {editing ? (
-        <Suspense fallback={null}>
+        <LazyDialog onClose={() => setEdit(null)}>
           <FeedEditor feed={editing} focusAddress={edit?.address} onClose={() => setEdit(null)} />
-        </Suspense>
+        </LazyDialog>
       ) : null}
       {bulk === "delete" ? (
         <DeleteDialog

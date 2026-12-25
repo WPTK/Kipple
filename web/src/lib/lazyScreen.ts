@@ -52,30 +52,31 @@ export function resetFailedScreens(): boolean {
   return true;
 }
 
-/** What "Try again" came to: the screen is drawn again, Kipple does not answer, or it answers without the screen. */
-export type Retried = "again" | "unreachable" | "other";
+/** What "Try again" came to: the screen is drawn again, Kipple does not answer, or the whole app is being loaded again. */
+export type Retried = "again" | "unreachable" | "reloading";
 
 /**
  * "Try again" after a failed screen download. The files of a screen and of what it shares with others are named in the
  * page's preload links. They are asked of the server first: WebKit keeps a script that failed and answers the next import
  * with that failure, after a reload of the page too, until something else has fetched it. While the server does not answer
- * nothing more is done. Then the screen is downloaded again in place, and if that has failed before, or the server no
- * longer has a file (a build that has been replaced), the whole app is loaded again.
+ * (or what stands in front of it answers 502 and the like) nothing more is done. When it no longer has one of them, its
+ * build has been replaced, and the whole app is loaded again at once: the new page names the new files. Otherwise the
+ * screen is downloaded again in place, and the app is loaded again only if that has failed before.
  */
 export async function retryFailedScreens(reload: () => void = () => window.location.reload()): Promise<Retried> {
   const files = [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')];
-  let whole: boolean;
+  let answers: Response[];
   try {
-    whole = (await Promise.all(files.map((l) => fetch(l.href, { cache: "no-cache" })))).every((r) => r.ok);
+    answers = await Promise.all(files.map((l) => fetch(l.href, { cache: "no-cache" })));
   } catch {
     return "unreachable";
   }
-  if (retried) {
+  if (answers.some((r) => r.status >= 500)) return "unreachable";
+  if (retried || !answers.every((r) => r.ok)) {
     reload();
-    return "other";
+    return "reloading";
   }
   retried = true;
-  if (!whole) return "other";
   resetFailedScreens();
   return "again";
 }

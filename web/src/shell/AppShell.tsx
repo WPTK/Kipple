@@ -377,7 +377,7 @@ export function AppShell() {
         <WarningsBanner />
         <ApplyProgress />
         <main id="main" ref={mainRef} tabIndex={-1} className={cn("pr-safe min-h-0 flex-1 outline-none", wide ? "pl-6" : "pl-safe")}>
-          <RoutedErrorBoundary>
+          <RoutedErrorBoundary inShell>
             <Outlet />
           </RoutedErrorBoundary>
         </main>
