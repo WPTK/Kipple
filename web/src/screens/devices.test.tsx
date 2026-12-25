@@ -227,7 +227,9 @@ describe("Settings > Devices", () => {
     go();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Reset this device's settings" }));
-    await user.click(within(await screen.findByRole("dialog", { name: "Reset this device's settings?" })).getByRole("button", { name: "Reset this device's settings" }));
+    const dlg = await screen.findByRole("dialog", { name: "Reset this device's settings?" });
+    expect(dlg).toHaveTextContent("(theme, font, layout and the rest)"); // Kipple has no keyboard setting to reset
+    await user.click(within(dlg).getByRole("button", { name: "Reset this device's settings" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/device/copy-from/defaults")).toBe(true));
     await waitFor(() => expect(prefsStore.get().font).toBe("default"));
   });
