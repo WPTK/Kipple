@@ -140,7 +140,7 @@ export function DailyChart({ data, empty }: { data: StatsSummary; empty: boolean
             .map((d) => (
               <tr key={d.date}>
                 <th scope="row">{dateWithYear(d.date)}</th>
-                <td>{d.items_read}</td>
+                <td>{d.items_read.toLocaleString()}</td>
                 <td>{durationLabel(d.active_seconds)}</td>
               </tr>
             ))}
@@ -179,7 +179,7 @@ export function MonthlyChart({ data, empty }: { data: StatsSummary; empty: boole
           {months.map((m) => (
             <tr key={m.month}>
               <th scope="row">{monthName(m.month, "long")}</th>
-              <td>{m.items_read}</td>
+              <td>{m.items_read.toLocaleString()}</td>
               <td>{durationLabel(m.active_seconds)}</td>
             </tr>
           ))}

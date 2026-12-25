@@ -212,7 +212,7 @@ export function wrappedLines(m: WrappedModel, o: WrappedOptions): string[] {
   else if (m.busiestWeekday != null) lines.push(`Busiest day: ${weekdayName(m.busiestWeekday)}.`);
   else if (m.busiestHour != null) lines.push(`Busiest hour: ${hourLabel(m.busiestHour)}.`);
   if (m.busiestMonth != null) lines.push(`Busiest month: ${monthName(m.busiestMonth)}.`);
-  if (o.topSources && m.topSources.length) lines.push(`Top sources: ${m.topSources.map((s) => `${s.name} (${s.items})`).join(", ")}.`);
+  if (o.topSources && m.topSources.length) lines.push(`Top sources: ${m.topSources.map((s) => `${s.name} (${s.items.toLocaleString()})`).join(", ")}.`);
   if (o.longestRead && m.longestRead) lines.push(`Longest read: ${m.longestRead.title}, ${durationLabel(m.longestRead.seconds)}.`);
   return lines;
 }
@@ -331,7 +331,7 @@ export function buildWrappedCard(m: WrappedModel, o: WrappedOptions): CardOp[] {
     {
       h: 240,
       draw: (top) => {
-        text(String(m.itemsRead), X, top + 170, 190, 700, "accent");
+        text(m.itemsRead.toLocaleString(), X, top + 170, 190, 700, "accent");
         text(m.itemsRead === 1 ? "article read" : "articles read", X, top + 235, 56);
       },
     },
@@ -364,7 +364,7 @@ export function buildWrappedCard(m: WrappedModel, o: WrappedOptions): CardOp[] {
         text("Top sources", X, top + 28, 28, 400, "text2");
         let y = top + 40 + rows.line;
         sources.forEach((s, i) => {
-          text(String(s.items), X, y, rows.font, 700, "accent");
+          text(s.items.toLocaleString(), X, y, rows.font, 700, "accent");
           rows.lines[i]!.forEach((l, j) => text(l, X + 90, y + j * rows.line, rows.font));
           y += rows.lines[i]!.length * rows.line + rows.pad;
         });

@@ -1949,7 +1949,7 @@ describe("Account and backup", () => {
     const dlg = await screen.findByRole("dialog", { name: "Download backup" });
     expect(body(calls.find((c) => c.url.pathname === "/api/backup") as never)).toEqual({ current: "my web password" });
     expect(within(dlg).getByText(/password hashes and secrets/)).toBeInTheDocument();
-    expect(within(dlg).getByText(/30000 \(42 starred\)/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/30,000 \(42 starred\)/)).toBeInTheDocument();
     // The manifest stamps created_at as RFC 3339 text, not Unix seconds (#92).
     expect(within(dlg).getByText("Made").nextElementSibling).toHaveTextContent(/2026/);
     expect(dlg).not.toHaveTextContent("Invalid Date");

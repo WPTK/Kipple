@@ -231,10 +231,10 @@ function BackupDialog({ ready, onClose, onExpired }: { ready: BackupInfo | null;
         <dt className="text-fg2">Size</dt>
         <dd>{bytesLabel(info.bytes)}</dd>
         <dt className="text-fg2">Feeds</dt>
-        <dd>{c.feeds}</dd>
+        <dd>{c.feeds.toLocaleString()}</dd>
         <dt className="text-fg2">Articles</dt>
         <dd>
-          {c.items} ({c.starred} starred)
+          {c.items.toLocaleString()} ({c.starred.toLocaleString()} starred)
         </dd>
         <dt className="text-fg2">Database</dt>
         <dd>{bytesLabel(c.db_bytes)}</dd>

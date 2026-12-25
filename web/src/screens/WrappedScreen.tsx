@@ -70,7 +70,7 @@ function WrappedCards({ m }: { m: WrappedModel }) {
     <div className="@container">
       <div className={`mx-auto grid max-w-xl grid-cols-1 gap-4 @2xl:max-w-5xl @2xl:grid-cols-2 ${low ? LAST_CARD_BEFORE_NOTE : LAST_CARD}`}>
         <Card title={`Articles read in ${m.year}`} hero>
-          <Big hero>{m.itemsRead}</Big>
+          <Big hero>{m.itemsRead.toLocaleString()}</Big>
         </Card>
         <Card title="Active reading">
           <Big>{m.activeSeconds > 0 ? hoursLabel(m.activeSeconds) : "Not recorded"}</Big>
@@ -110,7 +110,7 @@ function WrappedCards({ m }: { m: WrappedModel }) {
                 <li key={s.feedId}>
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{s.name}</span>
-                    <span className="shrink-0 tabular-nums text-fg2">{s.items}</span>
+                    <span className="shrink-0 tabular-nums text-fg2">{s.items.toLocaleString()}</span>
                   </div>
                   <div aria-hidden="true" className="mt-1 h-1.5 rounded-full bg-bg">
                     <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, (s.items / topMax) * 100)}%` }} />

@@ -49,7 +49,7 @@ export function emptyCopy(
   }
   if (scope.view === "unread") {
     if (filling) {
-      return { title: "Loading new articles", body: `${pendingNew} new article${pendingNew === 1 ? "" : "s"} arrived.` };
+      return { title: "Loading new articles", body: `${pendingNew.toLocaleString()} new article${pendingNew === 1 ? "" : "s"} arrived.` };
     }
     return pendingNew > 0
       ? { title: "All caught up", body: waitingText(pendingNew) }
@@ -59,7 +59,7 @@ export function emptyCopy(
   return { title: "No articles yet", body: `Kipple has found no articles in ${from} so far.` };
 }
 
-const waitingText = (n: number): string => `${n} new article${n === 1 ? "" : "s"} arrived. Tap the title to load ${n === 1 ? "it" : "them"}.`;
+const waitingText = (n: number): string => `${n.toLocaleString()} new article${n === 1 ? "" : "s"} arrived. Tap the title to load ${n === 1 ? "it" : "them"}.`;
 
 /** A list with a length picked and nothing of that length: articles of other lengths may well be there, so only the length is blamed. */
 function lengthCopy(scope: Scope, length: SectionLength, pendingNew: number, feed: Feed | undefined): EmptyCopy {

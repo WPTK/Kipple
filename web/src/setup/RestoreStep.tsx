@@ -330,7 +330,7 @@ export function RestoreStep({ resume, inWizard, onBack, onConfirmed }: RestoreHa
               <section className="flex flex-col gap-1 rounded-xl border border-line bg-surface p-3" aria-label="Backup contents" data-testid="backup-summary">
                 <p className="font-semibold">Kipple backup from {new Date(backup.created_at).toLocaleDateString(undefined, { dateStyle: "long" })}</p>
                 <p className="text-sm text-fg2">
-                  Made by Kipple {backup.kipple_version}. {backup.feeds} feeds, {backup.items} items, {backup.starred} starred.
+                  Made by Kipple {backup.kipple_version}. {backup.feeds.toLocaleString()} feeds, {backup.items.toLocaleString()} items, {backup.starred.toLocaleString()} starred.
                 </p>
                 <p className="text-sm">{signInText(backup, passwordNeeded || password !== "")}</p>
               </section>

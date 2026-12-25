@@ -111,7 +111,7 @@ function LogDialog({ feed, onClose }: { feed: HealthFeed; onClose: () => void })
     try {
       const r = await api<{ changed: number | string[] }>(`/api/feeds/${feed.id}/mark-fetch-read`, { method: "POST", body: { fetch_log_id: rowId } });
       const n = Array.isArray(r.changed) ? r.changed.length : r.changed;
-      toast(`${n} article${n === 1 ? "" : "s"} marked read`);
+      toast(`${n.toLocaleString()} article${n === 1 ? "" : "s"} marked read`);
       void qc.invalidateQueries({ queryKey: keys.bootstrap });
       // The reply is only a count, and the items.state event that patches the rows in place can be missed (live
       // updates down): the loaded lists reload the next time they are shown instead of keeping these articles unread.

@@ -137,7 +137,7 @@ describe("share card and text", () => {
   it("holds aggregates only by default", () => {
     const all = texts(buildWrappedCard(model, { topSources: false, longestRead: false }));
     expect(all).toContain("2026");
-    expect(all).toContain("1234");
+    expect(all).toContain("1,234");
     expect(all).toContain("Sunday");
     expect(all).toContain("7 pm");
     expect(all).toContain("October");
@@ -147,6 +147,13 @@ describe("share card and text", () => {
     const t = wrappedText(model, { topSources: false, longestRead: false });
     expect(t).not.toContain("Secret Feed");
     expect(t).not.toContain("Private Title");
+  });
+  it("writes counts with separators, in the card and in the text", () => {
+    const big: WrappedModel = { ...model, topSources: [{ feedId: "1", name: "Secret Feed", items: 1437 }] };
+    const o = { topSources: true, longestRead: false };
+    expect(texts(buildWrappedCard(big, o))).toContain("1,437");
+    expect(wrappedText(big, o)).toContain("I read 1,234 articles");
+    expect(wrappedText(big, o)).toContain("Secret Feed (1,437)");
   });
   it("adds feed names and the title only when toggled on", () => {
     expect(texts(buildWrappedCard(model, { topSources: true, longestRead: false }))).toContain("Secret Feed");

@@ -17,7 +17,7 @@ function deleteSummary(feeds: readonly Feed[]): { count: number; starred: number
   return { count: feeds.length, starred: feeds.reduce((n, f) => n + (f.starred_count ?? 0), 0) };
 }
 
-const articlesOf = (n: number) => `${n} article${n === 1 ? "" : "s"}`;
+const articlesOf = (n: number) => `${n.toLocaleString()} article${n === 1 ? "" : "s"}`;
 
 /**
  * The delete dialogs' wording, right for one feed and for several, and right for the "Delete starred articles too"

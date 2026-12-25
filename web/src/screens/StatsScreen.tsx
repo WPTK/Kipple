@@ -177,7 +177,7 @@ function SummaryTiles({ data, compare = false, feed, streaks = false }: { data: 
       note={period && open.has(k) ? noteFor(k, now, before, show) : null}
     />
   );
-  const num = (n: number) => String(n);
+  const num = (n: number) => n.toLocaleString();
   return (
     <>
       <div className={`grid gap-2 ${narrow ? "grid-cols-1" : "grid-cols-3"}`}>

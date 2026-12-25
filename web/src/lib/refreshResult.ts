@@ -15,7 +15,7 @@ export function refreshState(r: FetchOutcome): "pending" | "held" | "failed" | "
 
 /** The message for a fetch of the feed `name`. `repair`: it was asked for on a feed that fails, so say whether that is over. */
 export function refreshMessage(name: string, r: FetchOutcome, { repair = false }: { repair?: boolean } = {}, nowMs: number = Date.now()): { text: string; error?: true } {
-  const count = `${r.new_items ?? 0} new article${r.new_items === 1 ? "" : "s"}`;
+  const count = `${(r.new_items ?? 0).toLocaleString()} new article${r.new_items === 1 ? "" : "s"}`;
   switch (refreshState(r)) {
     case "pending":
       return { text: `Still fetching ${name}. Check Feed health in a moment.` };

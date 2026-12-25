@@ -99,9 +99,9 @@ export function arrivedAfter(id: string, asOf: string | undefined): boolean {
 export function restoredMessage(n: number, unread: number): string {
   if (n === 0) return "Nothing to restore";
   if (n === 1) return unread ? "Restored. It is unread again." : "Restored. It stays read, as it was before it was muted.";
-  if (unread === n) return `Restored ${n} articles. They are unread again.`;
-  if (unread === 0) return `Restored ${n} articles. They stay read, as they were before they were muted.`;
-  return `Restored ${n} articles. ${unread} of them ${unread === 1 ? "is" : "are"} unread again; the others stay read, as they were before they were muted.`;
+  if (unread === n) return `Restored ${n.toLocaleString()} articles. They are unread again.`;
+  if (unread === 0) return `Restored ${n.toLocaleString()} articles. They stay read, as they were before they were muted.`;
+  return `Restored ${n.toLocaleString()} articles. ${unread.toLocaleString()} of them ${unread === 1 ? "is" : "are"} unread again; the others stay read, as they were before they were muted.`;
 }
 
 /** The most ids GET /api/items?ids= takes in one request (the server's card limit). */

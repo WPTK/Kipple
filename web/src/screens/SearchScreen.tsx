@@ -229,7 +229,7 @@ export function SearchScreen() {
     controls?.error
       ? controls.error
       : controls && !controls.empty && controls.count > 0
-      ? `${controls.count}${controls.more ? "+" : ""} ${controls.count === 1 && !controls.more ? "result" : "results"} for ${trimmed}`
+      ? `${controls.count.toLocaleString()}${controls.more ? "+" : ""} ${controls.count === 1 && !controls.more ? "result" : "results"} for ${trimmed}`
       : controls?.empty
         ? `No results for ${trimmed}`
         : "";
