@@ -1,1 +1,1 @@
-Reader: a screen reader calls the Star button Star whether it is pressed or not, and says which.
+Reader: a screen reader names the Star button Star and says whether it is pressed.
