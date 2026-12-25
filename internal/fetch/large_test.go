@@ -182,6 +182,35 @@ func TestLargeBodiesAreReadAFewAtATime(t *testing.T) {
 	}
 }
 
+// The place that is kept for a person is taken only when there is no other, and one that gives up leaves none taken.
+func TestAPersonTakesTheirOwnPlaceLast(t *testing.T) {
+	never := func() func() { return func() {} }
+	body := func(ctx context.Context) (func(), error) {
+		_, done, err := ReadBody(ctx, strings.NewReader(rep("x", largeDocument)), never, true)
+		return done, err
+	}
+	done, err := body(t.Context())
+	require.NoError(t, err)
+	require.Len(t, bodies, 1)
+	require.Empty(t, asked)
+	for taken := range largeBodies { // it waits for the first one to be worked on
+		if taken > 0 {
+			bodies <- struct{}{}
+		}
+		soon, end := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		_, err = body(soon)
+		end()
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Len(t, bodies, 1+taken)
+		require.Empty(t, asked)
+	}
+	for range largeBodies - 1 {
+		<-bodies
+	}
+	done()
+	require.Empty(t, bodies)
+}
+
 // The time a feed waits for others is not its server's: it still has all of its own after it. What the server takes is
 // counted whatever the size.
 func TestWaitingIsNotTheServersTime(t *testing.T) {

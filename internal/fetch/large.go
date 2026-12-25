@@ -204,11 +204,15 @@ func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func()), pe
 	}
 	resume := pause()
 	select {
-	case place <- struct{}{}:
-	case own <- struct{}{}:
-		place = own
-	case <-ctx.Done():
-		return nil, nil, ctx.Err()
+	case bodies <- struct{}{}:
+	default: // only then the one that is kept for a person
+		select {
+		case bodies <- struct{}{}:
+		case own <- struct{}{}:
+			place = own
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
 	}
 	resume()
 	worked := func() {}

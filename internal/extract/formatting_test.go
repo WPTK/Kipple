@@ -290,3 +290,27 @@ func TestAPageCostsNoMoreThanItsMarkup(t *testing.T) {
 		require.ErrorContains(t, err, "too large", name)
 	}
 }
+
+// A page that shows its pictures with a script has them in a <noscript> too, often in a link.
+func TestAPictureInANoscriptIsShown(t *testing.T) {
+	u, err := url.Parse("https://example.com/story")
+	require.NoError(t, err)
+	const placeholder = `<img class="lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`
+	for _, in := range []string{
+		`<noscript><img src="/real.jpg"></noscript>`,
+		placeholder + `<noscript><img src="/real.jpg"></noscript>`,
+		`<noscript><a href="/full"><img src="/real.jpg"></a></noscript>`,
+		`<noscript><img src="/real.jpg" alt="x <b>y</b>"></noscript>`,
+		placeholder + `<noscript><a href="/full"><img src="/real.jpg"></a></noscript>`,
+		placeholder + `<noscript><div><strong><img src="/real.jpg"></strong></div></noscript>`,
+	} {
+		res, err := readable([]byte(article("<figure>"+in+"</figure>"+longBody())), u.String(), u)
+		require.NoError(t, err, in)
+		require.Equal(t, "https://example.com/real.jpg", res.ImageURL, in)
+		require.Contains(t, res.HTML, `src="https://example.com/real.jpg"`, in)
+		require.NotContains(t, res.HTML, other, in)
+		if strings.Contains(in, placeholder) && strings.Contains(in, "<a ") {
+			require.Contains(t, res.HTML, `href="https://example.com/full"`, in)
+		}
+	}
+}

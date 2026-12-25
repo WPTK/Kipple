@@ -19,7 +19,6 @@ import (
 
 	"codeberg.org/readeck/go-readability/v2"
 	"golang.org/x/net/html"
-	"golang.org/x/net/html/charset"
 
 	"github.com/WPTK/kipple/internal/feedurl"
 	"github.com/WPTK/kipple/internal/fetch"
@@ -45,8 +44,11 @@ type Options struct {
 	UserAgent func() string
 	Timeout   time.Duration // default 15 s, the whole exchange with the server (Target.Timeout)
 	MaxBody   int64         // default 10 MiB of a page, as it is sent and in UTF-8
+	// Process is the command that starts this program again to read a page (ReadPage). Without it a page is read here, which
+	// nothing can stop: for tests.
+	Process []string
 	// Logger receives a warning when a feed's network exception is withheld
-	// from a request on another host; default slog.Default().
+	// from a request on another host, and what went wrong in the process that reads a page; default slog.Default().
 	Logger *slog.Logger
 }
 
@@ -90,8 +92,8 @@ type Target struct {
 	// Timeout, when set, is the most time the server has, instead of the extractor's if that is longer. What a large page
 	// waits for others (fetch.ReadBody) does not count.
 	Timeout time.Duration
-	// Wait, when set, is the most time a large page waits for others. Then Extract gives up with ErrBusy. It says that a
-	// person waits for the page.
+	// Wait, when set, is the most time a page waits for others. Then Extract gives up with ErrBusy. It says that a person
+	// waits for the page.
 	Wait time.Duration
 	// Waits, when set, is called when the page starts to wait for others, and may be called again: its site has no part in
 	// what comes after, but for the rest of a large page.
@@ -242,30 +244,29 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 		return Result{}, failTransient("could not read the page: %s", cleanErr(err))
 	}
 	defer done()
-	tooLarge := func() error { return fail("the page is larger than %d MiB", e.opt.MaxBody>>20) }
 	if int64(len(raw)) > e.opt.MaxBody {
-		return Result{}, tooLarge()
+		return Result{}, tooLarge(e.opt.MaxBody)
 	}
-	body, err := charset.NewReader(bytes.NewReader(raw), ct)
+	j := job{URL: u.String(), Final: resp.Request.URL.String(), Type: ct, Size: len(raw), MaxBody: e.opt.MaxBody}
+	if len(e.opt.Process) == 0 {
+		return read(bytes.NewReader(raw), j)
+	}
+	finished, err := ourTurn(waits, t.Wait > 0)
 	if err != nil {
-		body = bytes.NewReader(raw)
+		if ctx.Err() == nil {
+			err = ErrBusy
+		}
+		return Result{}, err
 	}
-	// A character of one byte can take three in UTF-8, and the parser holds the page more than once.
-	page, err := io.ReadAll(io.LimitReader(body, e.opt.MaxBody+1))
-	if err != nil {
-		return Result{}, fail("could not read the page: %s", cleanErr(err))
-	}
-	if int64(len(page)) > e.opt.MaxBody {
-		return Result{}, tooLarge()
-	}
-	return readable(page, u.String(), resp.Request.URL)
+	defer finished()
+	return inProcess(ctx, e.opt.Process, j, raw, e.opt.Logger)
 }
 
 // cleanArticle is what the extracted article goes through; a test replaces it to see what it is given.
 var cleanArticle = sanitize.Content
 
-// readable turns an HTML page, in UTF-8, into the reading view. It is the part of Extract that handles untrusted markup,
-// split out so it can be fuzzed without a server. pageURL is the article address from the feed item, final where redirects ended.
+// readable turns an HTML page, in UTF-8, into the reading view. It is the part of Extract that handles untrusted markup.
+// pageURL is the article address from the feed item, final where redirects ended.
 func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	// The parser builds the whole tree before it compares the element count with its limit, so a page of millions of
 	// tiny elements holds hundreds of MB by then. The tokenizer counts the same start tags without building anything, and
@@ -283,11 +284,6 @@ func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	if err != nil {
 		return Result{}, fail("no readable content found: %s", cleanErr(err))
 	}
-	reading, useJSONLD := readingOf(doc)
-	if reading > maxReading {
-		return Result{}, fail("no readable content found: document too large: more text inside other elements than an article has")
-	}
-	p.DisableJSONLD = !useJSONLD
 	// Readability is given no address: it would write that out for every relative link there is, and it can be long.
 	art, err := p.ParseAndMutate(doc, nil)
 	if err != nil {
@@ -296,8 +292,11 @@ func readable(page []byte, pageURL string, final *url.URL) (Result, error) {
 	if art.Node == nil {
 		return Result{}, fail("no readable content found")
 	}
-	for n := range art.Node.Descendants() {
-		ownName(n) // of what was in a <noscript>
+	for n := range art.Node.Descendants() { // what was in a <noscript> still has the other names
+		ownName(n)
+		for i, a := range n.Attr {
+			n.Attr[i].Val = restore(a.Val)
+		}
 	}
 	var buf bytes.Buffer
 	if err := art.RenderHTML(&buf); err != nil {

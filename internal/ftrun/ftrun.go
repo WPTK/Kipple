@@ -198,7 +198,7 @@ func (r *Runner) lead(ctx context.Context, req Request) (Outcome, error) {
 		FeedHost: r.feedHost(work, it), FeedID: it.FeedID, Timeout: req.Timeout, Wait: wait, Waits: release,
 	})
 	if errors.Is(err, extract.ErrBusy) {
-		return notNow("Kipple is busy with large feeds; try again"), nil
+		return notNow("Kipple is busy with other feeds and pages; try again"), nil
 	}
 	save := store.FulltextSave{HTML: res.HTML, Text: res.Text, WordCount: res.WordCount, ImageURL: res.ImageURL, SourceURL: res.SourceURL}
 	if err != nil {

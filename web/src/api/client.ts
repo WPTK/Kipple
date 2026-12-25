@@ -282,7 +282,7 @@ export function failureCause(e: unknown): FailureCause | null {
 /** Human message for an error: one sentence, no retry advice (the screen's "Try again" button carries that). */
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError && e.status === 503 && e.code === "busy" && e.fromKipple) {
-    return `Kipple is busy with other pages. Try again in about ${waitWords(e.retryAfterMs)}.`;
+    return `Kipple is busy with other feeds and pages. Try again in about ${waitWords(e.retryAfterMs)}.`;
   }
   const cause = failureCause(e);
   if (cause) return `${CAUSE_PHRASE[cause]}.`;
