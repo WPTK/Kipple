@@ -619,7 +619,7 @@ function Toolbar(p: ToolbarProps) {
         onClick={p.onStar}
         aria-disabled={!p.a || undefined}
         aria-pressed={!!p.a?.starred}
-        aria-label={p.a?.starred ? "Unstar" : "Star"}
+        aria-label="Star"
         className={p.a?.starred ? "text-star" : undefined}
       >
         <Star aria-hidden="true" fill={p.a?.starred ? "currentColor" : "none"} />
