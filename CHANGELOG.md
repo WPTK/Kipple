@@ -8,6 +8,49 @@ All notable changes to Kipple are documented here. The format follows
 
 Changes not yet in a release are one file each in [`changes/`](changes/); they are folded into this file when a release is cut.
 
+## [2.0.3] - 2026-12-25
+
+### Added
+
+- Command line: `kipple help`, and `--help` with any command, lists the commands and their options, and `kipple --version` prints the version.
+
+### Fixed
+
+- Add feed and Edit feed: a large feed you add, or give a new address, goes before the large feeds that are being refreshed.
+- Add feed: a first fetch that takes long says how it ended while the dialog is open.
+- Command line: `kipple address clear` says which entries were already empty.
+- Command line: `kipple address`, `api-password` and `import` create no folder when the one given with `--data` does not exist.
+- Edit feed: Enter saves, also in Edit saved search. An empty Title shows the title the feed gives itself, and Edit address opens with the whole address in view.
+- Feeds: on a phone and at larger text sizes, the move, star and edit buttons go under the name of a feed or folder that needs the room. The reason a feed has trouble and the next try are shown whole.
+- Feed health: the fetch log gives the reason in the same words as the feed itself.
+- Unread: articles marked with **Mark all as read**, **Mark above as read** or **Mark below as read** stay out of the list when they load late.
+- Log: a page that is closed or reloaded while it loads writes no errors to the log.
+- Reader: the text of a web page that is too long to keep whole ends with a line that says so.
+- Lists: a mark or star made while new articles load, or while the article itself loads again, stays.
+- New articles: the number leaves out articles beyond the feed's limit.
+- Sidebar and article list: dragging the edge saves the width once and works right after a double-click has reset it, and that reset lasts after a reload.
+- Reader: the message that a web page could not be loaded goes away when you leave the article. When Undo cannot change how a feed opens, the message names the feed.
+- Reader: a screen reader names the Star button Star and says whether it is pressed.
+- Reader: with Larger buttons, the article toolbar stays on one row on a phone at the default text size.
+- Search: the list beside an article opened from a search is headed "Results for" and the search.
+- Cards: the outline of the selected card is whole.
+- Sidebar: the feed or folder whose list is open is marked in the tree and in Favorites.
+- Account & Devices: a backup's download link that has expired is taken away, with a line saying to export again.
+- Keyboard: after a message is answered, or a filter, a saved search or a device is deleted, the focus goes to the list.
+- Settings search: the word Found is in view over a setting that is as tall as the screen.
+- Settings: "One per line" stands before More, longer choices have more room inside their buttons, and resetting a device no longer names a keyboard setting.
+- Large text on a phone: the themes, the keyboard keys in About and the line beside the buttons of a new filter take the full width, each on a row of its own.
+- Offline: every screen can be scrolled until its last button is clear of the notice, as the article lists could.
+- Offline notice: at large text on a phone, **Show changes** goes under the text, which had one word on each line.
+- Your year, Stats, backups, the fetch log and messages: counts are written with separators, such as 1,437, as in the rest of the app.
+- Offline: a screen or dialog that cannot be downloaded leaves everything around it in place, and loads by itself once Kipple answers again.
+- Setup: an empty username and an empty password are both named at the first press of Create my account.
+- Headers: a word of the title is not broken over two lines, the count stands clear of the Show buttons on a phone held sideways, and Year and Share stand apart in Your year.
+- Your year: in the shared picture no label runs out of its tile and no number touches the text beside it, whatever font the device has.
+- Text size: at Largest, the titles of screens, the dates in Stats settings and the choices in Edit feed are shown whole.
+- Search: Back from an article returns to the same place in the results, also when Enter was not pressed. The screen says why **Mark all results as read** is off until then.
+- Unread: Undo, and a mark unread on another device, bring an article back to a list that was loaded again, or further, since.
+
 ## [2.0.2] - 2026-12-25
 
 ### Changed
@@ -1594,7 +1637,8 @@ Phase 1: fetch, store and Reader API.
 - One-file status page at `/_status` with login, feed health, refresh and live events.
 - Multi-stage Docker image and CI.
 
-[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.2...HEAD
+[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.3...HEAD
+[2.0.3]: https://github.com/WPTK/Kipple/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/WPTK/Kipple/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/WPTK/Kipple/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/WPTK/Kipple/compare/v1.8.1...v2.0.0
