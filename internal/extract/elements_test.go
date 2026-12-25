@@ -3,6 +3,7 @@ package extract
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -84,4 +85,10 @@ func TestExtractedArticleIsCutBeforeTheCleaner(t *testing.T) {
 	res, err = readable([]byte(article(longBody())), u.String(), u)
 	require.NoError(t, err)
 	require.NotContains(t, res.HTML, cutNote, "a whole one")
+
+	// Whatever the cut is in ends before that line.
+	row := "<tr><td><ul><li>" + strings.Repeat(para, 9) + ` <a href="https://example.com/b">` + para + "</a></li></ul></td></tr>"
+	res, err = readable([]byte(article(longBody()+"<table>"+strings.Repeat(row, sanitize.MaxItemHTMLBytes/len(row)*2)+"</table>")), u.String(), u)
+	require.NoError(t, err)
+	require.Regexp(t, `</li></ul></td></tr></tbody>(</\w+>)*`+regexp.QuoteMeta(cutNote)+"$", res.HTML[len(res.HTML)-500:])
 }
