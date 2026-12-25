@@ -435,6 +435,36 @@ describe("switching by hand", () => {
     expect(screen.queryByText(/This feed now/)).toBeNull();
   });
 
+  it.each([
+    ["failed", () => json({ error: "busy", message: "Kipple is busy with other feeds and pages. Try again in about 5 seconds." }, 503)],
+    ["was too busy to fetch it", () => answer(onFeed(1, { mode: 1, effective: 1, feed_mode: "web", source: "article" }), { status: "error", chose: true })],
+  ])("says a page could not be loaded only over its own article: a request that %s", async (_how, busy) => {
+    let release!: () => void;
+    let answering = Promise.resolve();
+    server({ 1: onFeed(1), 2: onFeed(2) }, { 1: async () => (await answering, busy()) });
+    open(1);
+    const user = userEvent.setup();
+    const said = () => within(screen.getByTestId("toast-region"));
+    await shows("feed", 1);
+    // Said over its own article, it goes once the reader moves on.
+    await user.click(screen.getByRole("button", { name: "Show web page" }));
+    expect(await said().findByText(/^Couldn't load the full article/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    expect(said().queryByText(/Couldn't load the full article/)).toBeNull();
+
+    // Answered after the reader moved on, it says nothing.
+    await user.click(screen.getByRole("button", { name: "Previous article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 1"));
+    answering = new Promise<void>((r) => (release = r));
+    await user.click(toolbarButton());
+    await user.click(screen.getByRole("button", { name: "Next article" }));
+    await waitFor(() => expect(body()).toHaveTextContent("of 2"));
+    release();
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(said().queryByText(/Couldn't load the full article/)).toBeNull();
+  });
+
   it("says nothing about the feed when the feed already had that choice", async () => {
     const held = { 1: onFeed(1, { mode: 0, feed_mode: "web", source: "article" }) };
     const { calls } = server(held, {

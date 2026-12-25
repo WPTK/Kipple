@@ -495,13 +495,23 @@ function whenServerHolds(qc: QueryClient, id: string, act: (feedMode: FeedTextMo
 }
 
 /**
- * Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. Said
- * only while the article is open, and taken away when it is left: the ways back act on that article.
+ * Says something about an article only while it is open, and takes it away when the article is left: over another one it
+ * would be read as about that one. `say` puts the message up and returns its id.
  */
-function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedTextMode, before: NonNullable<FulltextResponse["replaced"]>): void {
+function sayOfArticle(qc: QueryClient, id: string, say: () => number): void {
   const cache = qc.getQueryCache();
   const article = cache.find({ queryKey: keys.item(id), exact: true });
   if (!article?.isActive()) return;
+  const said = say();
+  const off = cache.subscribe((e) => {
+    if (e.query !== article || e.type !== "observerRemoved" || article.isActive()) return;
+    off();
+    dismissToast(said);
+  });
+}
+
+/** Says that a switch also changed the feed, with both ways back: undo it all, or keep it for this article only. */
+function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedTextMode, before: NonNullable<FulltextResponse["replaced"]>): void {
   const back = (r: TextRequest) => () => {
     // Through the mutation cache, so the article counts it among its requests while it runs.
     void qc
@@ -514,7 +524,7 @@ function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedT
           return showText(qc, id, res);
         },
         onError: (e: Error) => {
-          toast(failed("change that back", e), "error");
+          sayOfArticle(qc, id, () => toast(failed("change that back", e), "error"));
           // The server may have stored it before its answer was lost: both ways back are offered again only while
           // the switch still stands.
           whenServerHolds(qc, id, (held) => {
@@ -529,18 +539,15 @@ function sayFeedSwitched(qc: QueryClient, id: string, feedId: string, now: FeedT
       .execute(r)
       .catch(() => {}); // said above
   };
-  const said = toast(
-    now === "web" ? "This feed now opens on the web page." : "This feed now opens on its feed text.",
-    "info",
-    { label: "Undo", run: back({ id, mode: before.mode, feed_mode: before.feed_mode }) },
-    undefined,
-    { label: "Just this article", run: back({ id, feed_mode: before.feed_mode }) },
+  sayOfArticle(qc, id, () =>
+    toast(
+      now === "web" ? "This feed now opens on the web page." : "This feed now opens on its feed text.",
+      "info",
+      { label: "Undo", run: back({ id, mode: before.mode, feed_mode: before.feed_mode }) },
+      undefined,
+      { label: "Just this article", run: back({ id, feed_mode: before.feed_mode }) },
+    ),
   );
-  const off = cache.subscribe((e) => {
-    if (e.query !== article || e.type !== "observerRemoved" || article.isActive()) return;
-    off();
-    dismissToast(said);
-  });
 }
 
 export function useFulltext() {
@@ -563,14 +570,14 @@ export function useFulltext() {
       // A stored choice whose page was not fetched, with no failure stored (the site, or Kipple with large feeds, was busy):
       // no banner says so, so it is said here. One with a failure stored is said by the banner under the header.
       if (res.status === "error" && !quiet && res.fulltext && !res.fulltext.error) {
-        toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", null, "Kipple is busy with other feeds and pages. Try again in a few seconds."), "error");
+        sayOfArticle(qc, id, () => toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", null, "Kipple is busy with other feeds and pages. Try again in a few seconds."), "error"));
       }
       // Pending until the text it asked for is on screen.
       return showText(qc, id, res);
     },
     // Ends the request at once: what the server holds is found out apart from it, so the article is free meanwhile.
     onError: (e, { id, mode, feed_mode, feedId, quiet }, ctx) => {
-      if (!quiet) toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error");
+      if (!quiet) sayOfArticle(qc, id, () => toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", e), "error"));
       const before = ctx?.was;
       const was = before?.feed_mode;
       if (!feedId || !feed_mode || !before || !was) return;
