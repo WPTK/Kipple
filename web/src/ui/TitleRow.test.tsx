@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TitleRow } from "./TitleRow";
 
 const press = { onPress: () => {}, describedBy: "hint", tip: "Go to the top of the list" };
@@ -75,5 +75,36 @@ describe("the title row's status (\"3 new\")", () => {
     expect(screen.getByRole("heading").textContent).toContain("3 new");
     expect(screen.getByRole("heading", { name: /Local/ }).getAttribute("aria-label")).toBeNull();
     expect(screen.queryByRole("heading", { name: /3 new/ })).toBeNull();
+  });
+});
+
+describe("the title row's controls", () => {
+  afterEach(() => vi.restoreAllMocks());
+  /** A title laid out `room` px wide on one line, whose longest word is `word` px. */
+  const laidOut = (room: number, word: number) => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(28);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(28);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(room);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return has(this, "w-min") ? word : room;
+    });
+  };
+  const controls = () => screen.getByRole("button", { name: "Sort" }).parentElement!;
+
+  it("stand beside a title whose words fit", () => {
+    laidOut(80, 80);
+    render(<TitleRow title="Unread"><button>Sort</button></TitleRow>);
+    expect(has(controls(), "w-full")).toBe(false);
+  });
+
+  it("take a row of their own when a word of the title would break beside them", () => {
+    laidOut(78, 81);
+    render(<TitleRow title="Unread"><button>Sort</button></TitleRow>);
+    expect(has(controls(), "w-full")).toBe(true);
+  });
+
+  it("stand 8 px clear of what ends the title's share", () => {
+    render(<TitleRow title="Unread" after={<span>20</span>} middle={<button>All</button>}><button>Sort</button></TitleRow>);
+    expect(has(screen.getByText("20").parentElement!, "pr-1.5")).toBe(true);
   });
 });

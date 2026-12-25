@@ -238,7 +238,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
             replace
             aria-current={active ? "page" : undefined}
             className={cn(
-              "inline-flex min-h-11 shrink-0 items-center rounded-full text-sm font-medium whitespace-nowrap",
+              "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-sm font-medium whitespace-nowrap",
               compact ? "px-3" : "px-4",
               active ? "bg-accent text-bg" : "text-fg hover:bg-selection",
             )}
@@ -278,8 +278,8 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
     >
       {/* The header is held to the list column (`LIST_COLUMN`) in every layout, so on a tablet the controls sit over the list, not
           at the far edge of the screen. The title wraps to two lines and keeps at least
-          6.5rem; where two lines are still not enough (a narrow list pane, a large text size) the controls drop to a
-          line of their own, and wrap again where even that line is too narrow (#639). */}
+          6.5rem; where two lines are still not enough, or a word of it does not fit on one (a narrow list pane, a large
+          text size), the controls drop to a line of their own, and wrap again where even that line is too narrow (#639). */}
       <div className={LIST_COLUMN}>
         <TitleRow
           title={title}

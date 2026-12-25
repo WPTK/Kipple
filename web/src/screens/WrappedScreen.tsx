@@ -373,7 +373,8 @@ export function WrappedScreen() {
       <header className="pt-safe shrink-0 border-b border-line px-4 pb-3">
         <TitleRow title="Your year" id={headingId} leading={<BackButton to="/stats" ariaLabel="Back to Stats" />} className="gap-x-3">
           {on ? (
-            <>
+            // Bordered controls stand 8 px apart, so a focus ring around one is clear of the next.
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-fg2">Year</span>
                 <select className={inputCls} value={year} onChange={(e) => setYear(Number(e.target.value))}>
@@ -386,7 +387,7 @@ export function WrappedScreen() {
               </label>
               {/* Nothing read this year, or under a week of it: there is no summary worth sending. */}
               {model && !model.empty && !low ? <Button onClick={() => setSharing(true)}>Share</Button> : null}
-            </>
+            </div>
           ) : null}
         </TitleRow>
       </header>
