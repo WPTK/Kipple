@@ -8,6 +8,25 @@ All notable changes to Kipple are documented here. The format follows
 
 Changes not yet in a release are one file each in [`changes/`](changes/); they are folded into this file when a release is cut.
 
+## [2.0.2] - 2026-12-25
+
+### Changed
+
+- Add a feed: adding a large feed, or changing an address to one, asks you to try again when Kipple is busy with others.
+- Feeds: large feeds are read one at a time. Titles and author names are cut after 2,048 bytes, and addresses longer than 4,096 are left out.
+
+### Fixed
+
+- Digest: a page left while a section was loading more is up to date when you open it again.
+- Reader: on a phone, a list keeps loading when you open an article from it, go to the next one or go back.
+- Lists: a reload soon after a picture did not load goes back to the same spot.
+- Lists: on a busy phone, going back to the top of a list loads the new articles instead of only counting them.
+- Lists: Undo after Mark above goes back to the place the list had, also on a phone when an article or another screen was open in between.
+
+### Security
+
+- Feeds and full text: fixed limits stop a feed or web page built to use up the server's memory or processor. Each web page is read in a separate process, which is stopped when it takes too long or too much memory.
+
 ## [2.0.1] - 2026-12-23
 
 ### Fixed
@@ -1574,7 +1593,8 @@ Phase 1: fetch, store and Reader API.
 - One-file status page at `/_status` with login, feed health, refresh and live events.
 - Multi-stage Docker image and CI.
 
-[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/WPTK/Kipple/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/WPTK/Kipple/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/WPTK/Kipple/compare/v1.8.1...v2.0.0
 [1.8.1]: https://github.com/WPTK/Kipple/compare/v1.8.0...v1.8.1
