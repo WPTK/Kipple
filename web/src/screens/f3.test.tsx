@@ -1249,7 +1249,7 @@ describe("Feed health", () => {
     await user.click(screen.getByRole("button", { name: "Actions for NPR" }));
     await user.click(await screen.findByRole("menuitem", { name: "Fetch log" }));
     const dlg = await screen.findByRole("dialog", { name: "Fetch log for NPR" });
-    expect(await within(dlg).findByText("HTTP 404", { selector: "p.break-words" })).toBeInTheDocument();
+    expect(await within(dlg).findByText("The site says this feed isn't there.", { selector: "p.break-words" })).toBeInTheDocument();
   });
 
   it("says which feed a redirecting address already belongs to, with no update button", async () => {

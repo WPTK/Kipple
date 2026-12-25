@@ -137,7 +137,7 @@ function LogDialog({ feed, onClose }: { feed: HealthFeed; onClose: () => void })
                 .filter(Boolean)
                 .join(" · ")}
             </p>
-            {r.error ? <p className="mt-1 break-words text-danger">{r.error}</p> : null}
+            {r.error ? <p className="mt-1 break-words text-danger">{failureReason({ last_error: r.error, last_error_class: r.error_class })}.</p> : null}
             {fetchNotes(r.note, r.started_at).map((n) => (
               <p key={n} className="mt-1 break-words text-fg2">
                 {n}
