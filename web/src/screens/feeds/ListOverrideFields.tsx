@@ -12,7 +12,7 @@ import {
   type ListOverride,
 } from "@/lib/devicePrefs";
 import { useState } from "react";
-import { Field, inputCls } from "@/ui/kit";
+import { Field, phraseSelectCls } from "@/ui/kit";
 import { useFallbackLabel } from "../LayoutMenu";
 
 const CHOICES: { field: ListField; label: string; ids: readonly string[]; names: Record<string, string> }[] = [
@@ -76,7 +76,7 @@ export function ListOverrideFields({ kind, id, draft: state }: { kind: "feed" | 
               {...a}
               value={own(c.field) ?? "default"}
               onChange={(e) => state.setDraft(c.field, e.target.value === "default" ? null : e.target.value)}
-              className={inputCls}
+              className={phraseSelectCls}
             >
               <option value="default">{fallbacks[c.field]}</option>
               {c.ids.map((v) => (

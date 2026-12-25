@@ -10,7 +10,7 @@ import { Button } from "@/ui/button";
 import { AutoReadCatchUp } from "../AutoReadCatchUp";
 import { FiltersLost } from "./FiltersLost";
 import { ListOverrideFields, useListOverrideDraft } from "./ListOverrideFields";
-import { Checkbox, Disclosure, Field, Modal, Notice, PasswordField, Skeleton, inputCls } from "@/ui/kit";
+import { Checkbox, Disclosure, Field, Modal, Notice, PasswordField, Skeleton, inputCls, phraseSelectCls } from "@/ui/kit";
 import { FolderSelect } from "@/ui/FolderSelect";
 import { Segmented } from "@/ui/segmented";
 import { StarredChoice, deleteCopy } from "./BulkActions";
@@ -192,8 +192,9 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
   // ticked in this edit is sent anyway (it changed), so it needs no notice.
   const heldGrants = { privateNet: !!(q.data?.allow_private_net && f?.privateNet), insecureTls: !!(q.data?.allow_insecure_tls && f?.insecureTls) };
 
+  const nothingToSave = busy || !f || (Object.keys(patch).length === 0 && !lists.dirty);
   const save = async () => {
-    if (!q.data) return;
+    if (!q.data || nothingToSave) return;
     if (Object.keys(patch).length === 0) {
       lists.apply();
       return onClose();
@@ -276,10 +277,11 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
       onOpenChange={(o) => !o && onClose()}
       title="Edit feed"
       description={feed.title}
+      onSubmit={() => void save()}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="solid" disabled={busy || !f || (Object.keys(patch).length === 0 && !lists.dirty)} onClick={() => void save()}>
+          <Button variant="solid" type="submit" disabled={nothingToSave}>
             Save
           </Button>
         </>
@@ -293,15 +295,16 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
           {feed.last_error ? <FeedReason feed={feed} /> : null}
           <Group title="Basics">
             <Field label="Title" help="Empty uses the feed's own title." error={err?.field === "title" ? err.message : null}>
-              {(a) => <input {...a} type="text" value={f.title} placeholder={q.data.title} onChange={(e) => set("title", e.target.value)} className={inputCls} />}
+              {(a) => <input {...a} type="text" value={f.title} placeholder={q.data.own_title} onChange={(e) => set("title", e.target.value)} className={inputCls} />}
             </Field>
             <Field
               label="Feed address"
               help={q.data.url_original && q.data.url_original !== q.data.url ? `Originally ${q.data.url_original}. Articles you already have are kept.` : "Articles you already have are kept."}
               error={err?.field === "url" ? err.message : null}
             >
+              {/* WebKit scrolls a focused field only as far as its text cursor, which leaves the field cut off on a low screen. */}
               {(a) => (
-                <input {...a} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} autoFocus={focusAddress && !wantsLogin(feed)} value={f.url} onChange={(e) => set("url", e.target.value)} className={inputCls} />
+                <input {...a} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} autoFocus={focusAddress && !wantsLogin(feed)} onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })} value={f.url} onChange={(e) => set("url", e.target.value)} className={`${inputCls} scroll-my-2`} />
               )}
             </Field>
             {changedUrl && (heldGrants.privateNet || heldGrants.insecureTls) ? (
@@ -320,7 +323,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
           <Group title="This feed's schedule">
             <Field label="Check for new articles">
               {(a) => (
-                <select {...a} value={f.interval} onChange={(e) => set("interval", e.target.value)} className={inputCls}>
+                <select {...a} value={f.interval} onChange={(e) => set("interval", e.target.value)} className={phraseSelectCls}>
                   <option value="">{sameAsSettings(everyLabel(defaults.interval).toLowerCase())}</option>
                   {withCustom(INTERVALS, f.interval).map((m) => (
                     <option key={m} value={m}>
@@ -332,7 +335,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
             </Field>
             <Field label="Articles to keep" help="Starred articles are always kept.">
               {(a) => (
-                <select {...a} value={f.retention} onChange={(e) => set("retention", e.target.value)} className={inputCls}>
+                <select {...a} value={f.retention} onChange={(e) => set("retention", e.target.value)} className={phraseSelectCls}>
                   <option value="">{sameAsSettings(retentionLabel(defaults.retention).toLowerCase())}</option>
                   {RETENTIONS.map((n) => (
                     <option key={n} value={n}>
@@ -347,7 +350,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
               help="Starred and muted articles are never touched. Changing this marks nothing at once."
             >
               {(a) => (
-                <select {...a} value={f.autoRead} onChange={(e) => set("autoRead", e.target.value)} className={inputCls}>
+                <select {...a} value={f.autoRead} onChange={(e) => set("autoRead", e.target.value)} className={phraseSelectCls}>
                   <option value="">{sameAsSettings(autoReadLabel(defaults.autoRead).toLowerCase())}</option>
                   {withCustom(AUTO_READ_PRESETS, f.autoRead).map((n) => (
                     <option key={n} value={n}>

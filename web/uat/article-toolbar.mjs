@@ -8,14 +8,15 @@
 //   T1  the feed name in the byline opens that feed's list (not the site) and the list is that feed's;
 //   T2  the toolbar has Share as a button and More actions as its last button, after the reading menu;
 //   T3  More actions holds Mark as read or unread (not in the toolbar), and it toggles the article's state; // uat-labels: ignore (a menu item's text, not an aria-label)
-//   T4  More actions no longer holds Share.
+//   T4  More actions no longer holds Share;
+//   T5  (phone) with Larger buttons the toolbar is one row of buttons at least 44 px wide, also at 360 px.
 // It marks the article it toggled back afterwards. It only runs against a loopback address with the seed's credentials
 // unless --allow-remote is given. Exit code: 0 clean, 1 findings, 2 setup error.
 import { URL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 12);
+const t = await start(import.meta.url, 13);
 const { check, step } = t;
 
 await t.eachViewport(async (page, vp) => {
@@ -44,6 +45,25 @@ await t.eachViewport(async (page, vp) => {
     check(names.includes("Share") && !names.some((n) => /^Mark as (un)?read$/.test(n)), `${tag} T2 share`, "Share is a toolbar button and the read toggle is not", `buttons: ${names.join(", ")}`);
     check(names.at(-1) === "More actions", `${tag} T2 last`, "More actions is the last button", `buttons: ${names.join(", ")}`);
     await t.shot(page, `${tag}-article-toolbar`);
+
+    if (vp.mobile) {
+      const patchDevice = (data) => page.request.patch("/api/device", { headers: t.WRITE, data });
+      try {
+        await patchDevice({ "client.large_targets": true });
+        await page.setViewportSize({ width: 360, height: 780 });
+        await page.reload({ waitUntil: "load" });
+        await page.locator(":root[data-targets=large]").waitFor({ state: "attached", timeout: 10000 });
+        await bar.getByRole("button", { name: "More actions" }).waitFor({ timeout: 10000 });
+        const boxes = await bar.getByRole("button").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ top: Math.round(r.top), width: Math.round(r.width) })));
+        check(new Set(boxes.map((b) => b.top)).size === 1 && boxes.every((b) => b.width >= 44), `${tag} T5 one row`, "the large buttons share one row", `buttons: ${JSON.stringify(boxes)}`);
+        await t.shot(page, `${tag}-toolbar-larger-buttons`);
+      } finally {
+        await patchDevice({ "client.large_targets": false });
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.reload({ waitUntil: "load" });
+        await bar.waitFor({ timeout: 10000 });
+      }
+    }
 
     // Opening an article marks it read a moment later, so let that settle before reading the state.
     // Held for 1000 ms: longer than the 700 ms mark delay plus the round trip.

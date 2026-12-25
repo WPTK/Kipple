@@ -56,6 +56,7 @@ type FeedDetail struct {
 	Host             string  `json:"-"` // the stored host column, the one a patch compares an edited address with
 	URLOriginal      *string `json:"url_original"`
 	CustomTitle      *string `json:"custom_title"`
+	OwnTitle         string  `json:"own_title"` // the name without a custom title: the feed's own title, else its URL
 	Position         int64   `json:"position"`
 	Enabled          bool    `json:"enabled"`
 	DisabledReason   *string `json:"disabled_reason"`
@@ -79,9 +80,10 @@ func (d *DB) FeedDetail(ctx context.Context, id int64, env StatusEnv) (FeedDetai
 	fd := FeedDetail{UIFeed: l[0]}
 	var orig, custom, reason, ua, auth sql.NullString
 	var enabled, rekey, ignore, h2, insecure, private int64
-	err = d.reader.QueryRowContext(ctx, `SELECT url, host, url_original, custom_title, position, enabled, disabled_reason, dedup_mode,
+	err = d.reader.QueryRowContext(ctx, `SELECT url, host, url_original, custom_title,
+		COALESCE(NULLIF(trim(title, `+sqlSpace+`), ''), url), position, enabled, disabled_reason, dedup_mode,
 		rekey_pending, user_agent, http_auth, ignore_http_cache, disable_http2, allow_insecure_tls, allow_private_net, next_fetch_at
-		FROM feeds WHERE id = ?`, id).Scan(&fd.URL, &fd.Host, &orig, &custom, &fd.Position, &enabled, &reason, &fd.DedupMode,
+		FROM feeds WHERE id = ?`, id).Scan(&fd.URL, &fd.Host, &orig, &custom, &fd.OwnTitle, &fd.Position, &enabled, &reason, &fd.DedupMode,
 		&rekey, &ua, &auth, &ignore, &h2, &insecure, &private, &fd.NextFetchAt)
 	if err != nil {
 		return FeedDetail{}, false, err

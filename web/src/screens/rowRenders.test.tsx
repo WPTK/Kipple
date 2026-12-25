@@ -8,6 +8,7 @@ import * as articleDom from "@/lib/articleDom";
 import * as routes from "@/lib/routes";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
 import { wide } from "@/test/media";
+import { currentNavItem } from "@/ui/navItem";
 
 // A count that moves while a screen is open replaces the bootstrap. Each screen below must redraw only what that count
 // touches: the sidebar's other feeds, an open article's body check, and the virtual list's key function.
@@ -80,6 +81,31 @@ describe("a count that moves while a screen is open", () => {
     expect(drawn("2")).toBeGreaterThan(before[2]);
     expect(drawn("1")).toBe(before[1]);
     expect(drawn("3")).toBe(before[3]);
+  });
+
+  it("a navigation marks the open feed or folder in the sidebar and redraws no feed row", async () => {
+    wide();
+    open("/l/unread", { ...bootstrap, folders: [folder], feeds: [feed(1), feed(2), feed(3)], counts: { unread: 0, starred: 0 }, settings: { ...bootstrap.settings, "library.favorites": [{ t: "feed", id: "2" }] } });
+    const tree = await screen.findByRole("tree", { name: "Feeds" });
+    await within(tree).findByRole("treeitem", { name: /^Feed 3\b/ });
+    const marked = () => [...document.querySelectorAll('[role="treeitem"][aria-current]')].map((e) => [e.closest('[role="tree"]')?.getAttribute("aria-labelledby")?.replace(/.*-/, ""), e.getAttribute("aria-label"), e.getAttribute("aria-current")]);
+    const click = (name: RegExp) => act(() => within(tree).getByRole("treeitem", { name }).querySelector("a")!.click());
+    await waitFor(() => expect(within(tree).getAllByRole("treeitem").length).toBeGreaterThan(3));
+    expect(marked()).toEqual([]);
+    const drawn = () => vi.mocked(routes.openListTo).mock.calls.filter(([to]) => "feed" in to).length;
+    const before = drawn();
+
+    click(/^Feed 2\b/);
+    // In Favorites and in the tree, both rows of the feed.
+    await waitFor(() => expect(marked()).toEqual([["fav", "Feed 2", "page"], ["feeds", "Feed 2", "page"]]));
+    // Told apart from a row under the mouse, as the other entries of the sidebar are.
+    const here = within(tree).getByRole("treeitem", { name: /^Feed 2\b/ });
+    expect(here).toHaveClass("relative", ...currentNavItem.split(" "));
+    click(/^News\b/);
+    await waitFor(() => expect(marked()).toEqual([["feeds", "News", "page"]]));
+    expect(drawn()).toBe(before);
+    act(() => screen.getAllByRole("link", { name: /^Starred/ })[0]!.click());
+    await waitFor(() => expect(marked()).toEqual([]));
   });
 
   it("leaves the check for an article with no text alone while the article is open", async () => {
