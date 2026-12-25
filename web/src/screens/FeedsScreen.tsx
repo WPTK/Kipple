@@ -1048,24 +1048,28 @@ export function FeedsScreen() {
           </Button>
         </BottomBar>
       ) : null}
-      <LazyDialog
-        onClose={() => {
-          setAdding(false);
-          setImporting(false);
-          setEditing(null);
-        }}
-      >
-        {adding ? <AddFeedDialog onClose={() => setAdding(false)} onOpenFeed={(id) => { setAdding(false); navigate(openListTo({ feed: id })); }} /> : null}
-        {importing ? (
-          <OpmlImportDialog
-            onClose={() => {
-              setImporting(false);
-              focusActions(FEED_ACTIONS_ID);
-            }}
-          />
-        ) : null}
-        {editing ? <FeedEditor feed={editing} onClose={() => setEditing(null)} /> : null}
-      </LazyDialog>
+      {/* Mounted only while one is asked for: the message of one that could not be downloaded goes with it. */}
+      {adding || importing || editing ? (
+        <LazyDialog
+          onClose={() => {
+            if (importing) focusActions(FEED_ACTIONS_ID);
+            setAdding(false);
+            setImporting(false);
+            setEditing(null);
+          }}
+        >
+          {adding ? <AddFeedDialog onClose={() => setAdding(false)} onOpenFeed={(id) => { setAdding(false); navigate(openListTo({ feed: id })); }} /> : null}
+          {importing ? (
+            <OpmlImportDialog
+              onClose={() => {
+                setImporting(false);
+                focusActions(FEED_ACTIONS_ID);
+              }}
+            />
+          ) : null}
+          {editing ? <FeedEditor feed={editing} onClose={() => setEditing(null)} /> : null}
+        </LazyDialog>
+      ) : null}
       {cleaning ? <DeleteEmptyFoldersDialog onClose={() => { setCleaning(false); focusActions(FEED_ACTIONS_ID); }} /> : null}
       {bulk === "move" ? <MoveDialog feeds={selected} folders={folders} allFeeds={feeds} onClose={() => setBulk(null)} onDone={exitSelect} /> : null}
       {bulk === "delete" ? (
