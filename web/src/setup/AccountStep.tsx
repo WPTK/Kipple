@@ -40,7 +40,8 @@ export function AccountStep({
   const [othersOpen, setOthersOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [ack, setAck] = useState(false);
-  const [fieldError, setFieldError] = useState<{ field: "username" | "password" | "open"; message: string } | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<"username" | "password" | "open", string>>>({});
+  const clearError = (field: keyof typeof fieldErrors) => setFieldErrors((e) => ({ ...e, [field]: undefined }));
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,19 +58,20 @@ export function AccountStep({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setFieldError(null);
+    setFieldErrors({});
     setFormError(null);
     // The errors of the other ways live in that section: open it so they are seen.
     if (choice !== "password") setOthersOpen(true);
     if (!ready) {
       setLeft({ username: true, password: true });
-      if (!USERNAME.test(username)) {
-        setFieldError({ field: "username", message: username === "" ? "Enter a username." : "Use 1 to 64 letters, digits, dots, dashes or underscores." });
-        userInput.current?.focus();
-      } else if (choice === "password") {
-        setFieldError({ field: "password", message: password === "" ? "Enter a password." : (passwordProblem(password) ?? "Enter a password.") });
-        pwInput.current?.focus();
-      } else if (choice === "open" && !ack) setFieldError({ field: "open", message: "Tick the box to confirm you understand." });
+      // What is wrong with a field that is filled in is said by its live check, which these leave to speak.
+      setFieldErrors({
+        username: username === "" ? "Enter a username." : undefined,
+        password: choice === "password" && password === "" ? "Enter a password." : undefined,
+        open: choice === "open" && !ack ? "Tick the box to confirm you understand." : undefined,
+      });
+      if (!USERNAME.test(username)) userInput.current?.focus();
+      else if (choice === "password") pwInput.current?.focus();
       return;
     }
     const body: AccountBody =
@@ -85,7 +87,7 @@ export function AccountStep({
     } catch (err) {
       const f = accountFailure(err);
       if (f.kind === "field") {
-        setFieldError({ field: f.field, message: f.message });
+        setFieldErrors({ [f.field]: f.message });
         (f.field === "username" ? userInput : pwInput).current?.focus();
       } else if (f.kind === "done") {
         setDone(f.message);
@@ -115,7 +117,7 @@ export function AccountStep({
     <WizardFrame step={stepById("account")}>
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-5" noValidate>
         {formError ? <Notice tone="error">{formError}</Notice> : null}
-        <Field label="Username" help="Letters, digits, dots, dashes and underscores, up to 64. Apps that connect to Kipple, such as news apps on your phone, use it too." error={fieldError?.field === "username" ? fieldError.message : usernameBad}>
+        <Field label="Username" help="Letters, digits, dots, dashes and underscores, up to 64. Apps that connect to Kipple, such as news apps on your phone, use it too." error={fieldErrors.username ?? usernameBad}>
           {(a) => (
             <input
               {...a}
@@ -130,7 +132,7 @@ export function AccountStep({
               onBlur={() => leave("username")}
               onChange={(e) => {
                 setUsername(e.target.value);
-                setFieldError(null);
+                clearError("username");
               }}
               className={inputCls}
             />
@@ -141,7 +143,7 @@ export function AccountStep({
           <PasswordField
             label="Password"
             help={`At least ${MIN_PASSWORD_LEN} characters.`}
-            error={fieldError?.field === "password" ? fieldError.message : pwBad}
+            error={fieldErrors.password ?? pwBad}
             inputRef={pwInput}
             name="new-password"
             autoComplete="new-password"
@@ -149,7 +151,7 @@ export function AccountStep({
             onBlur={() => leave("password")}
             onChange={(v) => {
               setPassword(v);
-              setFieldError(null);
+              clearError("password");
             }}
           />
         ) : (
@@ -194,9 +196,9 @@ export function AccountStep({
                   checked={ack}
                   onChange={(v) => {
                     setAck(v);
-                    setFieldError(null);
+                    clearError("open");
                   }}
-                  error={fieldError?.field === "open" ? fieldError.message : null}
+                  error={fieldErrors.open}
                 />
               </div>
             ) : null}
