@@ -16,13 +16,16 @@ import (
 const addressUsage = "usage: kipple address [--data DIR]\n" +
 	"       kipple address clear <public-url|allowed-hosts|proxies|access|all> [--yes] [--data DIR]"
 
-// addressTargets are the names `kipple address clear` takes, with the setting each one empties and what it is called
-// in the output.
-var addressTargets = []struct{ name, key, label string }{
-	{"public-url", store.SettingPublicURL, "public address"},
-	{"allowed-hosts", store.SettingAllowedHosts, "other names for this server"},
-	{"proxies", store.SettingTrustedProxies, "proxy addresses"},
-	{"access", store.SettingCloudflareAccess, "Cloudflare Access"},
+// addressTargets are the names `kipple address clear` takes, with the setting each one empties, what it is called
+// in the output and whether anything is in it.
+var addressTargets = []struct {
+	name, key, label string
+	set              func(store.Security) bool
+}{
+	{"public-url", store.SettingPublicURL, "the public address", func(s store.Security) bool { return s.PublicURL != "" }},
+	{"allowed-hosts", store.SettingAllowedHosts, "the other names for this server", func(s store.Security) bool { return len(s.AllowedHosts) > 0 }},
+	{"proxies", store.SettingTrustedProxies, "the proxy addresses", func(s store.Security) bool { return len(s.TrustedProxies) > 0 }},
+	{"access", store.SettingCloudflareAccess, "Cloudflare Access", func(s store.Security) bool { return s.Access.TeamDomain != "" }},
 }
 
 // runAddress implements `kipple address`: the recovery path for a wrong address or access setting that keeps
@@ -140,10 +143,23 @@ func clearAddress(ctx context.Context, db *store.DB, target string, yes bool, ou
 				"Set a password first with `kipple password`, then run this again")
 		}
 	}
-	if !yes {
+	sec, err := db.SecuritySettings(ctx)
+	if err != nil {
+		return err
+	}
+	full := false
+	say := func(verb string) {
 		for _, t := range clearing {
-			fmt.Fprintf(out, "would clear the %s\n", t.label)
+			if t.set(sec) {
+				full = true
+				fmt.Fprintf(out, "%s %s\n", verb, t.label)
+			} else {
+				fmt.Fprintf(out, "already empty: %s\n", t.label)
+			}
 		}
+	}
+	if !yes {
+		say("would clear")
 		return errAddressNotConfirmed(target)
 	}
 	set := make(map[string]any, len(clearing))
@@ -153,10 +169,12 @@ func clearAddress(ctx context.Context, db *store.DB, target string, yes bool, ou
 	if err := db.SetSettings(ctx, set); err != nil {
 		return err
 	}
-	for _, t := range clearing {
-		fmt.Fprintf(out, "cleared the %s\n", t.label)
+	say("cleared")
+	restart := "restart Kipple now"
+	if !full {
+		restart = "if you cleared one earlier and have not restarted Kipple since, do it now"
 	}
-	fmt.Fprintln(out, "Kipple reads these only when it starts: restart Kipple now (with Docker: docker restart kipple).")
+	fmt.Fprintf(out, "Kipple reads these only when it starts: %s (with Docker: docker restart kipple).\n", restart)
 	return nil
 }
 
