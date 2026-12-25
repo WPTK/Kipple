@@ -66,8 +66,12 @@ const OpmlImportDialog = lazyScreen(() => import("./feeds/OpmlDialog").then((m) 
 
 /** The padding shows on a row of several lines only: one line and it are under the 44 px every row has. */
 const row = "flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-selection";
-/** The room a row's name line keeps beside its grip or chevron: with less, the row's controls go under it. */
-const nameRoom = "min-w-[min(10rem,calc(100%-2.75rem))] flex-1";
+/** A row's grip or chevron and its name line, on one line: with less room than their widths, the row's controls go under them. */
+const RowName = ({ children }: { children: ReactNode }) => <div className="flex max-w-full min-w-0 flex-auto items-center">{children}</div>;
+/** The width a name line asks for; it takes what is left, and gives way where a line has less. */
+const nameRoom = "w-40 min-w-0 flex-auto";
+/** A folder's in the plain view, where a short name and its count fit beside the two buttons at the largest text. */
+const folderRoom = "w-28 min-w-0 flex-auto";
 const RowControls = ({ children }: { children: ReactNode }) => <div className="ml-auto flex flex-wrap items-center justify-end">{children}</div>;
 const menuLabel = "px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-fg2 uppercase";
 
@@ -649,10 +653,10 @@ export function FeedsScreen() {
             <FeedLine feed={f} status />
           </label>
         ) : (
-          <>
+          <RowName>
             {editMode ? grip(src, f.title) : null}
             {editMode ? <Link {...link} draggable={false} /> : <FeedRowLink {...link} from={f.id} />}
-          </>
+          </RowName>
         )}
         {!selecting ? (
           <RowControls>
@@ -701,11 +705,13 @@ export function FeedsScreen() {
         className={cn(DND_ROW_CLASS, dragCls("fav", key), before && "border-t-2 border-accent", atEnd && "border-b-2 border-accent")}
       >
         <div className="flex flex-wrap items-center">
-          {!selecting && editMode ? grip(src, `favorite ${name ?? ""}`) : null}
-          {favFolder && favFeeds.length > 0 && !selecting && !editMode ? (
-            <CollapseToggle folder={favFolder} collapsed={favCollapsed} listId={favListId} collapsedIds={dp.collapsedFolders} />
-          ) : null}
-          {menuFeed ? <FeedRowLink {...link} from={`fav-${menuFeed.id}`} /> : <Link {...link} draggable={false} />}
+          <RowName>
+            {!selecting && editMode ? grip(src, `favorite ${name ?? ""}`) : null}
+            {favFolder && favFeeds.length > 0 && !selecting && !editMode ? (
+              <CollapseToggle folder={favFolder} collapsed={favCollapsed} listId={favListId} collapsedIds={dp.collapsedFolders} />
+            ) : null}
+            {menuFeed ? <FeedRowLink {...link} from={`fav-${menuFeed.id}`} /> : <Link {...link} draggable={false} />}
+          </RowName>
           {!selecting ? (
             <RowControls>
               {moves(src, i, favs.favorites.length, `favorite ${name ?? ""}`)}
@@ -779,12 +785,12 @@ export function FeedsScreen() {
               <FolderLine name={fo.name} unread={fo.unread} empty={inFolder.length === 0 && subfolders.length === 0} />
             </label>
           ) : (
-            <>
+            <RowName>
               {editMode ? grip(fsrc, `folder ${label}`) : <CollapseToggle folder={fo} collapsed={collapsed} listId={listId} collapsedIds={dp.collapsedFolders} locked={!!match} />}
-              <Link to={openListTo({ folder: fo.id })} draggable={false} data-reveal-key={`folder:${fo.id}`} className={`${row} ${nameRoom} text-sm font-semibold`}>
+              <Link to={openListTo({ folder: fo.id })} draggable={false} data-reveal-key={`folder:${fo.id}`} className={`${row} ${editMode ? nameRoom : folderRoom} text-sm font-semibold`}>
                 <FolderLine name={fo.name} unread={fo.unread} empty={inFolder.length === 0 && subfolders.length === 0} />
               </Link>
-            </>
+            </RowName>
           )}
           {!selecting ? (
             <RowControls>

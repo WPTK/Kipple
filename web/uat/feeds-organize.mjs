@@ -12,6 +12,7 @@
 //   O2  the menu: the groups Organize and Files, the names "Import feeds from a file (OPML)" and "Export feeds to a
 //       file (OPML)", no "Show move buttons" item, and the menu inside the window;
 //   O3  edit mode: the help line has a "Show move buttons" button that shows the move buttons and hides them again;
+//       (phone) with Larger buttons at the largest text each row's grip stays beside its name;
 //   O4  a new folder: the dialog is titled New folder, the folder says Empty in place of a count, and its dialog is
 //       titled Folder settings;
 //   O12 Delete empty folders: the menu offers it while a folder has no feed; its confirmation names the empty folder by
@@ -39,7 +40,7 @@ import { start } from "./common.mjs";
 
 const require = createRequire(import.meta.url);
 const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
-const t = await start(import.meta.url, 32);
+const t = await start(import.meta.url, 33);
 const { check, step } = t;
 
 const FOLDER = "UAT organize";
@@ -150,6 +151,24 @@ await t.eachViewport(async (page, vp) => {
     await show.waitFor({ timeout: 5000 });
     check((await moves.count()) === 0, `${tag} O3 hides`, "Hide move buttons removes them again", `${await moves.count()} move buttons are still there`);
     await page.getByRole("button", { name: "Done editing", exact: true }).click();
+    if (vp.mobile) {
+      const patchDevice = (data) => page.request.patch("/api/device", { headers: t.WRITE, data });
+      try {
+        await patchDevice({ "client.large_targets": true, "client.text_size": 1.5 });
+        await page.reload({ waitUntil: "load" });
+        await page.locator(":root[data-targets=large]").waitFor({ state: "attached", timeout: 10000 });
+        await page.getByRole("button", { name: "Edit", exact: true }).click();
+        await show.click();
+        // Measured from the grip's middle, which the name line shares however many lines the row takes.
+        const apart = await page.getByRole("button", { name: /^Reorder / }).evaluateAll((grips) =>
+          grips.map((g) => [g, g.closest("li").querySelector("a")].map((e) => e.getBoundingClientRect())).filter(([g, a]) => g.top + g.height / 2 < a.top || g.top + g.height / 2 > a.bottom).length,
+        );
+        check(apart === 0, `${tag} O3 larger`, "every grip is beside its name with Larger buttons at the largest text", `${apart} grips stand on a line without their name`);
+        await t.shot(page, `${tag}-O3-larger-buttons`);
+      } finally {
+        await patchDevice({ "client.large_targets": false, "client.text_size": 1 });
+      }
+    }
   });
 
   await step(`${tag} O4`, async () => {
