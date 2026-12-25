@@ -41,7 +41,7 @@ import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
 import { useEffect, useLayoutEffect, useMemo } from "react";
 import { dismissToast, settleToasts, toast } from "@/shell/toasts";
-import { PAGE_SIZE, enterList, itemsParams, keys, patchItems, scopeKey, undoKept } from "./queryKeys";
+import { PAGE_SIZE, changedSince, enterList, itemsParams, keys, lastChange, patchItems, scopeKey, undoKept } from "./queryKeys";
 
 export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, readInLists, type ItemPatch } from "./queryKeys";
 
@@ -314,10 +314,10 @@ export function useOpenItem() {
     onMutate: ({ id }) => {
       const text = qc.getQueryData<ItemDetail>(keys.item(id))?.fulltext;
       const cached = findCached(qc, id);
-      if (!cached || cached.read) return { bumped: null as string | null, text };
+      if (!cached || cached.read) return { bumped: null as string | null, text, asked: lastChange() };
       patchItems(qc, [id], { read: true });
       bumpUnread(qc, cached.feed_id, -1);
-      return { bumped: cached.feed_id as string | null, text };
+      return { bumped: cached.feed_id as string | null, text, asked: lastChange() };
     },
     onError: (e, { id }, ctx) => {
       // The article itself is still on screen (it is held on the device); only the read could not be kept.
@@ -327,12 +327,14 @@ export function useOpenItem() {
       bumpUnread(qc, ctx.bumped, 1);
     },
     onSuccess: (res, { id }, ctx) => {
+      // Starred, or marked unread again, while the read was being recorded: that is newer than the answer.
+      const item = changedSince([{ ...res.item, read: true }], ctx.asked)[0]!;
       qc.setQueryData(keys.item(id), (old: ItemDetail | undefined) => {
         // The text changed while the read was being recorded (a switch, or the web page arriving): what is held is newer.
-        if (old && ctx.text && old.fulltext !== ctx.text) return { ...old, read: res.item.read };
-        return { ...(old ?? res.item), ...res.item };
+        if (old && ctx.text && old.fulltext !== ctx.text) return { ...old, read: item.read };
+        return { ...(old ?? item), ...item };
       });
-      patchItems(qc, [id], { read: true });
+      patchItems(qc, [id], { read: item.read });
     },
   });
 }

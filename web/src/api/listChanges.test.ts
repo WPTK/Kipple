@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InfiniteQueryObserver, type InfiniteData } from "@tanstack/react-query";
 import { makeQueryClient } from "@/App";
-import { card, json, mockFetch, pageOf } from "@/test/mockApi";
+import { card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
 import { dropFromLists, isUnreadList, itemsQuery, keys, patchItems } from "./queries";
 import type { Card, ItemsPage, Scope } from "./types";
 
@@ -84,7 +84,12 @@ describe.each([
     expect(l.of(one)!.read).toBe(false);
   });
 
-  it.each(["its next page", "the whole list"])("gives way to a newer answer, when the list is read again while %s is being read", async (what) => {
+  it.each([
+    ["its next page", true],
+    ["its next page", false],
+    ["the whole list", true],
+    ["the whole list", false],
+  ])("gives way to a newer answer, when the list is read again while %s is being read (another change during that: %s)", async (what, more) => {
     const l = open(queryKey);
     await l.asked();
     await l.answer();
@@ -93,10 +98,10 @@ describe.each([
     patchItems(l.qc, [one], { read: true }); // and unread again on another device
     void l.qc.invalidateQueries({ queryKey });
     await l.asked(2);
-    patchItems(l.qc, [two], { read: true });
+    if (more) patchItems(l.qc, [two], { read: true });
     await l.answer();
     expect(l.of(one)!.read).toBe(false);
-    expect(l.of(two)!.read).toBe(true);
+    expect(l.of(two)!.read).toBe(more);
   });
 
   it("does not take off the mark that the list is to be read again", async () => {
@@ -106,5 +111,53 @@ describe.each([
     void l.qc.invalidateQueries({ queryKey, refetchType: "none" });
     patchItems(l.qc, [one], { read: true });
     expect(l.qc.getQueryState(queryKey)!.isInvalidated).toBe(true);
+  });
+
+  it("does not take off that mark when the list is left while it is being read again", async () => {
+    const l = open(queryKey);
+    await l.asked();
+    await l.answer();
+    void l.qc.invalidateQueries({ queryKey });
+    await l.asked();
+    patchItems(l.qc, [one], { read: true });
+    l.leave();
+    await vi.waitFor(() => expect(l.qc.isFetching()).toBe(0));
+    expect(l.of(one)!.read).toBe(true);
+    expect(l.qc.getQueryState(queryKey)!.isInvalidated).toBe(true);
+  });
+
+  it("is made in a list that counts as being read with no request behind it", () => {
+    const qc = makeQueryClient({ retry: false });
+    qc.setQueryData<InfiniteData<ItemsPage>>(queryKey, { pages: [pageOf([card(1)])], pageParams: [""] });
+    qc.getQueryCache().find({ queryKey })!.setState({ fetchStatus: "fetching" });
+    patchItems(qc, [one], { read: true });
+    patchItems(qc, [one], { starred: true });
+    expect(qc.getQueryData<InfiniteData<ItemsPage>>(queryKey)!.pages[0]!.items[0]).toMatchObject({ read: true, starred: true });
+  });
+});
+
+describe("what is changed while other reads of articles run", () => {
+  /** A read of the server for `queryKey` that ends when `answer` is called. */
+  function read<T>(queryKey: readonly unknown[], data: T) {
+    const qc = makeQueryClient({ retry: false });
+    let answer = () => {};
+    const done = qc.fetchQuery({ queryKey, queryFn: () => new Promise<T>((r) => (answer = () => r(data))) });
+    return { qc, end: () => (answer(), done) };
+  }
+
+  it("stays in an article that is being read", async () => {
+    const { qc, end } = read(keys.item(one), detail(1));
+    patchItems(qc, [one], { read: true });
+    patchItems(qc, [one], { starred: true });
+    await end();
+    expect(qc.getQueryData(keys.item(one))).toMatchObject({ read: true, starred: true });
+  });
+
+  it("stays in Latest by feed", async () => {
+    const latest = new Map([["1", [card(1), card(2)]]]);
+    const { qc, end } = read([...keys.feedsLatest, 3], latest);
+    patchItems(qc, [two], { starred: true });
+    await end();
+    expect(qc.getQueryData<typeof latest>([...keys.feedsLatest, 3])!.get("1")!.map((c) => c.starred)).toEqual([false, true]);
   });
 });
