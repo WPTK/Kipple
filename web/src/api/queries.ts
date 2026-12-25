@@ -629,10 +629,12 @@ export async function applyRead(
   patchItems(qc, ids, { read });
   try {
     try {
-      const res = await whileMarking(ids, read, async () => {
+      const send = async () => {
         await supersede({ read: ids });
         return api<MarkReadResponse>("/api/items/mark-read", { method: "POST", body: { ids, read, reason, ...(undo ? { undo } : {}) } });
-      });
+      };
+      // A list read again before the server had the mark came without it: it is made there once more.
+      const res = await whileMarking(ids, read, send, (newest) => read && patchItems(qc, newest, { read }));
       undoKept(qc, res?.kept);
       if (!read) unreadSaved(qc, ids.filter((id) => !res?.kept?.includes(id)));
       settleToasts("read");

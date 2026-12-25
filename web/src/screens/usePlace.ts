@@ -312,14 +312,17 @@ export function usePlace(args: Args) {
    * Someone else has scrolled the list since the hold last looked: a finger or a scroll bar that was held already, a flick
    * running on, find in page, assistive technology. Not the virtualizer, nor the browser because the list got too short to
    * stay where it was, or has another width. A list drawn anew can have got short and long again between two looks, so any
-   * change of its height will do there; one that articles leave changes its height all the while.
+   * change of its height will do there; one that articles leave or come back to changes its height all the while, and that
+   * takes it up only from its end.
    */
   const taken = useCallback(
     (h: Hold, el: HTMLElement): boolean => {
       const { own, put, laidOut } = boxRef.current;
       if (!own || el.scrollTop === own.top || el.scrollTop === put || el.clientWidth !== laidOut) return false;
       const end = el.scrollHeight - el.clientHeight;
-      if (h.forRows ? own.top > end && el.scrollTop >= end - 1 : el.scrollHeight !== own.height) return false;
+      const wasAtEnd = own.top >= own.height - el.clientHeight - 1;
+      const other = el.scrollHeight !== own.height;
+      if (h.forRows ? (own.top > end && el.scrollTop >= end - 1) || (other && wasAtEnd && el.scrollTop < own.top) : other) return false;
       const now = find(h.id);
       return !now || h.at === undefined || Math.abs(now.y - h.at) >= 1;
     },

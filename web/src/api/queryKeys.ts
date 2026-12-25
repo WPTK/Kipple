@@ -223,16 +223,27 @@ export function patchItems(qc: QueryClient, ids: string[], patch: ItemPatch): vo
   if ("muted_by" in patch) void qc.invalidateQueries({ queryKey: keys.feedsLatest });
 }
 
-/** The marks on their way to the server, by article: the newest there is of each. */
-const marking = new Map<string, { read: boolean }>();
-export async function whileMarking<T>(ids: readonly string[], read: boolean, send: () => Promise<T>): Promise<T> {
+/** The marks on their way to the server, by article: the newest there is of each. `waits`: on this device, for the network. */
+const marking = new Map<string, { read: boolean; waits?: boolean }>();
+/** Sends a mark. `saved` hears of the articles no newer mark was made of meanwhile. */
+export async function whileMarking<T>(ids: readonly string[], read: boolean, send: () => Promise<T>, saved?: (ids: string[]) => void): Promise<T> {
   const mark = { read };
   for (const id of ids) marking.set(id, mark);
   try {
-    return await send();
+    const res = await send();
+    saved?.(ids.filter((id) => marking.get(id) === mark));
+    return res;
   } finally {
     for (const id of ids) if (marking.get(id) === mark) marking.delete(id);
   }
+}
+/** Marks the queue keeps until there is a network (lib/offline.ts). */
+export function markWaits(ids: readonly string[], read: boolean): void {
+  for (const id of ids) marking.set(id, { read, waits: true });
+}
+/** The queue has been sent, all but the marks of `left`. */
+export function marksSent(left: ReadonlySet<string>): void {
+  for (const [id, mark] of marking) if (mark.waits && !left.has(id)) marking.delete(id);
 }
 /** Those of `ids` that can be believed to be `read` when the server says so: of one the reader is marking the other way
  * just now, it only knows how it was before. */
@@ -256,21 +267,25 @@ export const WAS_LOADED = -1;
  * a change brings no article in: it is read once more, at once when it is on screen, else when it is next opened. A list
  * not read since brings them with its later pages. A Digest's lists are its sections, of which only those on screen are
  * looked at, and only when it is a Digest of that list: any other section is read again when it is next opened.
+ * Returns whether the list the reader is in is read again for them.
  */
-export function bringBack(qc: QueryClient, key: string, marks: ReadonlyMap<string, number>): void {
-  const all = qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (q) => q.state.data !== undefined });
+export function bringBack(qc: QueryClient, key: string, marks: ReadonlyMap<string, number>): boolean {
+  let again = false;
+  const all = qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (q) => q.state.data !== undefined || q.state.fetchStatus !== "idle" });
   const inDigest = openList === `${key}${SECTION_SUFFIX}`;
   const sections = inDigest ? all.filter((q) => isUnreadSection(String(q.queryKey[1])) && q.getObserversCount() > 0) : [];
   invalidateLists(qc, isUnreadSection);
   for (const lists of [all.filter((q) => q.queryKey[1] === key), sections]) {
-    const has = new Set(lists.flatMap((q) => (q.state.data as InfiniteData<ItemsPage>).pages.flatMap((p) => p.items.map((i) => i.id))));
+    const has = new Set(lists.flatMap((q) => ((q.state.data as InfiniteData<ItemsPage> | undefined)?.pages ?? []).flatMap((p) => p.items.map((i) => i.id))));
     let since = Infinity; // none is missing
     for (const [id, at] of marks) if (!has.has(id)) since = Math.min(since, at);
     const without = lists.filter((q) => (q.state.fetchStatus === "idle" ? (answered.get(q) ?? 0) > since : since < Infinity || !q.state.fetchMeta?.fetchMore));
     if (without.length === 0) continue;
+    again = true;
     const which = { queryKey: keys.itemsAll, predicate: (q: Query) => without.includes(q) };
     void qc.cancelQueries(which).then(() => qc.invalidateQueries(which));
   }
+  return again && (inDigest || openList === key);
 }
 
 /** Take these ids out of the cached lists whose scope key passes `match` (a Muted list after a restore, All after a mute). */
