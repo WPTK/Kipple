@@ -21,8 +21,9 @@ import (
 var ErrFilterNotFound = errors.New("store: no such filter")
 
 const (
-	retroPage  = 1000 // rows per keyset page on the reader pool
-	retroBatch = 500  // ids per write transaction of an apply
+	retroPage  = 1000    // ids picked at once, on the reader pool
+	retroBytes = 4 << 20 // of the rows they name, loaded at once: up to the one that makes this
+	retroBatch = 500     // ids per write transaction of an apply
 	// PreviewSample is how many matching items a preview returns as samples.
 	PreviewSample = 20
 	// unsavedFilterID is the id an unsaved preview rule gets in its set: above every real id.
@@ -102,70 +103,94 @@ func retroSQL(r filter.Rule, includeRead bool, cols retroCols) (from, where stri
 	return
 }
 
-// retroScan walks the candidates newest first in keyset pages of retroPage and hands each page to
-// onPage. deadline (zero = none) ends the walk between pages and, through the page function's own
-// errRetroBudget, inside one.
+// retroScan walks the candidates newest first and hands them to onPage, as many at once as make retroBytes. Their ids are
+// picked first, retroPage at a time: where SQLite has to sort the candidates, it does so for each pick, and with all that
+// is selected. deadline (zero = none) ends the walk between pages and, through the page function's own errRetroBudget,
+// inside one.
 func (d *DB) retroScan(ctx context.Context, r filter.Rule, rc retroCols, includeRead bool, deadline time.Time, onPage func([]retroItem) error) (truncated bool, err error) {
-	from, where, args := retroSQL(r, includeRead, rc)
-	q := "SELECT " + retroSelect(rc) + " FROM " + from + " WHERE i.id < ? AND " + where + " ORDER BY i.id DESC LIMIT " + fmt.Sprint(retroPage)
+	from, where, args := retroSQL(r, includeRead, retroCols{})
+	pick := "SELECT i.id FROM " + from + " WHERE i.id < ? AND " + where + " ORDER BY i.id DESC LIMIT " + fmt.Sprint(retroPage)
+	from, _, _ = retroSQL(r, includeRead, rc)
+	// In the order of the ids: SQLite does not reorder a CROSS JOIN.
+	load := "SELECT " + retroSelect(rc) + " FROM json_each(?) AS picked CROSS JOIN " + from + " WHERE i.id = picked.value AND " + where
 	cursor := maxInt64
 	chains := map[int64][]int64{} // folder id -> folderChain, read once per scan
 	for {
 		if !deadline.IsZero() && time.Now().After(deadline) {
 			return true, nil
 		}
-		rows, err := d.reader.QueryContext(ctx, q, append([]any{cursor}, args...)...)
+		ids, err := queryIDs(ctx, d.reader, pick, append([]any{cursor}, args...)...)
 		if err != nil {
 			return false, err
 		}
-		page := make([]retroItem, 0, retroPage)
-		for rows.Next() {
-			it, err := scanRetroItem(rows, rc)
-			if err != nil {
-				rows.Close()
-				return false, err
-			}
-			page = append(page, it)
-		}
-		if err := rows.Close(); err != nil {
-			return false, err
-		}
-		if err := rows.Err(); err != nil {
-			return false, err
-		}
-		if len(page) == 0 {
-			return false, nil
-		}
-		for i := range page {
-			chain, ok := chains[page[i].folderID]
-			if !ok {
-				if chain, err = folderChain(ctx, d.reader, page[i].folderID); err != nil {
-					return false, err
-				}
-				chains[page[i].folderID] = chain
-			}
-			page[i].folders = chain
-		}
-		cursor = page[len(page)-1].id
-		if err := onPage(page); err != nil {
-			if errors.Is(err, errRetroBudget) {
+		last := len(ids) < retroPage
+		for len(ids) > 0 {
+			if !deadline.IsZero() && time.Now().After(deadline) {
 				return true, nil
 			}
-			return false, err
+			page, err := d.retroLoad(ctx, load, rc, ids, args)
+			if err != nil {
+				return false, err
+			}
+			cursor = ids[len(ids)-1]
+			if len(page) == 0 {
+				break // gone since, or no candidates any more
+			}
+			ids = ids[slices.Index(ids, page[len(page)-1].id)+1:]
+			for i := range page {
+				chain, ok := chains[page[i].folderID]
+				if !ok {
+					if chain, err = folderChain(ctx, d.reader, page[i].folderID); err != nil {
+						return false, err
+					}
+					chains[page[i].folderID] = chain
+				}
+				page[i].folders = chain
+			}
+			if err := onPage(page); err != nil {
+				if errors.Is(err, errRetroBudget) {
+					return true, nil
+				}
+				return false, err
+			}
 		}
-		if len(page) < retroPage {
+		if last {
 			return false, nil
 		}
 	}
 }
 
-// retroSelect is the column list scanRetroItem reads, over the joins retroSQL makes for rc.
+// retroLoad reads the first of the rows that ids name, up to the one that makes retroBytes.
+func (d *DB) retroLoad(ctx context.Context, load string, rc retroCols, ids []int64, args []any) ([]retroItem, error) {
+	js, err := idsJSON(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.reader.QueryContext(ctx, load, append([]any{js}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	page := make([]retroItem, 0, len(ids))
+	for size := 0; size < retroBytes && rows.Next(); {
+		it, err := scanRetroItem(rows, rc)
+		if err != nil {
+			return nil, err
+		}
+		page = append(page, it)
+		size += len(it.title) + len(it.author) + len(it.url) + len(it.content)
+	}
+	return page, rows.Err()
+}
+
+// retroSelect is the column list scanRetroItem reads, over the joins retroSQL makes for rc. A text is no longer than what
+// the engine reads of it: cutSQL counts characters, the engine bytes, and a character is at least a byte.
 func retroSelect(rc retroCols) string {
 	cols := `i.id, i.feed_id, f.folder_id, ` + feedTitleSQL("f") + `,
-		i.title, i.author, i.url, i.read, i.starred, i.muted_by IS NOT NULL`
+		` + cutSQL("i.title", filter.MaxFieldScan) + `, ` + cutSQL("i.author", filter.MaxFieldScan) + `, ` + cutSQL("i.url", filter.MaxFieldScan) + `,
+		i.read, i.starred, i.muted_by IS NOT NULL`
 	if rc.content {
-		// substr counts characters, the engine bytes: a character is at least a byte, so this is enough.
-		cols += fmt.Sprintf(", COALESCE(substr(c.content_text, 1, %d), '')", rc.contentMax)
+		cols += ", COALESCE(" + cutSQL("c.content_text", rc.contentMax) + ", '')"
 	}
 	if rc.cats {
 		cols += ", c.categories_json"

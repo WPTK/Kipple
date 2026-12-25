@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/WPTK/kipple/internal/fetch"
+	"github.com/WPTK/kipple/internal/ftrun"
 	"github.com/WPTK/kipple/internal/store"
 )
 
@@ -91,6 +92,10 @@ func TestRefusedHeldItemsAreReleased(t *testing.T) {
 	held := r.commitFTItems(feed, items) // the commit marked them
 	require.NotEqual(t, "[]", r.db.HoldPending())
 	r.s.ftq.close()
-	r.s.queueFulltext(feed, items, held)
+	cand := make([]ftPick, len(items))
+	for i, it := range items {
+		cand[i] = ftPick{uid: it.UID, job: ftJob{urlHash: fetch.H(it.URL), host: ftrun.HostKey(it.URL)}}
+	}
+	r.s.queueFulltext(feed, cand, held)
 	require.Equal(t, "[]", r.db.HoldPending())
 }

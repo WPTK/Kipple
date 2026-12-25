@@ -21,7 +21,7 @@ func TestItemHTMLCutBeforeTheCleaner(t *testing.T) {
 		`<item><title>small</title><guid>2</guid><description><![CDATA[<p>hello</p>]]></description></item>` +
 		`</channel></rss>`
 	seen := map[string]int{}
-	content := func(raw string, _ ...string) (string, string) {
+	content := func(raw string, _ *sanitize.Links) (string, string) {
 		switch {
 		case strings.Contains(raw, "hello"):
 			seen["small"] = len(raw)

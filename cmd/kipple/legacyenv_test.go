@@ -21,6 +21,12 @@ import (
 // No test sees the real environment: a developer's shell may still carry the old variables, and a start would
 // refuse them. A test that wants some gives lookupEnv a map (withEnv).
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == readPage { // a server in a test starts this program to read a page
+		if err := run(os.Args[1:]); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	lookupEnv = func(string) (string, bool) { return "", false }
 	os.Exit(m.Run())
 }

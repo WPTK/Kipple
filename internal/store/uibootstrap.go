@@ -408,7 +408,8 @@ const starredCountSQL = "SELECT feed_id, count(*) AS n FROM items INDEXED BY idx
 // siteURLSQL is the feed's site address as the web app is given it: none when the channel's link is the feed file
 // itself, so no link to the site opens the raw feed.
 func siteURLSQL(a string) string {
-	return "CASE WHEN " + a + ".site_url = " + a + ".url THEN '' ELSE " + a + ".site_url END"
+	site := a + ".site_url"
+	return "CASE WHEN " + longAddressSQL(site) + " OR " + site + " = " + a + ".url THEN '' ELSE " + site + " END"
 }
 
 // uiFeedsURLs is uiFeeds with each feed's address, in the same order.

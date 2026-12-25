@@ -329,6 +329,75 @@ func TestOnDemandWaitForASlotIsTheCallers(t *testing.T) {
 	}
 }
 
+// A page that waits for large feeds leaves the site's slot to others. A reader does not wait for it longer than their
+// timeout, whether they started the run or joined it, and nothing is stored for that.
+func TestAPageThatWaitsKeepsNobodyFromItsSite(t *testing.T) {
+	e := newEnv(t)
+	waiting, turn := make(chan struct{}), make(chan struct{})
+	fx := &fakeExt{fn: func(x extract.Target) (extract.Result, error) {
+		if strings.HasSuffix(x.URL, "/large") {
+			x.Waits()
+			x.Waits() // more than once for a large one
+			if x.Wait > 0 {
+				time.Sleep(x.Wait)
+				return extract.Result{}, extract.ErrBusy
+			}
+			close(waiting)
+			<-turn
+		}
+		return extract.Result{HTML: "<p>text</p>", Text: "text", WordCount: 1, SourceURL: x.URL}, nil
+	}}
+	r := New(Options{DB: e.db, Extractor: fx, PerHost: 1, Log: quiet()})
+	large := e.item("https://one.test/large")
+	reader := Request{Now: 1, Timeout: 100 * time.Millisecond}
+	busy := func(it store.FulltextItem) {
+		t.Helper()
+		reader.Item = it
+		out, err := r.Run(context.Background(), reader)
+		require.NoError(t, err)
+		require.False(t, out.Written)
+		require.True(t, out.Save.ErrorTransient)
+		require.Contains(t, out.Save.Error, "try again")
+		ok, failed := e.rows(it.ID)
+		require.Zero(t, ok+failed)
+	}
+	busy(large)
+
+	done := make(chan Outcome)
+	go func() {
+		out, _ := r.Run(context.Background(), Request{Item: large, Now: 1, Timeout: time.Minute, Background: true})
+		done <- out
+	}()
+	<-waiting
+	busy(large) // joins
+	reader.Item = e.item("https://one.test/small")
+	out, err := r.Run(context.Background(), reader)
+	require.NoError(t, err)
+	require.True(t, out.Written, "the site has a slot for it")
+	close(turn)
+	require.True(t, (<-done).Written)
+	require.Empty(t, r.busy, "each slot is given back once")
+}
+
+// A reader who asks a second time, because the run they joined came to nothing, has only what is left of the time to wait.
+func TestWaitsAreCountedFromWhenTheReaderAsked(t *testing.T) {
+	e := newEnv(t)
+	var wait time.Duration
+	fx := &fakeExt{fn: func(x extract.Target) (extract.Result, error) {
+		wait = x.Wait
+		return extract.Result{HTML: "<p>text</p>", Text: "text", WordCount: 1, SourceURL: x.URL}, nil
+	}}
+	r := New(Options{DB: e.db, Extractor: fx, Log: quiet()})
+	req := Request{Item: e.item("https://one.test/a"), Now: 1, Timeout: time.Hour}
+	_, err := r.Run(context.Background(), req)
+	require.NoError(t, err)
+	require.InDelta(t, time.Hour, wait, float64(time.Minute))
+	req.Asked = time.Now().Add(-50 * time.Minute)
+	_, err = r.Run(context.Background(), req)
+	require.NoError(t, err)
+	require.InDelta(t, 10*time.Minute, wait, float64(time.Minute))
+}
+
 func TestHostKey(t *testing.T) {
 	require.Equal(t, "ex.com", HostKey("https://ex.com:8080/a/b?c=d"), "the port is not part of the key")
 	require.Equal(t, "ex.com", HostKey("https://a1.news.EX.com/a"), "nor is a sub-domain")

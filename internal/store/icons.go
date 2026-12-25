@@ -65,7 +65,9 @@ func hostKey(raw string) string {
 	if p := u.Port(); p != "" && p != "80" && p != "443" {
 		return net.JoinHostPort(h, p)
 	}
-	return h
+	// A copy: the host is a piece of the address, and a piece keeps all of the address in memory (a site address
+	// of a quarter megabyte, say) for as long as the key is kept.
+	return strings.Clone(h)
 }
 
 // feedHostOf is the lowercase hostname of a feed URL ("" when it has none).
@@ -92,13 +94,13 @@ func (d *DB) NextIconJob(ctx context.Context, set FetchSettings, now int64, skip
 	// The SQL keeps only rows that may be due (a raw URL change is a superset of
 	// a site change); sameIconSite decides.
 	rows, err := d.reader.QueryContext(ctx, `
-		SELECT f.id, f.url, f.host, f.site_url, f.allow_private_net, f.allow_insecure_tls, f.disable_http2,
+		SELECT f.id, f.url, f.host, `+AddressSQL("f.site_url")+`, f.allow_private_net, f.allow_insecure_tls, f.disable_http2,
 		       f.user_agent, f.ua_fallback,
-		       c.feed_id IS NOT NULL, COALESCE(c.site_url, ''), COALESCE(c.feed_url, ''),
+		       c.feed_id IS NOT NULL, COALESCE(`+AddressSQL("c.site_url")+`, ''), COALESCE(c.feed_url, ''),
 		       COALESCE(c.next_check_at, 0), COALESCE(c.failures, 0)
 		FROM feeds f LEFT JOIN feed_icon_checks c ON c.feed_id = f.id
 		WHERE f.enabled = 1 AND f.last_success_at IS NOT NULL
-		  AND (c.feed_id IS NULL OR c.next_check_at <= ? OR c.site_url != f.site_url OR c.feed_url != f.url)`, now)
+		  AND (c.feed_id IS NULL OR c.next_check_at <= ? OR `+AddressSQL("c.site_url")+` != `+AddressSQL("f.site_url")+` OR c.feed_url != f.url)`, now)
 	if err != nil {
 		return IconJob{}, false, err
 	}
@@ -169,7 +171,7 @@ func (d *DB) NextIconJob(ctx context.Context, set FetchSettings, now int64, skip
 func (d *DB) SaveIconCheck(ctx context.Context, job IconJob, res *IconResult, errMsg string, failures int, now, next int64) error {
 	return d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var curURL, curSite string
-		err := tx.QueryRowContext(ctx, "SELECT url, site_url FROM feeds WHERE id = ?", job.FeedID).Scan(&curURL, &curSite)
+		err := tx.QueryRowContext(ctx, "SELECT url, "+AddressSQL("site_url")+" FROM feeds WHERE id = ?", job.FeedID).Scan(&curURL, &curSite)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

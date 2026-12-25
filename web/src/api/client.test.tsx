@@ -63,7 +63,7 @@ describe("api()", () => {
     const busy = (kipple: boolean) => () =>
       new Response(JSON.stringify({ error: "busy" }), { status: 503, headers: { "Retry-After": "5", ...(kipple ? { "X-Kipple-API": "1" } : {}) } });
     mockFetch({ "GET /api/a": busy(true), "GET /api/b": busy(false) });
-    expect(errorMessage(await api("/api/a").catch((e: unknown) => e))).toBe("The site is busy. Try again in about 5 seconds.");
+    expect(errorMessage(await api("/api/a").catch((e: unknown) => e))).toBe("Kipple is busy with other feeds and pages. Try again in about 5 seconds.");
     expect(errorMessage(await api("/api/b").catch((e: unknown) => e))).toBe("Kipple can't be reached.");
   });
 

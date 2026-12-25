@@ -138,11 +138,11 @@ jobs:
 
       - run: go tool cover -func=coverage.out | tail -n 1
 
-      # The thumbnail memory-limit tests skip under -race (the detector's own allocations break the measurement), so
-      # without this step no CI run would execute them.
-      - name: go test internal/imgproxy (no -race)
+      # The memory-limit tests of these two, and those that read large documents, skip under -race (the detector's own
+      # allocations break the measurement, and make them take minutes), so without this step no CI run would execute them.
+      - name: go test internal/imgproxy and internal/fetch (no -race)
         if: matrix.leg == 'rest-b'
-        run: go test -count=1 -shuffle=on -timeout 10m ./internal/imgproxy
+        run: go test -count=1 -shuffle=on -timeout 10m ./internal/imgproxy ./internal/fetch
 
       # Skipped without the CODECOV_TOKEN secret (fork PRs, or before it is set); never fails the build. Codecov merges
       # the legs' uploads for the commit.

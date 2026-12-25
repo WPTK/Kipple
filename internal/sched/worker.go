@@ -108,6 +108,7 @@ func (s *Scheduler) exec(f *flight) (out result) {
 			fetchFn = s.fetchFn
 		}
 		res := fetchFn(s.fetchCtx, f.snap, s.clk.Now())
+		defer res.Done()
 		if res.Cancelled {
 			out.cancelled = true
 			return out
@@ -158,8 +159,8 @@ func (s *Scheduler) exec(f *flight) (out result) {
 				// The commit marks these pending as it inserts them, so a Reader
 				// client never sees one before its hold starts.
 				res.HoldUIDs = make(map[string]bool, len(cand))
-				for _, it := range cand {
-					res.HoldUIDs[it.UID] = true
+				for _, p := range cand {
+					res.HoldUIDs[p.uid] = true
 				}
 			}
 			ci, cerr := s.commitFetch(context.WithoutCancel(s.fetchCtx), res)

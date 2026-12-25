@@ -651,6 +651,27 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(calls.filter((c) => c.url.pathname === "/api/items" && new Headers(c.init?.headers).has("X-Kipple-Fresh"))).toEqual([]);
   });
 
+  it("reads its start once too while another list is still being read", async () => {
+    const { calls } = open(() => [arrival(9), ...five()], "/settings", {
+      "GET /api/items": ({ searchParams }: URL) => (searchParams.has("q") ? new Promise<Response>(() => undefined) : json(pageOf([arrival(9), ...five()], null, AS_OF))),
+    });
+    await settle();
+    fetchDone(["1009"]);
+    const go = (path: string) =>
+      act(() => {
+        window.history.pushState({ idx: 1 }, "", path);
+        window.dispatchEvent(new PopStateEvent("popstate", { state: { idx: 1 } }));
+      });
+    const reads = (which: string) => calls.filter((c) => c.url.pathname === "/api/items" && c.url.search.startsWith(which)).length;
+    const kept = reads("?view=unread&limit=50"); // what is read to have offline
+    go("/search?q=held");
+    await waitFor(() => expect(reads("?view=all&q=held")).toBe(1));
+    go("/l/unread");
+    await screen.findByText("Article number 9");
+    await settle(LOOK_GAP_MS + 500);
+    expect(reads("?view=unread&limit=50")).toBe(1 + kept);
+  });
+
   it("asks for the unread counts again, so the header does not stay behind", async () => {
     const { calls } = open(five);
     await screen.findByText("Article number 1");
@@ -1513,6 +1534,32 @@ describe("an empty list when feeds finish a fetch", () => {
     release();
     await screen.findByText("Article number 1", undefined, { timeout: 3000 });
     expect(loads()).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each(["list", "digest"] as const)("shows an arrival from before Back, when the article page had asked for the list (%s)", { timeout: 15_000 }, async (layout) => {
+    fingerOnly();
+    if (layout === "digest") updateDevicePrefs({ layout });
+    let items = five();
+    const held: (() => void)[] = [];
+    let slow = true;
+    const { loads } = open(five, "/i/1001?from=unread", {
+      "GET /api/items": () => {
+        const now = json(pageOf(items, null, AS_OF)); // what there is when it is asked
+        return slow ? new Promise<Response>((r) => held.push(() => r(now))) : now;
+      },
+    });
+    await screen.findAllByText("Article number 1");
+    await waitFor(() => expect(loads()).toBeGreaterThan(0));
+    items = [arrival(9), ...items];
+    fetchDone(["1009"]);
+    await settle(100);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await screen.findByTestId("list-scroll");
+    slow = false;
+    act(() => held.forEach((answer) => answer()));
+    await screen.findAllByText("Article number 2");
+    expect(await screen.findAllByText("Article number 9", {}, { timeout: LOOK_GAP_MS + 5000 })).not.toHaveLength(0);
+    expect(count()).toBe("");
   });
 
   it("reads an empty Muted list again for fetches that brought in only muted articles", async () => {

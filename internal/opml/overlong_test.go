@@ -1,7 +1,9 @@
 package opml
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -93,4 +95,26 @@ func dirSize(t *testing.T, dir string) int64 {
 		n += i.Size()
 	}
 	return n
+}
+
+// A site address longer than the fetch keeps now, which older releases stored, is left out of the file.
+func TestExportLeavesOutAnOverlongSiteAddress(t *testing.T) {
+	t.Parallel()
+	db := openDB(t)
+	id, err := db.AddFeed(t.Context(), store.NewFeed{URL: "https://rss.example.com/f.xml"})
+	require.NoError(t, err)
+	export := func(site string) string {
+		require.NoError(t, db.WithWrite(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE feeds SET site_url = ? WHERE id = ?", site, id)
+			return err
+		}))
+		var b bytes.Buffer
+		require.NoError(t, Export(t.Context(), db, &b))
+		return b.String()
+	}
+	site := "https://example.com/" + strings.Repeat("s", feedurl.MaxLen-len("https://example.com/"))
+	require.Contains(t, export(site), `htmlUrl="`+site+`"`)
+	out := export(site + "s")
+	require.Contains(t, out, "https://rss.example.com/f.xml")
+	require.NotContains(t, out, "htmlUrl")
 }

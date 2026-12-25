@@ -11,6 +11,8 @@ import (
 
 	"github.com/microcosm-cc/bluemonday"
 	"golang.org/x/net/html"
+
+	"github.com/WPTK/kipple/internal/pace"
 )
 
 var (
@@ -63,24 +65,29 @@ func FeedPolicy() *bluemonday.Policy {
 // Content is the per-item content pipeline (design §4.4): resolve URLs against
 // the base chain, sanitize, then derive plain text. It matches fetch.ContentFunc.
 func Content(rawHTML string, bases ...string) (htmlOut, text string) {
+	return ContentIn(rawHTML, NewLinks(nil, bases...))
+}
+
+// ContentIn is Content for an article whose links are resolved by l.
+func ContentIn(rawHTML string, l *Links) (htmlOut, text string) {
 	sh := newShielded()
-	htmlOut = FeedPolicy().Sanitize(sh.shield(IframesToLinks(Absolutize(rawHTML, bases...))))
-	htmlOut = strings.TrimSpace(sh.unshield(htmlOut))
+	in := pace.NewReader(strings.NewReader(sh.shield(IframesToLinks(absolutize(rawHTML, l)))))
+	htmlOut = strings.TrimSpace(sh.unshield(FeedPolicy().SanitizeReader(in).String()))
 	return htmlOut, PlainText(htmlOut)
 }
 
 // fragmentShield stands in for the document while bluemonday runs. Its URL
 // validation drops scheme-less values, and relative URLs cannot be allowed
 // without weakening every other URL attribute, so in-page anchors ("#fn1",
-// footnotes) travel as absolute URLs on this reserved host and are turned back
+// footnotes) travel as absolute URLs on a host of their own and are turned back
 // into bare fragments afterwards. Every a[href] beginning with "#" is shielded,
 // whatever characters follow (Absolutize keeps all of them).
 //
-// Each shielded href becomes fragmentShield + <nonce>/<index>; the original
-// fragment is kept out of band, so it needs no escaping to survive the policy,
+// Each shielded href becomes fragmentShield + <nonce>/<index>, short because an article can have a hundred thousand; the
+// original fragment is kept out of band, so it needs no escaping to survive the policy,
 // and the nonce is random per call, so a literal shield URL in feed HTML is
 // never mistaken for one of ours.
-const fragmentShield = "https://fragment.kipple.invalid/"
+const fragmentShield = "http://"
 
 type shielded struct {
 	nonce string
@@ -88,7 +95,7 @@ type shielded struct {
 }
 
 func newShielded() *shielded {
-	var n [12]byte
+	var n [6]byte
 	if _, err := rand.Read(n[:]); err != nil {
 		panic("sanitize: crypto/rand: " + err.Error())
 	}
@@ -105,7 +112,7 @@ func (s *shielded) shield(src string) string {
 	}
 	var b strings.Builder
 	b.Grow(len(src) + 32)
-	z := html.NewTokenizer(strings.NewReader(src))
+	z := newTokenizer(src)
 	for {
 		switch z.Next() {
 		case html.ErrorToken:

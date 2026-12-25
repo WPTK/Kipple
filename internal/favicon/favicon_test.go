@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -333,6 +334,20 @@ func TestIconLinksBounded(t *testing.T) {
 	}
 	require.Len(t, iconLinks([]byte(b.String()), "https://example.com/"), maxLinks)
 	require.Empty(t, iconLinks([]byte(`<link rel=icon href=/x.png>`), "ftp://example.com/"))
+}
+
+// A tag with a great many attributes is not read as one: the tokenizer would keep each.
+func TestIconLinksPastATagOfManyAttributes(t *testing.T) {
+	var b strings.Builder
+	for i := range 80_000 {
+		fmt.Fprintf(&b, " a%d", i)
+	}
+	page := []byte("<a" + b.String() + `><link rel=icon href="/i.png">`)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	require.Len(t, iconLinks(page, "https://example.com/"), 1)
+	runtime.ReadMemStats(&after)
+	require.Less(t, (after.TotalAlloc-before.TotalAlloc)>>20, uint64(8), "MB allocated")
 }
 
 // Issue #157: a candidate is offered only if its string parses back as an

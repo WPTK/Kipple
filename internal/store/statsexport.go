@@ -67,7 +67,7 @@ func StatsExportPage(ctx context.Context, q Querier, from, to string, includeInf
 		inc = 1
 	}
 	rows, err := q.QueryContext(ctx, `SELECT id, ts, local_date, local_hour, local_weekday, kind, client, inferred, item_id, feed_id,
-		feed_title, folder_id, folder_name, item_title, item_url, value, session_key
+		feed_title, folder_id, folder_name, `+wordsSQL("item_title")+`, `+AddressSQL("item_url")+`, value, session_key
 		FROM stats_events WHERE id > ?1 AND id <= ?2 AND local_date BETWEEN ?3 AND ?4 AND inferred <= ?5
 		ORDER BY id LIMIT ?6`, after, maxID, from, to, inc, limit)
 	if err != nil {

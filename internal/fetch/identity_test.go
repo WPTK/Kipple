@@ -9,6 +9,8 @@ import (
 	gjson "github.com/mmcdole/gofeed/json"
 	grss "github.com/mmcdole/gofeed/rss"
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 func TestRSSKeys(t *testing.T) {
@@ -76,27 +78,28 @@ func TestJSONKeys(t *testing.T) {
 func TestConvertItemReadsTheOriginalEntry(t *testing.T) {
 	merged := &gofeed.Item{GUID: "https://x.example/about", Link: "https://x.example/merged", Title: "T",
 		Author: &gofeed.Person{Name: "Feed Author"}, Authors: []*gofeed.Person{{Name: "Feed Author"}}}
-	content := func(raw string, _ ...string) (string, string) { return raw, raw }
+	content := func(raw string, _ *sanitize.Links) (string, string) { return raw, raw }
+	room := maxArticles
 
 	rss := &grss.Feed{Items: []*grss.Item{{GUID: &grss.GUID{Value: "https://x.example/about"}, Link: "https://x.example/a"}}}
-	it, ok, _ := convertItem(0, merged, rss, "", "", ParseOptions{}, content, nil)
+	it, ok, _ := convertItem(0, merged, rss, "", "", ParseOptions{}, content, nil, new(int), &room)
 	require.True(t, ok)
 	require.Equal(t, entryKeys{link: "https://x.example/a"}, entryKeys{guid: it.GUID, link: it.RawLink, author: it.Author})
 
 	atom := &gatom.Feed{Authors: []*gatom.Person{{Name: "Feed Author"}}, Entries: []*gatom.Entry{{ID: "urn:e", Links: []*gatom.Link{{Rel: "alternate", Href: "https://x.example/e"}}}}}
-	it, ok, _ = convertItem(0, merged, atom, "", "", ParseOptions{}, content, nil)
+	it, ok, _ = convertItem(0, merged, atom, "", "", ParseOptions{}, content, nil, new(int), &room)
 	require.True(t, ok)
 	require.Equal(t, entryKeys{guid: "urn:e", link: "https://x.example/e"}, entryKeys{guid: it.GUID, link: it.RawLink, author: it.Author})
 
 	json := &gjson.Feed{Author: &gjson.Author{Name: "Feed Author"}, Items: []*gjson.Item{{ID: "j"}}}
-	it, ok, _ = convertItem(0, merged, json, "", "", ParseOptions{}, content, nil)
+	it, ok, _ = convertItem(0, merged, json, "", "", ParseOptions{}, content, nil, new(int), &room)
 	require.True(t, ok)
 	require.Equal(t, entryKeys{guid: "j"}, entryKeys{guid: it.GUID, link: it.RawLink, author: it.Author})
 
 	// An entry with no original is dropped, like a malformed one.
-	_, ok, _ = convertItem(1, merged, json, "", "", ParseOptions{}, content, nil)
+	_, ok, _ = convertItem(1, merged, json, "", "", ParseOptions{}, content, nil, new(int), &room)
 	require.False(t, ok)
-	_, ok, _ = convertItem(0, merged, nil, "", "", ParseOptions{}, content, nil)
+	_, ok, _ = convertItem(0, merged, nil, "", "", ParseOptions{}, content, nil, new(int), &room)
 	require.False(t, ok)
 }
 

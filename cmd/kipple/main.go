@@ -55,6 +55,22 @@ var (
 	buildDate = ""
 )
 
+// readPage is the command that the server starts this program with to read one web page (extract.Options.Process).
+const readPage = "read-page"
+
+// thisProgram is where this program can be started from again. On Linux that is the file it was started from even when
+// another has taken its place since.
+func thisProgram() string {
+	const self = "/proc/self/exe"
+	if _, err := os.Stat(self); err == nil {
+		return self
+	}
+	if path, err := os.Executable(); err == nil {
+		return path
+	}
+	return os.Args[0]
+}
+
 // buildInfo is what this binary was built from.
 func buildInfo() buildinfo.Info {
 	return buildinfo.Info{Version: version, Commit: commit, BuildDate: buildDate}.Normalized()
@@ -115,6 +131,9 @@ func run(args []string) error {
 		return runHealthcheck(args[1:], os.Stderr)
 	case "version":
 		return runVersion(args[1:], os.Stdout)
+	case readPage: // not for people: serve starts it, and ends it
+		signal.Ignore(os.Interrupt, syscall.SIGTERM)
+		return extract.ReadPage(os.Stdin, os.Stdout)
 	default:
 		return fmt.Errorf("unknown command %q (want serve, healthcheck, import, api-password, password, address, restore or version)", cmd)
 	}
@@ -270,7 +289,10 @@ func runServe(opts serveOptions) error {
 	// endpoint join each other's extractions and share the per-article-host limit.
 	ftRunner := ftrun.New(ftrun.Options{
 		DB: db, Log: logger,
-		Extractor: extract.New(extract.Options{Transport: client.Transport, UserAgent: client.DefaultUserAgent, Timeout: 15 * time.Second, Logger: logger}),
+		Extractor: extract.New(extract.Options{
+			Transport: client.Transport, UserAgent: client.DefaultUserAgent, Timeout: 15 * time.Second, Logger: logger,
+			Process: []string{thisProgram(), readPage},
+		}),
 	})
 	scheduler := sched.New(db, client, hub, nil, logger, sched.Options{
 		Workers: fetchWorkers, PerHost: fetchPerHost, Tick: schedTick, Runner: ftRunner,

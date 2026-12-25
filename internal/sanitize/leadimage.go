@@ -45,7 +45,7 @@ const bannerRatio = 4
 // highest-scoring one wins; when no candidate names a size, the first one
 // found is kept, exactly as before.
 func LeadImage(src string, bases ...string) string {
-	if c := LeadImages(src, 1, bases...); len(c) > 0 {
+	if c := LeadImages(src, 1, NewLinks(nil, bases...)); len(c) > 0 {
 		return c[0]
 	}
 	return ""
@@ -54,7 +54,7 @@ func LeadImage(src string, bases ...string) string {
 // LeadImages is LeadImage's ranking kept for the best n images instead of the best one: distinct URLs, best first,
 // ties in document order. It is one pass over src and O(candidates x n) work, whatever src holds, so a hostile
 // document cannot make a caller's later choice among them expensive.
-func LeadImages(src string, n int, bases ...string) []string {
+func LeadImages(src string, n int, l *Links) []string {
 	type candidate struct {
 		url   string
 		score int
@@ -96,7 +96,10 @@ func LeadImages(src string, n int, bases ...string) []string {
 			best = best[:n]
 		}
 	}
-	z := html.NewTokenizer(strings.NewReader(src))
+	// late reports whether an image with this score comes behind n others whatever its address is, which then is not
+	// worked out: a document can hold a million of them.
+	late := func(score int) bool { return len(best) == n && effective(score) <= effective(best[n-1].score) }
+	z := newTokenizer(src)
 	for {
 		switch z.Next() {
 		case html.ErrorToken:
@@ -123,32 +126,33 @@ func LeadImages(src string, n int, bases ...string) []string {
 			}
 			// srcset's widest candidate, if any, is preferred over plain src/lazy attrs: src is often the
 			// small default a JS-less client would get, while srcset lists the full range up to the original.
-			if u, w := bestSrcset(attrs["srcset"], bases); u != "" {
-				if isBanner(attrs) {
+			banner := isBanner(attrs)
+			if u, w := bestSrcset(attrs["srcset"], l); u != "" {
+				if banner {
 					w = bannerScore
 				}
 				add(u, w)
 				continue
 			}
-			cands := append([]string{attrs["src"]}, func() []string {
-				var l []string
-				for _, a := range lazyAttrs {
-					l = append(l, attrs[a])
+			score := attrWidth(attrs)
+			if banner {
+				score = bannerScore
+			}
+			if late(score) {
+				continue
+			}
+			for i := range len(lazyAttrs) + 1 {
+				c := attrs["src"]
+				if i > 0 {
+					c = attrs[lazyAttrs[i-1]]
 				}
-				return l
-			}()...)
-			for _, c := range cands {
 				c = strings.TrimSpace(c)
 				if c == "" || strings.HasPrefix(strings.ToLower(c), "data:") {
 					continue
 				}
-				abs := ResolveURL(c, bases...)
+				abs := l.Resolve(c)
 				if abs == "" || isTracker(abs) {
 					continue
-				}
-				score := attrWidth(attrs)
-				if isBanner(attrs) {
-					score = bannerScore
 				}
 				add(abs, score)
 				break
@@ -182,7 +186,7 @@ func attrWidth(attrs map[string]string) int {
 // absolute pixel size and are ignored. Returns ("", 0) if srcset is empty or names no usable, sized candidate.
 // Uses eachSrcsetCandidate (shared with Absolutize's own srcset rewriting) so a comma inside a URL, as in a
 // CDN transform like ".../w_300,h_200/a.jpg 300w", is not mistaken for a candidate separator.
-func bestSrcset(srcset string, bases []string) (string, int) {
+func bestSrcset(srcset string, l *Links) (string, int) {
 	bestURL, bestW := "", 0
 	eachSrcsetCandidate(srcset, func(u, desc string) {
 		if !strings.HasSuffix(desc, "w") {
@@ -192,7 +196,7 @@ func bestSrcset(srcset string, bases []string) (string, int) {
 		if err != nil || n <= bestW {
 			return
 		}
-		abs := ResolveURL(u, bases...)
+		abs := l.Resolve(u)
 		if abs == "" || isTracker(abs) {
 			return
 		}

@@ -101,9 +101,9 @@ func TestContentLiteralShieldURLSurvives(t *testing.T) {
 
 func TestLeadImagesRanksTheBestN(t *testing.T) {
 	const base = "https://a.com/post/"
-	got := LeadImages(`<img src="a.jpg"><img src="b.jpg" width="900"><img src="a.jpg"><img src="c.jpg" width="500"><img src="d.jpg">`, 3, base)
+	got := LeadImages(`<img src="a.jpg"><img src="b.jpg" width="900"><img src="a.jpg"><img src="c.jpg" width="500"><img src="d.jpg">`, 3, NewLinks(nil, base))
 	require.Equal(t, []string{"https://a.com/post/b.jpg", "https://a.com/post/c.jpg", "https://a.com/post/a.jpg"}, got)
-	require.Empty(t, LeadImages(`<p>none</p>`, 3, base))
+	require.Empty(t, LeadImages(`<p>none</p>`, 3, NewLinks(nil, base)))
 }
 
 func TestLeadImageRepeatKeepsItsLargestSize(t *testing.T) {

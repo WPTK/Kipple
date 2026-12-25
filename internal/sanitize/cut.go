@@ -20,11 +20,14 @@ const maxRefBytes = 34
 // ends at "-->". A cut inside any of these moves back to where it starts. A '<' or an '&' in text that does not begin
 // markup or a reference ("a < b", "AT&T ") costs nothing. A cut in text right after the start of a reference (an '&'
 // and at most maxRefBytes letters, digits or '#') moves back to the '&'.
+//
+// max is also half of the most s may be once written, where an "&" or a quotation mark takes five bytes, and a "<" or a ">"
+// that is part of the text four. What the cleaner adds to a link is not in that.
 func CutHTML(s string, max int) (string, bool) {
-	if len(s) <= max {
+	cut := writtenLimit(s, max)
+	if len(s) <= cut {
 		return s, false
 	}
-	cut := max
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
@@ -113,3 +116,40 @@ func refStart(s string, cut int) int {
 }
 
 func isLetter(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
+
+// writtenLimit is max, or the length of s that takes 2*max bytes when written if that is less.
+func writtenLimit(s string, max int) int {
+	n := min(len(s), max)
+	if 5*n <= 2*max {
+		return max
+	}
+	tag, raw := false, false // in a tag; in or after an element whose tags are text
+	for i, written := 0, 0; i < n; i++ {
+		written++
+		switch c := s[i]; {
+		case c == '&' || c == '"' || c == '\'':
+			written += 4
+		case c == '<' && !tag && !raw && i+1 < n && (isLetter(s[i+1]) || strings.IndexByte("/!?", s[i+1]) >= 0):
+			tag, raw = true, holdsText(s[i+1:n])
+		case c == '>' && tag:
+			tag = false
+		case c == '<' || c == '>':
+			written += 3
+		}
+		if written > 2*max {
+			return i
+		}
+	}
+	return max
+}
+
+// holdsText reports whether a tag, without its "<", may start an element that has no tags in it, only text, and that text is
+// kept.
+func holdsText(tag string) bool {
+	for _, name := range []string{"plaintext", "textarea", "xmp"} {
+		if len(tag) >= len(name) && strings.EqualFold(tag[:len(name)], name) {
+			return true
+		}
+	}
+	return false
+}

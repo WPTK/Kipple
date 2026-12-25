@@ -7,8 +7,8 @@
 //   - the per-article-host limit covers both paths together;
 //   - the outcome is saved inside the run, before it is published to joiners,
 //     so nobody sees a result that is not yet stored (and it is written once);
-//   - a panic in the parser (a hostile page) becomes a stored permanent error
-//     and a logged stack instead of a crashed process.
+//   - a panic becomes a stored permanent error and a logged stack instead of a
+//     crashed process. (The page itself is read in a process of its own.)
 package ftrun
 
 import (
@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/url"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,15 +84,20 @@ type Request struct {
 	Item store.FulltextItem
 	// Now is the time stored as the attempt time (unix seconds).
 	Now int64
-	// Timeout is the budget of the fetch itself, counted from when the host
-	// slot is free.
+	// Timeout is the most time the page's server has, counted from when the host
+	// slot is free (extract.Target.Timeout). For a reader (Background false) it is
+	// also the most time all the waits before and during the run take together:
+	// for a run that someone else started, the site's slot, large feeds and other pages.
 	Timeout time.Duration
+	// Asked is when the reader asked, from which those waits are counted. Zero is now.
+	Asked time.Time
 	// Background marks an ingest extraction. It is dropped, not stored, when
 	// ctx ends, and its save is guarded: it writes only while the item still
 	// has Item.URL and full text is still on for it. Without it (the on-demand
-	// endpoint) the wait for the site's slot ends with ctx or after Timeout (an
-	// Outcome with a transient Save.Error, not stored); once the slot is held the
-	// extraction is detached from ctx, and its save is unconditional.
+	// endpoint) a wait ends after Timeout (an Outcome with a transient
+	// Save.Error, not stored), and the one for the site's slot with ctx too; once
+	// the slot is held the extraction is detached from ctx, and its save is
+	// unconditional.
 	Background bool
 }
 
@@ -102,6 +108,8 @@ type Outcome struct {
 	Written bool
 	// Joined is true when this caller waited on a run started by someone else.
 	Joined bool
+	// Busy is true when a wait took too long: nothing was stored, and who joined need not wait all over again.
+	Busy bool
 }
 
 type call struct {
@@ -116,13 +124,24 @@ type call struct {
 // Outcome whose Save carries the error.
 func (r *Runner) Run(ctx context.Context, req Request) (Outcome, error) {
 	id := req.Item.ID
+	if req.Asked.IsZero() {
+		req.Asked = time.Now()
+	}
 	r.mu.Lock()
 	if c, ok := r.calls[id]; ok {
 		r.mu.Unlock()
+		var late <-chan time.Time
+		if !req.Background {
+			t := time.NewTimer(time.Until(req.Asked.Add(req.Timeout)))
+			defer t.Stop()
+			late = t.C
+		}
 		select {
 		case <-c.done:
 		case <-ctx.Done():
 			return Outcome{}, ctx.Err()
+		case <-late:
+			return notNow("the page is still being read; try again"), nil
 		}
 		out := c.out
 		out.Joined = true
@@ -144,10 +163,16 @@ func (r *Runner) Run(ctx context.Context, req Request) (Outcome, error) {
 	return c.out, c.err
 }
 
+// notNow is the outcome of a run that ended before anything was known of the page: nothing is stored.
+func notNow(msg string) Outcome {
+	return Outcome{Save: store.FulltextSave{Error: msg, ErrorTransient: true}, Busy: true}
+}
+
 func (r *Runner) lead(ctx context.Context, req Request) (Outcome, error) {
 	it := req.Item
 	host := HostKey(it.URL)
 	work := ctx
+	var wait time.Duration
 	if req.Background {
 		if err := r.acquire(ctx, host); err != nil {
 			return Outcome{}, ErrAborted // shutdown
@@ -155,27 +180,31 @@ func (r *Runner) lead(ctx context.Context, req Request) (Outcome, error) {
 	} else {
 		// A reader's run waits for the site's slot on the reader's request, for at most its timeout, and
 		// is detached only once it holds the slot: a reader who moved on drops out of the queue.
-		actx, cancel := context.WithTimeout(ctx, req.Timeout)
+		until := req.Asked.Add(req.Timeout)
+		actx, cancel := context.WithDeadline(ctx, until)
 		err := r.acquire(actx, host)
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {
 				return Outcome{}, ErrAborted
 			}
-			// Nothing is stored: the page was never asked for.
-			return Outcome{Save: store.FulltextSave{Error: "the site is busy with other pages; try again", ErrorTransient: true}}, nil
+			return notNow("the site is busy with other pages; try again"), nil // it was never asked for
 		}
 		work = context.WithoutCancel(ctx)
+		wait = max(time.Until(until), time.Millisecond)
 	}
-	defer r.release(host)
+	// The slot spares the site, so it is given back once the page waits for something else.
+	release := sync.OnceFunc(func() { r.release(host) })
+	defer release()
 
-	ictx, cancel := context.WithTimeout(work, req.Timeout)
-	defer cancel()
-	res, err := r.safeExtract(ictx, extract.Target{
+	res, err := r.safeExtract(work, extract.Target{
 		URL: it.URL, UserAgent: it.UserAgent, RetryUserAgent: it.RetryUserAgent,
 		AllowPrivate: it.AllowPrivateNet, InsecureTLS: it.AllowInsecureTLS, NoHTTP2: it.NoHTTP2,
-		FeedHost: r.feedHost(ictx, it), FeedID: it.FeedID,
+		FeedHost: r.feedHost(work, it), FeedID: it.FeedID, Timeout: req.Timeout, Wait: wait, Waits: release,
 	})
+	if errors.Is(err, extract.ErrBusy) {
+		return notNow("Kipple is busy with other feeds and pages; try again"), nil
+	}
 	save := store.FulltextSave{HTML: res.HTML, Text: res.Text, WordCount: res.WordCount, ImageURL: res.ImageURL, SourceURL: res.SourceURL}
 	if err != nil {
 		if req.Background && ctx.Err() != nil {
@@ -189,7 +218,7 @@ func (r *Runner) lead(ctx context.Context, req Request) (Outcome, error) {
 		case errors.As(err, &pe):
 			r.log.Error("ftrun: extraction panicked", "item", it.ID, "url", it.URL, "panic", pe.val, "stack", string(pe.stack))
 			save = store.FulltextSave{Error: "the page could not be processed"}
-		case ictx.Err() != nil:
+		case errors.Is(err, context.DeadlineExceeded):
 			save = store.FulltextSave{Error: "extraction timed out", ErrorTransient: true}
 		default:
 			r.log.Error("ftrun: extraction failed", "item", it.ID, "err", err)
@@ -250,7 +279,9 @@ func (r *Runner) safeExtract(ctx context.Context, t extract.Target) (res extract
 // queue in internal/sched groups by the same key, so the two limits cannot drift.
 func HostKey(raw string) string {
 	if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
-		return fetch.SiteKey(u.Hostname())
+		// A copy: the key is a piece of the address, and a piece keeps all of the address in memory, which a
+		// hostile document makes a quarter megabyte or more, for as long as the key is kept.
+		return strings.Clone(fetch.SiteKey(u.Hostname()))
 	}
 	return "?"
 }

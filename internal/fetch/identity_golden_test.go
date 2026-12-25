@@ -70,7 +70,7 @@ func identityOf(f *Feed) identityFeed {
 
 // parseForIdentity parses as the fetcher does: the production content pipeline, the final URL and the HTTP charset.
 func parseForIdentity(body []byte, feedURL, httpCharset, mode string) (*Feed, error) {
-	return ParseFeed(body, ParseOptions{FeedURL: feedURL, HTTPCharset: httpCharset, DedupMode: mode, Content: sanitize.Content})
+	return ParseFeed(body, ParseOptions{FeedURL: feedURL, HTTPCharset: httpCharset, DedupMode: mode, Content: sanitize.ContentIn})
 }
 
 // identityCases are the fixtures of TestIdentityGolden: a golden name, the fixture, the feed's final URL, the HTTP

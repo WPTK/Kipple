@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,10 +39,20 @@ func hashChunked(x string) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
-// hashParts is H of the parts written one after the other, without building that string: a legacy key is made of a
-// link form that may be long (LegacyKeys).
-func hashParts(parts ...string) string {
+// hashOf is a hash that has read the parts one after the other, and endHash is H of what one read and of more parts,
+// without that string being built.
+func hashOf(parts ...string) hash.Hash {
 	h := sha256.New()
+	addTo(h, parts)
+	return h
+}
+
+func endHash(h hash.Hash, more ...string) string {
+	addTo(h, more)
+	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+func addTo(h hash.Hash, parts []string) {
 	var buf [512]byte
 	for _, p := range parts {
 		for len(p) > 0 {
@@ -50,19 +61,93 @@ func hashParts(parts ...string) string {
 			p = p[n:]
 		}
 	}
-	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
-// textFallbackUID is the last-resort uid: 'h:' + h(title 0x1f text).
-func textFallbackUID(title, text string) string { return "h:" + H(title+sep+text) }
+// keySource is what an entry's keys are made of: its guid (trimmed), link and title. When one of them is not kept
+// (Item.identify), long stands for all three.
+type keySource struct {
+	guid, link, title string
+	long              *longKeys
+}
 
-// fallbackUID is the last-resort uid of an entry with no guid and no link: its title and its text, and for an entry
+// keyStart is what an entry's keys start with. All that a key may have after it is short, or the text.
+type keyStart int
+
+const (
+	byGUID keyStart = iota
+	byGUIDLink
+	byLink
+	byLinkTitle
+	byTitle
+	keyStarts
+)
+
+// longKeys are hashes that have read what the entry's keys start with, made when its whole guid, link and title were there.
+type longKeys struct {
+	begun            [keyStarts]hash.Hash
+	oldGUIDLink      hash.Hash // byGUIDLink for the gofeed 1.5 form of the guid, when there is one
+	hasGUID, hasLink bool
+	noLegacy         bool // the guid or the title is longer than legacy keys are made of
+}
+
+func (it *Item) keySource() keySource {
+	return keySource{strings.TrimSpace(it.GUID), it.RawLink, it.Title, it.long}
+}
+
+func (k keySource) hasGUID() bool { return k.guid != "" || k.long != nil && k.long.hasGUID }
+func (k keySource) hasLink() bool { return k.link != "" || k.long != nil && k.long.hasLink }
+
+// hash is a hash that has read one of the starts.
+func (k keySource) hash(start keyStart) hash.Hash {
+	if k.long != nil {
+		h, _ := k.long.begun[start].(hash.Cloner).Clone() // crypto/sha256's never fails
+		return h
+	}
+	switch start {
+	case byGUID:
+		return hashOf(k.guid)
+	case byGUIDLink:
+		return hashOf(k.guid, "|", k.link)
+	case byLink:
+		return hashOf(k.link)
+	case byLinkTitle:
+		return hashOf(k.link, sep, k.title)
+	default:
+		return hashOf(k.title)
+	}
+}
+
+// begin makes the hashes that stand for k. old are the gofeed 1.5 forms of its guid, one at most.
+func (k keySource) begin(old []oldGUID) *longKeys {
+	l := &longKeys{hasGUID: k.hasGUID(), hasLink: k.hasLink(), noLegacy: len(k.guid) > maxLegacyLen || len(k.title) > maxLegacyLen}
+	for start := range keyStarts {
+		l.begun[start] = k.hash(start)
+	}
+	for _, g := range old {
+		l.oldGUIDLink = hashOf(g.guid, "|", k.link)
+	}
+	return l
+}
+
+// withOldGUID is k with the gofeed 1.5 form of its guid.
+func (k keySource) withOldGUID(g string) keySource {
+	k.guid = g
+	if k.long != nil {
+		l := *k.long
+		l.begun[byGUID], l.begun[byGUIDLink] = hashOf(g), l.oldGUIDLink
+		k.long = &l
+	}
+	return k
+}
+
+// fallbackUID is the last-resort uid of an entry with no guid and no link: 'h:' + h(title 0x1f text), and for an entry
 // whose HTML was cut, a hash of the whole text before the cut, so two entries alike in the part that was kept stay two.
 func (it *Item) fallbackUID() string {
+	h := it.keySource().hash(byTitle)
 	if it.cutKey == "" {
-		return textFallbackUID(it.Title, it.ContentText)
+		return "h:" + endHash(h, sep, it.ContentText)
 	}
-	return textFallbackUID(it.Title, it.ContentText+sep+it.cutKey)
+	return "h:" + endHash(h, sep, it.ContentText, sep, it.cutKey)
 }
 
 // AssignUIDs sets Item.UID, Item.AltUID and Item.LinkHash for every item and
@@ -76,19 +161,25 @@ func (it *Item) fallbackUID() string {
 // repeat and shared state it was keyed in, from which Item.LegacyKeys rebuilds
 // the keys a 1.x release stored it under.
 //
-// Items must already carry RawLink, GUID, Title and ContentText.
+// Items must already carry RawLink, GUID, Title and ContentText, or what stands for them (Item.identify).
 func AssignUIDs(items []Item, mode string) (kept []Item, notes []string) {
 	if len(items) > 0 {
 		kept = make([]Item, 0, len(items)) // at most every item is kept; an empty document still returns nil
 	}
 	seenUID := make(map[string]bool, len(items))
-	guidTotal := make(map[string]int, len(items)) // occurrences per guid in the whole document
-	linkTotal := make(map[string]int, len(items)) // occurrences per link among the guid-less items
+	guids, links := make([]string, len(items)), make([]string, len(items)) // hashes of them, "" for none
+	guidTotal := make(map[string]int, len(items))                          // occurrences per guid in the whole document
+	linkTotal := make(map[string]int, len(items))                          // occurrences per link among the guid-less items
 	for i := range items {
-		if g := strings.TrimSpace(items[i].GUID); g != "" {
-			guidTotal[g]++
-		} else if items[i].RawLink != "" {
-			linkTotal[items[i].RawLink]++
+		k := items[i].keySource()
+		if k.hasLink() {
+			links[i] = endHash(k.hash(byLink))
+		}
+		if k.hasGUID() {
+			guids[i] = endHash(k.hash(byGUID))
+			guidTotal[guids[i]]++
+		} else if links[i] != "" {
+			linkTotal[links[i]]++
 		}
 	}
 	guidCount := make(map[string]int, len(items))
@@ -96,7 +187,8 @@ func AssignUIDs(items []Item, mode string) (kept []Item, notes []string) {
 
 	for i := range items {
 		it := &items[i]
-		guid := strings.TrimSpace(it.GUID)
+		source, guid := it.keySource(), guids[i]
+		repeated, shared := guidTotal[guid] > 1, linkTotal[links[i]] > 1
 		if guid != "" {
 			guided++
 			if guidCount[guid] > 0 {
@@ -105,13 +197,13 @@ func AssignUIDs(items []Item, mode string) (kept []Item, notes []string) {
 		}
 
 		n := guidCount[guid]
-		uid, alt := keysFor(mode, guid, it.RawLink, it.Title, guidTotal[guid] > 1, linkTotal[it.RawLink] > 1, n, it.fallbackUID)
+		uid, alt := keysFor(mode, source, repeated, shared, n, it.fallbackUID)
 		counter := false
-		if guid != "" && guidTotal[guid] > 1 && mode != DedupLink && mode != DedupLinkTitle {
+		if repeated && mode != DedupLink && mode != DedupLinkTitle {
 			// Pathological: same guid and same link repeated. Keep
 			// bumping the counter until the key is free.
 			for k := n + 1; seenUID[uid]; k++ {
-				uid = "g:" + H(guid+"|"+it.RawLink+"|"+strconv.Itoa(k))
+				uid = "g:" + endHash(source.hash(byGUIDLink), "|", strconv.Itoa(k))
 				alt = "" // a counter key has no stable other form
 				counter = true
 			}
@@ -127,7 +219,7 @@ func AssignUIDs(items []Item, mode string) (kept []Item, notes []string) {
 		it.UID, it.AltUID = uid, alt
 		it.legacyKeys = new(legacyKeys)
 		l := &it.legacy
-		l.mode, l.guid, l.guidRepeated, l.linkShared, l.n, l.counter = mode, guid, guidTotal[guid] > 1, linkTotal[it.RawLink] > 1, n, counter
+		l.mode, l.guid, l.guidRepeated, l.linkShared, l.n, l.counter = mode, source.guid, repeated, shared, n, counter
 		kept = append(kept, *it)
 	}
 
@@ -147,33 +239,33 @@ func (it Item) CarriesTombstone() bool {
 	if strings.HasPrefix(it.AltUID, "g:") {
 		return true
 	}
-	return it.AltUID != "" && it.AltUID == "l:"+H(it.RawLink+sep+it.Title)
+	return it.AltUID != "" && it.AltUID == "l:"+endHash(it.keySource().hash(byLinkTitle))
 }
 
-// keysFor is an entry's uid and its other key (AltUID) in a dedup mode, from its guid (trimmed), link and title and
-// from whether the guid is repeated, or the link shared by guid-less entries, in the document. n is how many entries
+// keysFor is an entry's uid and its other key (AltUID) in a dedup mode, from its guid, link and title and from
+// whether the guid is repeated, or the link shared by guid-less entries, in the document. n is how many entries
 // with this guid came before it. AssignUIDs adds the counter key of a guid and link both repeated.
-func keysFor(mode, guid, link, title string, guidRepeated, linkShared bool, n int, fallback func() string) (uid, alt string) {
-	hasLink := link != ""
+func keysFor(mode string, k keySource, guidRepeated, linkShared bool, n int, fallback func() string) (uid, alt string) {
+	hasLink := k.hasLink()
 	switch mode {
 	case DedupLink:
 		if hasLink {
-			uid = "l:" + hashParts(link)
+			uid = "l:" + endHash(k.hash(byLink))
 		} else {
 			uid = fallback()
 		}
 	case DedupLinkTitle:
 		if hasLink {
-			uid = "l:" + hashParts(link, sep, title)
+			uid = "l:" + endHash(k.hash(byLinkTitle))
 		} else {
 			uid = fallback()
 		}
 	default: // auto
 		switch {
-		case guid != "":
-			uid = "g:" + H(guid)
+		case k.hasGUID():
+			uid = "g:" + endHash(k.hash(byGUID))
 			if hasLink {
-				alt = "g:" + hashParts(guid, "|", link)
+				alt = "g:" + endHash(k.hash(byGUIDLink))
 			}
 			if guidRepeated {
 				// Every occurrence of a repeated guid is keyed by its link, so
@@ -184,7 +276,7 @@ func keysFor(mode, guid, link, title string, guidRepeated, linkShared bool, n in
 				if hasLink {
 					uid, alt = alt, uid
 				} else {
-					uid = "g:" + H(guid+"|"+strconv.Itoa(n))
+					uid = "g:" + endHash(k.hash(byGUID), "|", strconv.Itoa(n))
 				}
 			}
 		case linkShared:
@@ -193,11 +285,11 @@ func keysFor(mode, guid, link, title string, guidRepeated, linkShared bool, n in
 			// link_title key, so none is dropped for its link and none replaces
 			// another's row. Like a repeated guid, this depends on whether the
 			// link is shared in this document; alt is the key on the other side.
-			uid = "l:" + hashParts(link, sep, title)
-			alt = "l:" + hashParts(link)
+			uid = "l:" + endHash(k.hash(byLinkTitle))
+			alt = "l:" + endHash(k.hash(byLink))
 		case hasLink:
-			uid = "l:" + hashParts(link)
-			alt = "l:" + hashParts(link, sep, title)
+			uid = "l:" + endHash(k.hash(byLink))
+			alt = "l:" + endHash(k.hash(byLinkTitle))
 		default:
 			uid = fallback()
 		}
@@ -234,7 +326,7 @@ type legacyKeys struct {
 func (it *Item) makeLegacyKeys() []LegacyKey {
 	l := &it.legacy
 	// Every key hashes the guid and the title too: past maxLegacyLen there is none, so the work stays bounded.
-	if l.counter || it.UID == "" || len(l.guid) > maxLegacyLen || len(it.Title) > maxLegacyLen {
+	if l.counter || it.UID == "" || len(l.guid) > maxLegacyLen || len(it.Title) > maxLegacyLen || it.long != nil && it.long.noLegacy {
 		return nil
 	}
 	var oldGUIDs []oldGUID
@@ -247,9 +339,13 @@ func (it *Item) makeLegacyKeys() []LegacyKey {
 	}
 	guids := append([]oldGUID{{guid: l.guid, exact: true}}, oldGUIDs...)
 	links := append([]string{it.RawLink}, oldLinks...)
-	titled := make([]string, len(links)) // the link and title key of each link form, which no guid form changes
+	sources := make([]keySource, len(links)) // of the entry with each link form, and its link and title key, which no guid form changes
+	titled := make([]string, len(links))
 	for li, ol := range links {
-		titled[li] = "l:" + hashParts(ol, sep, it.Title)
+		if sources[li] = (keySource{guid: l.guid, link: ol, title: it.Title}); li == 0 {
+			sources[li].long = it.long
+		}
+		titled[li] = "l:" + endHash(sources[li].hash(byLinkTitle))
 	}
 	var out []LegacyKey
 	have := map[string]bool{it.UID: true, it.AltUID: true, "": true}
@@ -264,7 +360,11 @@ func (it *Item) makeLegacyKeys() []LegacyKey {
 			if gi == 0 && li == 0 {
 				continue
 			}
-			lu, la := keysFor(l.mode, g.guid, ol, it.Title, l.guidRepeated, l.linkShared, l.n, it.fallbackUID)
+			k := sources[li]
+			if gi > 0 {
+				k = k.withOldGUID(g.guid)
+			}
+			lu, la := keysFor(l.mode, k, l.guidRepeated, l.linkShared, l.n, it.fallbackUID)
 			// A guid key names the entry only when the guid form is its own; a link key does not depend on the guid.
 			named := func(k string) bool { return (g.exact && strings.HasPrefix(k, "g:")) || k == titled[li] }
 			own := li == 0
@@ -296,4 +396,9 @@ func ContentHash(title, url, author, sanitizedHTML string) string {
 // TextHash is h(title | content_text).
 func TextHash(title, contentText string) string {
 	return H(title + sep + contentText)
+}
+
+// textHash is the item's TextHash, of the whole title also when only its first part is kept (CutWords).
+func (it *Item) textHash() string {
+	return endHash(it.keySource().hash(byTitle), sep, it.ContentText)
 }

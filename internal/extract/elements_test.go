@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"fmt"
 	"net/url"
 	"runtime"
 	"strings"
@@ -21,7 +22,7 @@ func TestPageWithTooManyElementsBuildsNoTree(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	_, err = readable(strings.NewReader(page), u.String(), u)
+	_, err = readable([]byte(page), u.String(), u)
 	runtime.ReadMemStats(&after)
 
 	require.Error(t, err)
@@ -31,9 +32,27 @@ func TestPageWithTooManyElementsBuildsNoTree(t *testing.T) {
 
 	// Just under the limit still reads.
 	ok := "<html><body><article>" + strings.Repeat("<span>a</span>", 5000) + "<p>" + strings.Repeat(para, 20) + "</p></article></body></html>"
-	res, err := readable(strings.NewReader(ok), u.String(), u)
+	res, err := readable([]byte(ok), u.String(), u)
 	require.NoError(t, err)
 	require.NotEmpty(t, res.Text)
+}
+
+// Nor does one element with a million attributes cost a copy of each.
+func TestPageWithATagOfManyAttributes(t *testing.T) {
+	u, err := url.Parse("https://example.com/a")
+	require.NoError(t, err)
+	var tag strings.Builder
+	for i := range 200_000 {
+		fmt.Fprintf(&tag, " a%d", i)
+	}
+	page := "<html><body><article><i" + tag.String() + "></i><p>" + strings.Repeat(para, 20) + "</p></article></body></html>"
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	res, err := readable([]byte(page), u.String(), u)
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Text)
+	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20))
 }
 
 // An article longer than the bound handed to the cleaner is cut between tags: the cleaner is given at most the bound,
@@ -51,7 +70,7 @@ func TestExtractedArticleIsCutBeforeTheCleaner(t *testing.T) {
 	}
 	t.Cleanup(func() { cleanArticle = orig })
 
-	res, err := readable(strings.NewReader(article(body)), u.String(), u)
+	res, err := readable([]byte(article(body)), u.String(), u)
 	require.NoError(t, err)
 	require.LessOrEqual(t, given, sanitize.MaxItemHTMLBytes)
 	require.Greater(t, given, sanitize.MaxItemHTMLBytes/2) // cut, not dropped

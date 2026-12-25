@@ -32,7 +32,7 @@ type FeedLatest struct {
 // idx_items_feed_sort from the newest end of each feed and stops after n.
 func (d *DB) LatestHeadlines(ctx context.Context, n int) ([]FeedLatest, error) {
 	n = min(max(n, 1), LatestMaxPerFeed)
-	rows, err := d.reader.QueryContext(ctx, `SELECT i.id, i.feed_id, i.title, i.published_at, i.read, i.starred FROM feeds f
+	rows, err := d.reader.QueryContext(ctx, `SELECT i.id, i.feed_id, `+wordsSQL("i.title")+`, i.published_at, i.read, i.starred FROM feeds f
 		CROSS JOIN items i ON i.id IN (SELECT x.id FROM items x WHERE x.feed_id = f.id AND x.muted_by IS NULL ORDER BY x.sort_at DESC, x.id DESC LIMIT ?)
 		WHERE f.disabled_reason IS NOT 'archive' AND NOT `+deletingFeedSQL("f")+`
 		ORDER BY f.id, i.sort_at DESC, i.id DESC`, n)

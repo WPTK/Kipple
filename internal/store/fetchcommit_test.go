@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -101,7 +102,7 @@ func numbered(n int) []spec {
 
 func (e *env) okResult(snap fetch.Snapshot, body []byte) *fetch.Result {
 	e.t.Helper()
-	feed, err := fetch.ParseFeed(body, fetch.ParseOptions{FeedURL: snap.URL, DedupMode: snap.DedupMode, Content: sanitize.Content})
+	feed, err := fetch.ParseFeed(body, fetch.ParseOptions{FeedURL: snap.URL, DedupMode: snap.DedupMode, Content: sanitize.ContentIn})
 	require.NoError(e.t, err)
 	now := e.clk.Now()
 	return &fetch.Result{
@@ -171,6 +172,37 @@ func TestCommitInsertUpdateAndOrdering(t *testing.T) {
 	require.Equal(t, 1, e.count("SELECT count(*) FROM items_fts WHERE items_fts MATCH 'entirely'"))
 	require.Equal(t, 0, e.count("SELECT count(*) FROM items_fts WHERE items_fts MATCH 'renamed' AND 0"))
 	e.exec("INSERT INTO items_fts(items_fts) VALUES('integrity-check')")
+}
+
+// What an entry says of its files is stored as JSON, in which a character can take six bytes, by a database whose memory
+// the collector does not count: it is held to a length for each part and for the list.
+func TestTheListOfAnEntrysFilesIsBounded(t *testing.T) {
+	const limit = 256 << 10
+	long := strings.Repeat("&lt;", 300_000)
+	for name, in := range map[string]string{
+		"a type":         `<enclosure url="https://e.example/a.mp3" type="` + long + `" length="1"/>`,
+		"a length":       `<enclosure url="https://e.example/a.mp3" type="audio/mpeg" length="` + long + `"/>`,
+		"many files":     numberedText(20_000, `<enclosure url="https://e.example/%d.mp3" type="audio/mpeg" length="1"/>`),
+		"long addresses": numberedText(10, `<enclosure url="https://e.example/%d?`+strings.Repeat("&amp;", 40_000)+`"/>`),
+	} {
+		e := newEnv(t)
+		id := e.addFeed("https://e.example/feed")
+		e.fetchBody(id, []byte(`<rss version="2.0"><channel><title>t</title><item><guid>1</guid><title>a</title>`+in+`</item></channel></rss>`))
+		stored := scalar[string](t, e.db.Reader(), `SELECT enclosures_json FROM item_content`)
+		require.LessOrEqual(t, len(stored), limit, name)
+		var files []fetch.Enclosure
+		require.NoError(t, json.Unmarshal([]byte(stored), &files), name)
+		require.NotEmpty(t, files, name)
+		require.True(t, strings.HasPrefix(files[0].URL, "https://e.example/"), name)
+	}
+}
+
+func numberedText(n int, format string) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, format, i)
+	}
+	return b.String()
 }
 
 func TestMissingDateUsesCrawlTimeAndClampsFuture(t *testing.T) {

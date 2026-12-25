@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError, failed } from "@/api/client";
 import { arrivalsAmong, liveStore, noteArrivals, takesArrivals } from "@/api/events";
 import { keys } from "@/api/queries";
-import { PAGE_SIZE } from "@/api/queryKeys";
+import { PAGE_SIZE, SECTION_SUFFIX, scopeKey } from "@/api/queryKeys";
 import type { Card, Scope } from "@/api/types";
 import { AWAY_MS } from "@/lib/away";
 import { offlineStore } from "@/lib/offlineState";
@@ -118,6 +118,13 @@ function inDateOrder(start: ListStart, held: ReadonlySet<string>, asOf: string |
   return { cards: arrivalsAmong(start.cards, held, asOf), above: sortsAbove, short: (at) => !!end && sortsAbove(end, at) };
 }
 
+/** A read of this list, or of a section of this Digest, is under way. */
+const beingRead = (qc: QueryClient, { scope, src }: ArrivalsList): boolean =>
+  qc.isFetching({
+    queryKey: keys.itemsAll,
+    predicate: ({ queryKey: [, key] }) => (src.digest ? String(key).startsWith(`${scope.view}|`) && String(key).endsWith(SECTION_SUFFIX) : key === scopeKey(scope)),
+  }) > 0;
+
 const online = (): boolean => navigator.onLine !== false && !offlineStore.get().sessionExpired;
 
 export function useNewArrivals(list: ArrivalsList): Arrivals {
@@ -133,9 +140,13 @@ export function useNewArrivals(list: ArrivalsList): Arrivals {
   const found = useRef<Found>(NOTHING);
   /**
    * What the last read saw: a list that opens on rows kept from before, with articles already waiting, has seen none of
-   * them. One that opens on a load of its own has read the newest there is.
+   * them, and neither may one that takes over a read already under way (useHold), which can be older than they are. One
+   * that opens on a load of its own has read the newest there is.
    */
-  const seen = useRef({ arrived: list.pending > 0 && !list.src.pending ? -1 : list.arrived, refreshes });
+  const seen = useRef({
+    arrived: list.pending > 0 && (!list.src.pending || beingRead(qc, list)) ? -1 : list.arrived,
+    refreshes,
+  });
   const running = useRef<Run | null>(null);
   const inputs = useRef(0);
   const down = useRef(false);

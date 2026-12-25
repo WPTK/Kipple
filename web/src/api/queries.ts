@@ -558,10 +558,10 @@ export function useFulltext() {
         forgetFeedText(qc, feedId, id);
         sayFeedSwitched(qc, id, feedId, res.feed_mode, before);
       }
-      // A stored choice whose page could not be fetched, with no failure stored (the site was busy): no banner says
-      // so, so the failure is said here. One with a failure stored is said by the banner under the header.
+      // A stored choice whose page was not fetched, with no failure stored (the site, or Kipple with large feeds, was busy):
+      // no banner says so, so it is said here. One with a failure stored is said by the banner under the header.
       if (res.status === "error" && !quiet && res.fulltext && !res.fulltext.error) {
-        toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", new Error(res.error ?? "")), "error");
+        toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", null, "Kipple is busy with other feeds and pages. Try again in a few seconds."), "error");
       }
       // Pending until the text it asked for is on screen.
       return showText(qc, id, res);

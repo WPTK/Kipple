@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/sanitize"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -377,7 +379,7 @@ const rssWithBadEntries = `<?xml version="1.0"?><rss version="2.0"><channel><tit
 // One unusable entry (empty, or one that panics in conversion) is dropped and
 // counted; the rest of the document still commits (design §4.8, parse-time behavior).
 func TestParseFeedSkipsMalformedItems(t *testing.T) {
-	content := func(raw string, _ ...string) (string, string) {
+	content := func(raw string, _ *sanitize.Links) (string, string) {
 		if raw == "BOOM" {
 			panic("hostile markup")
 		}
@@ -391,7 +393,7 @@ func TestParseFeedSkipsMalformedItems(t *testing.T) {
 	require.Contains(t, f.Notes, "skipped_malformed_items: 2/4")
 
 	// A clean document has no note.
-	clean, err := ParseFeed([]byte(strings.Replace(rssWithBadEntries, "<item></item>", "", 1)), ParseOptions{FeedURL: "https://e.example/feed", Content: func(raw string, _ ...string) (string, string) { return raw, raw }})
+	clean, err := ParseFeed([]byte(strings.Replace(rssWithBadEntries, "<item></item>", "", 1)), ParseOptions{FeedURL: "https://e.example/feed", Content: func(raw string, _ *sanitize.Links) (string, string) { return raw, raw }})
 	require.NoError(t, err)
 	require.Len(t, clean.Items, 3)
 	for _, n := range clean.Notes {
@@ -477,7 +479,7 @@ func firstUID(t *testing.T, doc string) string {
 
 // The same file listed twice (also once relative, once absolute) is one enclosure (design §4.8, parse-time behavior).
 func TestParseFeedDedupesEnclosuresByURL(t *testing.T) {
-	f, err := ParseFeed([]byte(rssWithBadEntries), ParseOptions{FeedURL: "https://e.example/feed", Content: func(raw string, _ ...string) (string, string) { return raw, raw }})
+	f, err := ParseFeed([]byte(rssWithBadEntries), ParseOptions{FeedURL: "https://e.example/feed", Content: func(raw string, _ *sanitize.Links) (string, string) { return raw, raw }})
 	require.NoError(t, err)
 	var urls []string
 	for _, e := range f.Items[0].Enclosures {

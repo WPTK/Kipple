@@ -96,6 +96,19 @@ func TestLegacyLinkCharacterReferenceIsNoEntity(t *testing.T) {
 	}
 }
 
+// A control character, which both parsers drop before they read the document, hides no space: 1.5 stored the link with
+// the space written before it.
+func TestLegacyLinkSpaceBeforeAControlCharacter(t *testing.T) {
+	const six = "https://lk.example.net/6"
+	body := legacyAtom("", "<title>T</title><link href=\""+six+" \a\"/>")
+	f, err := ParseFeed(body, ParseOptions{FeedURL: "https://lk.example.net/atom"})
+	require.NoError(t, err)
+	require.Len(t, f.Items, 1)
+	require.Equal(t, six, f.Items[0].URL)
+	_, ok := legacyKey(f.Items[0], "l:"+H(six+"%20"))
+	require.True(t, ok, "%+v", f.Items[0].LegacyKeys())
+}
+
 // A link element anywhere in the document (an entry's atom:source, XHTML content) that 1.7 gives the same address as
 // an entry's link, but that 1.5 stored differently, leaves the entry with no form: the address does not tell which
 // element had the spaces.

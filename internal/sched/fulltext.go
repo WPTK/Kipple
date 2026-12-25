@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -33,11 +34,21 @@ const (
 	ftLookupTimeout = 5 * time.Second
 )
 
+// ftJob is all a waiting article costs: ids, the site key and a hash of the address it was picked with. The address
+// itself is not kept, because a document may give each of its articles one of a quarter megabyte or more, and the
+// queue holds thousands; runFulltext reads the item again and compares the hash with the stored address.
 type ftJob struct {
-	itemID int64
-	feedID int64
-	url    string
-	host   string
+	itemID  int64
+	feedID  int64
+	urlHash string // fetch.H of the address
+	host    string
+}
+
+// ftPick is what pickFulltext leaves of an item: the key to find it in the commit's Held, and the job it becomes. The
+// items themselves are not kept past the pick.
+type ftPick struct {
+	uid string
+	job ftJob // without itemID and feedID, which the commit gives
 }
 
 // ftQueue is the bounded background queue of items waiting for extraction. It
@@ -49,7 +60,8 @@ type ftQueue struct {
 	jobs     []ftJob
 	queued   map[int64]bool // queued or running
 	hostBusy map[string]int
-	feedBusy map[int64]int // jobs running, by feed
+	feedBusy map[int64]int  // jobs running, by feed
+	failing  map[int64]bool // feeds whose last page failed in a way that may pass (note)
 	limit    int
 	perHost  int
 	closed   bool
@@ -59,7 +71,7 @@ type ftQueue struct {
 }
 
 func newFTQueue(limit, perHost int) *ftQueue {
-	q := &ftQueue{queued: map[int64]bool{}, hostBusy: map[string]int{}, feedBusy: map[int64]int{}, limit: limit, perHost: perHost}
+	q := &ftQueue{queued: map[int64]bool{}, hostBusy: map[string]int{}, feedBusy: map[int64]int{}, failing: map[int64]bool{}, limit: limit, perHost: perHost}
 	q.cond = sync.NewCond(&q.mu)
 	return q
 }
@@ -112,8 +124,10 @@ func (q *ftQueue) pushWithin(j ftJob, limit int) pushResult {
 // take blocks for a job whose article site has a free slot. Among those it
 // picks the feed with the fewest jobs running, oldest job first, so one feed's
 // backlog never makes another feed wait behind all of it, however many article
-// sites its links name. ok is false once the queue is closed. done must be
-// called when the job is finished.
+// sites its links name. A feed whose pages are failing waits until no other has a
+// job: each of its own may take all the time there is for one, and pages are read
+// one at a time. ok is false once the queue is closed. done must be called when the
+// job is finished.
 func (q *ftQueue) take() (j ftJob, done func(), ok bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -121,9 +135,9 @@ func (q *ftQueue) take() (j ftJob, done func(), ok bool) {
 		if q.closed {
 			return ftJob{}, nil, false
 		}
-		best := -1
+		best, failing := -1, !slices.ContainsFunc(q.jobs, func(c ftJob) bool { return !q.failing[c.feedID] })
 		for i, c := range q.jobs {
-			if q.hostBusy[c.host] >= q.perHost {
+			if q.hostBusy[c.host] >= q.perHost || q.failing[c.feedID] != failing {
 				continue
 			}
 			if best < 0 || q.feedBusy[c.feedID] < q.feedBusy[q.jobs[best].feedID] {
@@ -149,6 +163,17 @@ func (q *ftQueue) take() (j ftJob, done func(), ok bool) {
 			}, true
 		}
 		q.cond.Wait()
+	}
+}
+
+// note says how the last page of a feed went: failing is a failure that may pass, such as a page that took too long.
+func (q *ftQueue) note(feedID int64, failing bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if failing {
+		q.failing[feedID] = true
+	} else {
+		delete(q.failing, feedID)
 	}
 }
 
@@ -252,7 +277,7 @@ func (s *Scheduler) publishReady(ids []int64) {
 // At most FulltextMaxItems (FulltextMaxItemsAll while fetch.fulltext_all is on) newest items are picked, and no more than the queue
 // has room for. Everything not picked is left to the on-demand endpoint and
 // counted in `fulltext_deferred`.
-func (s *Scheduler) pickFulltext(ctx context.Context, res *fetch.Result) []fetch.Item {
+func (s *Scheduler) pickFulltext(ctx context.Context, res *fetch.Result) []ftPick {
 	if res.Outcome != fetch.OutcomeOK || res.Feed == nil || len(res.Feed.Items) == 0 {
 		return nil
 	}
@@ -332,7 +357,11 @@ func (s *Scheduler) pickFulltext(ctx context.Context, res *fetch.Result) []fetch
 	if deferred > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("fulltext_deferred: %d", deferred))
 	}
-	return cand
+	picks := make([]ftPick, len(cand))
+	for i, it := range cand {
+		picks[i] = ftPick{uid: it.UID, job: ftJob{urlHash: fetch.H(it.URL), host: ftrun.HostKey(it.URL)}}
+	}
+	return picks
 }
 
 // queueFulltext hands the picked items of a committed fetch to the pool. held
@@ -342,7 +371,7 @@ func (s *Scheduler) pickFulltext(ctx context.Context, res *fetch.Result) []fetch
 // done, or cleared here, so the Reader API holds only items that are really
 // waiting for text. The queue may have filled (or shut) since pickFulltext;
 // those items are logged and left to the on-demand path.
-func (s *Scheduler) queueFulltext(feedID int64, cand []fetch.Item, held map[string]int64) {
+func (s *Scheduler) queueFulltext(feedID int64, cand []ftPick, held map[string]int64) {
 	if len(held) == 0 {
 		return
 	}
@@ -364,12 +393,14 @@ func (s *Scheduler) queueFulltext(feedID int64, cand []fetch.Item, held map[stri
 	}
 	_, queueLimit := s.ftLimits(ctx)
 	var queued, full, closed int
-	for _, it := range cand {
-		id, ok := held[it.UID]
+	for _, p := range cand {
+		id, ok := held[p.uid]
 		if !ok || !left[id] {
 			continue
 		}
-		switch s.ftq.pushWithin(ftJob{itemID: id, feedID: feedID, url: it.URL, host: ftrun.HostKey(it.URL)}, queueLimit) {
+		j := p.job
+		j.itemID, j.feedID = id, feedID
+		switch s.ftq.pushWithin(j, queueLimit) {
 		case pushQueued:
 			queued++
 			delete(left, id) // the job clears it when it is done
@@ -409,7 +440,7 @@ func (s *Scheduler) runFulltext(ctx context.Context, j ftJob) {
 			}
 			return
 		}
-		if !ok || it.URL != j.url || it.Effective != 1 || it.HasRow {
+		if !ok || fetch.H(it.URL) != j.urlHash || it.Effective != 1 || it.HasRow {
 			return
 		}
 		// Work the feed no longer queues (full text turned off, or the global switch
@@ -436,6 +467,7 @@ func (s *Scheduler) runFulltext(ctx context.Context, j ftJob) {
 	case !out.Written || out.Joined:
 		return // refused by the guard, or the run it joined stored the result and told its own caller
 	}
+	s.ftq.note(it.FeedID, out.Save.ErrorTransient)
 	if out.Save.Error != "" {
 		s.log.Info("sched: fulltext failed", "feed", it.FeedID, "item", j.itemID, "error", out.Save.Error, "transient", out.Save.ErrorTransient)
 	} else {

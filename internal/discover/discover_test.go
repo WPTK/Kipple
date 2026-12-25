@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/fetch"
 )
 
 const atom = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>T</title><id>x</id><updated>2026-01-01T00:00:00Z</updated>` +
@@ -204,4 +206,29 @@ func TestAPageInACodingNobodyAskedForIsRefused(t *testing.T) {
 	t.Cleanup(srv.Close)
 	_, err := Find(context.Background(), http.DefaultTransport, "ua", "", srv.URL, false)
 	require.ErrorIs(t, err, ErrUnaskedCoding)
+}
+
+// A large page or feed takes its turn with the large feeds being fetched. That wait is not the site's time, and one that
+// takes too long is not blamed on the site.
+func TestFindOfALargeDocumentTakesItsTurn(t *testing.T) {
+	timeout, wait := findTimeout, FindWait
+	t.Cleanup(func() { findTimeout, FindWait = timeout, wait })
+	findTimeout, FindWait = 5*time.Second, 300*time.Millisecond
+	done, err := fetch.Turn(t.Context(), 1<<20)
+	require.NoError(t, err)
+	_, err = find(t, "text/xml", sized(1<<20))
+	require.ErrorIs(t, err, ErrBusy)
+	_, err = find(t, "text/xml", atom)
+	require.NoError(t, err, "a small one waits for nothing")
+
+	findTimeout, FindWait = 500*time.Millisecond, 30*time.Second
+	time.AfterFunc(3*findTimeout, done)
+	begin := time.Now()
+	_, err = find(t, "text/xml", sized(1<<20))
+	require.NoError(t, err)
+	require.Greater(t, time.Since(begin), 2*findTimeout)
+	for range 2 {
+		_, err = find(t, "text/xml", sized(1<<20))
+		require.NoError(t, err)
+	}
 }

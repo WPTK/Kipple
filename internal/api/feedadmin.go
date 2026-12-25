@@ -18,11 +18,16 @@ var (
 )
 
 const (
-	discoverWait  = 10 * time.Second
 	maxTitleRunes = fetch.MaxTitleRunes
 	maxFolderName = 100
 	maxUAAuthLen  = 500
 )
+
+// writeBusy answers a request that Kipple has no room for now.
+func writeBusy(w http.ResponseWriter, msg string) {
+	w.Header().Set("Retry-After", "5")
+	writeErrorMsg(w, http.StatusServiceUnavailable, "busy", msg)
+}
 
 func writeErrorMsg(w http.ResponseWriter, code int, kind, msg string) {
 	writeJSON(w, code, map[string]string{"error": kind, "message": msg})

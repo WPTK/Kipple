@@ -11,7 +11,8 @@ import (
 	"github.com/WPTK/kipple/internal/store"
 )
 
-// extractBudget is the whole synchronous extraction (design §7.1).
+// extractBudget is the most time the page's server has in a synchronous extraction, and the most that the waits for
+// others take together (design §7.1, ftrun.Request.Timeout).
 const extractBudget = 15 * time.Second
 
 type fulltextResponse struct {
@@ -131,16 +132,17 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 		// extracting right now is joined rather than fetched twice, and the
 		// per-host limit covers this fetch too. A joined run whose save was
 		// refused (the pool's guard: full text turned off, URL changed) or cut off
-		// by shutdown is not usable here, so this request runs its own once.
+		// by shutdown is not usable here, so this request runs its own once. One that gave up waiting is the answer.
 		budget := s.opt.ExtractBudget
 		if budget <= 0 {
 			budget = extractBudget
 		}
+		asked := time.Now()
 		var out ftrun.Outcome
 		var err error
 		for range 2 {
-			out, err = s.runner.Run(ctx, ftrun.Request{Item: it, Now: s.now().Unix(), Timeout: budget})
-			if out.Joined && (errors.Is(err, ftrun.ErrAborted) || (err == nil && !out.Written)) {
+			out, err = s.runner.Run(ctx, ftrun.Request{Item: it, Now: s.now().Unix(), Timeout: budget, Asked: asked})
+			if out.Joined && (errors.Is(err, ftrun.ErrAborted) || (err == nil && !out.Written && !out.Busy)) {
 				continue
 			}
 			break
@@ -153,11 +155,10 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if out.Save.Error != "" && !out.Written && !chose {
-			// Nothing was stored (the site's slots stayed busy for the whole wait), so the article is as it was:
+			// Nothing was stored (the wait for the site, large feeds or other pages took too long), so the article is as it was:
 			// answered as an error to retry, so the reader is told rather than shown no change. A request that
 			// stored a choice keeps its 200, which carries what the choice now shows.
-			w.Header().Set("Retry-After", "5")
-			writeErrorMsg(w, http.StatusServiceUnavailable, "busy", out.Save.Error)
+			writeBusy(w, out.Save.Error)
 			return
 		}
 		if out.Save.Error == "" {
