@@ -67,7 +67,7 @@ function BarChart({ bars, summary, slot }: { bars: Bar[]; summary: string; slot:
     <div>
       <div className="flex gap-2">
         <div aria-hidden="true" className="flex h-32 w-8 shrink-0 flex-col justify-between text-right text-xs leading-none tabular-nums text-fg2">
-          <span>{max}</span>
+          <span>{max.toLocaleString()}</span>
           <span>0</span>
         </div>
         <div className="min-w-0 flex-1">
