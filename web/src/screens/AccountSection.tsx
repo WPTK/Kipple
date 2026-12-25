@@ -138,6 +138,9 @@ function RemovePasswordDialog({ email, onDone, onClose }: { email: string; onDon
   );
 }
 
+/** The download link is taken away this long before it runs out: the answer and the press each take a moment to travel. */
+const LINK_MARGIN_MS = 5_000;
+
 /**
  * Build the export, show what is in it, then let the browser's save dialog take over. Without `ready` it first asks
  * for the web password (the file holds the account's credentials) and builds the export itself; an account without
@@ -168,7 +171,7 @@ function BackupDialog({ ready, onClose, onExpired }: { ready: BackupInfo | null;
   const expired = useLatestRef(onExpired);
   useEffect(() => {
     if (!info) return;
-    const until = Date.now() + info.expires_in * 1000;
+    const until = Date.now() + info.expires_in * 1000 - LINK_MARGIN_MS;
     const t = setInterval(() => {
       if (Date.now() >= until) expired.current();
     }, 1000);
@@ -212,6 +215,7 @@ function BackupDialog({ ready, onClose, onExpired }: { ready: BackupInfo | null;
     );
   }
   const c = info.contents;
+  const minutes = Math.max(1, Math.round(info.expires_in / 60));
   return (
     <Modal
       open
@@ -246,7 +250,7 @@ function BackupDialog({ ready, onClose, onExpired }: { ready: BackupInfo | null;
         <dd>{fullDate(Date.parse(c.created_at) / 1000)}</dd>
       </dl>
       <p className="text-sm text-fg2">
-        The link works once and expires in {Math.round(info.expires_in / 60)} minutes.
+        The link works once and expires in {minutes === 1 ? "1 minute" : `${minutes} minutes`}.
       </p>
     </Modal>
   );

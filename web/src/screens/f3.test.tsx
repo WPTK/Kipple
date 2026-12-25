@@ -1960,14 +1960,15 @@ describe("Account and backup", () => {
   });
 
   it("closes the download and says so once its link has run out", async () => {
-    const answer = { token: "t", url: "/api/backup/t", filename: "kipple-backup-x.zip", bytes: 10, expires_at: 0, expires_in: 300, warning: "Keep it private.", contents: { kipple_version: "1", schema_version: 1, created_at: "2026-09-25T10:15:00Z", feeds: 1200, items: 30000, starred: 1042, db_bytes: 5 } };
+    const answer = { token: "t", url: "/api/backup/t", filename: "kipple-backup-x.zip", bytes: 10, expires_at: 0, expires_in: 60, warning: "Keep it private.", contents: { kipple_version: "1", schema_version: 1, created_at: "2026-09-25T10:15:00Z", feeds: 1200, items: 30000, starred: 1042, db_bytes: 5 } };
     const { calls } = base({ "POST /api/backup": () => json(answer) });
     go("/settings/account");
     const user = userEvent.setup();
     await confirmExport(user);
-    await screen.findByRole("dialog", { name: "Download backup" });
+    // The server says how long is left, which is less than the whole five minutes when the export was ready earlier.
+    expect(await screen.findByRole("dialog", { name: "Download backup" })).toHaveTextContent("expires in 1 minute.");
     const made = Date.now();
-    vi.spyOn(Date, "now").mockImplementation(() => made + 301_000);
+    vi.spyOn(Date, "now").mockImplementation(() => made + 57_000); // a press at the last moment would come too late
     expect(await screen.findByText("The download link has expired. Export again.", undefined, { timeout: 3000 })).toBeInTheDocument();
     vi.mocked(Date.now).mockRestore();
     expect(screen.queryByRole("dialog")).toBeNull();

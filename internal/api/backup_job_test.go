@@ -115,6 +115,32 @@ func TestBackupJobFailure(t *testing.T) {
 
 }
 
+// A client that asks late (its phone was asleep while the export got ready) is told the time that is left, not the
+// whole five minutes: the link it shows would be dead before it says so.
+func TestBackupJobSaysWhatIsLeftOfTheLink(t *testing.T) {
+	t.Parallel()
+	gate := make(chan struct{})
+	var later atomic.Int64
+	h := newHarness(t, func(o *Options) {
+		o.Backups = backup.New(backup.Options{DB: o.DB, SyncWait: time.Millisecond,
+			Now:       func() time.Time { return time.Now().Add(time.Duration(later.Load())) },
+			FreeBytes: func(string) (uint64, error) { <-gate; return 1 << 40, nil }})
+	})
+	c := h.backupSetup(t)
+	code, body, _ := h.api(c, "POST", "/api/backup", backupConfirm)
+	require.Equal(t, http.StatusAccepted, code, "%v", body)
+	job := "/api/backup/jobs/" + body["job_id"].(string)
+	close(gate)
+	require.Eventually(t, func() bool {
+		_, body, _ = h.api(c, "GET", job, "")
+		return body["status"] == "ready"
+	}, 20*time.Second, 25*time.Millisecond)
+	require.InDelta(t, 300, body["expires_in"], 20)
+	later.Store(int64(4 * time.Minute))
+	_, body, _ = h.api(c, "GET", job, "")
+	require.InDelta(t, 50, body["expires_in"], 10)
+}
+
 // A build inside the sync window still answers 200 with the token, as before.
 func TestBackupSyncFastPath(t *testing.T) {
 	t.Parallel()

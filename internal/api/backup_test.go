@@ -50,7 +50,7 @@ func TestBackupCreateAndDownload(t *testing.T) {
 	require.Contains(t, body["warning"], "password hashes")
 	require.Contains(t, body["warning"], "HTTP Basic")
 	require.Contains(t, body["warning"], "sign in from a sync app as you")
-	require.EqualValues(t, 300, body["expires_in"])
+	require.InDelta(t, 300, body["expires_in"], 10)
 	require.InDelta(t, time.Now().Add(5*time.Minute).Unix(), body["expires_at"], 10)
 	require.EqualValues(t, 1, body["contents"].(map[string]any)["items"])
 
