@@ -62,6 +62,7 @@ function useScopeTitle(scope: Scope): { title: string; above: string } {
   const boot = useBootstrap();
   const tree = useFolderTree();
   if (scope.after) return { title: "New", above: "" };
+  if (scope.q) return { title: `Results for ${scope.q.trim()}`, above: "" };
   if (scope.feed) return { title: boot.data?.feeds.find((f) => f.id === scope.feed)?.title ?? "Feed", above: "" };
   if (scope.folder) return { title: tree.byId.get(scope.folder)?.name ?? "Folder", above: tree.byId.has(scope.folder) ? parentPath(tree, scope.folder) : "" };
   return { title: DESTINATIONS[scope.view].label, above: "" };
@@ -357,7 +358,7 @@ function ScopeHeader({ scope, controls, beside }: { scope: Scope; controls?: Lis
                   disabled={!controls || scope.view === "muted" || !!scope.typing || nothingUnread}
                   onSelect={() => {
                     const mark = controls?.prepareMarkAll();
-                    markAll.ask(markAllText, markAllReach(scope, scope.feed || scope.folder ? title : undefined), () => mark?.());
+                    markAll.ask(markAllText, markAllReach(scope, scope.q ? "these results" : scope.feed || scope.folder ? title : undefined), () => mark?.());
                   }}
                 >
                   <Icon of={MarkAllIcon} />
