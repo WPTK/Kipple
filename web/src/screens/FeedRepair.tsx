@@ -1,4 +1,4 @@
-import { Suspense, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateFeeds, refreshFeed, useHealth } from "@/api/admin";
 import { failed } from "@/api/client";
@@ -6,7 +6,7 @@ import { lazyScreen } from "@/lib/lazyScreen";
 import type { Feed } from "@/api/types";
 import { canFetch, failureReason, nextFetchAt, retryLabel, wantsLogin } from "@/lib/feedStatus";
 import { whenLabel } from "@/lib/format";
-import { focusFromScript } from "@/lib/lastInput";
+import { handFocusOn } from "@/lib/handFocusOn";
 import { refreshMessage } from "@/lib/refreshResult";
 import { Button } from "@/ui/button";
 import { toast } from "@/shell/toasts";
@@ -85,16 +85,9 @@ export function RepairButtons({ feed, onEdit }: { feed: Pick<Feed, "id" | "title
 /** The repair surface in a failing feed's empty list: the reason's facts and the two buttons. */
 export function FeedRepair({ feed }: { feed: Feed }) {
   const [editing, setEditing] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
   // A repair takes the pressed button off the page with this box: the list around it takes the focus, not the page.
-  useLayoutEffect(() => {
-    const box = ref.current;
-    return () => {
-      if (box?.contains(document.activeElement)) focusFromScript(box.closest<HTMLElement>("[data-list-scroller]"), { preventScroll: true });
-    };
-  }, []);
   return (
-    <div ref={ref} data-testid="feed-repair" className="flex flex-col items-center gap-3 text-sm">
+    <div ref={handFocusOn} data-testid="feed-repair" className="flex flex-col items-center gap-3 text-sm">
       <FeedFacts id={feed.id} />
       <RepairButtons feed={feed} onEdit={() => setEditing(true)} />
       {editing ? (

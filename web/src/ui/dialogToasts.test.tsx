@@ -58,6 +58,8 @@ describe("a message sent while a dialog is open", () => {
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText("Couldn't save", { selector: "[data-kind] *" })).toBeNull();
     expect(close).not.toHaveBeenCalled();
+    // The focus the button had stays in the dialog.
+    expect(dialog("One")).toHaveFocus();
   });
 
   it("goes to what is under the dialog when the dialog closes, one layer at a time", () => {

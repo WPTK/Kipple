@@ -7,6 +7,7 @@ import { deleteFilter, ruleLabel, fieldLabel, filterStatus, filtersKey, invalida
 import { useBootstrap } from "@/api/queries";
 import { devicePrefsStore } from "@/lib/devicePrefs";
 import { useStoreSelector } from "@/lib/store";
+import { handFocusOn } from "@/lib/handFocusOn";
 import { openFilterEditor } from "@/lib/similar";
 import { emptyDraft } from "@/api/filters";
 import { announce, toast } from "@/shell/toasts";
@@ -156,7 +157,7 @@ function FilterRow({
   const terms = f.terms.slice(0, 4).join(", ") + (f.terms.length > 4 ? ` and ${f.terms.length - 4} more` : "");
   const status = filterStatus(f, highlightKeywords);
   return (
-    <li data-filter-id={f.id} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3">
+    <li ref={handFocusOn} data-filter-id={f.id} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3">
       <Switch label={f.name || "Untitled filter"} checked={f.enabled} onChange={(v) => void toggle(v)} />
       <div className="min-w-0">
         <p className="text-xs text-fg2">
@@ -207,7 +208,7 @@ export function FiltersSection() {
       ) : null}
       {filters.data && list.length === 0 ? <p className="text-sm">No filters yet.</p> : null}
       {list.length ? (
-        <ul aria-label="Your filters" className="flex flex-col gap-2">
+        <ul aria-label="Your filters" tabIndex={-1} className="flex flex-col gap-2">
           {list.map((f) => (
             <FilterRow key={f.id} f={f} folders={folders} feeds={feeds} highlightKeywords={highlightKeywords} onDelete={setDeleting} />
           ))}

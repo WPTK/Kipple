@@ -419,6 +419,23 @@ describe("deleting a filter", () => {
     expect(calls.find((c) => c.method === "DELETE")?.url.search).toBe("?unmute=unread");
   });
 
+  it("leaves the focus on the list, not at the top of the page", async () => {
+    let filters = [withMuted(), filter(5, { name: "No polls" })];
+    routes({
+      "GET /api/filters": () => json({ filters }),
+      "DELETE /api/filters/4": () => {
+        filters = filters.slice(1);
+        return json({ changed: 7 });
+      },
+    });
+    go("/settings/filters");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Delete No giveaways" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Delete “No giveaways”?" })).getByRole("button", { name: "Delete filter" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Delete No giveaways" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("list", { name: "Your filters" })).toHaveFocus());
+  });
+
   it("repeats the delete while the server is still restoring, and says how many went back to unread", async () => {
     const answers = [
       { changed: 500, made_unread: 450, done: false },

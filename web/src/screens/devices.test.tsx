@@ -198,9 +198,13 @@ describe("Settings > Devices", () => {
   });
 
   it("forgets another device after a confirm, and never offers it for this one", async () => {
+    let devices = [me, phone];
     const { calls } = routes({
-      "GET /api/devices": () => json({ devices: [me, phone] }),
-      "DELETE /api/devices/phone": () => new Response(null, { status: 204 }),
+      "GET /api/devices": () => json({ devices }),
+      "DELETE /api/devices/phone": () => {
+        devices = [me];
+        return new Response(null, { status: 204 });
+      },
     });
     go();
     const user = userEvent.setup();
@@ -209,6 +213,9 @@ describe("Settings > Devices", () => {
     await user.click(screen.getByRole("button", { name: /^Forget Safari on iPhone, last seen/ }));
     await user.click(within(await screen.findByRole("dialog", { name: "Forget this device?" })).getByRole("button", { name: "Forget device" }));
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url.pathname === "/api/devices/phone")).toBe(true));
+    // Its row is gone, and the focus is on the list, not at the top of the page.
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Forget / })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("list", { name: "Your devices" })).toHaveFocus());
   });
 
   it("resets this device to the defaults with a confirm", async () => {

@@ -5,6 +5,7 @@ import { ChevronDown, CircleAlert, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
 import { useLatestRef } from "@/lib/useLatestRef";
+import { focusPlaces } from "@/lib/handFocusOn";
 import { focusFromScript } from "@/lib/lastInput";
 import { DialogToasts } from "@/shell/toasts";
 import { Icon } from "@/ui/Icon";
@@ -52,13 +53,6 @@ function useReturnFocus(open: boolean, onClosed?: () => void) {
       onClosed?.();
     },
   };
-}
-
-/** `el` and the elements around it that take focus, nearest first. */
-function focusPlaces(el: HTMLElement | null): HTMLElement[] {
-  const out: HTMLElement[] = [];
-  for (let p = el?.parentElement; p && p !== document.body; p = p.parentElement) if (p.hasAttribute("tabindex")) out.push(p);
-  return el ? [el, ...out] : out;
 }
 
 /**

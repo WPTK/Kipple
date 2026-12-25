@@ -14,6 +14,7 @@ import { announce, toast } from "@/shell/toasts";
 import { useSetupActions } from "@/setup/actions";
 import { MIN_PASSWORD_LEN } from "@/setup/api";
 import { ResetSection, RestoreRow } from "./ResetSection";
+import { handFocusOn } from "@/lib/handFocusOn";
 import { focusFromScript } from "@/lib/lastInput";
 import { useErrorAbout } from "@/lib/useErrorAbout";
 import { SettingAnchor } from "./settingsIndex/anchor";
@@ -322,7 +323,7 @@ export function SignInSection() {
         <SettingAnchor id="account.password">
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setDialog("password")}>{hasPassword ? "Change web password" : "Set web password"}</Button>
-            {hasPassword && accessEmail ? <Button onClick={() => setDialog("remove")}>Remove web password</Button> : null}
+            {hasPassword && accessEmail ? <Button ref={handFocusOn} onClick={() => setDialog("remove")}>Remove web password</Button> : null}
           </div>
         </SettingAnchor>
       </div>
