@@ -473,7 +473,7 @@ function EditorForm({
       description="Looks for words in new articles as they arrive."
       footer={
         // The line beside the buttons keeps 8rem, or takes a row of its own over them (a large text size on a phone).
-        <div className="flex w-full flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
           {whyNot ? (
             <p id={whyId} className="min-w-32 flex-1 text-xs text-fg2">
               {whyNot}
