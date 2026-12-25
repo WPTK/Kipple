@@ -7,7 +7,7 @@ import type { Card, ItemsPage, Scope } from "./types";
 
 const UNREAD: Scope = { view: "unread" };
 
-/** A list of the articles 1 and 2 with a second page of article 3. Each request waits until `answer` is called. */
+/** A list of the articles 1 and 2 with a second page of article 3. Each request waits until `answer` is called, the last one first. */
 function open(queryKey: readonly unknown[]) {
   const waiting: (() => void)[] = [];
   let failing = false;
@@ -22,10 +22,10 @@ function open(queryKey: readonly unknown[]) {
   const list = new InfiniteQueryObserver(qc, itemsQuery(UNREAD, queryKey));
   const leave = list.subscribe(() => {});
   const items = () => (qc.getQueryData<InfiniteData<ItemsPage>>(queryKey)?.pages ?? []).flatMap((p) => p.items);
-  const asked = () => vi.waitFor(() => expect(waiting).toHaveLength(1));
+  const asked = (n = 1) => vi.waitFor(() => expect(waiting).toHaveLength(n));
   const answer = async (fails = false) => {
     failing = fails;
-    waiting.shift()!();
+    waiting.pop()!();
     await vi.waitFor(() => expect(qc.isFetching()).toBe(0));
   };
   const of = (id: string): Card | undefined => items().find((i) => i.id === id);
@@ -82,6 +82,21 @@ describe.each([
     await l.asked();
     await l.answer();
     expect(l.of(one)!.read).toBe(false);
+  });
+
+  it.each(["its next page", "the whole list"])("gives way to a newer answer, when the list is read again while %s is being read", async (what) => {
+    const l = open(queryKey);
+    await l.asked();
+    await l.answer();
+    void (what === "its next page" ? l.list.fetchNextPage() : l.list.refetch());
+    await l.asked();
+    patchItems(l.qc, [one], { read: true }); // and unread again on another device
+    void l.qc.invalidateQueries({ queryKey });
+    await l.asked(2);
+    patchItems(l.qc, [two], { read: true });
+    await l.answer();
+    expect(l.of(one)!.read).toBe(false);
+    expect(l.of(two)!.read).toBe(true);
   });
 
   it("does not take off the mark that the list is to be read again", async () => {

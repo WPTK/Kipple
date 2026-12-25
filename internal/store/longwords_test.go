@@ -58,11 +58,18 @@ func TestListsCutWhatOlderReleasesStored(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, subs[0].SiteURL)
 
-	words := strings.Repeat("zebra ", 1000)
-	set(words, words, "", "", "")
-	e.exec("INSERT INTO items_fts(items_fts) VALUES('rebuild')")
-	for _, c := range listed() {
-		require.Equal(t, []string{fetch.CutWords(words), fetch.CutWords(words)}, []string{c.Title, c.Author})
+	most := fetch.MaxWords - len("…")
+	for words, shown := range map[string]string{
+		strings.Repeat("zebra ", 1000):                    fetch.CutWords(strings.Repeat("zebra ", 1000)),
+		"zebra " + strings.Repeat("€", most-6):            "zebra " + strings.Repeat("€", most-6), // too many bytes, but no character is cut
+		"zebra " + strings.Repeat("€", most-5):            "zebra " + strings.Repeat("€", most-6) + "…",
+		"zebra\x00" + strings.Repeat("z", fetch.MaxWords): "zebra…",
+	} {
+		set(words, words, "", "", "")
+		e.exec("INSERT INTO items_fts(items_fts) VALUES('rebuild')")
+		for _, c := range listed() {
+			require.Equal(t, []string{shown, shown}, []string{c.Title, c.Author})
+		}
 	}
 
 	address := "http://a.example/" + strings.Repeat("p", feedurl.MaxLen-len("http://a.example/"))

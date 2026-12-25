@@ -104,9 +104,10 @@ interface ListChange {
 /**
  * The changes made to a list while a request for it runs, oldest first. Its end writes what is older than they are: the
  * pages there were when the next one was asked for (the library keeps a copy of them), or articles as the server had
- * them before the change reached it. So they are made once more then.
+ * them before the change reached it. So they are made once more then, unless another request has taken the place of that
+ * one: it was asked after them, and what it brings is newer.
  */
-const duringRead = new WeakMap<Query, ListChange[]>();
+const duringRead = new WeakMap<Query, { request: Query["promise"]; changes: ListChange[] }>();
 const watched = new WeakSet<QueryCache>();
 
 function watchReads(qc: QueryClient): void {
@@ -115,11 +116,11 @@ function watchReads(qc: QueryClient): void {
   watched.add(cache);
   cache.subscribe((e) => {
     if (e.type !== "updated" || e.query.state.fetchStatus !== "idle") return;
-    const changes = duringRead.get(e.query);
-    if (!changes) return;
+    const made = duringRead.get(e.query);
+    if (!made) return;
     duringRead.delete(e.query);
     // A request that failed or was dropped wrote nothing: the changes are still there.
-    if (e.action.type === "success") for (const c of changes) writeList(qc, e.query, c);
+    if (e.action.type === "success" && made.request === e.query.promise) for (const c of made.changes) writeList(qc, e.query, c);
   });
 }
 
@@ -141,7 +142,10 @@ function writeLists(qc: QueryClient, ids: string[], change: ListChange["change"]
   watchReads(qc);
   const c: ListChange = { ids: new Set(ids), change };
   for (const q of qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (x) => match(String(x.queryKey[1])) })) {
-    if (q.state.fetchStatus !== "idle") duringRead.set(q, [...(duringRead.get(q) ?? []), c]);
+    if (q.state.fetchStatus !== "idle") {
+      const made = duringRead.get(q);
+      duringRead.set(q, { request: q.promise, changes: made?.request === q.promise ? [...made!.changes, c] : [c] });
+    }
     writeList(qc, q, c);
   }
 }

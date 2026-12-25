@@ -253,7 +253,8 @@ func readWordsSQL(prefix string, all bool) string {
 // feedurl.MaxLen), but releases before that stored titles and addresses of megabytes, and a page of those took more
 // memory than a small container has. An address that long is not even read.
 func wordsSQL(col string) string {
-	return fmt.Sprintf("CASE WHEN octet_length(%[1]s) > %[2]d THEN substr(%[1]s, 1, %[3]d) || '…' ELSE %[1]s END", col, fetch.MaxWords, fetch.MaxWords-len("…"))
+	cut := fmt.Sprintf("substr(%s, 1, %d)", col, fetch.MaxWords-len("…"))
+	return fmt.Sprintf("CASE WHEN octet_length(%[1]s) > %[2]d THEN %[3]s || iif(%[3]s = %[1]s, '', '…') ELSE %[1]s END", col, fetch.MaxWords, cut)
 }
 
 // cutSQL is a text column, or its first characters, as many as most, when it has more bytes. One that is not cut comes
