@@ -302,8 +302,9 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
               help={q.data.url_original && q.data.url_original !== q.data.url ? `Originally ${q.data.url_original}. Articles you already have are kept.` : "Articles you already have are kept."}
               error={err?.field === "url" ? err.message : null}
             >
+              {/* WebKit scrolls a focused field only as far as its text cursor, which leaves the field cut off on a low screen. */}
               {(a) => (
-                <input {...a} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} autoFocus={focusAddress && !wantsLogin(feed)} value={f.url} onChange={(e) => set("url", e.target.value)} className={inputCls} />
+                <input {...a} type="url" inputMode="url" autoCapitalize="none" spellCheck={false} autoFocus={focusAddress && !wantsLogin(feed)} onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })} value={f.url} onChange={(e) => set("url", e.target.value)} className={`${inputCls} scroll-my-2`} />
               )}
             </Field>
             {changedUrl && (heldGrants.privateNet || heldGrants.insecureTls) ? (

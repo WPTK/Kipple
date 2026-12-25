@@ -196,6 +196,16 @@ describe("the repair surface", () => {
     await waitFor(() => expect(within(dlg).getByLabelText("Feed address")).toHaveFocus());
   });
 
+  it("Edit address brings the whole address field into view, not only the text cursor in it", async () => {
+    const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+    go("/health");
+    await userEvent.setup().click((await screen.findAllByRole("button", { name: /^Edit address of/ }))[0]!);
+    const address = await within(await screen.findByRole("dialog", { name: "Edit feed" })).findByLabelText("Feed address");
+    await waitFor(() => expect(address).toHaveFocus());
+    expect(seen.mock.contexts).toContain(address);
+    seen.mockRestore();
+  });
+
   it("Enter in a field of Edit feed saves, and does nothing before anything changed", async () => {
     const m = go("/health", [health()], { "PATCH /api/feeds/1": () => json(detail) });
     const user = userEvent.setup();
@@ -483,7 +493,6 @@ describe("the empty library's first add", () => {
     await user.click(within(done).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
-});
 
   it.each([
     ["how many articles came", { outcome: "ok", new_items: 12, trimmed_items: 2 }, "First fetch finished: 10 articles. Older ones were left out. Edit feed sets how many to keep."],
@@ -508,3 +517,4 @@ describe("the empty library's first add", () => {
     await act(() => new Promise((r) => setTimeout(r, 2500)));
     expect(asked()).toBe(before);
   }, 20_000);
+});
