@@ -82,9 +82,9 @@ describe("the title row's controls", () => {
   afterEach(() => vi.restoreAllMocks());
   /** A title laid out `room` px wide on one line, whose longest word is `word` px. */
   const laidOut = (room: number, word: number) => {
-    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(28);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(28);
     vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(28);
-    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(room);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(room);
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
       return has(this, "w-min") ? word : room;
     });
