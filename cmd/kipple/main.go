@@ -195,7 +195,7 @@ func runServe(opts serveOptions) error {
 	var budget shutdownBudget
 	db, err := store.Open(context.Background(), store.Options{Path: filepath.Join(opts.Data, "kipple.db"), Logger: logger, Version: version})
 	if err != nil {
-		return fmt.Errorf("store: %w", err)
+		return err
 	}
 	// db.Close (WAL checkpoint, pools) runs last, after the scheduler has drained.
 	defer closeWithin(&budget, logger, "closing store", 0, db.Close)

@@ -17,11 +17,19 @@ func TestCLIRefusesToCreateOrMigrateTheDatabase(t *testing.T) {
 	opmlFile := filepath.Join(dir, "in.opml")
 	require.NoError(t, os.WriteFile(opmlFile, []byte(`<opml><body><outline text="A" xmlUrl="http://a.test/rss"/></body></opml>`), 0o600))
 
-	// no database yet: both subcommands refuse and leave nothing behind
-	require.ErrorContains(t, runAPIPassword([]string{"--data", dir}), "start `kipple serve`")
-	require.ErrorContains(t, runImport([]string{"--data", dir, opmlFile}), "start `kipple serve`")
+	// no database yet, or no such folder: every subcommand that needs one refuses and leaves nothing behind
+	none := filepath.Join(dir, "none")
+	for _, d := range []string{dir, none} {
+		_, address := addr(t, "--data", d)
+		_, clear := addr(t, "clear", "all", "--yes", "--data", d)
+		for _, err := range []error{address, clear, runAPIPassword([]string{"--data", d}), runImport([]string{"--data", d, opmlFile})} {
+			require.EqualError(t, err, "store: database does not exist yet; start `kipple serve` once first")
+		}
+	}
 	_, err := os.Stat(filepath.Join(dir, "kipple.db"))
 	require.True(t, os.IsNotExist(err), "a CLI never creates the database")
+	_, err = os.Stat(none)
+	require.True(t, os.IsNotExist(err), "nor the folder")
 
 	// once serve has initialised it, import works and leaves the server's WAL alone
 	server, err := store.Open(context.Background(), store.Options{Path: filepath.Join(dir, "kipple.db"), Logger: quiet})
