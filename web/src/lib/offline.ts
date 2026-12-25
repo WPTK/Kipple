@@ -1,6 +1,6 @@
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { api, ApiError, authStore, buildPath, NotSentWhileSigningOut, signingOutStore } from "@/api/client";
-import { itemsParams, keys, PAGE_SIZE, patchItems, undoKept } from "@/api/queryKeys";
+import { itemsParams, keys, marksSent, markWaits, PAGE_SIZE, patchItems, undoKept } from "@/api/queryKeys";
 import { toast } from "@/shell/toasts";
 import { devicePrefsStore, resolveOrder } from "./devicePrefs";
 import type { Bootstrap, MarkReadResponse } from "@/api/types";
@@ -140,6 +140,7 @@ export function resetOfflineForTests(): void {
   holdsQueue = false;
   seq = 0;
   sending = undefined;
+  marksSent(new Set());
   setPending(0);
 }
 
@@ -214,8 +215,11 @@ export function retryRead(attempt: number, e: unknown): boolean {
   return true;
 }
 
-async function refreshCount(): Promise<void> {
-  setPending((await safe((b) => b.all(), [])).length);
+/** Counts what waits, and returns it. */
+async function refreshCount(): Promise<Queued[]> {
+  const rows = await safe((b) => b.all(), []);
+  setPending(rows.length);
+  return rows;
 }
 
 /**
@@ -238,6 +242,7 @@ export async function queueStar(id: string, starred: boolean, at = Math.floor(Da
  */
 export async function queueRead(ids: string[], read: boolean, undo = false): Promise<MarkReadResponse> {
   await put({ kind: "read", ids, read, ...(undo ? { undo } : {}), seq: nextSeq() });
+  markWaits(ids, read);
   await queuedHere();
   await refreshCount();
   return { changed: ids, restored: [] };
@@ -507,10 +512,11 @@ async function doFlush(qc?: QueryClient): Promise<void> {
     await safe((b) => b.del(r.seq), undefined);
     sent++;
   }
-  await refreshCount();
+  const left = await refreshCount();
   if (sent > 0 && qc) void qc.invalidateQueries({ queryKey: keys.bootstrap });
   // What the server just took is what the screen shows, whether or not the event stream is up to say so.
   if (qc) for (const r of confirmed) patchItems(qc, r.kind === "star" ? [r.id] : r.ids, r.kind === "star" ? { starred: r.starred } : { read: r.read });
+  marksSent(new Set(left.flatMap((r) => (r.kind === "read" ? r.ids : []))));
   if (qc) {
     // A change confirmed after the undo that clears the mute (a later mark unread or star, not an undo) decides that article.
     const clears = (r: Queued, id: string) => !r.undo && (r.kind === "star" ? r.starred && r.id === id : !r.read && r.ids.includes(id));
@@ -534,6 +540,7 @@ async function doFlush(qc?: QueryClient): Promise<void> {
  */
 export async function wipeOfflineData(): Promise<void> {
   await safe((b) => b.clear(), undefined);
+  marksSent(new Set());
   forgetHeldCounts();
   setPending(0);
   wipeStatsQueue();

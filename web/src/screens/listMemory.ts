@@ -77,7 +77,7 @@ onUnreadSaved((qc, ids) => {
   for (const [key, m] of memory) {
     const its = new Map(ids.flatMap((id) => (m.marked.has(id) ? [[id, m.marked.get(id)!]] : [])));
     for (const id of its.keys()) m.marked.delete(id);
-    if (its.size) bringBack(qc, key, its);
+    if (its.size && bringBack(qc, key, its)) m.asOf = undefined; // read again for the Undo, which keeps the place
   }
 });
 
