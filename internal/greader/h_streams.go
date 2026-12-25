@@ -63,7 +63,9 @@ func (c *call) streamItemIDs() {
 			c.serverError("stream ids", err)
 			return
 		}
-		c.a.log.Error("greader: stream ids aborted", "err", err) // truncated response; the client retries
+		if c.r.Context().Err() == nil { // else the client went away
+			c.a.log.Error("greader: stream ids aborted", "err", err) // truncated response; the client retries
+		}
 		return
 	}
 	if bw == nil {

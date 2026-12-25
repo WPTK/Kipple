@@ -81,7 +81,7 @@ func LoadFetchSettingsErr(ctx context.Context, q Querier) (FetchSettings, error)
 func LoadFetchSettings(ctx context.Context, q Querier) FetchSettings {
 	s, err := LoadFetchSettingsErr(ctx, q)
 	if err != nil {
-		slog.Warn("store: reading fetch settings failed; using defaults for this pass", "err", err)
+		LogFailure(slog.Default(), slog.LevelWarn, "store: reading fetch settings failed; using defaults for this pass", err)
 	}
 	return s
 }
@@ -103,7 +103,7 @@ func restoreDaysErr(ctx context.Context, q Querier) (int, error) {
 func restoreDays(ctx context.Context, q Querier) int {
 	n, err := restoreDaysErr(ctx, q)
 	if err != nil {
-		slog.Warn("store: reading retention.restore_days failed; using its default for this pass", "err", err)
+		LogFailure(slog.Default(), slog.LevelWarn, "store: reading retention.restore_days failed; using its default for this pass", err)
 	}
 	return n
 }
@@ -128,7 +128,7 @@ func settingRawErr(ctx context.Context, q Querier, key string) (json.RawMessage,
 func settingRaw(ctx context.Context, q Querier, key string) (json.RawMessage, bool) {
 	raw, ok, err := settingRawErr(ctx, q, key)
 	if err != nil {
-		slog.Warn("store: reading setting failed; using its default", "key", key, "err", err)
+		LogFailure(slog.Default(), slog.LevelWarn, "store: reading setting failed; using its default", err, "key", key)
 		return nil, false
 	}
 	return raw, ok

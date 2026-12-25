@@ -1832,7 +1832,7 @@ Everything under `/api/` except the Reader paths and `POST /api/auth/login` requ
 
 Other conventions:
 
-- Unauthenticated calls get `401 {"error":"auth"}`. A session lookup that fails (a busy database) is `500 internal` (`503 maintenance` + `Retry-After: 15` during a search-index rebuild), never 401, so the app is not signed out.
+- Unauthenticated calls get `401 {"error":"auth"}`. A session lookup that fails (a busy database) is `500 internal` (`503 maintenance` + `Retry-After: 15` during a search-index rebuild), never 401, so the app is not signed out. A request whose caller went away meanwhile is logged at debug, not as an error (`store.LogFailure`).
 - The UI JSON API never accepts a Reader token, and the Reader API never accepts a cookie (neither the session cookie, `__Host-kipple_session` or `kipple_session`, nor the `kipple_device` profile cookie of §7.1c).
 - `X-Kipple-Client` doubles as the stats attribution (`pwa` when `display-mode: standalone` matches).
 - **Ids are strings** in every JSON body.

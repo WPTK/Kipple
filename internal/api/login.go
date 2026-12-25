@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -43,7 +44,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	acct, ok, err := s.db.Account(r.Context())
 	if err != nil {
-		s.log.Error("api: load account", "err", err)
+		store.LogFailure(s.log, slog.LevelError, "api: load account", err)
 		writeError(w, http.StatusInternalServerError, "internal")
 		return
 	}

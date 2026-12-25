@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sort"
@@ -150,7 +151,7 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		// applies from each feed's next fetch); pull due times in for a lowered
 		// interval and nudge the dispatcher.
 		if _, err := s.db.PullInSchedule(ctx, after.IntervalMinutes); err != nil {
-			s.log.Warn("api: settings: reschedule", "err", err)
+			store.LogFailure(s.log, slog.LevelWarn, "api: settings: reschedule", err)
 		}
 		s.opt.Sched.Wake()
 	}
