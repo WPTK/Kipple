@@ -361,10 +361,13 @@ export const useFeedLog = (id: string | null) => useQuery({ ...feedLog(id), sele
 /**
  * What came of a new feed's first fetch, when the add answered before it ended: its log is asked every 2 s until it says,
  * or until the feed is gone. The log counts every article that came, the answer to an add those the feed kept: all that a
- * first fetch trims are its own.
+ * first fetch trims are its own. A page that only led to the feed is logged as a fetch too, and is not the feed's. The
+ * log is not asked while the page is hidden, so later fetches can be in it as well: the first that worked counts, and a
+ * failure only while none did.
  */
 export function useLateFetch(id: string | null): { fetch: FetchOutcome | undefined; gone: boolean } {
-  const ended = (d: FetchLog) => logRows(d).find((r) => r.outcome === "ok" || r.outcome === "error");
+  const ended = (d: FetchLog) =>
+    logRows(d).findLast((r) => r.outcome === "ok" && !r.note?.startsWith("discovered: ")) ?? logRows(d).find((r) => r.outcome === "error");
   const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;
   const log = useQuery({ ...feedLog(id), select: ended, refetchInterval: (q) => (isGone(q.state.error) || (q.state.data && ended(q.state.data)) ? false : 2_000) });
   return { fetch: log.data && { ...log.data, new_items: log.data.new_items - log.data.trimmed_items }, gone: isGone(log.error) };

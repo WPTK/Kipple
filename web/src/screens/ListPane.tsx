@@ -884,7 +884,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       for (const id of ids) if (!m.marked.has(id)) m.marked.set(id, since);
       const more = ids.filter((id) => !m.hidden.has(id));
       if (more.length === 0 || pagedRef.current) return;
-      hide(more.filter((id) => idsRef.current.has(id)));
+      const here = more.filter((id) => idsRef.current.has(id));
+      if (here.length) hide(here);
       const ahead = more.filter((id) => !idsRef.current.has(id));
       m.hidden = new Set([...m.hidden, ...ahead]);
       setHidden((h) => new Set([...h, ...ahead]));
