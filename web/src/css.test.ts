@@ -25,7 +25,7 @@ describe("article headings", () => {
 
 describe("room under the offline notice", () => {
   it("is kept at the end of whatever scrolls a screen", () => {
-    expect(rules().find((r) => r.sel === "[data-pill] .kp-end-room")?.body).toMatch(/padding-bottom:\s*10rem;/);
+    expect(rules().find((r) => r.sel === "[data-pill] .kp-end-room")?.body).toMatch(/padding-bottom:\s*min\(10rem, 40vh\);/);
     const scrollers = readdirSync("src/screens")
       .filter((f) => f.endsWith("Screen.tsx"))
       .flatMap((f) => [...readFileSync(`src/screens/${f}`, "utf8").matchAll(/^.*min-h-0 flex-1 overflow-y-auto.*$/gm)].map((m) => ({ f, line: m[0] })));

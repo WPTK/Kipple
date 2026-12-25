@@ -86,7 +86,8 @@ export function OfflineNotice() {
       {n?.icon === "offline" ? <CloudOff aria-hidden="true" className="size-4 shrink-0 text-fg2" /> : null}
       {n?.icon === "update" ? <RefreshCw aria-hidden="true" className="size-4 shrink-0 text-accent" /> : null}
       {n?.icon === "session" ? <LogIn aria-hidden="true" className="size-4 shrink-0 text-danger" /> : null}
-      <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 flex-1">
+      {/* The button goes under a text it would leave less than 8 rem: large text on a phone. */}
+      <p role="status" aria-live="polite" aria-atomic="true" className="min-w-0 flex-1 basis-32">
         {n?.text ?? ""}
       </p>
       {n?.changes ? (

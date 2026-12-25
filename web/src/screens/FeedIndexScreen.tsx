@@ -288,7 +288,7 @@ export function FeedIndexScreen() {
             </select>
           </div>
         ) : null}
-        <div data-feed-index="" className={cn("pb-10", LIST_COLUMN)} onKeyDownCapture={onKey} onFocus={onFocus}>
+        <div data-feed-index="" className={cn("pb-10 in-data-pill:pb-0", LIST_COLUMN)} onKeyDownCapture={onKey} onFocus={onFocus}>
           {blocks.map((b) => {
             if (!reveal.shown(b.feed.id)) return null;
             const folder = groupAt.get(b.feed.id);

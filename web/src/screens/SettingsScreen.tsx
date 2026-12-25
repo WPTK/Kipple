@@ -622,7 +622,7 @@ function GroupList({ returnTo }: { returnTo: SettingsGroupId | undefined }) {
 function GroupPage({ group, wide, focusHeading }: { group: SettingsGroup; wide: boolean; focusHeading: boolean }) {
   const Page = PAGES[group.id];
   return (
-    <div className="mx-auto w-full max-w-[720px] px-4 pb-10">
+    <div className="mx-auto w-full max-w-[720px] px-4 pb-10 in-data-pill:pb-0">
       {wide ? (
         <h2 tabIndex={-1} data-route-focus={focusHeading ? "" : undefined} className="pt-5 text-xl font-bold outline-none">
           {group.label}
