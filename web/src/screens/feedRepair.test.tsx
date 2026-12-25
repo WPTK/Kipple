@@ -196,6 +196,23 @@ describe("the repair surface", () => {
     await waitFor(() => expect(within(dlg).getByLabelText("Feed address")).toHaveFocus());
   });
 
+  it("Enter in a field of Edit feed saves, and does nothing before anything changed", async () => {
+    const m = go("/health", [health()], { "PATCH /api/feeds/1": () => json(detail) });
+    const user = userEvent.setup();
+    await user.click((await screen.findAllByRole("button", { name: /^Edit address of/ }))[0]!);
+    const dlg = await screen.findByRole("dialog", { name: "Edit feed" });
+    const title = await within(dlg).findByLabelText("Title");
+    await user.type(title, "{Enter}");
+    expect(dlg).toBeInTheDocument();
+    await user.type(title, "Mine");
+    // An address without its https:// is the server's to judge, not the browser's.
+    const address = within(dlg).getByLabelText("Feed address");
+    await user.clear(address);
+    await user.type(address, "y.test/feed{Enter}");
+    await waitFor(() => expect(dlg).not.toBeInTheDocument());
+    expect(m.calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(String(c.init?.body)) as unknown)).toEqual([{ custom_title: "Mine", url: "y.test/feed" }]);
+  });
+
   it("the summary line is the filter", async () => {
     go("/health", [health(), health({ id: "9", title: "Fine", status: "ok", last_error: null, last_error_class: null, consecutive_failures: 0 })]);
     const user = userEvent.setup();

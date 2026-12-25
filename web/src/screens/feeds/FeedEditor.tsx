@@ -192,8 +192,9 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
   // ticked in this edit is sent anyway (it changed), so it needs no notice.
   const heldGrants = { privateNet: !!(q.data?.allow_private_net && f?.privateNet), insecureTls: !!(q.data?.allow_insecure_tls && f?.insecureTls) };
 
+  const nothingToSave = busy || !f || (Object.keys(patch).length === 0 && !lists.dirty);
   const save = async () => {
-    if (!q.data) return;
+    if (!q.data || nothingToSave) return;
     if (Object.keys(patch).length === 0) {
       lists.apply();
       return onClose();
@@ -276,10 +277,11 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
       onOpenChange={(o) => !o && onClose()}
       title="Edit feed"
       description={feed.title}
+      onSubmit={() => void save()}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="solid" disabled={busy || !f || (Object.keys(patch).length === 0 && !lists.dirty)} onClick={() => void save()}>
+          <Button variant="solid" type="submit" disabled={nothingToSave}>
             Save
           </Button>
         </>

@@ -408,10 +408,9 @@ describe("Settings > Saved searches", () => {
     const dlg = await screen.findByRole("dialog", { name: "Edit saved search" });
     const name = within(dlg).getByRole("textbox", { name: "Name" });
     await user.clear(name);
-    await user.type(name, "Rust!");
     await user.selectOptions(within(dlg).getByRole("combobox", { name: "Where" }), "feed:1");
     await user.selectOptions(within(dlg).getByRole("combobox", { name: "Sort by" }), "oldest");
-    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    await user.type(name, "Rust!{Enter}");
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(body(calls.find((c) => c.method === "PATCH"))).toEqual({ name: "Rust!", scope: { feed_id: "1" }, order: "oldest" });
   });

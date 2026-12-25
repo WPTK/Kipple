@@ -126,6 +126,7 @@ export function Modal({
           {onSubmit ? (
             <form
               className="contents"
+              noValidate
               onSubmit={(e) => {
                 e.preventDefault();
                 onSubmit();

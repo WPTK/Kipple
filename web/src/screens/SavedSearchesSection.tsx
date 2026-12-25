@@ -81,12 +81,13 @@ function EditDialog({ search, onClose }: { search: SavedSearch; onClose: () => v
       open
       onOpenChange={(o) => !o && !busy && onClose()}
       title="Edit saved search"
+      onSubmit={() => void save()}
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="solid" onClick={() => void save()} disabled={busy || !name.trim() || !q.trim()}>
+          <Button variant="solid" type="submit" disabled={busy || !name.trim() || !q.trim()}>
             {busy ? "Saving" : "Save"}
           </Button>
         </>
