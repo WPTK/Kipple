@@ -266,7 +266,8 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 // cleanArticle is what the extracted article goes through; a test replaces it to see what it is given.
 var cleanArticle = sanitize.Content
 
-// cutNote ends the HTML of an article that was cut. It is no part of its text, which is searched and counted.
+// cutNote ends the HTML of an article that was cut. It is no part of its text, which is searched and counted. A new
+// sanitize.PolicyVersion makes the text again from the HTML of each article it changes: the note is then in it.
 const cutNote = "<p><em>This article was too long and was cut short here. The rest is on its web page.</em></p>"
 
 // endsRoom is more than openEnds and cutNote take: the parser refuses more than 512 elements inside each other.
@@ -287,6 +288,9 @@ func openEnds(article string) string {
 		case html.ErrorToken:
 			var ends strings.Builder
 			for _, a := range slices.Backward(open) {
+				if a == atom.Plaintext { // nothing ends it: the tags would be words of the article
+					return ""
+				}
 				if a != 0 {
 					ends.WriteString("</" + a.String() + ">")
 				}

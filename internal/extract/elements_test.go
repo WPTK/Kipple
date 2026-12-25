@@ -91,4 +91,8 @@ func TestExtractedArticleIsCutBeforeTheCleaner(t *testing.T) {
 	res, err = readable([]byte(article(longBody()+"<table>"+strings.Repeat(row, sanitize.MaxItemHTMLBytes/len(row)*2)+"</table>")), u.String(), u)
 	require.NoError(t, err)
 	require.Regexp(t, `</li></ul></td></tr></tbody>(</\w+>)*`+regexp.QuoteMeta(cutNote)+"$", res.HTML[len(res.HTML)-500:])
+	res, err = readable([]byte("<html><body><article>"+longBody()+"<plaintext>"+strings.Repeat(para, sanitize.MaxItemHTMLBytes/len(para)*2)), u.String(), u)
+	require.NoError(t, err)
+	require.True(t, strings.HasSuffix(res.HTML, cutNote))
+	require.NotContains(t, res.Text, "</", "nothing ends a <plaintext>")
 }
