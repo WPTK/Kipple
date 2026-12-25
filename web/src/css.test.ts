@@ -140,6 +140,15 @@ describe("a focus ring is the keyboard's (#971)", () => {
   });
 });
 
+describe("the ring of a selected card", () => {
+  it("is drawn inside the card, which its swipe container clips, and the focus ring starts inside it", () => {
+    const selected = /selected && "([^"]*)"/.exec(readFileSync("src/layouts/cards.tsx", "utf8"))?.[1]?.split(" ");
+    expect(selected).toEqual(expect.arrayContaining(["outline-2", "-outline-offset-2", "[--kp-ring-sel:3px]"]));
+    const focus = rules().find((r) => last(r.sel).endsWith(".row-link:focus-visible::before"));
+    expect(focus?.body).toMatch(/outline-offset:\s*calc\(var\(--kp-ring-w\) \* -1 - var\(--kp-ring-sel, 0px\)\)/);
+  });
+});
+
 describe("the focus ring inside a segmented control", () => {
   const inset = () => ringUtility("kp-ring-inset");
 
