@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage } from "@/api/client";
 import { useBootstrap } from "@/api/queries";
-import { addFeed, invalidateFeeds, type AddFeedResult, type Candidate, type FeedDetail, type FetchOutcome } from "@/api/admin";
+import { addFeed, invalidateFeeds, type AddFeedResult, type Candidate, type FeedDetail, type FetchOutcome, useLateFetch } from "@/api/admin";
 import { Button } from "@/ui/button";
 import { Checkbox, Disclosure, Field, Modal, Notice, RadioCard, inputCls } from "@/ui/kit";
 import { failureReason, midSentence } from "@/lib/feedStatus";
@@ -139,8 +139,12 @@ export function AddFeedDialog({ onClose, onOpenFeed }: { onClose: () => void; on
     }
   };
 
+  const pending = step.kind === "done" && !step.existed && (!step.fetch || !!step.fetch.pending);
+  const late = useLateFetch(pending ? step.feed.id : null);
+
   if (step.kind === "done") {
-    const { feed, existed, fetch } = step;
+    const { feed, existed } = step;
+    const fetch = late ?? step.fetch;
     // `title` is the server's display name (custom title, else the feed's own, blanks ignored, else the URL), never
     // empty, so the dialog applies no rule of its own. The feed list's copy is the live one: a first fetch that
     // finishes after this answer names the feed there.

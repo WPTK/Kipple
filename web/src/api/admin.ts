@@ -346,13 +346,21 @@ export const useDeleteArticleCount = (ids: readonly string[], enabled = true) =>
     retry: false,
   }).data;
 
-export const useFeedLog = (id: string | null) =>
-  useQuery({
-    queryKey: ["health", "log", id],
-    queryFn: ({ signal }) => api<{ log?: FetchLogRow[]; rows?: FetchLogRow[] } | FetchLogRow[]>(`/api/health/feeds/${id}/log`, { signal }),
-    enabled: !!id,
-    select: (d): FetchLogRow[] => (Array.isArray(d) ? d : (d.log ?? d.rows ?? [])),
-  });
+type FetchLog = { log?: FetchLogRow[]; rows?: FetchLogRow[] } | FetchLogRow[];
+const logRows = (d: FetchLog): FetchLogRow[] => (Array.isArray(d) ? d : (d.log ?? d.rows ?? []));
+const feedLog = (id: string | null) => ({
+  queryKey: ["health", "log", id],
+  queryFn: ({ signal }: { signal: AbortSignal }) => api<FetchLog>(`/api/health/feeds/${id}/log`, { signal }),
+  enabled: !!id,
+});
+
+export const useFeedLog = (id: string | null) => useQuery({ ...feedLog(id), select: logRows });
+
+/** What came of a new feed's first fetch, when the add answered before it ended: its log is asked every 2 s until it says. */
+export function useLateFetch(id: string | null): FetchOutcome | undefined {
+  const ended = (d: FetchLog) => logRows(d).find((r) => r.outcome === "ok" || r.outcome === "error");
+  return useQuery({ ...feedLog(id), select: ended, refetchInterval: (q) => (q.state.error || (q.state.data && ended(q.state.data)) ? false : 2_000) }).data;
+}
 
 // ---- Account and backup ---------------------------------------------------------
 

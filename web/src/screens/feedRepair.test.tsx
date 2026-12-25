@@ -458,3 +458,27 @@ describe("the empty library's first add", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
+
+  it.each([
+    ["how many articles came", { outcome: "ok", new_items: 12, trimmed_items: 2 }, "First fetch finished: 10 articles. Older ones were left out. Edit feed sets how many to keep."],
+    ["why it failed", { outcome: "error", new_items: 0, error: "HTTP 500", error_class: "http" }, /Kipple can't fetch this feed yet: the site had a problem answering\./],
+  ])("a first fetch that ends after the answer says %s", async (_what, row, text) => {
+    let log: object[] = [{ id: "7", started_at: nowS, duration_ms: 0, outcome: "skipped", new_items: 0 }];
+    const m = go("/feeds", [], {
+      "POST /api/feeds": () => json({ status: "ok", feed: { id: "1", title: "Brand new" }, fetch: { pending: true } }),
+      "GET /api/health/feeds/1/log": () => json(log),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add feed" }));
+    await user.type(await screen.findByLabelText("Feed or website address"), "https://x.test/feed{Enter}");
+    const done = await screen.findByRole("dialog", { name: "Feed added" });
+    expect(done).toHaveTextContent("Kipple is still fetching this feed. Articles appear in a moment.");
+    log = [{ id: "8", started_at: nowS, duration_ms: 9000, ...row }, ...log];
+    expect(await within(done).findByText(text, undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(done).not.toHaveTextContent("still fetching");
+    // Told, it stops asking.
+    const asked = () => m.calls.filter((c) => c.url.pathname.endsWith("/log")).length;
+    const before = asked();
+    await act(() => new Promise((r) => setTimeout(r, 2500)));
+    expect(asked()).toBe(before);
+  }, 20_000);
