@@ -69,12 +69,12 @@ const MARK_ALL_RESULTS = "Mark all results as read";
  */
 export function markAllLabel(scope: Scope, unread: number | null): string {
   // A search names the unread results it will mark, once they are all loaded (so the count is the whole of them).
-  if (scope.q) return unread !== null && unread > 1 ? `Mark all ${unread} unread results as read` : MARK_ALL_RESULTS;
+  if (scope.q) return unread !== null && unread > 1 ? `Mark all ${unread.toLocaleString()} unread results as read` : MARK_ALL_RESULTS;
   if (unread === 0) return "Mark all as read";
   // The New page marks what is new, not everything unread: its count is the visit's.
-  if (scope.after) return unread !== null && unread > 0 ? `Mark all ${unread} as read` : "Mark all as read";
+  if (scope.after) return unread !== null && unread > 0 ? `Mark all ${unread.toLocaleString()} as read` : "Mark all as read";
   if (scope.view === "unread" && !scope.feed && !scope.folder && !scope.length) return "Mark everything unread as read";
-  if (unread !== null && unread > 0) return `Mark all ${unread} as read`;
+  if (unread !== null && unread > 0) return `Mark all ${unread.toLocaleString()} as read`;
   return "Mark all as read";
 }
 

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { settingsIssues, useSettings, usePatchSettings, type SettingMeta } from "@/api/admin";
 import { ApiError, errorMessage } from "@/api/client";
 import { useBootstrap } from "@/api/queries";
+import { handFocusOn } from "@/lib/handFocusOn";
 import { focusFromScript } from "@/lib/lastInput";
 import { useErrorAbout } from "@/lib/useErrorAbout";
 import { accountError } from "./AccountSection";
@@ -133,13 +134,14 @@ function PublicUrlField({ meta }: { meta: SettingMeta }) {
           {busy ? "Saving" : "Save"}
         </Button>
         {changed ? (
-          <Button type="button" variant="ghost" aria-label={`Revert ${meta.label}`} onClick={() => setTyped(null)}>
+          <Button ref={handFocusOn} type="button" variant="ghost" aria-label={`Revert ${meta.label}`} onClick={() => setTyped(null)}>
             Revert
           </Button>
         ) : null}
         <SavedMark show={justSaved} />
         {saved !== "" ? (
           <Button
+            ref={handFocusOn}
             type="button"
             variant="ghost"
             aria-label={`Remove the ${meta.label.toLowerCase()}`}
@@ -181,7 +183,7 @@ function ListField({ meta, placeholder, guarded = false }: { meta: SettingMeta; 
         });
       }}
     >
-      <Field label={meta.label} help={<><HelpText text={meta.description} label={meta.label} /> One per line.</>} error={error}>
+      <Field label={meta.label} help={<HelpText text={meta.description} label={meta.label} note="One per line." />} error={error}>
         {(a) => (
           <textarea
             {...a}
@@ -203,6 +205,7 @@ function ListField({ meta, placeholder, guarded = false }: { meta: SettingMeta; 
         </Button>
         {changed ? (
           <Button
+            ref={handFocusOn}
             variant="ghost"
             aria-label={`Revert ${meta.label}`}
             onClick={() => {
@@ -313,13 +316,13 @@ function AccessField({ meta }: { meta: SettingMeta }) {
           {busy ? "Saving" : "Save"}
         </Button>
         {changed ? (
-          <Button variant="ghost" aria-label={`Revert ${meta.label}`} onClick={() => reset(true)}>
+          <Button ref={handFocusOn} variant="ghost" aria-label={`Revert ${meta.label}`} onClick={() => reset(true)}>
             Revert
           </Button>
         ) : null}
         <SavedMark show={justSaved} />
         {on ? (
-          <Button variant="ghost" aria-label={`Turn off ${meta.label}`} disabled={busy || (askPassword && current === "")} onClick={() => void save({}, sendCurrent).then(reset)}>
+          <Button ref={handFocusOn} variant="ghost" aria-label={`Turn off ${meta.label}`} disabled={busy || (askPassword && current === "")} onClick={() => void save({}, sendCurrent).then(reset)}>
             Turn off
           </Button>
         ) : null}

@@ -2,6 +2,7 @@ import { useContext, useEffect, type ReactNode } from "react";
 import { UNSAFE_LocationContext, useInRouterContext, useLocation, useSearchParams } from "react-router";
 import { useSettings } from "@/api/admin";
 import { announce } from "@/shell/toasts";
+import { scrollParent } from "@/ui/segmented";
 import { allEntries } from "./index";
 
 function Anchor({ id, found, children }: { id: string; found: boolean; children: ReactNode }) {
@@ -38,6 +39,9 @@ function Arrive({ id }: { id: string }) {
       el.setAttribute("data-found", "");
       el.focus({ preventScroll: true });
       el.scrollIntoView?.({ block: "center" });
+      // Nearly as tall as the screen, or taller: from its start, so the word over it is in view.
+      const top = el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).scrollMarginTop);
+      if (top < (scrollParent(el)?.getBoundingClientRect().top ?? 0)) el.scrollIntoView?.({ block: "start" });
       if (label) announce(`Found ${label}`);
       const events = ["input", "change", "pointerdown"] as const;
       const off = () => {

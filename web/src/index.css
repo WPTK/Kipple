@@ -278,6 +278,13 @@ body {
   outline-offset: -3px;
 }
 
+/* The part of a screen that scrolls keeps room at its end while the offline notice stands over it (data-pill, set by
+   OfflineNotice.tsx), so the last button can be scrolled clear of it. Less in a low window (a phone held sideways), where
+   10 rem of large text is the whole screen. Unlayered, over the screen's own padding. */
+[data-pill] .kp-end-room {
+  padding-bottom: min(10rem, 40vh);
+}
+
 /* App frame: 100dvh with a scrolling region per pane, never the body. Clipped, not hidden: a hidden overflow can still be
    scrolled by the browser (bringing something into view), and nothing would scroll it back. Safari 15 has only hidden. */
 #root {
@@ -843,8 +850,8 @@ a.sr-only-live:focus {
 :root[data-motion="off"] .wrapped-card { animation: kp-wrapped-in 0.4s ease-out both; }
 
 /* The setting a Settings search result opened: an outline and the word "Found", so it is not marked by colour alone.
-   It clears on the next input (SettingsSearch.tsx). */
-[data-setting-anchor][data-found] { position: relative; outline: 2px solid var(--color-accent); outline-offset: 6px; border-radius: 0.5rem; }
+   It clears on the next input (SettingsSearch.tsx). The word stands over the setting, in the margin scrolling leaves. */
+[data-setting-anchor][data-found] { position: relative; scroll-margin-top: 2rem; outline: 2px solid var(--color-accent); outline-offset: 6px; border-radius: 0.5rem; }
 [data-setting-anchor][data-found]::before {
   content: "Found";
   position: absolute;

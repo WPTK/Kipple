@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentPropsWithRef } from "react";
 import { cn } from "@/lib/cn";
 
 // shadcn-style button, hand-written on the scheme tokens. Every size keeps a
@@ -27,7 +27,7 @@ export const buttonVariants = cva(
   },
 );
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {}
+export interface ButtonProps extends ComponentPropsWithRef<"button">, VariantProps<typeof buttonVariants> {}
 
 /**
  * A native `disabled` button drops keyboard focus to the page the moment it turns off, so Tab starts from the top. A

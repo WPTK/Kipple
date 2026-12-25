@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "@/api/client";
 import { settingsIssues, usePatchSettings, type SettingMeta } from "@/api/admin";
+import { handFocusOn } from "@/lib/handFocusOn";
 import { lowersRetention, settingWarning } from "@/lib/settingGuards";
 import { RetentionDialog } from "./RetentionDialog";
 import { Segmented } from "@/ui/segmented";
@@ -201,6 +202,7 @@ export function SettingField({ meta, presets }: { meta: SettingMeta; presets?: r
             </Button>
             {changed ? (
               <Button
+                ref={handFocusOn}
                 variant="ghost"
                 aria-label={`Revert ${meta.label}`}
                 onClick={() => {

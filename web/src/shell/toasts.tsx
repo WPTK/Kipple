@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CircleAlert, X } from "lucide-react";
+import { handFocusOn } from "@/lib/handFocusOn";
 import { createStore, useStore } from "@/lib/store";
 import { dismissUndoToast, holdUndoToast, undoStore, undoToast } from "@/lib/undo";
 import { Icon } from "@/ui/Icon";
@@ -291,6 +292,7 @@ function ToastCard({
   );
   return (
     <div
+      ref={handFocusOn}
       data-kind={kind}
       // Two actions do not fit beside the message on a narrow phone: the message takes the first row, and the actions a row
       // of their own under it, together at the start (a grid, so the tab order stays actions, then Dismiss). Dismiss spans

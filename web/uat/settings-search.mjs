@@ -8,14 +8,15 @@
 //   Q1  a "Search settings" field sits in a search landmark; typing "font size" lists Text size, keeps the words in ?q=,
 //       and says how many results it found in a status;
 //   Q2  choosing the result opens Appearance with Text size focused and marked "Found" (data-found); the next input
-//       clears the mark, and Back returns to the results with the words still in the field;
+//       clears the mark, and Back returns to the results with the words still in the field; a setting nearly as tall as
+//       the screen (Theme) has the word Found in view over it;
 //   Q3  "opml" finds Feeds and folders; words that match nothing say "No results match ..." in plain text;
 //   Q4  Escape in the field clears the words and the address.
 // It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { start, waitForStillFor } from "./common.mjs";
 
-const t = await start(import.meta.url, 15);
+const t = await start(import.meta.url, 16);
 const { check } = t;
 
 await t.eachViewport(async (page, vp) => {
@@ -50,6 +51,19 @@ await t.eachViewport(async (page, vp) => {
   await page.goBack();
   await box.waitFor({ timeout: 10000 });
   check((await box.inputValue()) === "font size", `${tag} Q2 back`, "Back brings the results and the words back", `the field reads "${await box.inputValue()}"`);
+
+  await page.goto("/settings/appearance?find=appearance.theme", { waitUntil: "load" });
+  const theme = page.locator('[id="setting-appearance.theme"][data-found]');
+  await theme.waitFor({ timeout: 10000 });
+  await waitForStillFor(page, 300, () => theme.boundingBox().then((b) => (b ? Math.round(b.y) : -1)), { label: "Theme to stop moving" });
+  const room = await theme.evaluate((el) => {
+    let s = el.parentElement;
+    while (s && !(/auto|scroll/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement;
+    return el.getBoundingClientRect().top + parseFloat(getComputedStyle(el, "::before").top) - (s?.getBoundingClientRect().top ?? 0);
+  });
+  check(room >= 0, `${tag} Q2 word`, "the word Found over a tall setting is in view", `it starts ${Math.round(-room)} px above what is shown`);
+  await page.goto("/settings", { waitUntil: "load" });
+  await box.waitFor({ timeout: 10000 });
 
   await box.fill("opml");
   await page.getByRole("link", { name: /^Feeds and folders/ }).waitFor({ timeout: 10000 }).catch(() => {});

@@ -288,7 +288,7 @@ export function FeedIndexScreen() {
             </select>
           </div>
         ) : null}
-        <div data-feed-index="" className={cn("pb-10", LIST_COLUMN)} onKeyDownCapture={onKey} onFocus={onFocus}>
+        <div data-feed-index="" className={cn("pb-10 in-data-pill:pb-0", LIST_COLUMN)} onKeyDownCapture={onKey} onFocus={onFocus}>
           {blocks.map((b) => {
             if (!reveal.shown(b.feed.id)) return null;
             const folder = groupAt.get(b.feed.id);
@@ -333,7 +333,7 @@ export function FeedIndexScreen() {
           </DropdownMenu.Root>
         </div>
       </header>
-      <div ref={scroller} data-reveal-root="" data-testid="feed-index-scroll" className="min-h-0 flex-1 overflow-y-auto bg-bg text-fg">
+      <div ref={scroller} data-reveal-root="" data-testid="feed-index-scroll" className="kp-end-room min-h-0 flex-1 overflow-y-auto bg-bg text-fg">
         {body}
       </div>
       {feedMenu.dialogs}

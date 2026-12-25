@@ -472,13 +472,14 @@ function EditorForm({
       title={id ? "Edit filter" : "New filter"}
       description="Looks for words in new articles as they arrive."
       footer={
-        <div className="flex w-full flex-wrap items-center gap-2">
+        // The line beside the buttons keeps 8rem, or takes a row of its own over them (a large text size on a phone).
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
           {whyNot ? (
-            <p id={whyId} className="min-w-0 flex-1 text-xs text-fg2">
+            <p id={whyId} className="min-w-32 flex-1 text-xs text-fg2">
               {whyNot}
             </p>
           ) : null}
-          <p aria-hidden="true" hidden={!!whyNot} data-busy={previewStale || undefined} className={cn("min-w-0 flex-1 text-xs text-fg2", previewStale && "opacity-60")}>
+          <p aria-hidden="true" hidden={!!whyNot} data-busy={previewStale || undefined} className={cn("min-w-32 flex-1 text-xs text-fg2", previewStale && "opacity-60")}>
             {d.terms.length === 0 ? "" : preview.data ? previewSummary(preview.data, d.action) : preview.status === "loading" ? "Checking…" : ""}
           </p>
           <Button onClick={closeFilterEditor} disabled={busy}>

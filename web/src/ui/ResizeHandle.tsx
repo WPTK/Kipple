@@ -72,7 +72,8 @@ export function ResizeHandle({
       title="Drag to resize. Double-click to reset."
       data-active={active || undefined}
       className={cn(
-        "group absolute inset-y-0 -right-6 z-30 w-6 cursor-col-resize touch-none outline-none",
+        // Not selectable: the double-click would select something, and the next press would drag that instead of the edge.
+        "group absolute inset-y-0 -right-6 z-30 w-6 cursor-col-resize touch-none outline-none select-none",
         className,
       )}
       onPointerDown={(e) => {

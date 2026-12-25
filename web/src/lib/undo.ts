@@ -85,8 +85,8 @@ const ttl = (g: Group): number => (g.bulk ? BULK_TTL_MS : STACK_TTL_MS);
 const alive = (g: Group): boolean => Date.now() - g.at < ttl(g);
 
 export function undoText(kind: UndoKind, n: number, bulk: boolean): string {
-  if (bulk) return `Marked ${n} as ${kind === "read" ? "read" : "unread"}`;
-  const noun = `${n} articles`;
+  if (bulk) return `Marked ${n.toLocaleString()} as ${kind === "read" ? "read" : "unread"}`;
+  const noun = `${n.toLocaleString()} articles`;
   switch (kind) {
     case "read":
       return n === 1 ? "Marked read" : `${noun} marked read`;

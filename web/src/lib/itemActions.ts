@@ -99,9 +99,9 @@ export function arrivedAfter(id: string, asOf: string | undefined): boolean {
 export function restoredMessage(n: number, unread: number): string {
   if (n === 0) return "Nothing to restore";
   if (n === 1) return unread ? "Restored. It is unread again." : "Restored. It stays read, as it was before it was muted.";
-  if (unread === n) return `Restored ${n} articles. They are unread again.`;
-  if (unread === 0) return `Restored ${n} articles. They stay read, as they were before they were muted.`;
-  return `Restored ${n} articles. ${unread} of them ${unread === 1 ? "is" : "are"} unread again; the others stay read, as they were before they were muted.`;
+  if (unread === n) return `Restored ${n.toLocaleString()} articles. They are unread again.`;
+  if (unread === 0) return `Restored ${n.toLocaleString()} articles. They stay read, as they were before they were muted.`;
+  return `Restored ${n.toLocaleString()} articles. ${unread.toLocaleString()} of them ${unread === 1 ? "is" : "are"} unread again; the others stay read, as they were before they were muted.`;
 }
 
 /** The most ids GET /api/items?ids= takes in one request (the server's card limit). */
@@ -242,11 +242,11 @@ export function itemActions(qc: QueryClient) {
   ): Promise<UndoChange | null> {
     const r = await settleBulk(res, local, asOf, unhide, marked);
     if (r.overCap) {
-      announce(`Marked ${r.count} as read`);
+      announce(`Marked ${r.count.toLocaleString()} as read`);
       return null;
     }
     if (r.changed.length === 0) {
-      announce(r.count === 0 ? "Nothing to mark" : `Marked ${r.count} as read`);
+      announce(r.count === 0 ? "Nothing to mark" : `Marked ${r.count.toLocaleString()} as read`);
       return null;
     }
     return { ids: r.changed, restore, undo: (ids) => undoBulk(qc, ids, r.ledger) };
@@ -307,11 +307,11 @@ export function itemActions(qc: QueryClient) {
     const note = (lost.length ? " Some of it could not be marked." : "") + (capped && ids.length ? " Part of it is too large to undo." : "");
     if (ids.length === 0) {
       ticket.settle(null);
-      announce(count === 0 && !lost.length ? "Nothing to mark" : `Marked ${count} as read.${note}`.trim());
+      announce(count === 0 && !lost.length ? "Nothing to mark" : `Marked ${count.toLocaleString()} as read.${note}`.trim());
       return;
     }
     ticket.settle({ ids, restore, undo: (undoIds) => undoBulk(qc, undoIds, ledger) });
-    if (note) announce(`Marked ${count} as read.${note}`);
+    if (note) announce(`Marked ${count.toLocaleString()} as read.${note}`);
   }
 
   function markSide(p: RangeParams, local: string[], restore?: () => void, unhide?: (ids: string[]) => void, marked?: (ids: string[]) => void): Promise<void> {

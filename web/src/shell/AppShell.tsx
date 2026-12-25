@@ -14,6 +14,7 @@ import { cn } from "@/lib/cn";
 import { ARTICLES_TAB, currentDestination, DEFAULT_SIDEBAR_ITEMS, DESTINATIONS, isFeeds, isList, sidebarCurrent, type Destination } from "@/lib/destinations";
 import { navItemClass } from "@/ui/navItem";
 import { FeedTree } from "@/screens/FeedTree";
+import { RoutedErrorBoundary } from "./ErrorBoundary";
 import { WhatsNewHost } from "./WhatsNew";
 import { ResizeHandle } from "@/ui/ResizeHandle";
 import { maxFor, useColumnNeeds, useSafeInsetRight, useViewportWidth } from "@/lib/useWidth";
@@ -376,7 +377,9 @@ export function AppShell() {
         <WarningsBanner />
         <ApplyProgress />
         <main id="main" ref={mainRef} tabIndex={-1} className={cn("pr-safe min-h-0 flex-1 outline-none", wide ? "pl-6" : "pl-safe")}>
-          <Outlet />
+          <RoutedErrorBoundary inShell>
+            <Outlet />
+          </RoutedErrorBoundary>
         </main>
         {showTabs ? <TabBar /> : null}
         <Toasts inset={wide ? "none" : inArticle ? "toolbar" : "tabbar"} anchor={wide ? "column" : "window"}>

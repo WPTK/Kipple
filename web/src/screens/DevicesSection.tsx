@@ -5,6 +5,7 @@ import { ApiError, errorMessage } from "@/api/client";
 import { describeUserAgent, deleteDevice, deviceKind, devicesKey, renameDevice, useDevices, type DeviceRow } from "@/api/devices";
 import { clearListOverrides, useDevicePrefs } from "@/lib/devicePrefs";
 import { copySettingsFrom, makeThisDeviceDefault, syncStore } from "@/lib/deviceSync";
+import { handFocusOn } from "@/lib/handFocusOn";
 import { useStore } from "@/lib/store";
 import { whenLabel } from "@/lib/format";
 import { announce, toast } from "@/shell/toasts";
@@ -84,6 +85,7 @@ function ThisDeviceName({ device }: { device: DeviceRow }) {
         </Button>
         {dirty ? (
           <Button
+            ref={handFocusOn}
             variant="ghost"
             onClick={() => {
               setTyped(null);
@@ -107,7 +109,7 @@ function ThisDeviceName({ device }: { device: DeviceRow }) {
 function DeviceItem({ d, twin = false, unsaved, onCopy, onForget }: { d: DeviceRow; twin?: boolean; unsaved: boolean; onCopy: () => void; onForget: () => void }) {
   const Icon = KIND_ICON[deviceKind(d.user_agent)];
   return (
-    <li className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3">
+    <li ref={handFocusOn} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3">
       <div className="flex items-start gap-3">
         <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-fg2" />
         <div className="min-w-0 flex-1">
@@ -184,7 +186,7 @@ function confirmCopy(c: Confirm): { title: string; body: string; action: string 
     case "reset":
       return {
         title: "Reset this device's settings?",
-        body: "This clears every choice made on this device (theme, font, layout, keyboard and the rest) so it uses the defaults again. Your feeds, articles and other devices are not touched.",
+        body: "This clears every choice made on this device (theme, font, layout and the rest) so it uses the defaults again. Your feeds, articles and other devices are not touched.",
         action: "Reset this device's settings",
       };
     case "lists":
@@ -267,7 +269,7 @@ export function DevicesSection() {
       ) : null}
       {me ? <ThisDeviceName key={me.id} device={me} /> : null}
       {list.length ? (
-        <ul aria-label="Your devices" data-search-skip="" className="flex flex-col gap-2">
+        <ul aria-label="Your devices" tabIndex={-1} data-search-skip="" className="flex flex-col gap-2">
           {list.map((d) => {
             return <DeviceItem key={d.id} d={d} twin={twins.has(label(d))} unsaved={unsaved} onCopy={() => setConfirm({ kind: "copy", from: d })} onForget={() => setConfirm({ kind: "delete", device: d })} />;
           })}

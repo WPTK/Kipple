@@ -21,7 +21,7 @@ import {
   type WrappedModel,
   type WrappedOptions,
 } from "@/lib/wrapped";
-import { CARD_TOKENS, canRenderImage, copyWrappedText, downloadBlob, renderCardPng, shareWrappedBlob } from "@/lib/wrappedShare";
+import { CARD_TOKENS, canRenderImage, cardFont, cardMeasure, copyWrappedText, downloadBlob, renderCardPng, shareWrappedBlob } from "@/lib/wrappedShare";
 import { canNativeShare } from "@/lib/share";
 import { useNarrowText } from "@/lib/useNarrowText";
 import { useStore } from "@/lib/store";
@@ -70,7 +70,7 @@ function WrappedCards({ m }: { m: WrappedModel }) {
     <div className="@container">
       <div className={`mx-auto grid max-w-xl grid-cols-1 gap-4 @2xl:max-w-5xl @2xl:grid-cols-2 ${low ? LAST_CARD_BEFORE_NOTE : LAST_CARD}`}>
         <Card title={`Articles read in ${m.year}`} hero>
-          <Big hero>{m.itemsRead}</Big>
+          <Big hero>{m.itemsRead.toLocaleString()}</Big>
         </Card>
         <Card title="Active reading">
           <Big>{m.activeSeconds > 0 ? hoursLabel(m.activeSeconds) : "Not recorded"}</Big>
@@ -110,7 +110,7 @@ function WrappedCards({ m }: { m: WrappedModel }) {
                 <li key={s.feedId}>
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{s.name}</span>
-                    <span className="shrink-0 tabular-nums text-fg2">{s.items}</span>
+                    <span className="shrink-0 tabular-nums text-fg2">{s.items.toLocaleString()}</span>
                   </div>
                   <div aria-hidden="true" className="mt-1 h-1.5 rounded-full bg-bg">
                     <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, (s.items / topMax) * 100)}%` }} />
@@ -140,7 +140,7 @@ function WrappedCards({ m }: { m: WrappedModel }) {
 
 /** The share card drawn as SVG from the same instruction list the PNG uses: what you see is what is shared. */
 function CardPreview({ m, o }: { m: WrappedModel; o: WrappedOptions }) {
-  const ops = useMemo(() => buildWrappedCard(m, o), [m, o]);
+  const ops = useMemo(() => buildWrappedCard(m, o, cardMeasure(cardFont())), [m, o]);
   return (
     <svg
       role="img"
@@ -373,7 +373,8 @@ export function WrappedScreen() {
       <header className="pt-safe shrink-0 border-b border-line px-4 pb-3">
         <TitleRow title="Your year" id={headingId} leading={<BackButton to="/stats" ariaLabel="Back to Stats" />} className="gap-x-3">
           {on ? (
-            <>
+            // Bordered controls stand 8 px apart, so a focus ring around one is clear of the next.
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-fg2">Year</span>
                 <select className={inputCls} value={year} onChange={(e) => setYear(Number(e.target.value))}>
@@ -386,14 +387,14 @@ export function WrappedScreen() {
               </label>
               {/* Nothing read this year, or under a week of it: there is no summary worth sending. */}
               {model && !model.empty && !low ? <Button onClick={() => setSharing(true)}>Share</Button> : null}
-            </>
+            </div>
           ) : null}
         </TitleRow>
       </header>
       {/* The cards (and an empty year's cards) hold nothing focusable, so with a model the region itself takes focus and
           a keyboard can scroll it. The other states have their own link or button, or nothing to scroll. */}
       <div
-        className="kp-scroll-region min-h-0 flex-1 overflow-y-auto px-4 py-4"
+        className="kp-scroll-region kp-end-room min-h-0 flex-1 overflow-y-auto px-4 py-4"
         tabIndex={model ? 0 : undefined}
         role="region"
         aria-labelledby={headingId}

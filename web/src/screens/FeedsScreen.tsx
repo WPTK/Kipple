@@ -1,7 +1,7 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { useFocusActions } from "./focusActions";
 import { focusFromScript } from "@/lib/lastInput";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,6 +49,7 @@ import { RevealMore, useReveal } from "@/lib/reveal";
 import { FavStar } from "@/ui/FavStar";
 import { Button } from "@/ui/button";
 import { CheckboxBox, Field, Modal, Notice, Skeleton, inputCls } from "@/ui/kit";
+import { LazyDialog } from "@/shell/ErrorBoundary";
 import { announce, toast } from "@/shell/toasts";
 import { FirstRun } from "./FirstRun";
 import { SavedSearchesNav } from "./SavedSearchesNav";
@@ -983,7 +984,7 @@ export function FeedsScreen() {
           </p>
         ) : null}
       </header>
-      <div ref={scroller} data-reveal-root="" className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <div ref={scroller} data-reveal-root="" className="kp-end-room min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {boot.isPending ? <Skeleton rows={5} label="Loading feeds" /> : null}
         {boot.isError ? <Notice tone="error">Couldn't load your feeds. Check your connection and try again.</Notice> : null}
         {boot.data && realFeeds.length === 0 ? <FirstRun onAdd={() => setAdding(true)} onImport={() => setImporting(true)} /> : null}
@@ -1047,18 +1048,28 @@ export function FeedsScreen() {
           </Button>
         </BottomBar>
       ) : null}
-      <Suspense fallback={null}>
-        {adding ? <AddFeedDialog onClose={() => setAdding(false)} onOpenFeed={(id) => { setAdding(false); navigate(openListTo({ feed: id })); }} /> : null}
-        {importing ? (
-          <OpmlImportDialog
-            onClose={() => {
-              setImporting(false);
-              focusActions(FEED_ACTIONS_ID);
-            }}
-          />
-        ) : null}
-        {editing ? <FeedEditor feed={editing} onClose={() => setEditing(null)} /> : null}
-      </Suspense>
+      {/* Mounted only while one is asked for: the message of one that could not be downloaded goes with it. */}
+      {adding || importing || editing ? (
+        <LazyDialog
+          onClose={() => {
+            if (importing) focusActions(FEED_ACTIONS_ID);
+            setAdding(false);
+            setImporting(false);
+            setEditing(null);
+          }}
+        >
+          {adding ? <AddFeedDialog onClose={() => setAdding(false)} onOpenFeed={(id) => { setAdding(false); navigate(openListTo({ feed: id })); }} /> : null}
+          {importing ? (
+            <OpmlImportDialog
+              onClose={() => {
+                setImporting(false);
+                focusActions(FEED_ACTIONS_ID);
+              }}
+            />
+          ) : null}
+          {editing ? <FeedEditor feed={editing} onClose={() => setEditing(null)} /> : null}
+        </LazyDialog>
+      ) : null}
       {cleaning ? <DeleteEmptyFoldersDialog onClose={() => { setCleaning(false); focusActions(FEED_ACTIONS_ID); }} /> : null}
       {bulk === "move" ? <MoveDialog feeds={selected} folders={folders} allFeeds={feeds} onClose={() => setBulk(null)} onDone={exitSelect} /> : null}
       {bulk === "delete" ? (

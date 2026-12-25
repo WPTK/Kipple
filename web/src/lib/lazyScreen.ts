@@ -10,8 +10,10 @@ export class ChunkLoadError extends Error {
 
 /** Screens whose download failed, each with the way to start a fresh one. */
 const failed = new Set<() => void>();
-/** Whether "Try again" already downloaded the failed screens again once since the last success. */
+/** Whether a retry already had an answer from the server since the last success. */
 let retried = false;
+/** Whether a download failed after such an answer: only then does loading the whole app again help. */
+let failedAgain = false;
 
 /**
  * React.lazy for a screen, with a way back after a failed download. React.lazy keeps a rejected load for good, so
@@ -25,11 +27,12 @@ export function lazyScreen<T extends ComponentType<any>>(load: () => Promise<{ d
     lazy(() =>
       load().then(
         (m) => {
-          retried = false;
+          retried = failedAgain = false;
           return m;
         },
         (e: unknown) => {
           failed.add(reset);
+          failedAgain = retried;
           throw new ChunkLoadError(e);
         },
       ),
@@ -53,20 +56,41 @@ export function resetFailedScreens(): boolean {
 }
 
 /**
- * "Try again" after a failed screen download: the first time, download it again in place; if that failed too,
- * reload the whole app (the browser or the network may have kept the failure, and a reload starts clean).
+ * What "Try again" came to: the screen is drawn again, Kipple does not answer, the sign-in in front of it has expired
+ * (only a reload into its login page helps), or the whole app is being loaded again.
  */
-export function retryFailedScreens(reload: () => void = () => window.location.reload()): void {
-  if (retried) {
+export type Retried = "again" | "unreachable" | "signedOut" | "reloading";
+
+/**
+ * "Try again" after a failed screen download. The files of a screen and of what it shares with others are named in the
+ * page's preload links. They are asked of the server first: WebKit keeps a script that failed and answers the next import
+ * with that failure, after a reload of the page too, until something else has fetched it. While the server does not answer
+ * (or what stands in front of it answers 502 and the like) nothing more is done, nor when that sends the request to its
+ * login page, a redirect that is not followed (see api/client.ts). When the server no longer has one of them, its
+ * build has been replaced, and the whole app is loaded again at once: the new page names the new files. Otherwise the
+ * screen is downloaded again in place, and the app is loaded again only if that has failed before.
+ */
+export async function retryFailedScreens(reload: () => void = () => window.location.reload()): Promise<Retried> {
+  const files = [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')];
+  let answers: Response[];
+  try {
+    answers = await Promise.all(files.map((l) => fetch(l.href, { cache: "no-cache", redirect: "manual" })));
+  } catch {
+    return "unreachable";
+  }
+  if (answers.some((r) => r.type === "opaqueredirect")) return "signedOut";
+  if (answers.some((r) => r.status >= 500)) return "unreachable";
+  if (failedAgain || !answers.every((r) => r.ok)) {
     reload();
-    return;
+    return "reloading";
   }
   retried = true;
   resetFailedScreens();
+  return "again";
 }
 
 /** Tests: forget earlier failures. */
 export function resetLazyScreensForTests(): void {
   failed.clear();
-  retried = false;
+  retried = failedAgain = false;
 }

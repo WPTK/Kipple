@@ -309,7 +309,7 @@ const omit = <T,>(o: Record<string, T>, ids: string[]) => Object.fromEntries(Obj
 
 /** Text for the polite live region, or null when the event is not announced. */
 export function announcementFor(ev: ServerEvent, runKind?: string): string | null {
-  const plural = (n: number) => `${n} new article${n === 1 ? "" : "s"}`;
+  const plural = (n: number) => `${n.toLocaleString()} new article${n === 1 ? "" : "s"}`;
   if (ev.type === "run.done") {
     const kind = runKind ?? ev.data.kind;
     if (kind === "filter_apply") {
@@ -322,7 +322,7 @@ export function announcementFor(ev: ServerEvent, runKind?: string): string | nul
       if (ev.data.error && wasFilterTouched(ev.data.filter_id)) return "Stopped because the rule changed";
       if (ev.data.error || ev.data.errors > 0) return "Couldn't finish applying the filter";
       const n = ev.data.changed ?? 0;
-      return n > 0 ? `Filter applied: ${n} article${n === 1 ? "" : "s"} changed` : "Filter applied: no articles changed";
+      return n > 0 ? `Filter applied: ${n.toLocaleString()} article${n === 1 ? "" : "s"} changed` : "Filter applied: no articles changed";
     }
     if (kind === "auto_read") return ev.data.error ? "Couldn't finish marking old articles as read" : null;
     // The retention sweep is housekeeping, not a refresh: nothing to announce.

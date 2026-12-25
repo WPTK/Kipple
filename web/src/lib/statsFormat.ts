@@ -40,7 +40,7 @@ export function readRateNote(r: ReadRate | undefined, from: string | null | unde
   if (!r || !from || !to) return "Not enough history";
   const days = from === to ? `on ${shortDate(from)}` : `from ${shortDate(from)} to ${shortDate(to)}`;
   if (r.new_items === 0) return `No new articles ${days}`;
-  return `${r.items_read} of ${r.new_items} new ${days}`;
+  return `${r.items_read.toLocaleString()} of ${r.new_items.toLocaleString()} new ${days}`;
 }
 
 /** "YYYY-MM-DD" as a local date (never through UTC, which would shift the day). */
@@ -68,7 +68,7 @@ export function hourLabel(hour: number): string {
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
 
 /** Weekdays (0 = Sunday) in display order. */

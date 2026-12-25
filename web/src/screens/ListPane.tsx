@@ -1640,10 +1640,10 @@ return failureNoteFeeds({ scope: noteScope, pendingOf, feeds, folders, loaded, e
           onFocus={onListFocus}
         >
           {/* Room at the end the size of a toast, always there (a room that came and went with the toast would move the
-              list under the reader), so the last row can be scrolled out from under the undo toast; more while the offline notice shows (data-pill). */}
+              list under the reader), so the last row can be scrolled out from under the undo toast; more while the offline notice shows (kp-end-room). */}
           <div
             ref={contentRef}
-            className="pb-20 [[data-pill]_&]:pb-40"
+            className="kp-end-room pb-20"
             style={
               pulled
                 ? { transform: `translateY(${pullOffset}px)`, transition: pull.dragging ? "none" : "transform 200ms cubic-bezier(0.2, 0, 0, 1)" }

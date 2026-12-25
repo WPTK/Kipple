@@ -3,13 +3,13 @@ import { cn } from "@/lib/cn";
 
 /**
  * The title row every main screen's header shares: the title on the left, the controls on the right. The title wraps to
- * two lines and keeps at least 6.5rem; when two lines are still not enough, the controls drop to a row of their own and
- * the title takes the whole width, so a long name is not cut for the sake of the buttons. The title is the heading's
- * text (its accessible name) and its tooltip.
+ * two lines and keeps at least 6.5rem; when two lines are still not enough, or a word would have to break, the controls
+ * drop to a row of their own and the title takes the whole width, so a long name is not cut for the sake of the buttons.
+ * The title is the heading's text (its accessible name) and its tooltip.
  *
- * Whether the title is cut is read from the layout (the browser clamps it), once per title and row width: the controls
- * dropping gives the title more room, which must not hand the room back and bring the controls up again. Where nothing is
- * laid out (a test without layout) the controls stay beside the title.
+ * Whether the title is cut or a word of it broken is read from the layout (the browser clamps it), once per title and row
+ * width: the controls dropping gives the title more room, which must not hand the room back and bring the controls up
+ * again. Where nothing is laid out (a test without layout) the controls stay beside the title.
  */
 export function TitleRow({
   title,
@@ -61,6 +61,7 @@ export function TitleRow({
   const row = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   const natural = useRef<HTMLSpanElement>(null);
+  const word = useRef<HTMLSpanElement>(null);
   // What the last measure depended on: the row's width, the title's natural width on one line (the probe below; it follows
   // the text size and a font swap) and the row's content (a count or a control appearing). Dropping the controls changes
   // none of them (it only sets a class), so a new value starts again with the controls beside the title and the measure
@@ -92,7 +93,8 @@ export function TitleRow({
   useLayoutEffect(() => {
     const el = text.current;
     // A box with no height has not been laid out: nothing to read.
-    if (!dropped && el && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1) setMeasured(key);
+    if (dropped || !el || el.clientHeight === 0) return;
+    if (el.scrollHeight > el.clientHeight + 1 || (word.current?.offsetWidth ?? 0) > el.clientWidth + 1) setMeasured(key);
   }, [dropped, key]);
   // With a status, the path line also holds the status's room: an unseen copy of its text ahead of the path, which the
   // status stands over, so the count never covers the path and the path line is the only room above the title.
@@ -118,7 +120,8 @@ export function TitleRow({
   // `after` sits on the title's baseline: with a path line above the title, the heading's last baseline, not its first
   // (the path's, which would lift `after` above the heading and make the row taller).
   const share = (
-    <div className={cn("flex gap-1", press ? "w-full" : "flex-1", !press && (tight ? "min-w-[min(100%,3rem)]" : "min-w-[min(100%,6.5rem)]"), leading ? "items-center" : before ? "items-baseline-last" : "items-baseline")}>
+    // What ends the share (the unread count) keeps 8 px from the items after it.
+    <div className={cn("flex gap-1", !!middle && "pr-1.5", press ? "w-full" : "flex-1", !press && (tight ? "min-w-[min(100%,3rem)]" : "min-w-[min(100%,6.5rem)]"), leading ? "items-center" : before ? "items-baseline-last" : "items-baseline")}>
       {leading}
       <Heading id={id} className="min-w-0 text-xl font-bold [overflow-wrap:anywhere]" tabIndex={-1} data-route-heading title={dropped ? title : undefined} aria-label={label}>
         {press ? (
@@ -133,6 +136,8 @@ export function TitleRow({
         )}
         {/* The title on one line, unseen: its width is the title's own size, whatever room the row gives it. */}
         <span ref={natural} data-t={title} aria-hidden="true" className="pointer-events-none invisible absolute h-0 overflow-hidden whitespace-nowrap before:content-[attr(data-t)]" />
+        {/* The title as narrow as its words let it be, unseen: its width is the longest word's. */}
+        <span ref={word} data-t={title} aria-hidden="true" className="pointer-events-none invisible absolute h-0 w-min overflow-hidden [overflow-wrap:normal] before:content-[attr(data-t)]" />
       </Heading>
       {after}
     </div>

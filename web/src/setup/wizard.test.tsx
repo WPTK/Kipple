@@ -203,6 +203,8 @@ describe("Step 1: account", () => {
     await screen.findByLabelText("Username");
     await user.click(screen.getByRole("button", { name: "Create my account" }));
     expect(await screen.findByText("Enter a username.")).toBeInTheDocument();
+    expect(screen.getByText("Enter a password.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toHaveFocus();
     await user.type(screen.getByLabelText("Username"), "no spaces");
     expect(screen.getByText(/1 to 64 letters, digits, dots, dashes or underscores/, { selector: "[role=alert] span" })).toBeInTheDocument();
     await user.clear(screen.getByLabelText("Username"));

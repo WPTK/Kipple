@@ -138,14 +138,15 @@ function SchemeGrid({ legend, more = "More themes", name, value, schemes, onPick
   const rest = schemes.filter((s) => !s.featured);
   const [open, setOpen] = useState(rest.some((s) => s.id === value));
   const grid = (list: Scheme[]) => (
-    <div className="grid grid-cols-2 gap-2">
+    // Two in a row where the longest name fits beside its swatch, in the text size chosen (a container's rem follows it).
+    <div className="grid grid-cols-1 gap-2 @[18rem]:grid-cols-2">
       {list.map((s) => (
         <Option key={s.id} s={s} name={name} checked={value === s.id} onSelect={() => onPick(s.id)} />
       ))}
     </div>
   );
   return (
-    <fieldset className="min-w-0">
+    <fieldset className="@container min-w-0">
       <legend className="mb-2 text-sm font-semibold">{legend}</legend>
       {grid(featured)}
       {rest.length > 0 ? (
