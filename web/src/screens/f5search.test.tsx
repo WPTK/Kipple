@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
@@ -8,7 +8,7 @@ import { initialLive, liveStore } from "@/api/events";
 import { setSearchHighlight } from "@/lib/searchTerms";
 import { setSearchOrder } from "@/lib/searchPrefs";
 import { devicePrefsStore } from "@/lib/devicePrefs";
-import { bootstrap, card, json, mockFetch } from "@/test/mockApi";
+import { bootstrap, card, detail, json, mockFetch } from "@/test/mockApi";
 import { navigateTo } from "@/test/nav";
 import type { ItemsPage } from "@/api/types";
 
@@ -112,10 +112,36 @@ describe("Search: what is sent", () => {
     await user.type(box, "s");
     await waitFor(() => expect(itemCalls(calls).at(-1)?.url.searchParams.get("typing")).toBe("1"));
     expect(markAll).toBeDisabled();
+    // Why is there to read, and is said with the button.
+    expect(screen.getByText("Finish your search first (press Enter)")).toBeVisible();
+    expect(markAll).toHaveAccessibleDescription("Finish your search first (press Enter)");
     await user.keyboard("{Backspace}");
     await waitFor(() => expect(new URLSearchParams(window.location.search).get("q")).toBe("cat"));
     // Back at the submitted text: the exact search again, so Mark all is allowed.
-    expect(screen.getByRole("button", { name: /^Mark all 2 unread results as read$/ })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Mark all 2 unread results as read$/ })).toBeEnabled());
+    expect(screen.queryByText("Finish your search first (press Enter)")).toBeNull();
+  });
+
+  it("a search left unfinished for an article is the same list after Back, and Enter still finishes it", async () => {
+    const { calls } = mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(items()),
+      "GET /api/saved-searches": () => json({ saved_searches: [] }),
+      "GET /api/items/1002": () => json(detail(2, { title: "Cats" })),
+      "POST /api/items/1002/open": () => json({ session_key: "s", item: { ...detail(2, { title: "Cats" }), read: true } }),
+    });
+    go("/search");
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole("searchbox", { name: "Search articles" }), "cat");
+    await user.click(await screen.findByText("Cats"));
+    await screen.findByTestId("article-body");
+    act(() => window.history.back());
+    const box = await screen.findByRole("searchbox", { name: "Search articles" });
+    await screen.findByText("Cats");
+    expect(itemCalls(calls).every((c) => c.url.searchParams.get("typing") === "1")).toBe(true);
+    await user.type(box, "{Enter}");
+    await waitFor(() => expect(itemCalls(calls).at(-1)?.url.searchParams.has("typing")).toBe(false));
+    expect(box).toHaveValue("cat");
   });
 
   it("a search opened from the URL (a saved search, a reload) is a submitted search: no typing", async () => {
