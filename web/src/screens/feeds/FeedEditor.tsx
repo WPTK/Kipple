@@ -295,7 +295,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
           {feed.last_error ? <FeedReason feed={feed} /> : null}
           <Group title="Basics">
             <Field label="Title" help="Empty uses the feed's own title." error={err?.field === "title" ? err.message : null}>
-              {(a) => <input {...a} type="text" value={f.title} placeholder={q.data.own_title ?? q.data.title} onChange={(e) => set("title", e.target.value)} className={inputCls} />}
+              {(a) => <input {...a} type="text" value={f.title} placeholder={q.data.own_title} onChange={(e) => set("title", e.target.value)} className={inputCls} />}
             </Field>
             <Field
               label="Feed address"
