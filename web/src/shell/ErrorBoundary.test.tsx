@@ -10,7 +10,7 @@ import { emptyDraft } from "@/api/filters";
 import { initialLive, liveStore } from "@/api/events";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
 import { closeFeedEditor, openFeedEditor } from "@/lib/feedEditor";
-import { setOnline } from "@/lib/offlineState";
+import { offlineStore, setOnline, setSessionExpired } from "@/lib/offlineState";
 import { closeFilterEditor, openFilterEditor } from "@/lib/similar";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFeedMenu } from "@/screens/feeds/feedMenu";
@@ -22,6 +22,8 @@ const { missing } = vi.hoisted(() => ({
     throw new TypeError("Importing a module script failed.");
   },
 }));
+const signIn = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/reload", async (real) => ({ ...(await real<object>()), reloadToSignIn: signIn }));
 vi.mock("@/screens/FeedsScreen", missing);
 vi.mock("@/screens/filters/FilterEditor", missing);
 vi.mock("@/screens/feeds/FeedEditor", missing);
@@ -201,15 +203,19 @@ describe("<ErrorBoundary />", () => {
         link = Object.assign(document.createElement("link"), { rel: "modulepreload", href: "/assets/FeedsScreen-1.js" });
         document.head.append(link);
         vi.spyOn(console, "error").mockImplementation(() => {});
+        reload.mockClear();
+        vi.stubGlobal("location", { ...window.location, reload });
       });
       afterEach(() => {
         link.remove();
         setOnline(true);
       });
+      const refuse = async (): Promise<{ default: () => ReactNode }> => {
+        throw new TypeError("Importing a module script failed.");
+      };
+      const reload = vi.fn();
       const failing = () => {
-        const load = vi.fn(async (): Promise<{ default: () => ReactNode }> => {
-          throw new TypeError("Importing a module script failed.");
-        });
+        const load = vi.fn(refuse);
         const Screen = lazyScreen(load);
         render(
           <ErrorBoundary>
@@ -227,14 +233,13 @@ describe("<ErrorBoundary />", () => {
         const load = failing();
         await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
         await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
-        expect(asked).toHaveBeenCalledWith(link.href, { cache: "no-cache" });
+        expect(asked).toHaveBeenCalledWith(link.href, { cache: "no-cache", redirect: "manual" });
       });
 
       it("neither downloads nor reloads while Kipple does not answer, however often it is pressed", async () => {
         vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Load failed")));
         const load = failing();
         await screen.findByRole("alert");
-        const reload = vi.fn();
         for (let i = 0; i < 3; i++) expect(await retryFailedScreens(reload)).toBe("unreachable");
         expect(load).toHaveBeenCalledTimes(1);
         expect(reload).not.toHaveBeenCalled();
@@ -253,7 +258,6 @@ describe("<ErrorBoundary />", () => {
         vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
         const load = failing();
         await screen.findByRole("alert");
-        const reload = vi.fn();
         expect(await retryFailedScreens(reload)).toBe("reloading"); // what the button does
         expect(reload).toHaveBeenCalledTimes(1);
         expect(load).toHaveBeenCalledTimes(1);
@@ -268,6 +272,65 @@ describe("<ErrorBoundary />", () => {
         expect(load).toHaveBeenCalledTimes(1);
         act(() => setOnline(true));
         await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      });
+
+      it("a sign-in in front of Kipple that has expired is said for what it is, and only a press leaves for it", async () => {
+        signIn.mockClear();
+        vi.stubGlobal("fetch", async () => ({ type: "opaqueredirect", status: 0, ok: false }) as Response);
+        act(() => setOnline(false));
+        const load = failing();
+        await screen.findByRole("alert");
+        act(() => setOnline(true));
+        await waitFor(() => expect(offlineStore.get().sessionExpired).toBe(true));
+        expect(signIn).not.toHaveBeenCalled();
+        const again = screen.getByRole("button", { name: "Try again" });
+        await waitFor(() => expect(again).toBeEnabled());
+        expect(screen.getByRole("alert")).not.toHaveTextContent("Kipple can't be reached");
+        await userEvent.setup().click(again);
+        await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(reload).not.toHaveBeenCalled();
+        act(() => setSessionExpired(false));
+      });
+
+      it("two messages at once are both downloaded again when Kipple is back, without loading the page again", async () => {
+        vi.stubGlobal("fetch", async () => new Response(""));
+        act(() => setOnline(false));
+        const loads = [failing(), failing()];
+        await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+        for (const load of loads) load.mockImplementation(async () => ({ default: () => <p>Here</p> }));
+        act(() => setOnline(true));
+        await waitFor(() => expect(screen.getAllByText("Here")).toHaveLength(2));
+        expect(reload).not.toHaveBeenCalled();
+      });
+
+      it("Kipple coming back while a press waits for its answer does not load the page again", async () => {
+        const answers: ((r: Response) => void)[] = [];
+        vi.stubGlobal("fetch", () => new Promise<Response>((r) => answers.push(r)));
+        act(() => setOnline(false));
+        const load = failing();
+        await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
+        act(() => setOnline(true));
+        await waitFor(() => expect(answers).toHaveLength(2));
+        load.mockImplementation(async () => ({ default: () => <p>Here</p> }));
+        await act(async () => answers.forEach((r) => r(new Response(""))));
+        expect(await screen.findByText("Here")).toBeInTheDocument();
+        expect(reload).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["closed", 0],
+        ["still open", 1],
+      ])("a dialog that is %s when the server no longer has its files loads the page again %i times", async (state, times) => {
+        let answer = (_: Response) => {};
+        vi.stubGlobal("fetch", () => new Promise<Response>((r) => (answer = r)));
+        const Editor = lazyScreen(refuse);
+        const { unmount } = render(<LazyDialog onClose={() => {}}><Editor /></LazyDialog>);
+        await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
+        if (state === "closed") unmount();
+        await act(async () => answer(new Response("", { status: 404 })));
+        expect(reload).toHaveBeenCalledTimes(times);
+        unmount();
       });
     });
 

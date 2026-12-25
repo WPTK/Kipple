@@ -3,7 +3,8 @@ import { useLocation, useNavigate } from "react-router";
 import { ApiError, authStore, CAUSE_PHRASE, failureCause } from "@/api/client";
 import { handFocusOn } from "@/lib/handFocusOn";
 import { ChunkLoadError, resetFailedScreens, retryFailedScreens } from "@/lib/lazyScreen";
-import { offlineStore } from "@/lib/offlineState";
+import { offlineStore, setSessionExpired } from "@/lib/offlineState";
+import { reloadToSignIn } from "@/lib/reload";
 import { useStore } from "@/lib/store";
 import { useLatestRef } from "@/lib/useLatestRef";
 import { EmptyState } from "@/ui/EmptyState";
@@ -29,15 +30,25 @@ interface Props {
 /**
  * The way back from a failed download: it is downloaded again when Kipple answers again after it did not, and with
  * "Try again". The cause is known only when the app is offline, or once the server has been asked and did not answer.
+ * The page is left for the expired sign-in in front of Kipple only by a press, and never for a message that has gone.
  */
 function useDownloadAgain(onAgain: () => void) {
   const { online } = useStore(offlineStore);
   const [busy, setBusy] = useState(false);
   const [unanswered, setUnanswered] = useState(false);
-  const retry = async () => {
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  const retry = async (pressed: boolean) => {
     setBusy(true);
-    const r = await retryFailedScreens();
-    if (r === "reloading") return; // the page is going: nothing more to say on it
+    const r = await retryFailedScreens(() => shown.current && window.location.reload());
+    if (r === "signedOut") setSessionExpired();
+    if (!shown.current || r === "reloading") return; // the message has gone, or the page is going: nothing more to say
+    if (r === "signedOut" && pressed) return reloadToSignIn();
     setBusy(false);
     setUnanswered(r === "unreachable");
     if (r === "again") onAgain();
@@ -45,11 +56,11 @@ function useDownloadAgain(onAgain: () => void) {
   const latest = useLatestRef(retry);
   const was = useRef(online);
   useEffect(() => {
-    if (online && !was.current) void latest.current();
+    if (online && !was.current) void latest.current(false);
     was.current = online;
   }, [online, latest]);
   const cause = online && !unanswered ? null : failureCause(new ApiError(0, "network"));
-  return { online, busy, cause, retry: () => void retry() };
+  return { online, busy, cause, retry: () => void retry(true) };
 }
 
 /**
