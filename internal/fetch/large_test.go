@@ -118,7 +118,7 @@ func TestLargeBodiesAreReadAFewAtATime(t *testing.T) {
 		r, w := io.Pipe()
 		bodies[i] = w
 		go func() {
-			_, done, err := ReadBody(t.Context(), r, never, false)
+			_, done, err := ReadBody(t.Context(), r, never, Kind{})
 			if err == nil {
 				read <- done
 			}
@@ -138,21 +138,21 @@ func TestLargeBodiesAreReadAFewAtATime(t *testing.T) {
 		t.Fatal("one more is read")
 	case <-time.After(100 * time.Millisecond):
 	}
-	small, done, err := ReadBody(t.Context(), strings.NewReader("small"), never, false)
+	small, done, err := ReadBody(t.Context(), strings.NewReader("small"), never, Kind{})
 	require.NoError(t, err)
 	require.Equal(t, "small", string(small))
 	done()
 
 	// Somebody who waits for one has it although the others are all being read, and so has the next after that.
 	large := rep("x", largeDocument+1)
-	_, done, err = ReadBody(t.Context(), strings.NewReader(large), never, true)
+	_, done, err = ReadBody(t.Context(), strings.NewReader(large), never, Kind{Person: true})
 	require.NoError(t, err)
 	soon, end := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	_, _, err = ReadBody(soon, strings.NewReader(large), never, true)
+	_, _, err = ReadBody(soon, strings.NewReader(large), never, Kind{Person: true})
 	end()
 	require.ErrorIs(t, err, context.DeadlineExceeded, "one of them at a time")
 	done()
-	_, done, err = ReadBody(t.Context(), strings.NewReader(large), never, true)
+	_, done, err = ReadBody(t.Context(), strings.NewReader(large), never, Kind{Person: true})
 	require.NoError(t, err)
 	done()
 
@@ -173,7 +173,7 @@ func TestLargeBodiesAreReadAFewAtATime(t *testing.T) {
 	cancel()
 	for range 30 { // whatever is free
 		for _, size := range []int{mediumDocument, largeDocument} {
-			_, done, err := ReadBody(ctx, strings.NewReader(rep("x", size)), never, false)
+			_, done, err := ReadBody(ctx, strings.NewReader(rep("x", size)), never, Kind{})
 			if err == nil {
 				done()
 			}
@@ -186,13 +186,18 @@ func TestLargeBodiesAreReadAFewAtATime(t *testing.T) {
 func TestAPersonTakesTheirOwnPlaceLast(t *testing.T) {
 	never := func() func() { return func() {} }
 	body := func(ctx context.Context) (func(), error) {
-		_, done, err := ReadBody(ctx, strings.NewReader(rep("x", largeDocument)), never, true)
+		_, done, err := ReadBody(ctx, strings.NewReader(rep("x", largeDocument)), never, Kind{Person: true})
 		return done, err
+	}
+	for range 20 { // not by chance
+		done, err := body(t.Context())
+		require.NoError(t, err)
+		require.Len(t, bodies, 1)
+		require.Empty(t, asked)
+		done()
 	}
 	done, err := body(t.Context())
 	require.NoError(t, err)
-	require.Len(t, bodies, 1)
-	require.Empty(t, asked)
 	for taken := range largeBodies { // it waits for the first one to be worked on
 		if taken > 0 {
 			bodies <- struct{}{}
@@ -209,6 +214,48 @@ func TestAPersonTakesTheirOwnPlaceLast(t *testing.T) {
 	}
 	done()
 	require.Empty(t, bodies)
+}
+
+// Web pages leave feeds their room: only a large one waits for its turn, and of those nobody waits for one has a place.
+func TestWebPagesLeaveFeedsTheirRoom(t *testing.T) {
+	places := 0 // that were given: the reading goes on
+	pause := func() func() { return func() { places++ } }
+	read := func(size int, kind Kind) (func(), error) {
+		soon, end := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer end()
+		_, done, err := ReadBody(soon, strings.NewReader(rep("x", size)), pause, kind)
+		return done, err
+	}
+	for range 3 {
+		done, err := read(largeDocument-1, Kind{Page: true})
+		require.NoError(t, err)
+		defer done()
+	}
+	require.Equal(t, largeDocument, medium.free)
+
+	first, err := read(largeDocument, Kind{Page: true})
+	require.NoError(t, err)
+	_, err = read(largeDocument, Kind{Page: true})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Equal(t, 1, places)
+	_, err = read(largeDocument, Kind{Page: true, Person: true})
+	require.ErrorIs(t, err, context.DeadlineExceeded, "it is not its turn")
+	require.Equal(t, 2, places)
+	first()
+	for range largeBodies { // one that finds no place gives up the one it has among the pages
+		bodies <- struct{}{}
+	}
+	_, err = read(largeDocument, Kind{Page: true})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	for range largeBodies {
+		<-bodies
+	}
+	again, err := read(largeDocument, Kind{Page: true})
+	require.NoError(t, err)
+	again()
+	require.Empty(t, bodies)
+	require.Empty(t, pages)
+	require.Empty(t, large)
 }
 
 // The time a feed waits for others is not its server's: it still has all of its own after it. What the server takes is

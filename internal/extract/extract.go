@@ -233,7 +233,7 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 	if mt, _, perr := mime.ParseMediaType(ct); ct != "" && perr == nil && mt != "text/html" && mt != "application/xhtml+xml" {
 		return Result{}, fail("the page is %s, not HTML", mt)
 	}
-	raw, done, err := fetch.ReadBody(waits, io.LimitReader(resp.Body, e.opt.MaxBody+1), pause, t.Wait > 0)
+	raw, done, err := fetch.ReadBody(waits, io.LimitReader(resp.Body, e.opt.MaxBody+1), pause, fetch.Kind{Person: t.Wait > 0, Page: true})
 	if err != nil {
 		if fetch.Busy(timed, waits) {
 			return Result{}, ErrBusy
@@ -251,14 +251,13 @@ func (e *Extractor) Extract(ctx context.Context, t Target) (Result, error) {
 	if len(e.opt.Process) == 0 {
 		return read(bytes.NewReader(raw), j)
 	}
-	finished, err := ourTurn(waits, t.Wait > 0)
-	if err != nil {
+	if err := reading.take(waits, t.Wait > 0); err != nil {
 		if ctx.Err() == nil {
 			err = ErrBusy
 		}
 		return Result{}, err
 	}
-	defer finished()
+	defer reading.give()
 	return inProcess(ctx, e.opt.Process, j, raw, e.opt.Logger)
 }
 

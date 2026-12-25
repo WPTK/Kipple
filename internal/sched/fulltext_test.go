@@ -581,6 +581,58 @@ func TestQueueSharesGoroutinesAcrossFeeds(t *testing.T) {
 	q.close()
 }
 
+// A feed whose pages are failing comes after the others, whose jobs would wait for all the time those take, until one of
+// its pages is read.
+func TestQueueTakesFailingFeedsLast(t *testing.T) {
+	t.Parallel()
+	status := map[string]int{"1": http.StatusServiceUnavailable}
+	r := newRig(t, Options{})
+	srv := newFTServer(t, status)
+	srv.body.Store(ftFeed(srv.URL, 1))
+	id := r.ftFeed(srv.URL + "/f")
+	failing := func() bool {
+		r.s.ftq.mu.Lock()
+		defer r.s.ftq.mu.Unlock()
+		return r.s.ftq.failing[id]
+	}
+	r.s.Wake()
+	r.waitRows(id, 0, 1)
+	waitFor(t, "the note of the failure", failing)
+	srv.body.Store(ftFeed(srv.URL, 1, 2))
+	r.advanceTo(r.next(id))
+	r.waitRows(id, 1, 1)
+	waitFor(t, "the note of the success", func() bool { return !failing() })
+
+	q := newFTQueue(16, 2)
+	for i := range 3 {
+		q.push(ftJob{itemID: int64(i + 1), feedID: 1, host: "bad.test"})
+	}
+	taken := make(chan int64)
+	var dones []func()
+	next := func() int64 {
+		j, done, ok := q.take()
+		require.True(t, ok)
+		dones = append(dones, done)
+		return j.itemID
+	}
+	require.EqualValues(t, 1, next())
+	q.note(1, true)
+	for i := range 3 {
+		q.push(ftJob{itemID: int64(i + 11), feedID: 2, host: "good.test"})
+	}
+	require.EqualValues(t, 11, next())
+	require.EqualValues(t, 12, next())
+	go func() { taken <- next(); taken <- next() }()
+	select {
+	case id := <-taken:
+		t.Fatal("feed 2 has a job left, though its site has no slot free", id)
+	case <-time.After(50 * time.Millisecond):
+	}
+	dones[1]()
+	require.EqualValues(t, 13, <-taken)
+	require.EqualValues(t, 2, <-taken)
+}
+
 // A parser panic on a hostile page must not take the process down: it is stored
 // as a permanent failure for that item and the pool carries on.
 func TestPanickingExtractionIsStoredAsPermanentErrorAndPoolSurvives(t *testing.T) {

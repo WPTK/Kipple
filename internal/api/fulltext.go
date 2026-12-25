@@ -137,10 +137,11 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 		if budget <= 0 {
 			budget = extractBudget
 		}
+		asked := time.Now()
 		var out ftrun.Outcome
 		var err error
 		for range 2 {
-			out, err = s.runner.Run(ctx, ftrun.Request{Item: it, Now: s.now().Unix(), Timeout: budget})
+			out, err = s.runner.Run(ctx, ftrun.Request{Item: it, Now: s.now().Unix(), Timeout: budget, Asked: asked})
 			if out.Joined && (errors.Is(err, ftrun.ErrAborted) || (err == nil && !out.Written && !out.Busy)) {
 				continue
 			}
@@ -154,7 +155,7 @@ func (s *Server) itemFulltext(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if out.Save.Error != "" && !out.Written && !chose {
-			// Nothing was stored (the wait for the site or for large feeds took too long), so the article is as it was:
+			// Nothing was stored (the wait for the site, large feeds or other pages took too long), so the article is as it was:
 			// answered as an error to retry, so the reader is told rather than shown no change. A request that
 			// stored a choice keeps its 200, which carries what the choice now shows.
 			writeBusy(w, out.Save.Error)

@@ -14,7 +14,9 @@ import (
 	"os/exec"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/html/charset"
@@ -29,7 +31,12 @@ import (
 const (
 	leastMemory   = 48 << 20 // the process itself takes 10 of it
 	memoryPerByte = 64
-	mostMemory    = 128 << 20
+)
+
+// Variables so that tests can set others.
+var (
+	mostMemory = 128 << 20
+	leastTime  = 10 * time.Second
 )
 
 // The exit status of a process that would have taken more.
@@ -41,30 +48,58 @@ func memoryFor(size int) int { return min(leastMemory+memoryPerByte*size, mostMe
 
 func timeFor(size int) time.Duration { return leastTime + time.Duration(size>>20)*time.Second }
 
-var leastTime = 10 * time.Second // a variable so tests can set another
+// One page is read at a time: two could take twice the memory, and most take a few hundredths of a second.
+var reading turns
 
-// One page is read at a time: two could take twice the memory, and most take a few hundredths of a second. Those nobody
-// waits for stand in line for that one by one, so a person waits for two of them at most.
-var (
-	reading = make(chan struct{}, 1)
-	line    = make(chan struct{}, 1)
-)
+// turns gives one turn at a time, first come, first served, but to those a person waits for before all others.
+type turns struct {
+	mu     sync.Mutex
+	taken  bool
+	people []chan struct{} // each closed once it has its turn
+	others []chan struct{}
+}
 
-// ourTurn waits until no other page is read. done says that this one is not any more.
-func ourTurn(ctx context.Context, person bool) (done func(), err error) {
-	if !person {
-		select {
-		case line <- struct{}{}:
-			defer func() { <-line }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+// take waits for a turn, which give ends.
+func (t *turns) take(ctx context.Context, person bool) error {
+	in, line := make(chan struct{}), &t.others
+	if person {
+		line = &t.people
 	}
+	t.mu.Lock()
+	*line = append(*line, in)
+	t.let()
+	t.mu.Unlock()
 	select {
-	case reading <- struct{}{}:
-		return func() { <-reading }, nil
+	case <-in:
+		return nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+	}
+	t.mu.Lock()
+	i := slices.Index(*line, in)
+	if i >= 0 {
+		*line = slices.Delete(*line, i, i+1)
+	}
+	t.mu.Unlock()
+	if i < 0 {
+		t.give() // it came at the same moment
+	}
+	return ctx.Err()
+}
+
+func (t *turns) give() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.taken = false
+	t.let()
+}
+
+func (t *turns) let() {
+	for _, line := range []*[]chan struct{}{&t.people, &t.others} {
+		if !t.taken && len(*line) > 0 {
+			t.taken = true
+			close((*line)[0])
+			*line = (*line)[1:]
+		}
 	}
 }
 
@@ -75,6 +110,9 @@ type job struct {
 	Type    string // the Content-Type of the page
 	Size    int    // of the page, in bytes
 	MaxBody int64  // Options.MaxBody
+
+	Time   time.Duration // the most it may take (timeFor)
+	Memory int           // and have, in bytes (memoryFor)
 }
 
 // answer is what the process answers: a Result, or an Error.
@@ -85,11 +123,12 @@ type answer struct {
 
 // inProcess reads a page in a process of its own.
 func inProcess(ctx context.Context, command []string, j job, raw []byte, log *slog.Logger) (Result, error) {
+	j.Time, j.Memory = timeFor(j.Size), memoryFor(j.Size)
 	var in, out, said bytes.Buffer
 	if err := gob.NewEncoder(&in).Encode(j); err != nil {
 		return Result{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeFor(j.Size))
+	ctx, cancel := context.WithTimeout(ctx, j.Time)
 	defer cancel()
 	if len(raw) >= 1<<20 {
 		debug.FreeOSMemory() // what reading it left behind takes as much as the process may need, in the same container
@@ -112,9 +151,9 @@ func inProcess(ctx context.Context, command []string, j job, raw []byte, log *sl
 	case ctx.Err() != nil && context.Cause(ctx) != context.DeadlineExceeded:
 		return Result{}, ctx.Err()
 	case ctx.Err() != nil:
-		return Result{}, failTransient("no readable content found: reading the page took longer than %d seconds", timeFor(j.Size)/time.Second)
+		return Result{}, failTransient("no readable content found: reading the page took longer than %d seconds", j.Time/time.Second)
 	case cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == exitMemory:
-		return Result{}, fail("no readable content found: document too large: reading the page takes more than %d MB of memory", memoryFor(j.Size)>>20)
+		return Result{}, fail("no readable content found: document too large: reading the page takes more than %d MB of memory", j.Memory>>20)
 	}
 	what, _, _ := strings.Cut(said.String(), "\n\n") // of a panic, not where it was
 	log.Error("extract: the process that reads a page failed", "url", j.URL, "err", err, "said", what[:min(len(what), 1000)])
@@ -129,8 +168,8 @@ func ReadPage(in io.Reader, out io.Writer) error {
 	if err := gob.NewDecoder(r).Decode(&j); err != nil {
 		return fmt.Errorf("no page to read: %w", err)
 	}
-	time.AfterFunc(2*timeFor(j.Size), func() { os.Exit(1) })
-	limitMemory(memoryFor(j.Size))
+	time.AfterFunc(2*j.Time, func() { os.Exit(1) })
+	limitMemory(j.Memory)
 	var a answer
 	var err error
 	if a.Result, err = read(r, j); err != nil && !errors.As(err, &a.Failed) {

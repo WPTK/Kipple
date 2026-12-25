@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -59,7 +60,8 @@ type ftQueue struct {
 	jobs     []ftJob
 	queued   map[int64]bool // queued or running
 	hostBusy map[string]int
-	feedBusy map[int64]int // jobs running, by feed
+	feedBusy map[int64]int  // jobs running, by feed
+	failing  map[int64]bool // feeds whose last page failed in a way that may pass (note)
 	limit    int
 	perHost  int
 	closed   bool
@@ -69,7 +71,7 @@ type ftQueue struct {
 }
 
 func newFTQueue(limit, perHost int) *ftQueue {
-	q := &ftQueue{queued: map[int64]bool{}, hostBusy: map[string]int{}, feedBusy: map[int64]int{}, limit: limit, perHost: perHost}
+	q := &ftQueue{queued: map[int64]bool{}, hostBusy: map[string]int{}, feedBusy: map[int64]int{}, failing: map[int64]bool{}, limit: limit, perHost: perHost}
 	q.cond = sync.NewCond(&q.mu)
 	return q
 }
@@ -122,8 +124,10 @@ func (q *ftQueue) pushWithin(j ftJob, limit int) pushResult {
 // take blocks for a job whose article site has a free slot. Among those it
 // picks the feed with the fewest jobs running, oldest job first, so one feed's
 // backlog never makes another feed wait behind all of it, however many article
-// sites its links name. ok is false once the queue is closed. done must be
-// called when the job is finished.
+// sites its links name. A feed whose pages are failing waits until no other has a
+// job: each of its own may take all the time there is for one, and pages are read
+// one at a time. ok is false once the queue is closed. done must be called when the
+// job is finished.
 func (q *ftQueue) take() (j ftJob, done func(), ok bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -131,9 +135,9 @@ func (q *ftQueue) take() (j ftJob, done func(), ok bool) {
 		if q.closed {
 			return ftJob{}, nil, false
 		}
-		best := -1
+		best, failing := -1, !slices.ContainsFunc(q.jobs, func(c ftJob) bool { return !q.failing[c.feedID] })
 		for i, c := range q.jobs {
-			if q.hostBusy[c.host] >= q.perHost {
+			if q.hostBusy[c.host] >= q.perHost || q.failing[c.feedID] != failing {
 				continue
 			}
 			if best < 0 || q.feedBusy[c.feedID] < q.feedBusy[q.jobs[best].feedID] {
@@ -159,6 +163,17 @@ func (q *ftQueue) take() (j ftJob, done func(), ok bool) {
 			}, true
 		}
 		q.cond.Wait()
+	}
+}
+
+// note says how the last page of a feed went: failing is a failure that may pass, such as a page that took too long.
+func (q *ftQueue) note(feedID int64, failing bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if failing {
+		q.failing[feedID] = true
+	} else {
+		delete(q.failing, feedID)
 	}
 }
 
@@ -452,6 +467,7 @@ func (s *Scheduler) runFulltext(ctx context.Context, j ftJob) {
 	case !out.Written || out.Joined:
 		return // refused by the guard, or the run it joined stored the result and told its own caller
 	}
+	s.ftq.note(it.FeedID, out.Save.ErrorTransient)
 	if out.Save.Error != "" {
 		s.log.Info("sched: fulltext failed", "feed", it.FeedID, "item", j.itemID, "error", out.Save.Error, "transient", out.Save.ErrorTransient)
 	} else {

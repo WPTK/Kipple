@@ -332,7 +332,7 @@ func (c *Client) Fetch(ctx context.Context, snap Snapshot, now time.Time) *Resul
 		return res.fail(ClassParse, "the feed is compressed in a way Kipple did not ask for")
 	}
 	limit := c.opt.MaxResponseBody
-	body, done, err := ReadBody(shutdown, http.MaxBytesReader(nil, resp.Body, limit), pause, false)
+	body, done, err := ReadBody(shutdown, http.MaxBytesReader(nil, resp.Body, limit), pause, Kind{})
 	if err != nil {
 		return failed(err)
 	}

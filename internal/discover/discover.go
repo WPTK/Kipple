@@ -119,7 +119,7 @@ func Find(ctx context.Context, rt http.RoundTripper, userAgent, retryUA, raw str
 	if fetch.UnaskedCoding(resp.Header) {
 		return Result{}, ErrUnaskedCoding
 	}
-	body, done, err := fetch.ReadBody(waits, io.LimitReader(resp.Body, maxBody+1), pause, true)
+	body, done, err := fetch.ReadBody(waits, io.LimitReader(resp.Body, maxBody+1), pause, fetch.Kind{Person: true})
 	if err != nil {
 		return Result{}, failed(err)
 	}

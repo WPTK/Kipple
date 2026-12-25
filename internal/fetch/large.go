@@ -133,7 +133,31 @@ const largeBodies = 3
 var (
 	bodies = make(chan struct{}, largeBodies)
 	asked  = make(chan struct{}, 1)
+	pages  = make(chan struct{}, 1) // of the web pages nobody waits for, one at a time: the other places are for feeds
 )
+
+// Kind says what a document is.
+type Kind struct {
+	Person bool // somebody waits for it (asked)
+	Page   bool // a web page: it is worked on in a process of its own, so only a large one waits for its turn (Turn)
+}
+
+// enter waits for a place in first, or, when that has none, in either.
+func enter(ctx context.Context, first, other chan struct{}) (leave func(), err error) {
+	select {
+	case first <- struct{}{}:
+		return func() { <-first }, nil
+	default:
+	}
+	select {
+	case first <- struct{}{}:
+		return func() { <-first }, nil
+	case other <- struct{}{}:
+		return func() { <-other }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
 // ServerTime gives one exchange with a server a time limit, which stands still from pause until what that returns is
 // called: a wait for other documents (ReadBody) is not the server's time. It can be paused again. When the time is up,
@@ -187,32 +211,35 @@ func Busy(timed, waits context.Context) bool {
 // ReadBody reads a response and waits for its turn (Turn). A large one is read past its first largeDocument bytes only
 // once there is a place for it: eight that wait would be more than all that is made of one. pause is called before each
 // wait, and what it returns once there is more to read: the server is not the one to be timed. ctx ends the waits, not the
-// reading. person says that somebody waits for it (asked). done says, once, that the body is no longer needed.
-func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func()), person bool) (body []byte, done func(), err error) {
+// reading. done says, once, that the body is no longer needed.
+func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func()), kind Kind) (body []byte, done func(), err error) {
 	body, err = io.ReadAll(io.LimitReader(r, largeDocument))
 	if err != nil {
 		return nil, nil, err
 	}
 	if len(body) < largeDocument {
 		pause()
+		if kind.Page {
+			return body, func() {}, nil
+		}
 		done, err = Turn(ctx, len(body))
 		return body, done, err
 	}
-	place, own := bodies, asked
-	if !person {
-		own = nil // there is never room in that
-	}
 	resume := pause()
-	select {
-	case bodies <- struct{}{}:
-	default: // only then the one that is kept for a person
-		select {
-		case bodies <- struct{}{}:
-		case own <- struct{}{}:
-			place = own
-		case <-ctx.Done():
-			return nil, nil, ctx.Err()
+	next := func() {} // of the pages nobody waits for
+	var own chan struct{}
+	switch {
+	case kind.Person:
+		own = asked
+	case kind.Page:
+		if next, err = enter(ctx, pages, nil); err != nil {
+			return nil, nil, err
 		}
+	}
+	leave, err := enter(ctx, bodies, own)
+	if err != nil {
+		next()
+		return nil, nil, err
 	}
 	resume()
 	worked := func() {}
@@ -221,10 +248,11 @@ func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func()), pe
 		worked, err = Turn(ctx, len(body))
 	}
 	if err != nil {
-		<-place
+		leave()
+		next()
 		return nil, nil, err
 	}
-	return body, func() { worked(); <-place }, nil
+	return body, func() { worked(); leave(); next() }, nil
 }
 
 // giveUp is deferred by the one that waited: a panic leaves its caller no result to say Done of.

@@ -651,6 +651,27 @@ describe("arrivals while the reader is elsewhere", () => {
     expect(calls.filter((c) => c.url.pathname === "/api/items" && new Headers(c.init?.headers).has("X-Kipple-Fresh"))).toEqual([]);
   });
 
+  it("reads its start once too while another list is still being read", async () => {
+    const { calls } = open(() => [arrival(9), ...five()], "/settings", {
+      "GET /api/items": ({ searchParams }: URL) => (searchParams.has("q") ? new Promise<Response>(() => undefined) : json(pageOf([arrival(9), ...five()], null, AS_OF))),
+    });
+    await settle();
+    fetchDone(["1009"]);
+    const go = (path: string) =>
+      act(() => {
+        window.history.pushState({ idx: 1 }, "", path);
+        window.dispatchEvent(new PopStateEvent("popstate", { state: { idx: 1 } }));
+      });
+    const reads = (which: string) => calls.filter((c) => c.url.pathname === "/api/items" && c.url.search.startsWith(which)).length;
+    const kept = reads("?view=unread&limit=50"); // what is read to have offline
+    go("/search?q=held");
+    await waitFor(() => expect(reads("?view=all&q=held")).toBe(1));
+    go("/l/unread");
+    await screen.findByText("Article number 9");
+    await settle(LOOK_GAP_MS + 500);
+    expect(reads("?view=unread&limit=50")).toBe(1 + kept);
+  });
+
   it("asks for the unread counts again, so the header does not stay behind", async () => {
     const { calls } = open(five);
     await screen.findByText("Article number 1");

@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 			}
 			return
 		case "panic":
-			panic(fmt.Sprint("of the parser; ", os.Environ()))
+			panic("of the parser; " + os.Getenv("KIPPLE_TEST_SECRET"))
 		case "nothing":
 			return
 		}
@@ -72,6 +72,7 @@ func TestAPageReadInAProcessOfItsOwnIsTheSame(t *testing.T) {
 		_, _ = w.Write([]byte(pages[r.URL.Path]))
 	})
 	limit := func(o *Options) { o.MaxBody = 1 << 20 }
+	otherTime(t, 2*time.Minute) // the machine may be busy
 	for _, path := range []string{"/story", "/moved", "/empty", "/many", "/larger"} {
 		target := Target{URL: srv.URL + path, AllowPrivate: true, FeedHost: "127.0.0.1"}
 		here, errHere := newExtractor(limit).Extract(t.Context(), target)
@@ -97,12 +98,16 @@ func TestAPageThatTakesTooMuchIsGivenUp(t *testing.T) {
 		return newExtractor(inItsOwn).Extract(t.Context(), Target{URL: srv.URL + path, AllowPrivate: true, FeedHost: "127.0.0.1"})
 	}
 	var failed *Error
-	otherTime(t, 2*time.Minute) // longer here: with the race detector it takes its time to fill the memory
+	otherTime(t, 2*time.Minute)
+	most := mostMemory
+	mostMemory = 48 << 20 // it has several times that for long enough to be seen, whatever the machine does
+	defer func() { mostMemory = most }()
 	_, err := read("/large")
-	require.ErrorContains(t, err, "takes more than 128 MB of memory")
+	require.ErrorContains(t, err, "takes more than 48 MB of memory")
 	require.ErrorAs(t, err, &failed)
 	require.False(t, failed.Transient, "it is the same the next time")
 
+	mostMemory = most
 	leastTime = time.Second
 	start := time.Now()
 	_, err = read("/long")
@@ -130,9 +135,8 @@ func TestAProcessEndsWithTheRequest(t *testing.T) {
 	_, err := newExtractor(inItsOwn).Extract(ctx, Target{URL: srv.URL, AllowPrivate: true, FeedHost: "127.0.0.1"})
 	require.Error(t, err)
 	require.Less(t, time.Since(start), 20*time.Second)
-	next, err := ourTurn(t.Context(), true)
-	require.NoError(t, err)
-	next()
+	require.NoError(t, reading.take(t.Context(), true))
+	reading.give()
 }
 
 // A process that fails is a failure of the page, which can be tried again, and the log says what happened. It is given
@@ -158,41 +162,52 @@ func TestAProcessThatFails(t *testing.T) {
 	}
 }
 
-// One page is read at a time. A person waits for the one that is read and the first in the line, not for the whole line.
+// One page is read at a time. A person waits for the one that is read and for other people, not for those of feeds.
 func TestOnePageIsReadAtATime(t *testing.T) {
-	first, err := ourTurn(t.Context(), false)
-	require.NoError(t, err)
+	require.NoError(t, reading.take(t.Context(), false))
 	order := make(chan string)
-	wait := func(who string, person bool) {
+	standing := func() int {
+		reading.mu.Lock()
+		defer reading.mu.Unlock()
+		return len(reading.people) + len(reading.others)
+	}
+	for i, who := range []string{"feed 1", "feed 2", "person 1", "feed 3", "person 2"} {
 		go func() {
-			done, err := ourTurn(t.Context(), person)
+			err := reading.take(t.Context(), strings.HasPrefix(who, "person"))
 			if err != nil {
 				who = err.Error()
 			}
 			order <- who
-			done()
+			reading.give()
 		}()
-		time.Sleep(50 * time.Millisecond) // until it stands there
+		require.Eventually(t, func() bool { return standing() == i+1 }, 10*time.Second, time.Millisecond)
 	}
-	wait("first in the line", false)
-	wait("feed", false)
-	wait("feed", false)
-	wait("person", true)
 	soon, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	for _, person := range []bool{true, false} {
-		_, err = ourTurn(soon, person)
-		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, reading.take(soon, person), context.DeadlineExceeded)
 	}
-	first()
-	for _, who := range []string{"first in the line", "person", "feed", "feed"} {
+	reading.give()
+	for _, who := range []string{"person 1", "person 2", "feed 1", "feed 2", "feed 3"} {
 		require.Equal(t, who, <-order)
 	}
 
-	hold, err := ourTurn(t.Context(), true)
-	require.NoError(t, err)
-	defer hold()
+	// One whose time is up as it gets its turn has it or gives it on: there is always a next.
+	for range 200 {
+		require.NoError(t, reading.take(t.Context(), false))
+		ctx, cancel := context.WithCancel(t.Context())
+		took := make(chan error)
+		go func() { took <- reading.take(ctx, true) }()
+		go cancel()
+		reading.give()
+		if <-took == nil {
+			reading.give()
+		}
+	}
+	require.NoError(t, reading.take(t.Context(), true))
+	require.Zero(t, standing())
+	defer reading.give()
 	srv := page(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(article(longBody()))) })
-	_, err = newExtractor(inItsOwn).Extract(t.Context(), Target{URL: srv.URL, AllowPrivate: true, FeedHost: "127.0.0.1", Wait: 100 * time.Millisecond})
+	_, err := newExtractor(inItsOwn).Extract(t.Context(), Target{URL: srv.URL, AllowPrivate: true, FeedHost: "127.0.0.1", Wait: 100 * time.Millisecond})
 	require.ErrorIs(t, err, ErrBusy)
 }

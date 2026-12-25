@@ -379,6 +379,25 @@ func TestAPageThatWaitsKeepsNobodyFromItsSite(t *testing.T) {
 	require.Empty(t, r.busy, "each slot is given back once")
 }
 
+// A reader who asks a second time, because the run they joined came to nothing, has only what is left of the time to wait.
+func TestWaitsAreCountedFromWhenTheReaderAsked(t *testing.T) {
+	e := newEnv(t)
+	var wait time.Duration
+	fx := &fakeExt{fn: func(x extract.Target) (extract.Result, error) {
+		wait = x.Wait
+		return extract.Result{HTML: "<p>text</p>", Text: "text", WordCount: 1, SourceURL: x.URL}, nil
+	}}
+	r := New(Options{DB: e.db, Extractor: fx, Log: quiet()})
+	req := Request{Item: e.item("https://one.test/a"), Now: 1, Timeout: time.Hour}
+	_, err := r.Run(context.Background(), req)
+	require.NoError(t, err)
+	require.InDelta(t, time.Hour, wait, float64(time.Minute))
+	req.Asked = time.Now().Add(-50 * time.Minute)
+	_, err = r.Run(context.Background(), req)
+	require.NoError(t, err)
+	require.InDelta(t, 10*time.Minute, wait, float64(time.Minute))
+}
+
 func TestHostKey(t *testing.T) {
 	require.Equal(t, "ex.com", HostKey("https://ex.com:8080/a/b?c=d"), "the port is not part of the key")
 	require.Equal(t, "ex.com", HostKey("https://a1.news.EX.com/a"), "nor is a sub-domain")

@@ -131,7 +131,8 @@ func run(args []string) error {
 		return runHealthcheck(args[1:], os.Stderr)
 	case "version":
 		return runVersion(args[1:], os.Stdout)
-	case readPage: // not for people: serve starts it
+	case readPage: // not for people: serve starts it, and ends it
+		signal.Ignore(os.Interrupt, syscall.SIGTERM)
 		return extract.ReadPage(os.Stdin, os.Stdout)
 	default:
 		return fmt.Errorf("unknown command %q (want serve, healthcheck, import, api-password, password, address, restore or version)", cmd)

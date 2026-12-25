@@ -561,7 +561,7 @@ export function useFulltext() {
       // A stored choice whose page was not fetched, with no failure stored (the site, or Kipple with large feeds, was busy):
       // no banner says so, so it is said here. One with a failure stored is said by the banner under the header.
       if (res.status === "error" && !quiet && res.fulltext && !res.fulltext.error) {
-        toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", null, "Kipple is busy with other pages. Try again in a few seconds."), "error");
+        toast(failed(mode === 0 ? "switch to the feed text" : "load the full article", null, "Kipple is busy with other feeds and pages. Try again in a few seconds."), "error");
       }
       // Pending until the text it asked for is on screen.
       return showText(qc, id, res);
