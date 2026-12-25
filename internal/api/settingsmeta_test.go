@@ -54,6 +54,9 @@ func TestSettingDefsShape(t *testing.T) {
 		v, msg := d.check(jsonRoundTrip(t, def))
 		require.Empty(t, msg, "%s default %v", d.Key, def)
 		require.EqualValues(t, def, v, d.Key)
+		again, msg := d.check(v)
+		require.Empty(t, msg, "%s refuses what it returned", d.Key)
+		require.Equal(t, v, again, d.Key)
 		for _, o := range d.Options {
 			_, msg := d.check(jsonRoundTrip(t, o.Value))
 			require.Empty(t, msg, "%s option %v", d.Key, o.Value)

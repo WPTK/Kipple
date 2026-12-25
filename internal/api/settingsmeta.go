@@ -65,6 +65,7 @@ type settingDef struct {
 	Surface     string          `json:"surface"`
 	Scope       string          `json:"scope"` // global | device | both
 
+	// check takes a JSON-decoded value (a number is a float64) and returns one, which it accepts again.
 	check func(v any) (any, string)
 }
 
@@ -204,7 +205,7 @@ func intIn(lo, hi int) func(any) (any, string) {
 		if !ok || f != math.Trunc(f) || f < float64(lo) || f > float64(hi) {
 			return nil, fmt.Sprintf("must be an integer from %d to %d", lo, hi)
 		}
-		return int(f), ""
+		return f, ""
 	}
 }
 
@@ -219,7 +220,7 @@ func checkImgCacheMB(v any) (any, string) {
 	if !ok || f != math.Trunc(f) || (f != 0 && (f < imgCacheMinMB || f > imgCacheMaxMB)) {
 		return nil, fmt.Sprintf("must be 0 (off) or a whole number from %d to %d", imgCacheMinMB, imgCacheMaxMB)
 	}
-	return int(f), ""
+	return f, ""
 }
 
 func boolVal(v any) (any, string) {
@@ -445,7 +446,7 @@ var settingDefs = withScopes([]settingDef{
 	{Key: "retention.default", Label: "Articles to keep per feed", Description: "Only the newest articles of each feed are kept, read or unread. Starred articles are always kept.",
 		Group: groupLibrary, Kind: "enum", Options: retentionOptions(), Surface: surfaceSettings, check: func(v any) (any, string) {
 			if f, ok := v.(float64); ok && f == math.Trunc(f) && f >= 0 && f <= math.MaxInt32 && isRetentionChoice(int64(f)) {
-				return int(f), ""
+				return f, ""
 			}
 			return nil, "must be " + retentionChoicesText() + ", or 0 (unlimited)"
 		}},
