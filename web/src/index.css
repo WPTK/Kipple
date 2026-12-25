@@ -843,8 +843,8 @@ a.sr-only-live:focus {
 :root[data-motion="off"] .wrapped-card { animation: kp-wrapped-in 0.4s ease-out both; }
 
 /* The setting a Settings search result opened: an outline and the word "Found", so it is not marked by colour alone.
-   It clears on the next input (SettingsSearch.tsx). */
-[data-setting-anchor][data-found] { position: relative; outline: 2px solid var(--color-accent); outline-offset: 6px; border-radius: 0.5rem; }
+   It clears on the next input (SettingsSearch.tsx). The word stands over the setting, in the margin scrolling leaves. */
+[data-setting-anchor][data-found] { position: relative; scroll-margin-top: 2rem; outline: 2px solid var(--color-accent); outline-offset: 6px; border-radius: 0.5rem; }
 [data-setting-anchor][data-found]::before {
   content: "Found";
   position: absolute;
