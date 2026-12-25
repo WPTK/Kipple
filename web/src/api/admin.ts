@@ -314,7 +314,7 @@ export interface HealthResponse {
   unread_total: number;
 }
 
-export interface FetchLogRow {
+interface FetchLogRow {
   id: string;
   trigger: string;
   started_at: number;
