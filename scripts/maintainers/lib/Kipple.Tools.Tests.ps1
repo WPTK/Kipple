@@ -32,6 +32,19 @@ Describe 'Invoke-Native' {
     $r = Invoke-Native -FilePath $script:pwshExe -Arguments '-NoProfile', '-Command', 'exit 4' -Step 'allowed' -AllowFailure
     $r.ExitCode | Should -Be 4
   }
+  It 'keeps what a succeeding command prints on stderr out of the output, and in All and the log' {
+    $log = Join-Path $TestDrive 'both.log'
+    $body = '[Console]::Error.WriteLine("hint: use this instead"); [Console]::Out.WriteLine("{}")'
+    $r = Invoke-Native -FilePath $script:pwshExe -Arguments '-NoProfile', '-Command', $body -Step 'hint' -LogPath $log
+    $r.Output | Should -Be @('{}')
+    $r.All | Sort-Object | Should -Be @('{}', 'hint: use this instead')
+    (Get-Content -LiteralPath $log) | Should -Contain 'hint: use this instead'
+  }
+  It 'returns the error text of a failing command in the output' {
+    $body = '[Console]::Error.WriteLine("release not found"); exit 1'
+    $r = Invoke-Native -FilePath $script:pwshExe -Arguments '-NoProfile', '-Command', $body -Step 'fail' -AllowFailure
+    $r.Output | Should -Be @('release not found')
+  }
   It 'throws a clear error when the executable does not exist' {
     $call = { Invoke-Native -FilePath 'kipple-no-such-tool' -Step 'start a missing tool' }
     $call | Should -Throw -ExpectedMessage "*Step 'start a missing tool' could not start*"

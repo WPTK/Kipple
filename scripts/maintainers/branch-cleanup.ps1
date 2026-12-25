@@ -124,7 +124,8 @@ function Get-WorktreeBlocker {
     Decides from `git status --porcelain --ignored=matching` whether a worktree must be kept. Fails closed.
   .DESCRIPTION
     Returns $null when the worktree may be removed, else the reason to keep it. A status that could not be read
-    (non-zero exit: lock file, ownership refusal, corrupt index) is a reason, never "clean". Ignored files
+    (non-zero exit: lock file, ownership refusal, corrupt index) is a reason, never "clean", and so is a warning git
+    prints beside a status it could read (a folder it may not open), so pass both streams (.All). Ignored files
     (lines starting "!! ") are unrecoverable once the worktree is removed, so they block too, except
     build output and tool state (see $buildOutput).
   #>
@@ -289,7 +290,7 @@ function Invoke-CleanupAction {
   switch ($Action.Kind) {
     'RemoveWorktree' {
       $s = Invoke-Native -FilePath git -Arguments '-C', $Action.Target, 'status', '--porcelain', '--ignored=matching' -Step "re-check $($Action.Target)" -AllowFailure
-      $reason = Get-WorktreeBlocker -ExitCode $s.ExitCode -Lines $s.Output
+      $reason = Get-WorktreeBlocker -ExitCode $s.ExitCode -Lines $s.All
       if ($reason) { Write-KippleInfo "  kept: $($Action.Target) changed since the plan: $reason"; return $false }
       # The worktree must still be on the planned branch at the planned commit: a commit made on a detached HEAD after the
       # plan is reachable only from this worktree and would go with it.
@@ -344,7 +345,7 @@ function Invoke-BranchCleanup {
   $blocked = @{}
   foreach ($w in $agentWorktrees) {
     $s = Invoke-Native -FilePath git -Arguments '-C', $w.Path, 'status', '--porcelain', '--ignored=matching' -Step "check $($w.Path) for changes" -AllowFailure
-    $reason = Get-WorktreeBlocker -ExitCode $s.ExitCode -Lines $s.Output
+    $reason = Get-WorktreeBlocker -ExitCode $s.ExitCode -Lines $s.All
     if ($reason) { $blocked[$w.Path] = $reason }
   }
   $defaultBranch = Get-DefaultBranch -RepoRoot $root

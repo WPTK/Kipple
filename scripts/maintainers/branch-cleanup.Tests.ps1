@@ -218,7 +218,7 @@ Describe 'Invoke-CleanupAction: nothing is deleted on the word of the plan alone
       elseif ($Arguments -contains 'update-ref') { $code = $script:updateCode }
       # Like the real Invoke-Native: a non-zero exit throws unless the caller passed -AllowFailure.
       if ($code -ne 0 -and -not $AllowFailure) { throw "git failed ($code)" }
-      [pscustomobject]@{ ExitCode = $code; Output = $out; CommandLine = 'git' }
+      [pscustomobject]@{ ExitCode = $code; Output = $out; All = $out; CommandLine = 'git' }
     }
     $script:wt = [pscustomobject]@{ Kind = 'RemoveWorktree'; Branch = 'feat/a'; Target = 'C:/x'; Sha = $sha1; Text = 'remove worktree C:/x' }
     $script:del = [pscustomobject]@{ Kind = 'DeleteLocal'; Branch = 'feat/a'; Target = 'feat/a'; Sha = $sha1; Text = 'delete local branch feat/a' }
@@ -291,7 +291,7 @@ Describe 'Invoke-BranchCleanup' {
         '*worktree list*' { @('worktree C:/repo', "HEAD $script:sha1", 'branch refs/heads/main', '', 'worktree C:/repo/.claude/worktrees/me', "HEAD $script:sha1", 'branch refs/heads/me') }
         default { @() }
       }
-      [pscustomobject]@{ ExitCode = 0; Output = $out; CommandLine = 'git' }
+      [pscustomobject]@{ ExitCode = 0; Output = $out; All = $out; CommandLine = 'git' }
     }
     Mock Get-PullRequestHead {
       if ($State -eq 'merged') { return @([pscustomobject]@{ headRefName = 'feat/a'; headRefOid = $script:sha1; mergedAt = 'x' }) }
@@ -331,7 +331,7 @@ Describe 'Invoke-BranchCleanup' {
           '*worktree list*' { $out = @('worktree C:/repo', "HEAD $script:sha1", 'branch refs/heads/main', '', 'worktree C:/repo/.claude/worktrees/old', "HEAD $script:sha1", 'branch refs/heads/feat/a', '', 'worktree C:/repo/.claude/worktrees/me', "HEAD $script:sha1", 'branch refs/heads/me') }
           '*status*' { $out = $script:statusLines; $code = $script:statusCode }
         }
-        [pscustomobject]@{ ExitCode = $code; Output = $out; CommandLine = 'git' }
+        [pscustomobject]@{ ExitCode = $code; Output = $out; All = $out; CommandLine = 'git' }
       }
       Mock Read-TypedYes { $true }
     }
