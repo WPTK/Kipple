@@ -198,20 +198,64 @@ function change(qc: QueryClient, ids: string[], match: ListMatch, patch?: ItemPa
   }
 }
 
+const unreadListeners = new Set<(ids: readonly string[]) => void>();
+/**
+ * Called with articles as they turn unread, whoever did it: an undo, a mark unread, another device. An Unread list keeps
+ * the rows taken out of it by id, on screen or not; this is how it hears that they are back.
+ */
+export function onBecameUnread(fn: (ids: readonly string[]) => void): () => void {
+  unreadListeners.add(fn);
+  return () => unreadListeners.delete(fn);
+}
+
 /** Apply a state patch to every cached list and detail that holds these ids. */
 export function patchItems(qc: QueryClient, ids: string[], patch: ItemPatch): void {
   change(qc, ids, () => true, patch);
+  if (patch.read === false) for (const fn of unreadListeners) fn(ids);
   // Latest by feed's headlines: read and starred show in place; a mute or restore changes which articles are the newest.
   if ("muted_by" in patch) void qc.invalidateQueries({ queryKey: keys.feedsLatest });
 }
 
-/** Those of `ids` that are read in every cached list that has them: one list alone can be older than the last change. */
-export function readInLists(qc: QueryClient, ids: readonly string[]): Set<string> {
-  const read = new Set<string>();
-  const unread = new Set<string>();
-  for (const [, list] of qc.getQueriesData<InfiniteData<ItemsPage>>({ queryKey: keys.itemsAll }))
-    for (const p of list?.pages ?? []) for (const i of p.items) (i.read ? read : unread).add(i.id);
-  return new Set(ids.filter((id) => read.has(id) && !unread.has(id)));
+/** The marks on their way to the server, by article: the newest there is of each. */
+const marking = new Map<string, { read: boolean }>();
+export async function whileMarking<T>(ids: readonly string[], read: boolean, send: () => Promise<T>): Promise<T> {
+  const mark = { read };
+  for (const id of ids) marking.set(id, mark);
+  try {
+    return await send();
+  } finally {
+    for (const id of ids) if (marking.get(id) === mark) marking.delete(id);
+  }
+}
+/** Those of `ids` that can be believed to be `read` when the server says so: of one the reader is marking the other way
+ * just now, it only knows how it was before. */
+export const notMarkedSince = (ids: readonly string[], read: boolean): string[] => ids.filter((id) => (marking.get(id)?.read ?? read) === read);
+
+const savedListeners = new Set<(qc: QueryClient, ids: string[]) => void>();
+/** Called with articles once the server has them unread again. */
+export function onUnreadSaved(fn: (qc: QueryClient, ids: string[]) => void): void {
+  savedListeners.add(fn);
+}
+export function unreadSaved(qc: QueryClient, ids: readonly string[]): void {
+  const unread = notMarkedSince(ids, false);
+  if (unread.length) for (const fn of savedListeners) fn(qc, unread);
+}
+
+/**
+ * The Unread list `key` is to have the articles `ids`, which were marked read in it, again. If it has been read since, or
+ * is being read now, the answer was without them, and a change brings no article in: it is read once more, at once when
+ * it is on screen, else when it is next opened. A Digest's lists are its sections.
+ */
+export function bringBack(qc: QueryClient, key: string, ids: readonly string[]): void {
+  const all = qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (q) => q.state.data !== undefined });
+  for (const its of [(k: string) => k === key, (k: string) => isUnreadList(k) && k.endsWith(SECTION_SUFFIX)]) {
+    const lists = all.filter((q) => its(String(q.queryKey[1])));
+    const has = new Set(lists.flatMap((q) => (q.state.data as InfiniteData<ItemsPage>).pages.flatMap((p) => p.items.map((i) => i.id))));
+    const reading = lists.some((q) => q.state.fetchStatus !== "idle" && !q.state.fetchMeta?.fetchMore);
+    if (lists.length === 0 || (!reading && ids.every((id) => has.has(id)))) continue;
+    const which = { queryKey: keys.itemsAll, predicate: (q: Query) => lists.includes(q) };
+    void qc.cancelQueries(which).then(() => qc.invalidateQueries(which));
+  }
 }
 
 /** Take these ids out of the cached lists whose scope key passes `match` (a Muted list after a restore, All after a mute). */

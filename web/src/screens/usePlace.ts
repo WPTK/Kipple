@@ -479,7 +479,8 @@ export function usePlace(args: Args) {
    * Rows have come back into the list. `left`: where it was when they went, and that is where it goes again if the reader
    * has not scrolled since, though another screen may have covered it: without the rows it could be too short to stay
    * there. Else it stays at `now`. A list that is at its top only because they went has no such place: an article opened
-   * and closed beside it since does not count then. It may still be held for their leaving: that is over.
+   * and closed beside it since does not count then. It may still be held for their leaving: that is over. A list that was
+   * read again for them can end above that article: it loads as far.
    */
   const rowsBack = useCallback(
     (left: Mark | undefined, now: Mark) => {
@@ -487,12 +488,14 @@ export function usePlace(args: Args) {
       const unscrolled = left?.scrolls === now.scrolls ? left.at : null;
       const was = left?.opens === now.opens ? unscrolled : null;
       if (h && !(h.forRows && was)) return;
-      const to = [was, now.at, unscrolled].find((a) => a && find(a.id));
-      if (!to) return;
-      hold({ id: to.id, y: to.y }, false, true);
+      const to = [was, now.at, unscrolled].filter((a) => a !== null);
+      const here = to.find((a) => find(a.id));
+      const at = here ?? (latestRef.current.src.more ? to[0] : undefined);
+      if (!at) return;
+      hold({ id: at.id, y: at.y, index: here ? undefined : at.index }, !here, true);
       settleRef.current();
     },
-    [find, hold],
+    [latestRef, find, hold],
   );
 
   // The list is drawn in another shape: back to the place, unless it is on its way to one.

@@ -41,9 +41,9 @@ import { useStore } from "@/lib/store";
 import { chainOf, folderTree, type FolderTree } from "@/lib/folderTree";
 import { useEffect, useLayoutEffect, useMemo } from "react";
 import { dismissToast, settleToasts, toast } from "@/shell/toasts";
-import { PAGE_SIZE, changedSince, enterList, itemsParams, keys, lastChange, patchItems, scopeKey, undoKept } from "./queryKeys";
+import { PAGE_SIZE, changedSince, enterList, itemsParams, keys, lastChange, patchItems, scopeKey, undoKept, unreadSaved, whileMarking } from "./queryKeys";
 
-export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, readInLists, type ItemPatch } from "./queryKeys";
+export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, onBecameUnread, onUnreadSaved, unreadSaved, whileMarking, notMarkedSince, bringBack, type ItemPatch } from "./queryKeys";
 
 /** The toast for a failed change: one made offline that could not be stored says so, not "the server". */
 export function changeError(e: unknown, action: string): string {
@@ -606,11 +606,14 @@ export async function applyRead(
   const shift = unreadShift(qc, ids, read);
   const undo = opts.undo === true;
   patchItems(qc, ids, { read });
-  await supersede({ read: ids });
   try {
     try {
-      const res = await api<MarkReadResponse>("/api/items/mark-read", { method: "POST", body: { ids, read, reason, ...(undo ? { undo } : {}) } });
+      const res = await whileMarking(ids, read, async () => {
+        await supersede({ read: ids });
+        return api<MarkReadResponse>("/api/items/mark-read", { method: "POST", body: { ids, read, reason, ...(undo ? { undo } : {}) } });
+      });
       undoKept(qc, res?.kept);
+      if (!read) unreadSaved(qc, ids.filter((id) => !res?.kept?.includes(id)));
       settleToasts("read");
       return res;
     } catch (e) {

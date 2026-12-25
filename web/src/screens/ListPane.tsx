@@ -10,7 +10,7 @@ import { ApiError, SESSION_EXPIRED, errorMessage } from "@/api/client";
 import { offlineStore } from "@/lib/offlineState";
 import { feedsInFolder } from "@/lib/folderTree";
 import { listTo } from "@/lib/routes";
-import { applyRead, changeError, scopeKey, useBootstrap } from "@/api/queries";
+import { applyRead, changeError, notMarkedSince, onBecameUnread, scopeKey, useBootstrap } from "@/api/queries";
 import { clearPending, liveStore, pendingFor } from "@/api/events";
 import { CANT_REFRESH_OFFLINE, useRefreshAll, useRefreshing } from "@/api/refresh";
 import type { Card, Feed, Scope } from "@/api/types";
@@ -30,7 +30,7 @@ import { prefsStore } from "@/lib/prefs";
 import { useStore, useStoreSelector } from "@/lib/store";
 import { withHeaders, type Row } from "@/lib/format";
 import { useSearchHighlight } from "@/lib/useHighlights";
-import { onBecameUnread, readIntent, useItemActions } from "@/lib/itemActions";
+import { readIntent, useItemActions } from "@/lib/itemActions";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/EmptyState";
 import { Skeleton, focusOrigin, useSkeletonGate } from "@/ui/kit";
@@ -802,63 +802,67 @@ export function ListPane({ scope, activeId, onControls }: Props) {
 
   // Read at commit time by hide(), which runs from timers.
   const allItemsRef = useLatestRef(src.cards);
+  const idsRef = useLatestRef<ReadonlySet<string>>(loadedIdSet);
   const selectionRef = useLatestRef({ selectedId, activeId });
 
   /** Rows that came back, perhaps before they were gone. */
   const back = useRef(new Set<string>());
-  /** Bring hidden rows back: undone, or the server did not mark them. */
-  const unhide = useCallback((ids: string[]) => {
+  /** Bring hidden rows back: undone, or the server did not mark them. One the list does not have comes back as it loads. */
+  const unhide = useCallback((ids: readonly string[]) => {
     const m = memoryFor(key);
-    m.hidden = new Set([...m.hidden].filter((x) => !ids.includes(x)));
+    const here = new Set(ids.filter((id) => idsRef.current.has(id)));
+    const without = (s: ReadonlySet<string>) => new Set([...s].filter((id) => !here.has(id)));
+    m.hidden = without(m.hidden);
     // Back above the screen is not scrolled past: that takes being on screen again.
-    for (const id of ids) {
+    for (const id of here) {
       m.seenByScroll.delete(id);
       back.current.add(id);
     }
-    pendingReturn.current = { ids: new Set([...(pendingReturn.current?.ids ?? []), ...ids]), now: pendingReturn.current?.now ?? place.mark() };
-    setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
-    setHidden((h) => new Set([...h].filter((x) => !ids.includes(x))));
-  }, [key, place]);
+    pendingReturn.current = { ids: new Set([...(pendingReturn.current?.ids ?? []), ...here]), now: pendingReturn.current?.now ?? place.mark() };
+    setLeaving(without);
+    setHidden(without);
+  }, [key, place, idsRef]);
 
   /** Take rows out of the list: collapse them, then remove; the still-visible rows stay put on screen. */
   const hide = useCallback((ids: string[]): (() => void) => {
+    const m = memoryFor(key);
+    if (unreadView) for (const id of ids) m.marked.add(id);
     // A page layout keeps every story where it was planned: one marked read fades in place instead.
     if (pagedRef.current) return () => {};
     const left = place.mark();
     place.rowsLeave(ids);
-    const { went } = memoryFor(key);
     for (const id of ids) {
       back.current.delete(id);
-      went.delete(id); // the last to leave goes last
-      went.set(id, left);
+      m.went.delete(id); // the last to leave goes last
+      m.went.set(id, left);
     }
+    const out = new Set(ids);
     const commit = () => {
       place.rowsLeave(ids); // again: the reader may have scrolled since
       // The selected row is leaving (marked read in Unread): the selection moves to the row that takes its place, or
       // the one before it at the end, so focus lands on that row when you return to the list.
       const all = allItemsRef.current;
       const gone = memoryFor(key).hidden;
-      const stays = (i: Card) => !gone.has(i.id) && !ids.includes(i.id);
+      const stays = (i: Card) => !gone.has(i.id) && !out.has(i.id);
       /** The row that takes the place of a leaving one, or the one before it at the end. */
       const after = (id: string) => {
         const at = all.findIndex((i) => i.id === id);
         return at < 0 ? undefined : (all.slice(at + 1).find(stays) ?? all.slice(0, at).reverse().find(stays));
       };
       const { selectedId: sel, activeId: open } = selectionRef.current;
-      if (sel && !open && ids.includes(sel)) {
+      if (sel && !open && out.has(sel)) {
         const next = after(sel);
         if (next) {
           memoryFor(key).selectedId = next.id;
           setSelectedId(next.id);
         }
       }
-      const out = ids.filter((id) => !back.current.has(id));
-      setHidden((h) => new Set([...h, ...out]));
-      setLeaving((l) => new Set([...l].filter((x) => !ids.includes(x))));
+      const left = ids.filter((id) => !back.current.has(id));
+      setHidden((h) => new Set([...h, ...left]));
+      setLeaving((l) => new Set([...l].filter((id) => !out.has(id))));
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Recorded now, not after the collapse: leaving the list mid-animation must not bring the rows back.
-    const m = memoryFor(key);
     m.hidden = new Set([...m.hidden, ...ids]);
     if (prefersReducedMotion() || colsRef.current > 1) commit();
     else {
@@ -870,20 +874,19 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       if (timer) clearTimeout(timer);
       unhide(ids);
     };
-  }, [key, setSelectedId, place, unhide]);
+  }, [key, unreadView, setSelectedId, place, unhide]);
+  /** A bulk mark can reach articles on a page still on its way: they are out too, when it comes. */
+  const hideMarked = useCallback((ids: string[]) => {
+    const m = memoryFor(key);
+    const more = ids.filter((id) => !m.hidden.has(id));
+    if (more.length === 0 || pagedRef.current) return;
+    hide(more.filter((id) => idsRef.current.has(id)));
+    const ahead = more.filter((id) => !idsRef.current.has(id));
+    m.hidden = new Set([...m.hidden, ...ahead]);
+    setHidden((h) => new Set([...h, ...ahead]));
+  }, [key, hide, idsRef, pagedRef]);
 
-  // Coming back to a list: rows remembered as hidden that are loaded, unread and not marked read on purpose are
-  // stale (undone or marked unread while this list was not mounted), so they come back. Once per mount.
-  const reconciled = useRef(false);
-  useEffect(() => {
-    if (reconciled.current || src.cards.length === 0) return;
-    reconciled.current = true;
-    const stale = src.cards.filter((i) => hidden.has(i.id) && !i.read && !readIntent.get().has(i.id)).map((i) => i.id);
-    if (stale.length) unhide(stale);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src.cards]);
-
-  // Undone after the list was left and opened again: the undo knows only the list it was made in.
+  // Marked unread again, here or on another device: the row comes back.
   useEffect(
     () =>
       onBecameUnread((ids) => {
@@ -933,6 +936,14 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     for (const id of back.ids) went.delete(id);
     place.rowsBack(left, back.now);
   }, [hidden, place, key]);
+  // And one that was not here then: the list was not on screen, or did not have the article until it was read again.
+  // After the effect above, which is for rows already back.
+  useLayoutEffect(() => {
+    const unread = src.cards.filter((i) => hidden.has(i.id) && !i.read && !readIntent.get().has(i.id)).map((i) => i.id);
+    const back = notMarkedSince(unread, false);
+    if (back.length) unhide(back);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src.cards]);
 
   /** Swipe right, `m` in the menu: toggle read. Unread view: a row that became read leaves at once. */
   const mutedView = scope.view === "muted";
@@ -958,7 +969,6 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   const intent = useStore(readIntent);
   const pendingLeave = useRef(new Map<string, { timer?: ReturnType<typeof setTimeout>; waiting: boolean; undoHide?: () => void }>());
   const activeRef = useLatestRef(activeId);
-  const idsRef = useLatestRef<ReadonlySet<string>>(loadedIdSet);
   useEffect(() => {
     const pend = pendingLeave.current;
     if (!unreadView) return;
@@ -997,7 +1007,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const m = memoryFor(key);
       for (const [id, e] of pend) {
         if (e.timer) clearTimeout(e.timer);
-        if (!e.undoHide && !e.waiting) m.hidden = new Set([...m.hidden, id]);
+        if (e.undoHide || e.waiting) continue;
+        m.hidden = new Set([...m.hidden, id]);
+        m.marked.add(id);
       }
       pend.clear();
     };
@@ -1020,9 +1032,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const part = side === "above" ? list.slice(0, at) : list.slice(at + 1);
       const local = part.filter((i) => !i.read).map((i) => i.id);
       const restore = unreadView && local.length ? hide(local) : undefined;
-      void act.markSide({ scope: within, order: within.order === "oldest" ? "oldest" : "date", side, anchor: item, maxId: reach.asOf ?? asOf.current }, local, restore, unhide);
+      void act.markSide({ scope: within, order: within.order === "oldest" ? "oldest" : "date", side, anchor: item, maxId: reach.asOf ?? asOf.current }, local, restore, unhide, unreadView ? hideMarked : undefined);
     },
-    [srcRef, hiddenRef, act, hide, unhide, scope, markScope, unreadView, rank],
+    [srcRef, hiddenRef, act, hide, unhide, hideMarked, scope, markScope, unreadView, rank],
   );
 
   // The bound is taken when the reader is asked: the call it returns marks what the question was about, even if the
@@ -1039,7 +1051,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const maxId = asOf.current;
       return () => {
         const restore = unreadView && local.length ? hide(local) : undefined;
-        void act.markAll(markScope, maxId, local, restore, unhide);
+        void act.markAll(markScope, maxId, local, restore, unhide, unreadView ? hideMarked : undefined);
       };
     }
     // No section has come back, so there is no bound: marking would take in articles the reader has not seen.
@@ -1048,9 +1060,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     const all = [...new Set(requests.flatMap((r) => r.local))];
     return () => {
       const restore = unreadView && all.length ? hide(all) : undefined;
-      void act.markAllIn(requests, restore, unhide);
+      void act.markAllIn(requests, restore, unhide, unreadView ? hideMarked : undefined);
     };
-  }, [act, hide, unhide, items, scope, markScope, unreadView, srcRef]);
+  }, [act, hide, unhide, hideMarked, items, scope, markScope, unreadView, srcRef]);
 
   /**
    * A Digest heading's Mark section read: every unread article of that one section, up to the section's own bound (the
@@ -1067,9 +1079,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const gone = hiddenRef.current;
       const local = reach.cards.filter((i) => !i.read && !gone.has(i.id)).map((i) => i.id);
       const restore = unreadView && local.length ? hide(local) : undefined;
-      void act.markAllIn([{ scope: reach.scope ?? markScope, maxId: reach.asOf ?? asOf.current, local }], restore, unhide);
+      void act.markAllIn([{ scope: reach.scope ?? markScope, maxId: reach.asOf ?? asOf.current, local }], restore, unhide, unreadView ? hideMarked : undefined);
     },
-    [srcRef, hiddenRef, act, hide, unhide, scope.view, markScope, unreadView],
+    [srcRef, hiddenRef, act, hide, unhide, hideMarked, scope.view, markScope, unreadView],
   );
   const digestView = useMemo(() => (src.digest ? { ...src.digest, markSection: mutedView ? undefined : markSection } : undefined), [src.digest, markSection, mutedView]);
 
@@ -1251,7 +1263,9 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const el = parentRef.current;
       // Focus on a row that is about to give way stays with the list.
       if (el && el !== document.activeElement && el.contains(document.activeElement)) focusFromScript(el, { preventScroll: true });
+      const { marked } = memoryFor(key);
       memory.delete(key);
+      memoryFor(key).marked = marked;
       sentByScroll.current = memoryFor(key).sentByScroll;
       seenIds.current = memoryFor(key).seenByScroll;
       asOf.current = undefined;
@@ -1259,7 +1273,8 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       // A page's stories are judged afresh: nothing of the old ones is kept still under the reader, or counted as passed.
       lookFrom(null);
       pagePassed.current.clear();
-      setHidden(new Set());
+      // The new start can be from before the last marks: what is read in an Unread list by now is left out of it.
+      setHidden(new Set(unreadView ? src.cards.filter((i) => i.read).map((i) => i.id) : []));
       setLeaving(new Set());
     },
     scrollToStart: (smooth) => {

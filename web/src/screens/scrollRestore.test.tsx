@@ -352,27 +352,31 @@ describe("coming back to a long list (#94)", () => {
   describe("after a look at something else on a phone, Undo of Mark above as read", () => {
     const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
     const list = () => screen.getByTestId("list-scroll");
-    /** Reads down to 2200 px and marks the nine articles above the tenth, which takes the list to its top. */
-    async function markAbove(asOf: () => string) {
+    const yOf = (id: string) => (rowsOf(list()).find((r) => r.id === id)?.top ?? NaN) - list().scrollTop;
+    /** Reads down to `far` and marks the articles above the one there, which takes the list to its top. `items` answers
+     * for the list, with `above` while they are marked. */
+    async function markAbove(asOf: () => string, far = 2200, items = (_url: URL, _marked: string[]) => pageOf(cards, null, asOf())) {
       // As a browser does, the list hears of a scroll of its own later, not in the middle of it.
       vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
         if (typeof opts !== "object" || opts.top === undefined) return;
         this.scrollTop = Math.max(0, opts.top);
         setTimeout(() => this.dispatchEvent(new Event("scroll")), 0);
       });
-      const above = cards.slice(0, 9).map((c) => c.id);
+      const nth = Math.floor(far / ROW);
+      const above = cards.slice(0, nth).map((c) => c.id);
+      let marked: string[] = [];
       mockFetch({
         "GET /api/bootstrap": () => json(bootstrap),
-        "GET /api/items": () => json(pageOf(cards, null, asOf())),
+        "GET /api/items": (url) => json(items(url, marked)),
         "GET /api/feeds": () => json([]),
         ...Object.fromEntries(cards.map((c, i) => [`GET /api/items/${c.id}`, () => json(detail(i + 1))])),
-        "POST /api/items/mark-read": () => json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true }),
+        "POST /api/items/mark-read": (_url, init) => ((marked = (JSON.parse(String(init?.body)) as { read: boolean }).read ? above : []), json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true })),
       });
       const qc = makeQueryClient({ retry: false });
       window.history.replaceState({ idx: 0 }, "", "/l/unread");
       render(<App client={qc} />);
       await screen.findByText("Article number 1");
-      for (let y = ROW; y <= 2200; y += ROW) {
+      for (let y = ROW; y <= far; y += ROW) {
         act(() => {
           list().scrollTop = y;
           list().dispatchEvent(new Event("scroll"));
@@ -381,12 +385,13 @@ describe("coming back to a long list (#94)", () => {
       }
       await pass(500);
       const was = list().scrollTop;
-      const row = list().querySelector<HTMLElement>(`[data-item-id="${cards[9]!.id}"]`)!;
+      const row = list().querySelector<HTMLElement>(`[data-item-id="${cards[nth]!.id}"]`)!;
+      const y = yOf(cards[nth]!.id);
       await userEvent.click(within(row).getByRole("button", { name: /^More actions/ }));
       await userEvent.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
       await pass(600);
       expect(list().scrollTop).toBeLessThan(was - 1000);
-      return { was, qc };
+      return { was, y, qc, first: cards[nth]!.id };
     }
     const open = async (n: number) => {
       await userEvent.click(await screen.findByText(`Article number ${n}`));
@@ -412,6 +417,25 @@ describe("coming back to a long list (#94)", () => {
       expect(list().scrollTop).toBe(was);
     });
 
+    it("goes back to where the list was, on its second page, when it was read again without the articles", async () => {
+      const { qc, first, y } = await markAbove(() => "2000", 35 * ROW, (url, marked) => {
+        const unread = cards.filter((c) => !marked.includes(c.id));
+        const from = Number(url.searchParams.get("cursor") ?? 0);
+        return pageOf(unread.slice(from, from + 30), from + 30 < unread.length ? String(from + 30) : null, "2000");
+      });
+      await userEvent.click(screen.getByRole("link", { name: /Feeds/ }));
+      await act(async () => {
+        await qc.invalidateQueries({ queryKey: keys.items({ view: "unread" }), refetchType: "none" });
+      });
+      await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /Articles/ }));
+      await screen.findByTestId("list-scroll");
+      await pass(600);
+      expect(rowsOf(list()).find((r) => !r.id.startsWith("header"))!.id).toBe(first);
+      await undo();
+      await pass(600);
+      expect(yOf(first)).toBe(y);
+    });
+
     it("stays at the article read last with Next", async () => {
       await markAbove(() => "100");
       await open(11);
@@ -420,7 +444,7 @@ describe("coming back to a long list (#94)", () => {
         await pass(100);
       }
       await back();
-      const y = () => (rowsOf(list()).find((r) => r.id === cards[16]!.id)?.top ?? NaN) - list().scrollTop;
+      const y = () => yOf(cards[16]!.id);
       const at = y();
       expect(at).toBeGreaterThan(0);
       expect(at).toBeLessThan(VIEWPORT - ROW);
