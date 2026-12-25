@@ -30,6 +30,10 @@ export interface Anchor {
   fit?: "view" | "center";
   /** Where it was in the list (its row, or its place among a page's articles): what is there now stands in for it once it is gone. */
   index?: number;
+  /** The list it was in: the next article of that one stands in for it, before what is at its `index`. */
+  among?: readonly { id: string }[];
+  /** How high it was. */
+  h?: number;
 }
 
 interface Hold extends Anchor {
@@ -215,7 +219,7 @@ export function usePlace(args: Args) {
       const from = a.virtualizer.getVirtualItemForOffset(offset + 1)?.index ?? a.rows.length;
       const top = articleAt(a.rows, from, counts) ?? articleAt(a.rows, from, counts, -1);
       const row = top && a.virtualizer.measurementsCache[top.index];
-      return row ? { id: top.card.id, y: tidy(row.start - offset), index: top.index } : null;
+      return row ? { id: top.card.id, y: tidy(row.start - offset), index: top.index, among: a.src.cards, h: row.size } : null;
     }
     // The story a page keeps still when it changes under the reader, so the two never pull at the list in turn.
     const look = firstLook(measurePage(el));
@@ -223,13 +227,13 @@ export function usePlace(args: Args) {
     const inView = counts ? new Map([...look.inView].filter(([id]) => cards.some((c) => c.id === id && counts(c)))) : look.inView;
     const id = keptStory({ ...look, inView });
     const story = id === undefined ? undefined : inView.get(id);
-    if (id !== undefined && story) return { id, y: tidy(story.top), index: cards.findIndex((c) => c.id === id) };
+    if (id !== undefined && story) return { id, y: tidy(story.top), index: cards.findIndex((c) => c.id === id), among: cards, h: story.bottom - story.top };
     if (!counts) return null;
     // None on screen: the next one on the page, or the last one before.
     const last = cards.findLastIndex((c) => look.inView.has(c.id));
     for (const c of [...cards.slice(last + 1), ...cards.slice(0, last + 1).reverse()]) {
       const at = counts(c) && find(c.id);
-      if (at) return { id: c.id, y: tidy(at.y), index: at.index };
+      if (at) return { id: c.id, y: tidy(at.y), index: at.index, among: cards, h: at.h };
     }
     return null;
   }, [scrollerRef, latestRef, find]);
@@ -346,12 +350,32 @@ export function usePlace(args: Args) {
   const [seeking, setSeeking] = useState<string>();
   const sought = useItem(seeking);
 
-  /** What stands in for an article that has left the list since the reader was on it (read, muted, its feed gone). */
-  const standIn = (h: Hold): string | undefined => {
-    if (h.index === undefined || h.index < 0) return undefined;
-    const after = paged ? src.cards[h.index] : articleAt(args.rows, h.index)?.card;
-    return (after ?? (src.more ? undefined : src.cards.at(-1)))?.id;
-  };
+  /**
+   * What stands in for an article that has left the list since the reader was on it (read, muted, its feed gone), and
+   * where: the next article of the list it was in, where it was, or where it ended if the top cut it off. Several can
+   * have left with it, above it too, so what is at its place in the list now is only for a list that is not known.
+   */
+  const standIn = useCallback(
+    (a: Anchor): Anchor | undefined => {
+      const { src: now, rows: drawn, paged: page } = latestRef.current;
+      const was = a.among?.findIndex((c) => c.id === a.id) ?? -1;
+      if (a.among && was >= 0) {
+        const gone = memoryFor(key).hidden;
+        const here = now.cards.filter((c) => !gone.has(c.id));
+        const has = new Set(here.map((c) => c.id));
+        const before = a.among.slice(0, was).findLast((c) => has.has(c.id));
+        // With none of those after it here: they are still to load, or gone too, once the list is as long as it was there.
+        const after = now.more && here.length <= was ? undefined : here[here.findIndex((c) => c.id === before?.id) + 1];
+        const next = a.among.slice(was + 1).find((c) => has.has(c.id)) ?? after ?? (now.more ? undefined : before);
+        return next && { id: next.id, y: a.y !== undefined && a.y < 0 && a.h !== undefined ? Math.min(0, a.y + a.h) : a.y, fit: a.fit };
+      }
+      if (a.index === undefined || a.index < 0) return undefined;
+      const after = page ? now.cards[a.index] : articleAt(drawn, a.index)?.card;
+      const id = (after ?? (now.more ? undefined : now.cards.at(-1)))?.id;
+      return id === undefined ? undefined : { id, y: a.y, fit: a.fit };
+    },
+    [key, latestRef],
+  );
 
   /** The held article is not drawn: load as far as it, take what stands in for it, or give up. */
   const seek = (h: Hold, el: HTMLDivElement): void => {
@@ -367,8 +391,9 @@ export function usePlace(args: Args) {
       if (a && args.lists(a) && digest.sectionAhead(a.feed_id)) return void src.loadMore().catch(() => undefined);
     }
     const next = standIn(h);
-    if (next && next !== h.id && find(next)) {
-      h.id = next;
+    if (next && next.id !== h.id && find(next.id)) {
+      h.id = next.id;
+      h.y = next.y;
       return settle();
     }
     if (!h.seek) {
@@ -426,6 +451,8 @@ export function usePlace(args: Args) {
     // Worked out anew each time: an article is as high as the layout guesses until it has been measured.
     const y = wantedY(h, at.y, at.h, el.clientHeight);
     h.index = at.index;
+    h.among = src.cards;
+    h.h = at.h;
     if (Math.abs(at.y - y) >= 1) scrollBy(el, at.y - y);
     const now = find(h.id);
     h.at = now?.y;
@@ -442,7 +469,7 @@ export function usePlace(args: Args) {
       return;
     }
     boxRef.current.hold = null;
-    memoryFor(key).place = h.forRows && el.scrollTop < 8 ? null : { id: h.id, y: h.fit ? y : h.y, index: at.index };
+    memoryFor(key).place = h.forRows && el.scrollTop < 8 ? null : { id: h.id, y: h.fit ? y : h.y, index: at.index, among: src.cards, h: at.h };
     boxRef.current.unsaved = true;
     args.onHeld(el, true);
     save();
@@ -466,7 +493,7 @@ export function usePlace(args: Args) {
     (ids: readonly string[]) => {
       if (ids.length === 1 && boxRef.current.touch && latestRef.current.virtualizer.isScrolling) return;
       const at = boxRef.current.hold ? null : (topNow((c) => !ids.includes(c.id)) ?? topNow());
-      if (at) hold({ id: at.id, y: at.y }, false, true);
+      if (at) hold({ ...at, index: undefined }, false, true);
     },
     [latestRef, topNow, hold],
   );
@@ -476,14 +503,14 @@ export function usePlace(args: Args) {
     const { activeId: open } = latestRef.current;
     const at = open ? find(open) : null;
     const inView = at && at.y + at.h > 1 && at.y < (scrollerRef.current?.clientHeight ?? 0) - 1;
-    return { at: open && inView ? { id: open, y: at.y, index: at.index } : topNow(), scrolls: memoryFor(key).scrolls, opens: memoryFor(key).opens };
+    return { at: open && inView ? { id: open, y: at.y, index: at.index, among: latestRef.current.src.cards, h: at.h } : topNow(), scrolls: memoryFor(key).scrolls, opens: memoryFor(key).opens };
   }, [key, latestRef, scrollerRef, find, topNow]);
   /**
    * Rows have come back into the list. `left`: where it was when they went, and that is where it goes again if the reader
    * has not scrolled since, though another screen may have covered it: without the rows it could be too short to stay
    * there. Else it stays at `now`. A list that is at its top only because they went has no such place: an article opened
    * and closed beside it since does not count then. It may still be held for their leaving: that is over. A list that was
-   * read again for them can end above that article: it loads as far.
+   * read again for them can be without that article, or end above it: another stands in for it, or it loads as far.
    */
   const rowsBack = useCallback(
     (left: Mark | undefined, now: Mark) => {
@@ -491,15 +518,34 @@ export function usePlace(args: Args) {
       const unscrolled = left?.scrolls === now.scrolls ? left.at : null;
       const was = left?.opens === now.opens ? unscrolled : null;
       if (h && !(h.forRows && was)) return;
-      const to = [was, now.at, unscrolled].filter((a) => a !== null);
-      const here = to.find((a) => find(a.id));
+      // A list that is held has yet to go where it is to be.
+      const to = [was, h ?? now.at, unscrolled].filter((a) => a !== null);
+      const here = to.map((a) => (find(a.id) ? a : standIn(a))).find((a) => a && find(a.id));
       const at = here ?? (latestRef.current.src.more ? to[0] : undefined);
       if (!at) return;
-      hold({ id: at.id, y: at.y, index: here ? undefined : at.index }, !here, true);
+      hold({ ...at, index: here ? undefined : at.index }, !here, true);
       settleRef.current();
     },
-    [latestRef, find, hold],
+    [latestRef, find, standIn, hold],
   );
+
+  // The list was read again under the reader (an Undo, a mark made on another device) and other articles are above the
+  // place now: those read in the list since it was opened are no longer in it, say. It stays at its place.
+  const cardsWas = useRef(src.cards);
+  useLayoutEffect(() => {
+    const was = cardsWas.current;
+    cardsWas.current = src.cards;
+    const m = memory.get(key);
+    const at = m?.place;
+    if (was === src.cards || !at || boxRef.current.hold) return;
+    const above = (cards: readonly Card[]) => {
+      const shown = cards.filter((c) => !m.hidden.has(c.id));
+      return shown.slice(0, shown.findIndex((c) => c.id === at.id) + 1);
+    };
+    const now = above(src.cards);
+    const before = above(was);
+    if (before.length > 0 && (now.length !== before.length || now.some((c, i) => c.id !== before[i]!.id))) hold(at, false, true);
+  }, [src.cards, key, hold]);
 
   // The list is drawn in another shape: back to the place, unless it is on its way to one.
   const shapeNow = `${shape}|${paged}`;
@@ -630,10 +676,10 @@ export function usePlace(args: Args) {
       looked();
       const at = find(id);
       if (!at) return;
-      memoryFor(key).place = { id, y: at.y, index: at.index };
+      memoryFor(key).place = { id, y: at.y, index: at.index, among: latestRef.current.src.cards, h: at.h };
       boxRef.current.unsaved = true;
     },
-    [looked, find, key],
+    [looked, find, key, latestRef],
   );
   return useMemo(
     () => ({ holding, settle: resettle, capture, isOwnScroll, noteOwnScroll, notePut, forget, laidOut, looked, openedFrom, mark, rowsLeave, rowsBack }),

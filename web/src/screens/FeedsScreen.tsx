@@ -246,9 +246,14 @@ export function FeedsScreen() {
   const qc = useQueryClient();
   const favs = useFavorites();
   const dp = useDevicePrefs();
-  const open = (useLocation().state as { open?: string } | null)?.open;
+  const { pathname, search, hash, state } = useLocation();
+  const open = (state as { open?: string } | null)?.open;
   const [adding, setAdding] = useState(open === "add");
   const [importing, setImporting] = useState(open === "import");
+  // Read once: left in the history entry, Back to this screen or a reload would open the dialog again.
+  useEffect(() => {
+    if (open) navigate({ pathname, search, hash }, { replace: true, state: null });
+  }, [open, navigate, pathname, search, hash]);
   const [editing, setEditing] = useState<Feed | null>(null);
   const [cleaning, setCleaning] = useState(false);
   // The menu offers the cleanup only while the server knows of a folder with no feed (refetched with the feeds).

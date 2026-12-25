@@ -51,7 +51,13 @@ function Changes({ pending }: { pending: number }) {
     };
   }, [qc, pending]);
   return (
-    <ul className="w-full list-disc pl-9 text-fg2" data-testid="offline-changes">
+    <ul
+      // A box that scrolls: the keyboard has to reach it, which Safari does not see to by itself.
+      tabIndex={0}
+      aria-label="Changes waiting to be sent"
+      className="max-h-[40vh] w-full list-disc overflow-y-auto overscroll-contain pl-9 text-fg2"
+      data-testid="offline-changes"
+    >
       {(rows ?? []).map((r, i) => (
         <li key={i}>{r}</li>
       ))}

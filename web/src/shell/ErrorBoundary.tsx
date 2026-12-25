@@ -1,6 +1,7 @@
 import { Component, Suspense, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError, authStore, CAUSE_PHRASE, failureCause } from "@/api/client";
+import { useBootstrap } from "@/api/queries";
 import { handFocusOn } from "@/lib/handFocusOn";
 import { ChunkLoadError, resetFailedScreens, retryFailedScreens } from "@/lib/lazyScreen";
 import { offlineStore, setSessionExpired } from "@/lib/offlineState";
@@ -178,8 +179,10 @@ export class ErrorBoundary extends Component<Props, State> {
 export function RoutedErrorBoundary({ children, inShell }: { children: ReactNode; inShell?: boolean }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  // Without the shell there is no navigation. Signed in, Unread is a step inside the app: it needs no answer from the server.
-  const onLeave = useStore(authStore) === "in" && !inShell ? () => void navigate("/l/unread") : undefined;
+  // Without the shell there is no navigation. Signed in, Unread is a step inside the app: it needs no answer from the
+  // server. Not before the first setup is done, which every address leads to until then (Gate).
+  const settingUp = useBootstrap(false).data?.user.setup_pending === true;
+  const onLeave = useStore(authStore) === "in" && !settingUp && !inShell ? () => void navigate("/l/unread") : undefined;
   return (
     <ErrorBoundary resetKey={pathname} notDownloaded={(again) => <NotDownloaded onAgain={again} inShell={inShell} onLeave={onLeave} />}>
       {children}

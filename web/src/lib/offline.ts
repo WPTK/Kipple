@@ -509,13 +509,20 @@ async function doFlush(qc?: QueryClient): Promise<void> {
       clearTimeout(timer);
       sending = undefined;
     }
+    // What the server just took is what the screen shows, whether or not the event stream is up to say so: as the queue
+    // has it now, without the articles a change made online has settled meanwhile (supersede), or a later one here will.
+    if (qc && confirmed.at(-1) === r) {
+      const rows = await safe((b) => b.all(), []);
+      const now = rows.find((x) => x.seq === r.seq);
+      const later = rows.filter((x) => x.seq > r.seq && x.kind === r.kind);
+      if (now?.kind === "star" && !later.some((x) => x.kind === "star" && x.id === now.id)) patchItems(qc, [now.id], { starred: now.starred });
+      if (now?.kind === "read") patchItems(qc, now.ids.filter((id) => !later.some((x) => x.kind === "read" && x.ids.includes(id))), { read: now.read });
+    }
     await safe((b) => b.del(r.seq), undefined);
     sent++;
   }
   const left = await refreshCount();
   if (sent > 0 && qc) void qc.invalidateQueries({ queryKey: keys.bootstrap });
-  // What the server just took is what the screen shows, whether or not the event stream is up to say so.
-  if (qc) for (const r of confirmed) patchItems(qc, r.kind === "star" ? [r.id] : r.ids, r.kind === "star" ? { starred: r.starred } : { read: r.read });
   marksSent(new Set(left.flatMap((r) => (r.kind === "read" ? r.ids : []))));
   if (qc) {
     // A change confirmed after the undo that clears the mute (a later mark unread or star, not an undo) decides that article.

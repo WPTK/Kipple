@@ -16,7 +16,7 @@ Changes not yet in a release are one file each in [`changes/`](changes/); they a
 
 ### Fixed
 
-- Add feed and Edit feed: a large feed you add, or give a new address, goes before the large feeds that are being refreshed.
+- Add feed and Edit feed: the check of an address that leads to a large feed goes before the large feeds that are being refreshed.
 - Add feed: a first fetch that takes long says how it ended while the dialog is open.
 - Command line: `kipple address clear` says which entries were already empty.
 - Command line: `kipple address`, `api-password` and `import` create no folder when the one given with `--data` does not exist.
@@ -41,15 +41,17 @@ Changes not yet in a release are one file each in [`changes/`](changes/); they a
 - Settings: "One per line" stands before More, longer choices have more room inside their buttons, and resetting a device no longer names a keyboard setting.
 - Large text on a phone: the themes, the keyboard keys in About and the line beside the buttons of a new filter take the full width, each on a row of its own.
 - Offline: every screen can be scrolled until its last button is clear of the notice, as the article lists could.
-- Offline notice: at large text on a phone, **Show changes** goes under the text, which had one word on each line.
+- Offline notice: at large text on a phone, **Show changes** goes under the text, which had one word on each line. A long list of changes scrolls instead of covering the screen.
 - Your year, Stats, backups, the fetch log and messages: counts are written with separators, such as 1,437, as in the rest of the app.
 - Offline: a screen or dialog that cannot be downloaded leaves everything around it in place, and loads by itself once Kipple answers again.
+- Feeds: the Add feed or Import dialog opened from another screen does not open again after Back or a reload.
 - Setup: an empty username and an empty password are both named at the first press of Create my account.
 - Headers: a word of the title is not broken over two lines, the count stands clear of the Show buttons on a phone held sideways, and Year and Share stand apart in Your year.
 - Your year: in the shared picture no label runs out of its tile and no number touches the text beside it, whatever font the device has.
 - Text size: at Largest, the titles of screens, the dates in Stats settings and the choices in Edit feed are shown whole.
 - Search: Back from an article returns to the same place in the results, also when Enter was not pressed. The screen says why **Mark all results as read** is off until then.
-- Unread: Undo, and a mark unread on another device, bring an article back to a list that was loaded again, or further, since.
+- Unread: Undo, and a mark unread on another device, bring an article back to a list that was loaded again, or further, since. The list stays at the article you were at.
+- Unread: a mark that finds no connection no longer replaces a newer mark of the same article.
 
 ## [2.0.2] - 2026-12-25
 

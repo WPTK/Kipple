@@ -77,4 +77,6 @@ it("Import opened from the empty list, with no button of this screen behind it, 
   await userEvent.setup().click(within(await message()).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(screen.getByRole("button", { name: "Feed actions" })).toHaveFocus());
+  // Asked for once: what Back to this screen, or a reload, finds no longer asks for it.
+  expect((window.history.state as { usr?: unknown }).usr ?? null).toBeNull();
 });
