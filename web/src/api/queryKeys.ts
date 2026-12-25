@@ -1,4 +1,4 @@
-import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, Query, QueryCache, QueryClient } from "@tanstack/react-query";
 import type { Bootstrap, Card, Headline, ItemDetail, ItemsPage, Scope } from "./types";
 import { READING_LENGTH_QUERY, isReadingLength } from "@/lib/readingLength";
 
@@ -95,19 +95,54 @@ export function itemsParams(scope: Scope, cursor?: string, limit = PAGE_SIZE) {
 type ListMatch = (scopeKey: string) => boolean;
 export type ItemPatch = Partial<Pick<Card, "read" | "starred" | "muted_by" | "muted_by_name">>;
 
+/** One change of the articles `ids` in the cached lists. */
+interface ListChange {
+  ids: ReadonlySet<string>;
+  change: (items: Card[], ids: ReadonlySet<string>) => Card[];
+}
+
 /**
- * Change the articles `ids` in the cached lists that hold one. A write by itself says that a list is as the server has it,
- * and so takes off the mark "read again when next opened". It is put back: a changed article does not bring in the ones
- * the mark is there for.
+ * The changes made to a list while a request for it runs, oldest first. Its end writes what is older than they are: the
+ * pages there were when the next one was asked for (the library keeps a copy of them), or articles as the server had
+ * them before the change reached it. So they are made once more then.
  */
-function writeLists(qc: QueryClient, ids: string[], change: (items: Card[], ids: ReadonlySet<string>) => Card[], match: ListMatch = () => true): void {
-  const set = new Set(ids);
+const duringRead = new WeakMap<Query, ListChange[]>();
+const watched = new WeakSet<QueryCache>();
+
+function watchReads(qc: QueryClient): void {
+  const cache = qc.getQueryCache();
+  if (watched.has(cache)) return;
+  watched.add(cache);
+  cache.subscribe((e) => {
+    if (e.type !== "updated" || e.query.state.fetchStatus !== "idle") return;
+    const changes = duringRead.get(e.query);
+    if (!changes) return;
+    duringRead.delete(e.query);
+    // A request that failed or was dropped wrote nothing: the changes are still there.
+    if (e.action.type === "success") for (const c of changes) writeList(qc, e.query, c);
+  });
+}
+
+/**
+ * Make a change in one cached list, if it holds one of the articles. A write by itself says that a list is as the server
+ * has it, and so takes off the mark "read again when next opened". It is put back: a changed article does not bring in
+ * the ones the mark is there for.
+ */
+function writeList(qc: QueryClient, q: Query, { ids, change }: ListChange): void {
+  const old = q.state.data as InfiniteData<ItemsPage> | undefined;
+  if (!old?.pages.some((p) => p.items.some((i) => ids.has(i.id)))) return;
+  const again = q.state.isInvalidated;
+  qc.setQueryData<InfiniteData<ItemsPage>>(q.queryKey, { ...old, pages: old.pages.map((p) => (p.items.some((i) => ids.has(i.id)) ? { ...p, items: change(p.items, ids) } : p)) });
+  if (again) q.invalidate();
+}
+
+/** Change the articles `ids` in the cached lists whose scope key passes `match`. */
+function writeLists(qc: QueryClient, ids: string[], change: ListChange["change"], match: ListMatch = () => true): void {
+  watchReads(qc);
+  const c: ListChange = { ids: new Set(ids), change };
   for (const q of qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (x) => match(String(x.queryKey[1])) })) {
-    const old = q.state.data as InfiniteData<ItemsPage> | undefined;
-    if (!old?.pages.some((p) => p.items.some((i) => set.has(i.id)))) continue;
-    const again = q.state.isInvalidated;
-    qc.setQueryData<InfiniteData<ItemsPage>>(q.queryKey, { ...old, pages: old.pages.map((p) => (p.items.some((i) => set.has(i.id)) ? { ...p, items: change(p.items, set) } : p)) });
-    if (again) q.invalidate();
+    if (q.state.fetchStatus !== "idle") duringRead.set(q, [...(duringRead.get(q) ?? []), c]);
+    writeList(qc, q, c);
   }
 }
 

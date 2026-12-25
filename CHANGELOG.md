@@ -19,6 +19,7 @@ Changes not yet in a release are one file each in [`changes/`](changes/); they a
 
 - Digest: a page left while a section was loading more is up to date when you open it again.
 - Reader: on a phone, a list keeps loading when you open an article from it, go to the next one or go back.
+- Lists: an article marked or starred while the list loads more keeps its mark.
 - Lists: a reload soon after a picture did not load goes back to the same spot.
 - Lists: on a busy phone, going back to the top of a list loads the new articles instead of only counting them.
 - Lists: Undo after Mark above goes back to the place the list had, also on a phone when an article or another screen was open in between.

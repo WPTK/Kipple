@@ -45,18 +45,25 @@ func TestListsCutWhatOlderReleasesStored(t *testing.T) {
 	set("zebra "+long, long, "http://a.example/"+long, "http://a.example/"+long, "http://a.example/"+long)
 	e.exec("INSERT INTO items_fts(items_fts) VALUES('rebuild')")
 	for _, c := range listed() {
-		require.Equal(t, "zebra "+strings.Repeat("€", fetch.MaxWords-6), c.Title)
-		require.Equal(t, strings.Repeat("€", fetch.MaxWords), c.Author)
+		require.Equal(t, "zebra "+strings.Repeat("€", fetch.MaxWords-9)+"…", c.Title)
+		require.Equal(t, strings.Repeat("€", fetch.MaxWords-3)+"…", c.Author)
 		require.Empty(t, c.URL)
 		require.Nil(t, c.Image)
 	}
 	latest, err := e.db.LatestHeadlines(e.ctx, 3)
 	require.NoError(t, err)
 	require.Len(t, latest[0].Items, 3)
-	require.Equal(t, "zebra "+strings.Repeat("€", fetch.MaxWords-6), latest[0].Items[0].Title)
+	require.Equal(t, "zebra "+strings.Repeat("€", fetch.MaxWords-9)+"…", latest[0].Items[0].Title)
 	subs, err := e.db.uiFeeds(e.ctx, StatusEnv{}, "f.id = ?", id)
 	require.NoError(t, err)
 	require.Empty(t, subs[0].SiteURL)
+
+	words := strings.Repeat("zebra ", 1000)
+	set(words, words, "", "", "")
+	e.exec("INSERT INTO items_fts(items_fts) VALUES('rebuild')")
+	for _, c := range listed() {
+		require.Equal(t, []string{fetch.CutWords(words), fetch.CutWords(words)}, []string{c.Title, c.Author})
+	}
 
 	address := "http://a.example/" + strings.Repeat("p", feedurl.MaxLen-len("http://a.example/"))
 	set("zebra", "a", address, address, address)
@@ -277,7 +284,7 @@ func TestLongWordsAreCutWhereverTheyAreRead(t *testing.T) {
 	item := scalar[int64](t, e.db.Reader(), "SELECT id FROM items")
 	now := e.clk.Now().Unix()
 	long := strings.Repeat("€", 100_000)
-	cut := strings.Repeat("€", fetch.MaxWords)
+	cut := strings.Repeat("€", fetch.MaxWords-3) + "…"
 	e.exec("UPDATE items SET title = ?1, author = ?1, url = 'https://ex.com/' || ?1", long)
 	e.exec("UPDATE feeds SET site_url = 'https://ex.com/' || ?", long)
 
