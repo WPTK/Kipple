@@ -659,7 +659,7 @@ database without these steps, it does not start, the container exits with status
 keeps restarting) and nothing is changed on the volume. `docker logs kipple` shows the refusal. A binary that records
 versions names the Kipple that wrote the database and what to do:
 
-    kipple: store: store: database schema version 11 is newer than this binary (10); refusing to start. The last Kipple
+    kipple: store: database schema version 11 is newer than this binary (10); refusing to start. The last Kipple
     that started on this database is vB. To run Kipple vA (schema 10), restore
     pre-migration-10-11-1759700000000000000.db from the backup folder (docs/deploy.md, Rolling back). Otherwise run
     vB or newer.

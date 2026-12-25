@@ -42,9 +42,9 @@ type Result struct {
 }
 
 // findTimeout is the time a site has to answer one Find, headers and body together, and FindWait the most that large
-// answers wait for other documents (fetch.ReadBody): one of those can take a slow server 20 seconds. Adding a feed can take
-// two Finds, which share that wait, and must end within the server's own limit for an answer (60 s). Variables so tests can
-// shorten them.
+// answers wait for other documents (fetch.ReadBody). One of those can take a very slow server longer than that, but adding
+// a feed must end within the server's own limit for an answer (60 s), and can take two Finds, which share that wait, and the
+// first fetch. Variables so tests can shorten them.
 var (
 	findTimeout = 10 * time.Second
 	FindWait    = 25 * time.Second
