@@ -213,6 +213,15 @@ describe("the repair surface", () => {
     expect(m.calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(String(c.init?.body)) as unknown)).toEqual([{ custom_title: "Mine", url: "y.test/feed" }]);
   });
 
+  it("an emptied Title in Edit feed shows the feed's own title, not the name it was given", async () => {
+    go("/health", [health()], { "GET /api/feeds/1": () => json({ ...detail, title: "Mine", custom_title: "Mine", own_title: "The feed's own" }) });
+    const user = userEvent.setup();
+    await user.click((await screen.findAllByRole("button", { name: /^Edit address of/ }))[0]!);
+    const title = await within(await screen.findByRole("dialog", { name: "Edit feed" })).findByLabelText("Title");
+    expect(title).toHaveValue("Mine");
+    expect(title).toHaveAttribute("placeholder", "The feed's own");
+  });
+
   it("the summary line is the filter", async () => {
     go("/health", [health(), health({ id: "9", title: "Fine", status: "ok", last_error: null, last_error_class: null, consecutive_failures: 0 })]);
     const user = userEvent.setup();

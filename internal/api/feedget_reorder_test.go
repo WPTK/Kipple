@@ -28,6 +28,12 @@ func TestGetFeedReturnsTheDetailPatchReturns(t *testing.T) {
 	for _, k := range []string{"url", "url_original", "position", "dedup_mode", "next_fetch_at", "starred_count", "retention", "fulltext", "interval_minutes", "enabled"} {
 		require.Contains(t, got, k)
 	}
+	// the name without the custom title: the feed's address until a fetch names it
+	require.Equal(t, "https://a.example/feed", got["own_title"])
+	h.exec(`UPDATE feeds SET title = ' Ledger ' WHERE id = ?`, id)
+	_, got, _ = h.api(c, "GET", path, "")
+	require.Equal(t, "Ledger", got["own_title"])
+	require.Equal(t, "Mine", got["title"])
 	// identical to what a PATCH answers
 	_, patched, _ := h.api(c, "PATCH", path, `{}`)
 	require.Equal(t, patched, got)

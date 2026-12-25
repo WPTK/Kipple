@@ -105,6 +105,8 @@ export interface FeedDetail extends Feed {
   url: string;
   url_original: string | null;
   custom_title: string | null;
+  /** What the feed is called without a custom title: its own title, or its address. Absent from a server older than 2.0.3. */
+  own_title?: string;
   position: number;
   enabled: boolean;
   disabled_reason: string | null;
