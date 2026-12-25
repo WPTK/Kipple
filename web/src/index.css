@@ -269,7 +269,7 @@ body {
 }
 :where(:root:not([data-pointer-focus])) .row-link:focus-visible::before {
   outline: var(--kp-ring-w) solid var(--kp-ring-color);
-  outline-offset: calc(var(--kp-ring-w) * -1);
+  outline-offset: calc(var(--kp-ring-w) * -1 - var(--kp-ring-sel, 0px));
 }
 
 /* A focusable scroll region that fills its pane (Your year): the ring goes inside, where the screen edges and

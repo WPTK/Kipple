@@ -338,12 +338,18 @@ func TestFirstFetchTrimIsNotCountedAsUnreadBacklog(t *testing.T) {
 	id := e.addFeed("http://a.example/feed")
 	e.exec("UPDATE feeds SET retention = 50 WHERE id = ?", id)
 	info := e.fetchBody(id, rss(numbered(300)...))
-	require.Equal(t, 300, info.New)
+	require.Equal(t, 50, info.New, "what was trimmed at once is not reported as new")
+	require.Len(t, info.NewIDs, 50)
 	require.EqualValues(t, 250, info.Trimmed)
 	require.Equal(t, 50, e.count("SELECT count(*) FROM items"))
 	require.Equal(t, 250, e.count("SELECT count(*) FROM trimmed_items"))
 	require.Zero(t, e.count("SELECT trimmed_unread_count FROM feeds WHERE id = ?", id), "same-transaction trims are excluded")
-	require.Equal(t, 1, e.count("SELECT count(*) FROM fetch_log WHERE trimmed_items = 250"))
+	require.Equal(t, 1, e.count("SELECT count(*) FROM fetch_log WHERE trimmed_items = 250 AND new_items = 300"))
+
+	// A later fetch trims older items, which were in the lists: its own new ones all count.
+	info = e.fetchBody(id, rss(append(numbered(300), spec{guid: "later", age: time.Second}, spec{guid: "later2", age: time.Second})...))
+	require.Equal(t, 2, info.New)
+	require.EqualValues(t, 2, info.Trimmed)
 }
 
 func TestTrimRunsOnNotModified(t *testing.T) {
@@ -421,7 +427,7 @@ func TestChunkedCommitWhoseLastChunkInsertsNothingCountsEveryTrimmedUnread(t *te
 	e.fetchBody(id, rss(all[500:]...))
 	e.exec("UPDATE feeds SET retention = 100 WHERE id = ?", id)
 	info := e.fetchBody(id, rss(all...))
-	require.Equal(t, 500, info.New)
+	require.Zero(t, info.New)
 	require.EqualValues(t, 600, info.Trimmed)
 	require.Equal(t, 600, e.count("SELECT trimmed_unread_count FROM feeds WHERE id = ?", id))
 }
@@ -1132,7 +1138,7 @@ func TestFollowUpTrimBatchesShareTheCommitsBoundaryWhenItCountsArrivals(t *testi
 	before := e.count("SELECT coalesce(sum(new_items), 0) FROM feed_daily_new WHERE feed_id = ?", id)
 
 	info := e.fetchBody(id, rss(all...))
-	require.Equal(t, 500, info.New)
+	require.Equal(t, 50, info.New, "of the 500 that arrived")
 	require.EqualValues(t, 650, info.Trimmed)
 	require.False(t, info.TrimPending)
 	// chunks hold g0-249, g250-499 and g500-699; the last chunk's g500-649 were trimmed unseen

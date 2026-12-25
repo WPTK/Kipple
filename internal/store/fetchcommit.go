@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,10 +21,12 @@ const (
 
 // CommitInfo summarizes one committed fetch.
 type CommitInfo struct {
+	// New counts NewIDs: the new items the feed still has. One that this fetch's own trim removed was never in a
+	// list, so it is in Trimmed only (its fetch_log row keeps the number inserted).
 	New     int
 	Updated int
 	Trimmed int64
-	NewIDs  []int64 // ascending; every new item, muted ones included
+	NewIDs  []int64 // ascending; muted ones included
 	// MutedIDs are the new items a mute rule muted (already read, never queued for
 	// full text, left out of the fetch.done new_item_ids). Muted, MarkedRead and Starred
 	// count what the filters did to this fetch's new items (a match counts only when its
@@ -204,7 +207,35 @@ func (d *DB) CommitFetchTimeout(ctx context.Context, res *fetch.Result, perChunk
 			d.log.Warn("store: read rate correction after trim", "feed", res.Snap.ID, "err", cerr)
 		}
 	}
+	if st.trimmed > 0 && len(st.newIDs) > 0 {
+		cctx, cancel := context.WithTimeout(ctx, perChunk)
+		defer cancel()
+		if err := d.dropTrimmedNew(cctx, st); err != nil {
+			// The fetch is committed; only its count of new items has the trimmed ones in it.
+			d.log.Warn("store: new items after trim", "feed", res.Snap.ID, "err", err)
+		}
+	}
 	return info(), nil
+}
+
+// dropTrimmedNew takes the items the trim removed out of the new ones the commit reports.
+func (d *DB) dropTrimmedNew(ctx context.Context, st *commitState) error {
+	b, err := jsonText(st.newIDs)
+	if err != nil {
+		return err
+	}
+	kept, err := queryIDs(ctx, d.reader, `SELECT j.value FROM json_each(?) j CROSS JOIN items i ON i.id = j.value`, b)
+	if err != nil {
+		return err
+	}
+	has := make(map[int64]bool, len(kept))
+	for _, id := range kept {
+		has[id] = true
+	}
+	gone := func(id int64) bool { return !has[id] }
+	st.newIDs = slices.DeleteFunc(st.newIDs, gone)
+	st.mutedIDs = slices.DeleteFunc(st.mutedIDs, gone)
+	return nil
 }
 
 // commitChunkTestHook, when set (tests only), runs at the end of each chunk's

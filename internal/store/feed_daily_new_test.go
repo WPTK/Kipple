@@ -93,7 +93,7 @@ func TestFeedDailyNewLeavesOutItemsTheSameCommitTrims(t *testing.T) {
 	e.fetchBody(id, rss(numbered(50)...))
 	// 200 new items, all newer than the 50 kept: the trim keeps the newest 50 of the feed, all of them new.
 	info := e.fetchBody(id, rss(append(numbered(50), newer(200)...)...))
-	require.Equal(t, 200, info.New)
+	require.Equal(t, 50, info.New, "of the 200 that arrived")
 	require.EqualValues(t, 200, info.Trimmed)
 	require.Equal(t, 50, e.newsDaily(id, base), "200 arrived, 50 were kept")
 }
@@ -166,7 +166,7 @@ func TestFeedDailyNewTrimCorrectionAcrossChunks(t *testing.T) {
 	// first-fetched items (g0..g9 were published 10 to 1 minutes before base, newer than the 620-item
 	// document dates them) and 90 new, all from the last chunk.
 	info := e.fetchBody(id, rss(numbered(620)...))
-	require.Equal(t, 610, info.New)
+	require.Equal(t, 90, info.New, "of the 610 that arrived")
 	require.EqualValues(t, 520, info.Trimmed)
 	// The last chunk's 30 trimmed items were never visible: taken back. The first two chunks' 490 were
 	// visible between the chunks and may have been opened: they stay counted, and in the row.
@@ -229,7 +229,7 @@ func TestFeedDailyNewTrimToZeroDeletesTheRow(t *testing.T) {
 	e.exec("CREATE TRIGGER seen_daily AFTER INSERT ON feed_daily_new BEGIN INSERT INTO seen VALUES (NEW.new_items); END")
 	// Two new items, both older than the 50 kept: the trim removes both.
 	info := e.fetchBody(id, rss(append(numbered(50), spec{guid: "o1", age: time.Hour}, spec{guid: "o2", age: 2 * time.Hour})...))
-	require.Equal(t, 2, info.New)
+	require.Zero(t, info.New)
 	require.EqualValues(t, 2, info.Trimmed)
 	require.Equal(t, 2, e.count("SELECT sum(n) FROM seen"), "the chunk counted both")
 	require.Zero(t, e.count("SELECT count(*) FROM feed_daily_new"), "the trim took both back and deleted the row")

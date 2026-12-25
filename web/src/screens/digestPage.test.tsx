@@ -5,8 +5,8 @@ import { onlineManager } from "@tanstack/react-query";
 import { queueStar } from "@/lib/offline";
 import { axe } from "vitest-axe";
 import App, { makeQueryClient } from "@/App";
-import { applyCounts } from "@/api/events";
-import { keys } from "@/api/queries";
+import { applyCounts, handleServerEvent } from "@/api/events";
+import { WAS_LOADED, keys } from "@/api/queries";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore, reduceEvent } from "@/api/events";
 import type { Bootstrap, Card, Feed, ItemDetail } from "@/api/types";
@@ -17,6 +17,7 @@ import { clearToasts } from "@/shell/toasts";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
 import { fingerOnly } from "@/test/media";
 import { clearListMemory, resetScrollReadForTests } from "./ListPane";
+import { memoryFor } from "./listMemory";
 import { clearDigestPlaces, FIRST_SECTIONS, STEP_SECTIONS } from "./digestSource";
 import { AWAY_MS } from "@/lib/away";
 import { listPlace, rememberListTop } from "@/lib/listPlace";
@@ -1551,6 +1552,17 @@ describe("Digest on a touch screen and its headings", () => {
     await user.click(within(toast.closest("[role=status]") as HTMLElement).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(posts().filter((b) => b.read === false)).toHaveLength(1));
     await waitFor(() => expect(container.querySelector('[data-item-id="2000"]')).not.toHaveAttribute("data-read"));
+  });
+
+  it("stays as it is when an article marked read in another list is unread again", async () => {
+    const { calls } = routes({ boot: library([3, 3]), counts: [3, 3] });
+    const client = makeQueryClient({ retry: false });
+    go("/l/unread", client);
+    await screen.findByText("Beta story 1");
+    memoryFor("unread|feed:77").marked.set("7700", WAS_LOADED);
+    act(() => handleServerEvent(client, { type: "items.state", data: { ids: ["7700"], read: false, source: "key" } }));
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(itemCalls(calls)).toHaveLength(2);
   });
 
   it("Mark section read is disabled when nothing is left unread, and a click then sends nothing", async () => {

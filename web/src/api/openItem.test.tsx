@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { authStore } from "./client";
 import { applyCounts, initialLive, liveStore } from "./events";
-import { keys, useOpenItem } from "./queries";
+import { keys, patchItems, useOpenItem } from "./queries";
 import type { Bootstrap, ItemDetail } from "./types";
 import { bootstrap, detail, json, mockFetch } from "@/test/mockApi";
 
@@ -23,6 +23,19 @@ const unread = (qc: QueryClient) => {
 beforeEach(() => {
   authStore.set("in");
   liveStore.set(initialLive);
+});
+
+it("what is changed while the opening is being recorded stays: starred, and marked unread again", async () => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((r) => (release = r));
+  mockFetch({ "POST /api/items/1001/open": () => gate.then(() => json({ session_key: "s", item: { ...detail(1), read: true } })) });
+  const { qc, result } = setup();
+  act(() => result.current.mutate({ id: "1001", via: "tap" }));
+  patchItems(qc, ["1001"], { starred: true });
+  patchItems(qc, ["1001"], { read: false });
+  release();
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(qc.getQueryData(keys.item("1001"))).toMatchObject({ read: false, starred: true });
 });
 
 describe("useOpenItem counts", () => {

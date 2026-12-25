@@ -29,7 +29,8 @@ function CardRow({ item, feed, selected, to, onOpen, onToggleStar, actions, swip
       data-selected={selected || undefined}
       className={cn(
         "row-host relative flex h-full flex-col overflow-hidden rounded-2xl [--row-radius:var(--radius-2xl)] border border-line bg-surface shadow-md",
-        selected && "bg-selection outline-2 outline-accent",
+        // Inside the card: alone on its line a card fills the swipe container, which clips what is outside it.
+        selected && "bg-selection outline-2 -outline-offset-2 outline-accent [--kp-ring-sel:3px]",
       )}
     >
       {item.image ? (

@@ -117,6 +117,21 @@ describe("Mark all while the search is still being typed", () => {
 });
 
 describe("An article opened from a search", () => {
+  it("has the results beside it, under a heading that names the search", async () => {
+    wide();
+    base({
+      "GET /api/items/1001": () => json(detail(1)),
+      "POST /api/items/1001/open": () => json({ session_key: "k", item: detail(1) }),
+    });
+    go(`/i/1001?from=${encodeURIComponent("all|feed:1|q:rust|order:rank")}`);
+    expect(await screen.findByRole("heading", { name: "Results for rust" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "All articles" })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "List actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Mark all .*results as read/ }));
+    expect(await screen.findByText("All unread articles in these results are marked read.")).toBeVisible();
+  });
+
   it("follows the list's fallback flag when the list loads after the article first drew", async () => {
     wide();
     let answerList!: () => void;

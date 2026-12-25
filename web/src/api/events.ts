@@ -6,7 +6,7 @@ import { api, authStore } from "./client";
 import { filtersKey } from "./filters";
 import { wasFilterTouched } from "./filterEdits";
 import { countsBumps, countsGuardLeft, dropFromLists, invalidateLists, isMutedList, isNotMutedList, keys, patchItems, resetCountsGuard as resetBumpWindow, type BootstrapAnswer, type ItemPatch } from "./queries";
-import { invalidateGoneFeeds, SECTION_SUFFIX } from "./queryKeys";
+import { invalidateGoneFeeds, notMarkedSince, SECTION_SUFFIX, unreadSaved } from "./queryKeys";
 import { SAVED_COUNTS_MIN_MS, invalidateSavedSearches, refreshSavedSearchCounts, resetSavedSearchCounts } from "./savedSearches";
 import { offlineStore } from "@/lib/offlineState";
 import { announce } from "@/shell/toasts";
@@ -480,13 +480,14 @@ export function handleServerEvent(qc: QueryClient, ev: ServerEvent, id?: number,
     case "items.state": {
       const { ids, read, starred, muted } = ev.data;
       const patch: ItemPatch = {};
-      if (read !== undefined) patch.read = read;
       if (starred !== undefined) patch.starred = starred;
       if (muted === false) {
         patch.muted_by = null;
         patch.muted_by_name = null;
       }
       if (Object.keys(patch).length) patchItems(qc, ids, patch);
+      if (read !== undefined) patchItems(qc, notMarkedSince(ids, read), { read });
+      if (read === false) unreadSaved(qc, ids);
       if (muted === true) {
         // A mute leaves All and search (the item is read now); the Muted list loads it next time it is shown.
         dropFromLists(qc, ids, (k) => k.startsWith("all") || k.includes("|q:"));
