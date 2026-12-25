@@ -505,7 +505,7 @@ describe("the empty library's first add", () => {
     await user.type(await screen.findByLabelText("Feed or website address"), "https://x.test/feed{Enter}");
     const done = await screen.findByRole("dialog", { name: "Feed added" });
     await waitFor(() => expect(m.calls.some((c) => c.url.pathname.endsWith("/log"))).toBe(true));
-    log = () => json([{ id: "8", started_at: nowS, duration_ms: 9000, outcome: "ok", new_items: 3 }]);
+    log = () => json([{ id: "8", started_at: nowS, duration_ms: 9000, outcome: "ok", new_items: 3, trimmed_items: 0 }]);
     expect(await within(done).findByText("First fetch finished: 3 articles.", undefined, { timeout: 8000 })).toBeInTheDocument();
   }, 20_000);
 
@@ -525,9 +525,9 @@ describe("the empty library's first add", () => {
 
   it.each([
     ["how many articles came", { outcome: "ok", new_items: 12, trimmed_items: 2 }, "First fetch finished: 10 articles. Older ones were left out. Edit feed sets how many to keep."],
-    ["why it failed", { outcome: "error", new_items: 0, error: "HTTP 500", error_class: "http" }, /Kipple can't fetch this feed yet: the site had a problem answering\./],
+    ["why it failed", { outcome: "error", new_items: 0, trimmed_items: 0, error: "HTTP 500", error_class: "http" }, /Kipple can't fetch this feed yet: the site had a problem answering\./],
   ])("a first fetch that ends after the answer says %s", async (_what, row, text) => {
-    let log: object[] = [{ id: "7", started_at: nowS, duration_ms: 0, outcome: "skipped", new_items: 0 }];
+    let log: object[] = [{ id: "7", started_at: nowS, duration_ms: 0, outcome: "skipped", new_items: 0, trimmed_items: 0 }];
     const m = go("/feeds", [], {
       "POST /api/feeds": () => json({ status: "ok", feed: { id: "1", title: "Brand new" }, fetch: { pending: true } }),
       "GET /api/health/feeds/1/log": () => json(log),
