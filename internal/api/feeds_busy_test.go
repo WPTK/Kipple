@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -51,4 +52,49 @@ func TestALargeFeedCannotBeAddedWhileKippleIsBusy(t *testing.T) {
 		}
 	}
 	require.Equal(t, srv.URL+"/old", h.feedRow(id, "url").String)
+}
+
+// The feed that a page links is looked up in what is left of the same wait, not in one of its own: the answer must come
+// before the server's own limit for one. On a clock of its own, so not parallel to another that takes every large
+// document's turn.
+func TestAPageAndTheFeedItLinksShareOneWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, func(o *Options) {
+			o.Guard = served(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/page" {
+					time.Sleep(9 * time.Second) // nearly all that a site has
+					w.Header().Set("Content-Type", "text/html")
+					_, _ = io.WriteString(w, `<html><head><link rel="alternate" type="application/rss+xml" href="/feed"></head></html>`)
+					return
+				}
+				_, _ = io.WriteString(w, `<rss version="2.0"><channel><title>t</title><!--`+strings.Repeat("x", 1<<20)+`--></channel></rss>`)
+			})
+		})
+		c := h.login()
+		id := h.storeFeed("https://a.example/old")
+		done, err := fetch.Turn(t.Context(), 1<<20, false)
+		require.NoError(t, err)
+		defer done()
+		for _, req := range [][2]string{{"POST", "/api/feeds"}, {"PATCH", fmt.Sprintf("/api/feeds/%d", id)}} {
+			asked := time.Now()
+			code, body, _ := h.api(c, req[0], req[1], `{"url":"https://a.example/page"}`)
+			require.Equal(t, http.StatusServiceUnavailable, code, "%s: %v", req[0], body)
+			require.Equal(t, "busy", body["error"])
+			require.Equal(t, discover.FindWait, time.Since(asked), req[0])
+		}
+	})
+}
+
+// served is a Guard whose every request is answered by h, without a network: in a synctest bubble a wait for one would
+// hold the clock.
+func served(h http.HandlerFunc) func(bool, bool, bool) http.RoundTripper {
+	return func(bool, bool, bool) http.RoundTripper {
+		return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			h(rec, r)
+			resp := rec.Result()
+			resp.Request = r
+			return resp, nil
+		})
+	}
 }
