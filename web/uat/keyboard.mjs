@@ -577,7 +577,7 @@ async function phone(cookies) {
   if (await more.count()) {
     await pressRowButton(page, more);
     const items = await page.evaluate(() => [...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map((e) => e.textContent.trim()));
-    check(items.some((t) => /^Mark as (read|unread)/.test(t)) && items.some((t) => /^(Star|Unstar)/.test(t)), where("swipe right / long press: read, star, more"), `the row's More actions menu has ${items.slice(0, 3).join(", ")}...`, `the menu offers: ${items.join(", ") || "nothing"}`);
+    check(items.some((t) => /^Mark as (read|unread)/.test(t)) && items.some((t) => /^(Star|Unstar)/.test(t)), where("swipe right / long press: read, star, more"), `the row's More actions menu has ${items.slice(0, 3).join(", ")}...`, `the menu offers: ${items.join(", ") || "nothing"}`); // uat-labels: ignore, a menu item's text
     await page.keyboard.press("Escape");
   } else fail(where("long press: row menu"), "no More actions button on a row");
   // The header has no Refresh button on a phone: the pull on the list and the actions menu do it.

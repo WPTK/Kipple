@@ -171,15 +171,15 @@ await t.eachViewport(async (page, vp) => {
     check(!rank.includes(-1) && rank.every((r, k) => k === 0 || r > rank[k - 1]), `${tag} A8 order`, "the row menu lists the table's actions in order", `the menu offers: ${names.join(", ")}`);
     check(names.includes("Share") === canShare && names.includes("Copy link"), `${tag} A8 share`, "Share is offered only where the browser can share, and Copy link always", `canShare ${canShare}, menu: ${names.join(", ")}`); // uat-labels: ignore, the item menu's Copy link
     const wasStarred = await starred();
-    await page.getByRole("menuitem", { name: wasStarred ? "Unstar" : "Star", exact: true }).click();
+    await page.getByRole("menuitem", { name: wasStarred ? "Unstar" : "Star", exact: true }).click(); // uat-labels: ignore, a menu item's text
     await expect.poll(starred, { timeout: 8000, intervals: [200] }).toBe(!wasStarred);
     await open();
-    const filled = await page.getByRole("menuitem", { name: wasStarred ? "Star" : "Unstar", exact: true }).locator("svg").getAttribute("fill");
+    const filled = await page.getByRole("menuitem", { name: wasStarred ? "Star" : "Unstar", exact: true }).locator("svg").getAttribute("fill"); // uat-labels: ignore, a menu item's text
     check(wasStarred ? filled === "none" : filled === "currentColor", `${tag} A8 fill`, "the menu's star is filled while the article is starred", `fill "${filled}" with starred ${!wasStarred}`);
     await t.shot(page, `${tag}-row-menu`);
     await page.keyboard.press("Escape");
     await open();
-    await page.getByRole("menuitem", { name: wasStarred ? "Star" : "Unstar", exact: true }).click(); // put it back
+    await page.getByRole("menuitem", { name: wasStarred ? "Star" : "Unstar", exact: true }).click(); // put it back (uat-labels: ignore, a menu item's text)
     await expect.poll(starred, { timeout: 8000, intervals: [200] }).toBe(wasStarred);
   });
 
