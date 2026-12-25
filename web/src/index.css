@@ -278,6 +278,12 @@ body {
   outline-offset: -3px;
 }
 
+/* The part of a screen that scrolls keeps room at its end while the offline notice stands over it (data-pill, set by
+   OfflineNotice.tsx), so the last button can be scrolled clear of it. Unlayered, over the screen's own padding. */
+[data-pill] .kp-end-room {
+  padding-bottom: 10rem;
+}
+
 /* App frame: 100dvh with a scrolling region per pane, never the body. Clipped, not hidden: a hidden overflow can still be
    scrolled by the browser (bringing something into view), and nothing would scroll it back. Safari 15 has only hidden. */
 #root {

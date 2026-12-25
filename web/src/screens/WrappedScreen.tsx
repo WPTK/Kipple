@@ -394,7 +394,7 @@ export function WrappedScreen() {
       {/* The cards (and an empty year's cards) hold nothing focusable, so with a model the region itself takes focus and
           a keyboard can scroll it. The other states have their own link or button, or nothing to scroll. */}
       <div
-        className="kp-scroll-region min-h-0 flex-1 overflow-y-auto px-4 py-4"
+        className="kp-scroll-region kp-end-room min-h-0 flex-1 overflow-y-auto px-4 py-4"
         tabIndex={model ? 0 : undefined}
         role="region"
         aria-labelledby={headingId}

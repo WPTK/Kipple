@@ -15,7 +15,8 @@
 //   O5  O1 again, after the offline reload;
 //   O6  back online: the queued changes are sent (the notice clears) and Stats loads without a click;
 //   O7  without a service worker (plain http), offline, Feeds, whose code was never downloaded, leaves the navigation and
-//       the notice on screen, and loads without a click once back online.
+//       the notice on screen, and loads without a click once back online;
+//   O8  on a small phone with the Largest text, offline: at the end of each screen the last button is clear of the notice.
 //
 // It opens and stars one article (marking it read and recording reading stats once the queue is sent) on the seed's
 // account, so it only runs against a loopback address with the seed's credentials unless --allow-remote is given.
@@ -50,7 +51,7 @@ const { values: opt } = (() => {
   }
 })();
 if (opt.help) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 22).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 23).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(0);
 }
 const origin = new URL(opt.url).origin;
@@ -261,12 +262,49 @@ async function withoutWorker(browser, vp) {
   }
 }
 
+/** O8: the last thing to press on each screen can be scrolled clear of the offline notice. */
+async function endsClear(browser) {
+  const context = await browser.newContext({ baseURL: origin, viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
+  try {
+    const page = await context.newPage();
+    const res = await context.request.post(`${origin}/api/auth/login`, { headers: { "X-Kipple-Client": "web", Origin: origin }, data: { username: opt.user, password: opt.password } });
+    if (!res.ok()) return fail("phone O8", `sign-in answered ${res.status()}`);
+    await page.goto("/l/unread", { waitUntil: "load" });
+    const href = await page.locator('main article a[href^="/i/"]').first().getAttribute("href");
+    // Everything but the reading of the page itself fails: the notice comes up, and an article opened by its address fails.
+    await context.route("**/api/**", (r) => (/\/api\/(bootstrap|settings)/.test(r.request().url()) ? r.fallback() : r.abort()));
+    for (const path of ["/feeds", "/health", "/stats", "/stats/wrapped", "/settings/account", "/settings/sync", "/search", href]) {
+      await page.goto(path, { waitUntil: "load" });
+      await page.locator("main :is(button, a, input):visible").first().waitFor({ timeout: 15000 });
+      // What could not be read has said so: no placeholder is left.
+      await until(page, () => !document.querySelector('main [aria-busy="true"]'), undefined, 20000);
+      await page.evaluate(() => document.documentElement.style.setProperty("--kp-scale", "1.5"));
+      await context.setOffline(true);
+      if (!(await until(page, () => (document.querySelector('[data-testid="offline-notice"]')?.textContent ?? "") !== "", undefined, 10000))) fail(`phone O8 ${path}`, "no offline notice");
+      const r = await page.evaluate(async () => {
+        const main = document.querySelector("main");
+        for (const el of main.querySelectorAll("*")) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
+        await new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
+        const last = [...main.querySelectorAll("button, a, input, select")].filter((e) => e.checkVisibility() && !e.closest('[role="toolbar"]')).map((e) => ({ text: (e.textContent || e.getAttribute("aria-label") || e.id).trim().slice(0, 40), bottom: Math.round(e.getBoundingClientRect().bottom) })).sort((a, b) => a.bottom - b.bottom).at(-1);
+        return { last, notice: Math.round(document.querySelector('[data-testid="offline-notice"]').getBoundingClientRect().top) };
+      });
+      await shot(page, `phone-o8-${path.replace(/\W+/g, "-")}`);
+      if (r.last.bottom > r.notice) fail(`phone O8 ${path}`, `"${r.last.text}" ends at ${r.last.bottom}, under the notice at ${r.notice}`);
+      else pass(`phone O8 ${path}`, `"${r.last.text}" is clear of the notice`);
+      await context.setOffline(false);
+    }
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 const browser = await chromium.launch({ headless: !opt.headed }).catch((e) => setupError(`could not start Chromium (npx playwright install chromium): ${e.message.split("\n")[0]}`));
 try {
   for (const vp of VIEWPORTS) {
     await run(browser, vp);
     await withoutWorker(browser, vp);
   }
+  await endsClear(browser);
 } catch (e) {
   setupError(`run failed: ${String(e?.message ?? e).split("\n")[0]}`);
 } finally {

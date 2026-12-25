@@ -333,7 +333,7 @@ export function FeedIndexScreen() {
           </DropdownMenu.Root>
         </div>
       </header>
-      <div ref={scroller} data-reveal-root="" data-testid="feed-index-scroll" className="min-h-0 flex-1 overflow-y-auto bg-bg text-fg">
+      <div ref={scroller} data-reveal-root="" data-testid="feed-index-scroll" className="kp-end-room min-h-0 flex-1 overflow-y-auto bg-bg text-fg">
         {body}
       </div>
       {feedMenu.dialogs}

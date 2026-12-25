@@ -983,7 +983,7 @@ export function FeedsScreen() {
           </p>
         ) : null}
       </header>
-      <div ref={scroller} data-reveal-root="" className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <div ref={scroller} data-reveal-root="" className="kp-end-room min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {boot.isPending ? <Skeleton rows={5} label="Loading feeds" /> : null}
         {boot.isError ? <Notice tone="error">Couldn't load your feeds. Check your connection and try again.</Notice> : null}
         {boot.data && realFeeds.length === 0 ? <FirstRun onAdd={() => setAdding(true)} onImport={() => setImporting(true)} /> : null}

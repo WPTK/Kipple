@@ -348,7 +348,8 @@ export function SearchScreen() {
         </p>
         {markAll.dialog}
       </header>
-      <div ref={resultsRef} className="search-results min-h-0 flex-1 overflow-y-auto">
+      {/* The list has the room for the offline notice in its own scroller. */}
+      <div ref={resultsRef} className={cn("search-results min-h-0 flex-1 overflow-y-auto", (!scope || noFeeds) && "kp-end-room")}>
         {scope && !noFeeds ? (
           <ListPane key={`${q}|${whereKey}|${order}`} scope={scope} onControls={setControls} />
         ) : (

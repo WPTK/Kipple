@@ -71,7 +71,7 @@ export function OfflineNotice() {
   const browserOnline = useStore(browserOnlineStore);
   const n = noticeFor(state, browserOnline);
   const [open, setOpen] = useState(false);
-  // The list keeps more room at its end while the pill stands over it (screens/ListPane.tsx).
+  // Every screen keeps room at its end while the pill stands over it (kp-end-room, index.css).
   const showingPill = n !== null;
   useEffect(() => {
     document.documentElement.toggleAttribute("data-pill", showingPill);

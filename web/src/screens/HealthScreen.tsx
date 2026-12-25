@@ -573,7 +573,7 @@ export function HealthScreen() {
           )}
         </TitleRow>
       </header>
-      <div data-reveal-root="" {...rowFocus} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div data-reveal-root="" {...rowFocus} className="kp-end-room min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {h.isPending ? <Skeleton rows={5} label="Loading feed health" /> : null}
         {h.isError ? (
           <Notice tone="error">

@@ -646,7 +646,7 @@ export function StatsScreen() {
           ) : null}
         </div>
       </header>
-      <div className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-6">
+      <div className="kp-end-room relative min-h-0 flex-1 overflow-y-auto px-4 pb-6">
         <div className="mx-auto w-full max-w-3xl">
           {on && !(data && !data.enabled) && boot.data && zoneOffer ? <ZoneOffer zone={zoneOffer} /> : null}
           {body}

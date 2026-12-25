@@ -385,7 +385,7 @@ export function ArticlePane({ id, scope, hasFrom, pane }: Props) {
         {!pane && <TopBar onBack={back} />}
         {pane && toolbar(true)}
         {failed ? (
-          <div className="relative flex min-h-0 flex-1 items-center justify-center">
+          <div className="kp-end-room relative flex min-h-0 flex-1 overflow-y-auto *:my-auto">
             {pane && closeButton}
             {gone ? (
               <NotFoundBlock noun="article" why="It may have been removed by a feed's retention limit or deleted." action={pane ? null : <Button onClick={back}>Back to the list</Button>} />
