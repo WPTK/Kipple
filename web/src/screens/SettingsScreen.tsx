@@ -698,7 +698,7 @@ export function SettingsScreen() {
         {drilled ? (
           <div className="mx-auto flex w-full max-w-[720px] items-center gap-1 px-2 py-1">
             <BackButton to="/settings" ariaLabel="Back to Settings" />
-            <h1 className="min-w-0 flex-1 truncate text-xl font-bold" tabIndex={-1} data-route-heading>
+            <h1 className="min-w-0 flex-1 text-xl font-bold [overflow-wrap:anywhere]" tabIndex={-1} data-route-heading>
               {drilled.label}
             </h1>
           </div>

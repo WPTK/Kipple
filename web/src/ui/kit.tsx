@@ -148,6 +148,9 @@ export function Modal({
 export const inputCls =
   "min-h-11 w-full rounded-lg border border-field bg-surface px-3 text-base text-fg placeholder:text-fg2 aria-[invalid=true]:border-danger";
 
+/** A select whose choices are phrases, "Same as Settings (every 30 minutes)": at a large text size the closed one shows its choice on two lines instead of cutting off the value (Firefox keeps one line). */
+export const phraseSelectCls = `${inputCls} leading-tight whitespace-normal`;
+
 /**
  * The one way a control says what is wrong with its value: a single message under the control, with an icon (so it is
  * not colour alone), announced when it appears. `id` is what the control's aria-describedby names. A control shows at

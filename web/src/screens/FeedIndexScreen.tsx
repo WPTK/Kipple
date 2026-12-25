@@ -316,7 +316,7 @@ export function FeedIndexScreen() {
       <header className="pt-safe shrink-0 border-b border-line px-4 pb-2">
         <div className={cn("flex items-center gap-1 pt-2", LIST_COLUMN)}>
           {!wide ? <BackButton to="/feeds" ariaLabel="Back to Feeds" /> : null}
-          <h1 className="min-w-0 flex-1 truncate text-xl font-bold" tabIndex={-1} data-route-heading>
+          <h1 className="min-w-0 flex-1 text-xl font-bold [overflow-wrap:anywhere]" tabIndex={-1} data-route-heading>
             Latest by feed
           </h1>
           <DropdownMenu.Root>

@@ -10,7 +10,7 @@ import { Button } from "@/ui/button";
 import { AutoReadCatchUp } from "../AutoReadCatchUp";
 import { FiltersLost } from "./FiltersLost";
 import { ListOverrideFields, useListOverrideDraft } from "./ListOverrideFields";
-import { Checkbox, Disclosure, Field, Modal, Notice, PasswordField, Skeleton, inputCls } from "@/ui/kit";
+import { Checkbox, Disclosure, Field, Modal, Notice, PasswordField, Skeleton, inputCls, phraseSelectCls } from "@/ui/kit";
 import { FolderSelect } from "@/ui/FolderSelect";
 import { Segmented } from "@/ui/segmented";
 import { StarredChoice, deleteCopy } from "./BulkActions";
@@ -323,7 +323,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
           <Group title="This feed's schedule">
             <Field label="Check for new articles">
               {(a) => (
-                <select {...a} value={f.interval} onChange={(e) => set("interval", e.target.value)} className={inputCls}>
+                <select {...a} value={f.interval} onChange={(e) => set("interval", e.target.value)} className={phraseSelectCls}>
                   <option value="">{sameAsSettings(everyLabel(defaults.interval).toLowerCase())}</option>
                   {withCustom(INTERVALS, f.interval).map((m) => (
                     <option key={m} value={m}>
@@ -335,7 +335,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
             </Field>
             <Field label="Articles to keep" help="Starred articles are always kept.">
               {(a) => (
-                <select {...a} value={f.retention} onChange={(e) => set("retention", e.target.value)} className={inputCls}>
+                <select {...a} value={f.retention} onChange={(e) => set("retention", e.target.value)} className={phraseSelectCls}>
                   <option value="">{sameAsSettings(retentionLabel(defaults.retention).toLowerCase())}</option>
                   {RETENTIONS.map((n) => (
                     <option key={n} value={n}>
@@ -350,7 +350,7 @@ export function FeedEditor({ feed, onClose, focusAddress }: { feed: Feed; onClos
               help="Starred and muted articles are never touched. Changing this marks nothing at once."
             >
               {(a) => (
-                <select {...a} value={f.autoRead} onChange={(e) => set("autoRead", e.target.value)} className={inputCls}>
+                <select {...a} value={f.autoRead} onChange={(e) => set("autoRead", e.target.value)} className={phraseSelectCls}>
                   <option value="">{sameAsSettings(autoReadLabel(defaults.autoRead).toLowerCase())}</option>
                   {withCustom(AUTO_READ_PRESETS, f.autoRead).map((n) => (
                     <option key={n} value={n}>

@@ -15,13 +15,14 @@
 //   C8  (phone) on the Muted list, in the library and on one feed, at 375 and 320 px, the selected Show tab is inside the tabs box, and
 //       stays in it when the screen gets narrower, unless the reader scrolled the tabs away from it;
 //   C7  (phone, 568x320, text 1.5) nothing in the title row runs past its edge;
+//   C10 (phone) at text size 1.5 the titles of Filters & Saved Searches and Latest by feed are whole, on two lines;
 //   C4  an empty feed says "this feed", never "these feeds", and Starred, with nothing starred, is the shared empty block.
 // A disposable feed points at an address that never resolves, so nothing is fetched. A run that stopped half-way is cleaned up by
 // the next one. It only runs against a loopback address with the seed's credentials unless --allow-remote is given.
 // Exit code: 0 clean, 1 findings, 2 setup error.
 import { deadFeed, start, waitForPageStill } from "./common.mjs";
 
-const t = await start(import.meta.url, 24, { serviceWorkers: "block" }); // C4 answers the Starred list with page.route
+const t = await start(import.meta.url, 25, { serviceWorkers: "block" }); // C4 answers the Starred list with page.route
 const { check, step } = t;
 
 const NAME = "A long name for a feed on two lines";
@@ -116,6 +117,23 @@ await t.eachViewport(async (page, vp) => {
         });
         check(m.rows === 1, `${tag} C3 one row`, `the tabs are one row${m.scrolls ? " (it scrolls sideways)" : ""}`, `the tabs are on ${m.rows} rows: tops ${m.tops.join(", ")}`);
         await t.shot(page, `${tag}-tabs-text-1-5`);
+      } finally {
+        await patchDevice({ "client.text_size": 1 });
+      }
+    });
+  }
+
+  if (vp.mobile) {
+    await step(`${tag} C10`, async () => {
+      if ((await patchDevice({ "client.text_size": 1.5 })) !== 200) return t.fail(`${tag} C10 setup`, "text size was not saved");
+      try {
+        await page.setViewportSize({ width: 375, height: 812 });
+        for (const [path, name] of [["/settings/filters", "Filters & Saved Searches"], ["/feeds/index", "Latest by feed"]]) {
+          await open(path);
+          const cut = await page.getByRole("heading", { level: 1, name, exact: true }).evaluate((h1) => h1.scrollWidth - h1.clientWidth);
+          check(cut <= 0, `${tag} C10 ${path}`, "the title is whole", `the title is cut by ${cut} px`);
+          await t.shot(page, `${tag}-title-text-1-5-${path.split("/").pop()}`);
+        }
       } finally {
         await patchDevice({ "client.text_size": 1 });
       }
