@@ -171,6 +171,17 @@ describe.each([
     l.leave();
   });
 
+  it("has it read again though a section that is not on screen has the article", async () => {
+    const l = await marked();
+    l.qc.setQueryData(keys.section({ view: "unread", feed: "5" }), { pages: [pageOf([card(99)], null)], pageParams: [""] });
+    void l.list.fetchNextPage();
+    await l.asked();
+    await l.answer();
+    l.back();
+    await l.asked();
+    l.leave();
+  });
+
   it("leaves the list on screen as it is when it was marked in another one", async () => {
     const l = await marked();
     void l.list.fetchNextPage();

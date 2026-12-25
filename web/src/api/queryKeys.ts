@@ -254,15 +254,15 @@ export const WAS_LOADED = -1;
  * The Unread list `key` is to have the articles `marks`, which were marked read in it, again: each with the answers there
  * had been by then (`answersSoFar`), or WAS_LOADED. What has been read since, or is being read now, came without them, and
  * a change brings no article in: it is read once more, at once when it is on screen, else when it is next opened. A list
- * not read since brings them with its later pages. A Digest's lists are its sections; those of another list on screen stay
- * as they are until they are next opened.
+ * not read since brings them with its later pages. A Digest's lists are its sections, of which only those on screen are
+ * looked at, and only when it is a Digest of that list: any other section is read again when it is next opened.
  */
 export function bringBack(qc: QueryClient, key: string, marks: ReadonlyMap<string, number>): void {
-  const matches: ListMatch[] = [(k) => k === key];
-  if (openList === `${key}${SECTION_SUFFIX}`) matches.push(isUnreadSection);
-  else invalidateLists(qc, isUnreadSection);
-  for (const match of matches) {
-    const lists = qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (q) => q.state.data !== undefined && match(String(q.queryKey[1])) });
+  const all = qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (q) => q.state.data !== undefined });
+  const inDigest = openList === `${key}${SECTION_SUFFIX}`;
+  const sections = inDigest ? all.filter((q) => isUnreadSection(String(q.queryKey[1])) && q.getObserversCount() > 0) : [];
+  invalidateLists(qc, isUnreadSection);
+  for (const lists of [all.filter((q) => q.queryKey[1] === key), sections]) {
     const has = new Set(lists.flatMap((q) => (q.state.data as InfiniteData<ItemsPage>).pages.flatMap((p) => p.items.map((i) => i.id))));
     let since = Infinity; // none is missing
     for (const [id, at] of marks) if (!has.has(id)) since = Math.min(since, at);
