@@ -16,6 +16,7 @@ import { MIN_PASSWORD_LEN } from "@/setup/api";
 import { ResetSection, RestoreRow } from "./ResetSection";
 import { handFocusOn } from "@/lib/handFocusOn";
 import { focusFromScript } from "@/lib/lastInput";
+import { useLatestRef } from "@/lib/useLatestRef";
 import { useErrorAbout } from "@/lib/useErrorAbout";
 import { SettingAnchor } from "./settingsIndex/anchor";
 
@@ -141,8 +142,9 @@ function RemovePasswordDialog({ email, onDone, onClose }: { email: string; onDon
  * Build the export, show what is in it, then let the browser's save dialog take over. Without `ready` it first asks
  * for the web password (the file holds the account's credentials) and builds the export itself; an account without
  * a web password has nothing to type, so its export is built before the dialog opens, as for the app password.
+ * `onExpired`: the download link has run out, so there is nothing left here to press.
  */
-function BackupDialog({ ready, onClose }: { ready: BackupInfo | null; onClose: () => void }) {
+function BackupDialog({ ready, onClose, onExpired }: { ready: BackupInfo | null; onClose: () => void; onExpired: () => void }) {
   const [info, setInfo] = useState(ready);
   const [cur, setCur] = useState("");
   const [busy, setBusy] = useState(false);
@@ -162,6 +164,16 @@ function BackupDialog({ ready, onClose }: { ready: BackupInfo | null; onClose: (
     focusFromScript(link.current);
     announce("Backup ready to download");
   }, [info]);
+  // The clock is read each second, so a device that slept is not behind.
+  const expired = useLatestRef(onExpired);
+  useEffect(() => {
+    if (!info) return;
+    const until = Date.now() + info.expires_in * 1000;
+    const t = setInterval(() => {
+      if (Date.now() >= until) expired.current();
+    }, 1000);
+    return () => clearInterval(t);
+  }, [info, expired]);
   const build = async () => {
     const signal = ctrl.current?.signal;
     setBusy(true);
@@ -380,6 +392,12 @@ export function BackupSection() {
     exporting.mutate();
   };
 
+  const expired = () => {
+    setDialog(null);
+    setBackup(null);
+    setBackupError("The download link has expired. Export again.");
+  };
+
   return (
     <>
       <StorageFigures />
@@ -403,8 +421,8 @@ export function BackupSection() {
         <p className="mt-1 text-xs text-fg2">Your account and feeds stay as they are.</p>
       </SettingAnchor>
       <ResetSection hasPassword={hasPassword} />
-      {dialog === "backup" ? <BackupDialog ready={null} onClose={() => setDialog(null)} /> : null}
-      {backup ? <BackupDialog ready={backup} onClose={() => setBackup(null)} /> : null}
+      {dialog === "backup" ? <BackupDialog ready={null} onClose={() => setDialog(null)} onExpired={expired} /> : null}
+      {backup ? <BackupDialog ready={backup} onClose={() => setBackup(null)} onExpired={expired} /> : null}
     </>
   );
 }
