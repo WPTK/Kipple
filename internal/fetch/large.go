@@ -23,9 +23,61 @@ const (
 )
 
 var (
-	large  = make(chan struct{}, 1)
+	large  Turns
 	medium = room{free: largeDocument}
 )
+
+// Turns gives one turn at a time, first come, first served, but to those a person waits for before all others.
+type Turns struct {
+	mu     sync.Mutex
+	taken  bool
+	people []chan struct{} // each closed once it has its turn
+	others []chan struct{}
+}
+
+// Take waits for a turn, which Give ends.
+func (t *Turns) Take(ctx context.Context, person bool) error {
+	in, line := make(chan struct{}), &t.others
+	if person {
+		line = &t.people
+	}
+	t.mu.Lock()
+	*line = append(*line, in)
+	t.let()
+	t.mu.Unlock()
+	select {
+	case <-in:
+		return nil
+	case <-ctx.Done():
+	}
+	t.mu.Lock()
+	i := slices.Index(*line, in)
+	if i >= 0 {
+		*line = slices.Delete(*line, i, i+1)
+	}
+	t.mu.Unlock()
+	if i < 0 {
+		t.Give() // it came at the same moment
+	}
+	return ctx.Err()
+}
+
+func (t *Turns) Give() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.taken = false
+	t.let()
+}
+
+func (t *Turns) let() {
+	for _, line := range []*[]chan struct{}{&t.people, &t.others} {
+		if !t.taken && len(*line) > 0 {
+			t.taken = true
+			close((*line)[0])
+			*line = (*line)[1:]
+		}
+	}
+}
 
 // room is bytes that documents share, first come, first served.
 type room struct {
@@ -96,9 +148,9 @@ func allow(n int) {
 	}
 }
 
-// Turn waits until there is room to work on a document of this size. done says, once, that it is no longer needed. It
-// fails when ctx ends first.
-func Turn(ctx context.Context, size int) (done func(), err error) {
+// Turn waits until there is room to work on a document of this size. A large one that a person waits for goes before all
+// others. done says, once, that it is no longer needed. It fails when ctx ends first.
+func Turn(ctx context.Context, size int, person bool) (done func(), err error) {
 	if size < mediumDocument {
 		return func() {}, nil
 	}
@@ -112,17 +164,15 @@ func Turn(ctx context.Context, size int) (done func(), err error) {
 		return func() { medium.give(size) }, nil
 	}
 	allow(size)
-	select {
-	case large <- struct{}{}:
-		allow(workRoom)
-		return func() {
-			allow(-size - workRoom)
-			<-large
-		}, nil
-	case <-ctx.Done():
+	if err := large.Take(ctx, person); err != nil {
 		allow(-size)
-		return nil, ctx.Err()
+		return nil, err
 	}
+	allow(workRoom)
+	return func() {
+		allow(-size - workRoom)
+		large.Give()
+	}, nil
 }
 
 // largeBodies is how many large documents may be in memory as they were received: the one being worked on, and two that
@@ -138,7 +188,7 @@ var (
 
 // Kind says what a document is.
 type Kind struct {
-	Person bool // somebody waits for it (asked)
+	Person bool // somebody waits for it (asked, Turn)
 	Page   bool // a web page: it is worked on in a process of its own, so only a large one waits for its turn (Turn)
 }
 
@@ -222,7 +272,7 @@ func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func()), ki
 		if kind.Page {
 			return body, func() {}, nil
 		}
-		done, err = Turn(ctx, len(body))
+		done, err = Turn(ctx, len(body), kind.Person)
 		return body, done, err
 	}
 	resume := pause()
@@ -245,7 +295,7 @@ func ReadBody(ctx context.Context, r io.Reader, pause func() (resume func()), ki
 	worked := func() {}
 	if body, err = io.ReadAll(io.MultiReader(bytes.NewReader(body), r)); err == nil {
 		pause()
-		worked, err = Turn(ctx, len(body))
+		worked, err = Turn(ctx, len(body), kind.Person)
 	}
 	if err != nil {
 		leave()

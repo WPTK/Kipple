@@ -280,6 +280,8 @@ func TestPatchDeviceAcceptsEveryClientKey(t *testing.T) {
 	 "client.collapsed_folders":["4","9"]}`
 	code, out, _ := d.call("PATCH", "/api/device", body)
 	require.Equal(t, http.StatusOK, code, out)
+	_, read, _ := d.call("GET", "/api/device", "")
+	require.Equal(t, read, out, "the answer to a change is what a read gives")
 	m := out["merged"].(map[string]any)
 	require.Equal(t, "relevance", m["client.search_order"])
 	require.Equal(t, "system", m["ui.theme"])

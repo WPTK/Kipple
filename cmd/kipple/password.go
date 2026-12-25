@@ -105,7 +105,7 @@ func runPassword(args []string) error {
 	ctx := context.Background()
 	db, err := store.Open(ctx, store.Options{Path: filepath.Join(dataDir, "kipple.db"), Logger: logger, NoMigrate: true, NoCheckpoint: true})
 	if err != nil {
-		return fmt.Errorf("store: %w", err)
+		return err
 	}
 	defer func() {
 		if err := db.Close(); err != nil {

@@ -71,7 +71,7 @@ func matrixClients() []matrixClient {
 		{"discover", func(t *testing.T, start string) {
 			c, cancel := ctx()
 			defer cancel()
-			_, _ = discover.Find(c, fetch.ScopedTransport(guard.Transport, "127.0.0.1", true, true, false), "ua", "", start, true)
+			_, _ = discover.Find(c, fetch.ScopedTransport(guard.Transport, "127.0.0.1", true, true, false), "ua", "", start, true, time.Now())
 		}},
 		{"extract", func(t *testing.T, start string) {
 			c, cancel := ctx()

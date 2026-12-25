@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -194,26 +195,39 @@ func TestFulltextChoiceWhoseSlotWaitTimesOutIs200Error(t *testing.T) {
 // Two devices that open an article while large feeds are read are both told so once the wait is over: the second does not
 // wait all over again, nor is the page asked for once more. Not parallel: it takes every large document's turn.
 func TestFulltextJoinedWaitThatTimesOutIsNotRunAgain(t *testing.T) {
-	h := newHarness(t, func(o *Options) { o.ExtractBudget = 2 * time.Second })
-	c := h.login()
-	site := newFTSite(t)
-	site.extra = "<!--" + strings.Repeat("x", 1<<20) + "-->"
-	_, item := h.ftItem(site, true, true)
-	done, err := fetch.Turn(t.Context(), 1<<20)
-	require.NoError(t, err)
-	defer done()
+	synctest.Test(t, func(t *testing.T) {
+		var hits atomic.Int32
+		h := newHarness(t, func(o *Options) {
+			o.ExtractBudget = 2 * time.Second
+			o.Guard = served(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = io.WriteString(w, ftArticle("<!--"+strings.Repeat("x", 1<<20)+"-->"))
+			})
+		})
+		c := h.login()
+		feed := h.addFeed("FT", 0)
+		h.exec("UPDATE feeds SET fulltext = 1 WHERE id = ?", feed)
+		item := h.addItem(feed, seedItem{Text: "teaser"})
+		h.exec("UPDATE items SET url = 'https://art.test/a' WHERE id = ?", item)
+		done, err := fetch.Turn(t.Context(), 1<<20, false)
+		require.NoError(t, err)
+		defer done()
 
-	codes := make(chan int, 2)
-	ask := func() {
-		code, _, _ := h.api(c, "POST", fmt.Sprintf("/api/items/%d/fulltext", item), "")
-		codes <- code
-	}
-	go ask()
-	require.Eventually(t, func() bool { return site.hits.Load() == 1 }, 10*time.Second, time.Millisecond)
-	time.Sleep(200 * time.Millisecond) // so the first gives up while the second still waits for it
-	go ask()
-	require.Equal(t, http.StatusServiceUnavailable, <-codes)
-	require.Equal(t, http.StatusServiceUnavailable, <-codes)
-	require.EqualValues(t, 1, site.hits.Load())
-	require.Equal(t, 0, h.count("SELECT count(*) FROM item_fulltext WHERE item_id = ?", item))
+		asked := time.Now()
+		codes := make(chan int, 2)
+		ask := func() {
+			code, _, _ := h.api(c, "POST", fmt.Sprintf("/api/items/%d/fulltext", item), "")
+			codes <- code
+		}
+		go ask()
+		time.Sleep(200 * time.Millisecond) // so the first gives up while the second still waits for it
+		require.EqualValues(t, 1, hits.Load())
+		go ask()
+		require.Equal(t, http.StatusServiceUnavailable, <-codes)
+		require.Equal(t, http.StatusServiceUnavailable, <-codes)
+		require.Equal(t, 2*time.Second, time.Since(asked), "both once the first wait is over")
+		require.EqualValues(t, 1, hits.Load())
+		require.Equal(t, 0, h.count("SELECT count(*) FROM item_fulltext WHERE item_id = ?", item))
+	})
 }

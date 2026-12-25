@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -60,7 +61,7 @@ func (s *Server) snapshot(ctx context.Context) *modeSnapshot {
 	}
 	acct, ok, err := s.db.Account(ctx)
 	if err != nil {
-		s.log.Warn("api: reading the auth mode for the Host gate", "err", err)
+		store.LogFailure(s.log, slog.LevelWarn, "api: reading the auth mode for the Host gate", err)
 		if cur != nil {
 			return cur // the last known mode (New primes one at start)
 		}

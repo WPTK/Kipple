@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strconv"
@@ -683,7 +684,7 @@ func (s *Server) serverError(w http.ResponseWriter, what string, err error) {
 		writeError(w, http.StatusServiceUnavailable, "maintenance")
 		return
 	}
-	s.log.Error("api: "+what, "err", err)
+	store.LogFailure(s.log, slog.LevelError, "api: "+what, err)
 	writeError(w, http.StatusInternalServerError, "internal")
 }
 

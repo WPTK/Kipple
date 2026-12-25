@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -188,36 +189,38 @@ func TestLoginSharedAddressSequentialNoiseOnlySlowsTheOwner(t *testing.T) {
 // list correct each visitor is a separate key and this cannot happen.
 func TestLoginFloodOnASharedKeyMakesTheOwnerBusyNotLockedOut(t *testing.T) {
 	t.Parallel()
-	started := make(chan struct{}, 16)
-	release := make(chan struct{})
-	h := newHarness(t, func(o *Options) {
-		o.Verifier = auth.NewVerifier([]byte(testSecret), auth.VerifierOptions{Wait: 30 * time.Second, Check: func(pw, phc string) bool {
-			if pw == "wrong" {
-				started <- struct{}{}
-				<-release
-			}
-			return pw == testPass
-		}})
-	})
-	gw := peer("172.17.0.1:50000")
-	var wg sync.WaitGroup
-	// One attempt hashing, maxWaiters (4) waiting behind it, and one more refused at once.
-	for range 6 {
-		wg.Go(func() {
-			h.do("POST", "/api/auth/login", loginBody("wrong"), gw)
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan struct{}, 16)
+		release := make(chan struct{})
+		h := newHarness(t, func(o *Options) {
+			o.Verifier = auth.NewVerifier([]byte(testSecret), auth.VerifierOptions{Wait: 30 * time.Second, Check: func(pw, phc string) bool {
+				if pw == "wrong" {
+					started <- struct{}{}
+					<-release
+				}
+				return pw == testPass
+			}})
 		})
-	}
-	<-started
-	time.Sleep(300 * time.Millisecond) // let the others reach the waiting room
+		gw := peer("172.17.0.1:50000")
+		var wg sync.WaitGroup
+		// One attempt hashing, maxWaiters (4) waiting behind it, and one more refused at once.
+		for range 6 {
+			wg.Go(func() {
+				h.do("POST", "/api/auth/login", loginBody("wrong"), gw)
+			})
+		}
+		<-started
+		synctest.Wait() // the others are in the waiting room
 
-	rec := h.do("POST", "/api/auth/login", loginBody(testPass), gw)
-	require.Equal(t, http.StatusServiceUnavailable, rec.Code, "the owner on the flooded key is told to retry")
-	require.JSONEq(t, `{"error":"busy"}`, rec.Body.String())
-	require.NotEmpty(t, rec.Header().Get("Retry-After"))
+		rec := h.do("POST", "/api/auth/login", loginBody(testPass), gw)
+		require.Equal(t, http.StatusServiceUnavailable, rec.Code, "the owner on the flooded key is told to retry")
+		require.JSONEq(t, `{"error":"busy"}`, rec.Body.String())
+		require.NotEmpty(t, rec.Header().Get("Retry-After"))
 
-	close(release) // the flood ends
-	wg.Wait()
-	require.Equal(t, http.StatusNoContent, h.do("POST", "/api/auth/login", loginBody(testPass), gw).Code, "and the owner signs in once it has")
+		close(release) // the flood ends
+		wg.Wait()
+		require.Equal(t, http.StatusNoContent, h.do("POST", "/api/auth/login", loginBody(testPass), gw).Code, "and the owner signs in once it has")
+	})
 }
 
 // A peer that is not a trusted proxy cannot pick its own client address: rotating

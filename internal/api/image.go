@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -36,7 +37,7 @@ func (s *Server) imageSecret(ctx context.Context) ([]byte, bool) {
 	s.imgMu.Lock()
 	defer s.imgMu.Unlock()
 	if err != nil {
-		s.log.Error("api: image secret", "err", err)
+		store.LogFailure(s.log, slog.LevelError, "api: image secret", err)
 		return s.imgSecret, s.imgSecret != nil
 	}
 	if !ok || secret == "" {
@@ -105,7 +106,7 @@ func (s *Server) imageRewriters(ctx context.Context, feedIDs []int64, thumb bool
 	}
 	flags, err := s.db.FeedImageFlags(ctx, feedIDs)
 	if err != nil {
-		s.log.Error("api: image flags", "err", err)
+		store.LogFailure(s.log, slog.LevelError, "api: image flags", err)
 		return nil
 	}
 	hosts := s.privateNetHosts(ctx, flags)
@@ -131,7 +132,7 @@ func (s *Server) privateNetHosts(ctx context.Context, flags map[int64]int) map[i
 		}
 		fd, ok, err := s.db.FeedDetail(ctx, id, s.statusEnv())
 		if err != nil {
-			s.log.Error("api: feed host for image flags", "err", err)
+			store.LogFailure(s.log, slog.LevelError, "api: feed host for image flags", err)
 			continue
 		}
 		if !ok {
@@ -212,7 +213,7 @@ func (s *Server) serveOptions(ctx context.Context, feedID int64) sanitize.ServeO
 	opt := sanitize.ServeOptions{StripTracking: s.stripLinks(ctx)}
 	if secret, ok := s.imageSecret(ctx); ok {
 		if flags, err := s.db.FeedImageFlags(ctx, []int64{feedID}); err != nil {
-			s.log.Error("api: image flags", "err", err)
+			store.LogFailure(s.log, slog.LevelError, "api: image flags", err)
 		} else {
 			host := s.privateNetHosts(ctx, flags)[feedID]
 			all := s.db.StringSetting(ctx, "imgproxy.mode", store.DefaultImgMode) == "all"

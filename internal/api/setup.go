@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/WPTK/kipple/internal/auth"
@@ -251,7 +252,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) bool {
 	// CreateSession leaves the browser as it was. A failure here costs nothing: the sign-in has worked, and the rows
 	// expire.
 	if err := s.endHeldSessions(r); err != nil {
-		s.log.Warn("api: end previous sessions", "err", err)
+		store.LogFailure(s.log, slog.LevelWarn, "api: end previous sessions", err)
 	}
 	s.setCookie(w, r, val)
 	return true
