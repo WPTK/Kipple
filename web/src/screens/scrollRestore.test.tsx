@@ -349,6 +349,59 @@ describe("coming back to a long list (#94)", () => {
     expect(scroller.scrollTop).toBe(was);
   });
 
+  it("goes back there though the list, too short at first, gets shorter and long again before it is looked at", async () => {
+    let height = 100 * ROW;
+    const end = () => height - VIEWPORT;
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.dataset.testid === "list-scroll" ? height : 0;
+      },
+    });
+    vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+      if (typeof opts !== "object" || opts.top === undefined) return;
+      this.scrollTop = Math.min(end(), Math.max(0, opts.top));
+      setTimeout(() => this.dispatchEvent(new Event("scroll")), 0);
+    });
+    const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
+    const above = cards.slice(0, 9).map((c) => c.id);
+    mockFetch({
+      "GET /api/bootstrap": () => json(bootstrap),
+      "GET /api/items": () => json(pageOf(cards, null, "100")),
+      "POST /api/items/mark-read": () => json({ changed: above, count: above.length, ledger_ids: [], restored: [], kept: [], undoable: true }),
+    });
+    window.history.replaceState({ idx: 0 }, "", "/l/unread");
+    render(<App client={makeQueryClient({ retry: false })} />);
+    await screen.findByText("Article number 1");
+    const scroller = screen.getByTestId("list-scroll");
+    for (let y = ROW; y <= 2200; y += ROW) {
+      act(() => {
+        scroller.scrollTop = y;
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+      await pass(20);
+    }
+    await pass(500);
+    const was = scroller.scrollTop;
+    const row = scroller.querySelector<HTMLElement>(`[data-item-id="${cards[9]!.id}"]`)!;
+    await userEvent.click(within(row).getByRole("button", { name: /^More actions/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Mark above as read" }));
+    await pass(600);
+    // The rows come back low, as they left: the list can go no further than its end.
+    height = VIEWPORT + 163;
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await pass(100);
+    expect(scroller.scrollTop).toBe(163);
+    // What stood below them goes, the browser takes the list to its new end, and the rows are as high as they were.
+    act(() => {
+      height = 100 * ROW;
+      scroller.scrollTop = 119;
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    await pass(600);
+    expect(scroller.scrollTop).toBe(was);
+  });
+
   describe("after a look at something else on a phone, Undo of Mark above as read", () => {
     const cards = Array.from({ length: 40 }, (_, i) => card(i + 1));
     const list = () => screen.getByTestId("list-scroll");
@@ -450,6 +503,60 @@ describe("coming back to a long list (#94)", () => {
       expect(at).toBeLessThan(VIEWPORT - ROW);
       await undo();
       expect(y()).toBe(at);
+    });
+
+    it("goes back to where the list was when it is read again for the Undo, and something has arrived", async () => {
+      const read = new Set<string>();
+      let arrived = false;
+      let answer = () => {};
+      const later = new Promise<void>((r) => (answer = r));
+      vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (this: Element, opts?: ScrollToOptions | number) {
+        if (typeof opts !== "object" || opts.top === undefined) return;
+        this.scrollTop = Math.max(0, opts.top);
+        setTimeout(() => this.dispatchEvent(new Event("scroll")), 0);
+      });
+      mockFetch({
+        "GET /api/bootstrap": () => json(bootstrap),
+        "GET /api/feeds": () => json([]),
+        "GET /api/items": async (url) => {
+          const from = Number(url.searchParams.get("cursor") ?? 0);
+          if (from) await later;
+          const items = cards.slice(from, from + 20).filter((c) => !read.has(c.id));
+          return json(pageOf(arrived && !from ? [card(0), ...items] : items, from + 20 < cards.length ? String(from + 20) : null, arrived ? "2001" : "2000"));
+        },
+        ...Object.fromEntries(cards.map((c, i) => [`GET /api/items/${c.id}`, () => json(detail(i + 1))])),
+        ...Object.fromEntries(cards.map((c) => [`POST /api/items/${c.id}/open`, () => (read.add(c.id), json({ session_key: "k", item: { ...c, read: true } }))])),
+        "POST /api/items/mark-read": (_url, init) => {
+          const b = JSON.parse(String(init?.body)) as { ids?: string[]; read: boolean };
+          const its = b.ids ?? cards.slice(12).map((c) => c.id);
+          for (const id of its) if (b.read) read.add(id);
+          else read.delete(id);
+          return json({ changed: its, count: its.length, ledger_ids: [], restored: [], kept: [], undoable: true });
+        },
+      });
+      window.history.replaceState({ idx: 0 }, "", "/l/unread");
+      render(<App client={makeQueryClient({ retry: false })} />);
+      await screen.findByText("Article number 1");
+      for (let y = ROW; y <= 10 * ROW; y += ROW) {
+        act(() => {
+          list().scrollTop = y;
+          list().dispatchEvent(new Event("scroll"));
+        });
+        await pass(20);
+      }
+      await pass(500);
+      const was = list().scrollTop;
+      const row = list().querySelector<HTMLElement>(`[data-item-id="${cards[11]!.id}"]`)!;
+      await userEvent.click(within(row).getByRole("button", { name: /^More actions/ }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Mark below as read" }));
+      await pass(300);
+      answer(); // its second page, which was asked for before the mark or after it
+      await pass(600);
+      await open(11);
+      arrived = true;
+      await undo();
+      await back();
+      expect(Math.abs(list().scrollTop - was)).toBeLessThanOrEqual(ROW);
     });
 
     it("stays at the top of a list read again since", async () => {
