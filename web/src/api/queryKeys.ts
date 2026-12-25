@@ -150,12 +150,17 @@ function dataSince({ queryKey: [what, key], state: { data } }: Query, from: Chan
  */
 const duringRead = new WeakMap<Query, { request: Query["promise"]; from: ChangePoint; again: boolean }>();
 const watched = new WeakSet<QueryCache>();
+/** Which answer each query holds, numbered as they came: a list with one newer than a mark was read after it. */
+const answered = new WeakMap<Query, number>();
+let answers = 0;
+export const answersSoFar = (): number => answers;
 
 function watchReads(qc: QueryClient): void {
   const cache = qc.getQueryCache();
   if (watched.has(cache)) return;
   watched.add(cache);
   cache.subscribe((e) => {
+    if (e.type === "updated" && e.action.type === "success") answered.set(e.query, ++answers);
     if (e.type !== "updated" || e.query.state.fetchStatus !== "idle") return;
     const made = duringRead.get(e.query);
     if (!made) return;
@@ -171,13 +176,15 @@ function watchReads(qc: QueryClient): void {
 /**
  * Make the changes after `from` in what a query holds. A write by itself says that a list is as the server has it, and
  * so takes off the mark "read again when next opened". It is put back: a changed article does not bring in the ones the
- * mark is there for.
+ * mark is there for. Nor is it a newer answer.
  */
 function write(qc: QueryClient, q: Query, from: ChangePoint): void {
   const data = dataSince(q, from);
   if (data === q.state.data) return;
   const again = q.state.isInvalidated;
+  const answer = answered.get(q) ?? 0;
   qc.setQueryData(q.queryKey, data);
+  answered.set(q, answer);
   if (again) q.invalidate();
 }
 
@@ -241,19 +248,27 @@ export function unreadSaved(qc: QueryClient, ids: readonly string[]): void {
   if (unread.length) for (const fn of savedListeners) fn(qc, unread);
 }
 
+/** The mark of an article the list had: it can be missing only because the list was read since. */
+export const WAS_LOADED = -1;
 /**
- * The Unread list `key` is to have the articles `ids`, which were marked read in it, again. If it has been read since, or
- * is being read now, the answer was without them, and a change brings no article in: it is read once more, at once when
- * it is on screen, else when it is next opened. A Digest's lists are its sections.
+ * The Unread list `key` is to have the articles `marks`, which were marked read in it, again: each with the answers there
+ * had been by then (`answersSoFar`), or WAS_LOADED. What has been read since, or is being read now, came without them, and
+ * a change brings no article in: it is read once more, at once when it is on screen, else when it is next opened. A list
+ * not read since brings them with its later pages. A Digest's lists are its sections; those of another list on screen stay
+ * as they are until they are next opened.
  */
-export function bringBack(qc: QueryClient, key: string, ids: readonly string[]): void {
-  const all = qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (q) => q.state.data !== undefined });
-  for (const its of [(k: string) => k === key, (k: string) => isUnreadList(k) && k.endsWith(SECTION_SUFFIX)]) {
-    const lists = all.filter((q) => its(String(q.queryKey[1])));
+export function bringBack(qc: QueryClient, key: string, marks: ReadonlyMap<string, number>): void {
+  const matches: ListMatch[] = [(k) => k === key];
+  if (openList === `${key}${SECTION_SUFFIX}`) matches.push(isUnreadSection);
+  else invalidateLists(qc, isUnreadSection);
+  for (const match of matches) {
+    const lists = qc.getQueryCache().findAll({ queryKey: keys.itemsAll, predicate: (q) => q.state.data !== undefined && match(String(q.queryKey[1])) });
     const has = new Set(lists.flatMap((q) => (q.state.data as InfiniteData<ItemsPage>).pages.flatMap((p) => p.items.map((i) => i.id))));
-    const reading = lists.some((q) => q.state.fetchStatus !== "idle" && !q.state.fetchMeta?.fetchMore);
-    if (lists.length === 0 || (!reading && ids.every((id) => has.has(id)))) continue;
-    const which = { queryKey: keys.itemsAll, predicate: (q: Query) => lists.includes(q) };
+    let since = Infinity; // none is missing
+    for (const [id, at] of marks) if (!has.has(id)) since = Math.min(since, at);
+    const without = lists.filter((q) => (q.state.fetchStatus === "idle" ? (answered.get(q) ?? 0) > since : since < Infinity || !q.state.fetchMeta?.fetchMore));
+    if (without.length === 0) continue;
+    const which = { queryKey: keys.itemsAll, predicate: (q: Query) => without.includes(q) };
     void qc.cancelQueries(which).then(() => qc.invalidateQueries(which));
   }
 }
@@ -264,6 +279,7 @@ export function dropFromLists(qc: QueryClient, ids: string[], match: ListMatch):
 }
 
 export const isUnreadList: ListMatch = (k) => k.startsWith("unread");
+const isUnreadSection: ListMatch = (k) => isUnreadList(k) && k.endsWith(SECTION_SUFFIX);
 export const isMutedList: ListMatch = (k) => k.startsWith("muted");
 export const isNotMutedList: ListMatch = (k) => !k.startsWith("muted");
 

@@ -43,7 +43,7 @@ import { useEffect, useLayoutEffect, useMemo } from "react";
 import { dismissToast, settleToasts, toast } from "@/shell/toasts";
 import { PAGE_SIZE, changedSince, enterList, itemsParams, keys, lastChange, patchItems, scopeKey, undoKept, unreadSaved, whileMarking } from "./queryKeys";
 
-export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, onBecameUnread, onUnreadSaved, unreadSaved, whileMarking, notMarkedSince, bringBack, type ItemPatch } from "./queryKeys";
+export { SECTION_SUFFIX, keys, scopeKey, parseScopeKey, patchItems, dropFromLists, invalidateLists, isMutedList, isNotMutedList, isUnreadList, enterList, staleLists, undoKept, onBecameUnread, onUnreadSaved, unreadSaved, whileMarking, notMarkedSince, bringBack, answersSoFar, WAS_LOADED, type ItemPatch } from "./queryKeys";
 
 /** The toast for a failed change: one made offline that could not be stored says so, not "the server". */
 export function changeError(e: unknown, action: string): string {

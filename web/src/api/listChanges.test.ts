@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InfiniteQueryObserver, type InfiniteData } from "@tanstack/react-query";
 import { makeQueryClient } from "@/App";
 import { card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
-import { dropFromLists, isUnreadList, itemsQuery, keys, patchItems } from "./queries";
+import { answersSoFar, bringBack, dropFromLists, enterList, isUnreadList, itemsQuery, keys, patchItems, scopeKey } from "./queries";
 import type { Card, ItemsPage, Scope } from "./types";
 
 const UNREAD: Scope = { view: "unread" };
@@ -133,6 +133,53 @@ describe.each([
     patchItems(qc, [one], { read: true });
     patchItems(qc, [one], { starred: true });
     expect(qc.getQueryData<InfiniteData<ItemsPage>>(queryKey)!.pages[0]!.items[0]).toMatchObject({ read: true, starred: true });
+  });
+});
+
+describe.each([
+  ["a list", keys.items(UNREAD)],
+  ["a section of a Digest", keys.section(UNREAD)],
+])("an article marked read before %s had it, unread again", (_, queryKey) => {
+  const far = card(99).id;
+  /** The list with its first page, marked and the reader in it. */
+  async function marked() {
+    const l = open(queryKey);
+    await l.asked();
+    await l.answer();
+    const leave = enterList(l.qc, String(queryKey[1]));
+    const marks = new Map([[far, answersSoFar()]]);
+    patchItems(l.qc, [one], { read: true }); // a change here is no answer
+    return { ...l, leave, back: (key = scopeKey(UNREAD)) => bringBack(l.qc, key, marks) };
+  }
+
+  it("does not have the list read again when nothing came since: a later page brings it", async () => {
+    const l = await marked();
+    l.back();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(l.qc.isFetching()).toBe(0);
+    expect(l.qc.getQueryState(queryKey)!.isInvalidated).toBe(false);
+    l.leave();
+  });
+
+  it.each(["came", "is on its way"])("has it read again when a page %s since", async (how) => {
+    const l = await marked();
+    void l.list.fetchNextPage();
+    await l.asked();
+    if (how === "came") await l.answer();
+    l.back();
+    await l.asked(how === "came" ? 1 : 2);
+    l.leave();
+  });
+
+  it("leaves the list on screen as it is when it was marked in another one", async () => {
+    const l = await marked();
+    void l.list.fetchNextPage();
+    await l.asked();
+    await l.answer();
+    l.back("unread|feed:77");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(l.qc.isFetching()).toBe(0);
+    l.leave();
   });
 });
 

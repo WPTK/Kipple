@@ -25,7 +25,7 @@ const gate = () => {
 };
 
 /** A server that keeps what is read and answers for the unread articles, as it stands when it is asked. `hold` keeps back
- * the answer to a read of the list, `holdMarks` to a mark. */
+ * the answer to a read of the list, `holdMarks` a mark from reaching it. */
 function server(perPage = 6) {
   const read = new Set<string>();
   const s = { read, reads: 0, hold: (_from: number): Promise<void> | undefined => undefined, holdMarks: undefined as Promise<void> | undefined };
@@ -43,13 +43,13 @@ function server(perPage = 6) {
       return json(page);
     },
     "POST /api/items/mark-read": async (_url, init) => {
+      await s.holdMarks;
       const b = JSON.parse(String(init?.body)) as { ids?: string[]; read: boolean; bound?: { side: string; anchor: { id: string } } };
       const at = ids.indexOf(b.bound?.anchor.id ?? "");
       const its = b.ids ?? (b.bound ? (b.bound.side === "above" ? ids.slice(0, at) : ids.slice(at + 1)) : ids);
       const changed = its.filter((id) => read.has(id) !== b.read);
       for (const id of changed) if (b.read) read.add(id);
       else read.delete(id);
-      await s.holdMarks;
       return json({ changed, count: changed.length, ledger_ids: [], restored: [], kept: [], undoable: true });
     },
   });
@@ -157,6 +157,22 @@ describe("a page that comes after its articles were marked read", () => {
     await undo();
     await waitFor(() => expect(shown()).toBe(6));
   });
+
+  it("is read again at the Undo when it was asked for after the mark, and so came without them", async () => {
+    const s = server(2);
+    const held = gate();
+    s.hold = (from) => (from === 2 ? held.opened : undefined);
+    await open();
+    await waitFor(() => expect(s.reads).toBe(2));
+    await menu(1, "Mark below as read");
+    await waitFor(() => expect(s.read.size).toBe(5));
+    held.open();
+    await waitFor(() => expect(s.reads).toBe(3)); // the last page
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(shown()).toBe(1);
+    await undo();
+    await waitFor(() => expect(shown()).toBe(6));
+  });
 });
 
 describe("the read state from another device", () => {
@@ -170,16 +186,25 @@ describe("the read state from another device", () => {
     await waitFor(() => expect(shown()).toBe(6));
   });
 
-  it("does not bring back a row whose mark is still on its way: that was before it", async () => {
+  it.each(["an event", "a new read of the list"])("does not bring back rows whose mark is still on its way: that was before it (%s)", async (how) => {
     const s = server();
     const held = gate();
     s.holdMarks = held.opened;
     const qc = await open();
-    await menu(2, /^Mark (as )?read$/);
-    act(() => handleServerEvent(qc, unreadElsewhere));
-    held.open();
-    await waitFor(() => expect(shown()).toBe(5), { timeout: 4000 });
+    await menu(4, "Mark above as read");
+    await waitFor(() => expect(shown()).toBe(3));
+    if (how === "an event") act(() => handleServerEvent(qc, unreadElsewhere));
+    else {
+      await lookAway(qc);
+      await waitFor(() => expect(s.reads).toBe(2));
+      await screen.findByText("Article number 4");
+    }
     await act(() => new Promise((r) => setTimeout(r, 300)));
-    expect(shown()).toBe(5);
+    expect(shown()).toBe(3);
+    expect(s.read.size).toBe(0); // the mark was on its way all along
+    held.open();
+    await waitFor(() => expect(s.read.size).toBe(3));
+    await act(() => new Promise((r) => setTimeout(r, 300)));
+    expect(shown()).toBe(3);
   });
 });

@@ -10,7 +10,7 @@ import { ApiError, SESSION_EXPIRED, errorMessage } from "@/api/client";
 import { offlineStore } from "@/lib/offlineState";
 import { feedsInFolder } from "@/lib/folderTree";
 import { listTo } from "@/lib/routes";
-import { applyRead, changeError, notMarkedSince, onBecameUnread, scopeKey, useBootstrap } from "@/api/queries";
+import { WAS_LOADED, answersSoFar, applyRead, changeError, notMarkedSince, onBecameUnread, scopeKey, useBootstrap } from "@/api/queries";
 import { clearPending, liveStore, pendingFor } from "@/api/events";
 import { CANT_REFRESH_OFFLINE, useRefreshAll, useRefreshing } from "@/api/refresh";
 import type { Card, Feed, Scope } from "@/api/types";
@@ -826,7 +826,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
   /** Take rows out of the list: collapse them, then remove; the still-visible rows stay put on screen. */
   const hide = useCallback((ids: string[]): (() => void) => {
     const m = memoryFor(key);
-    if (unreadView) for (const id of ids) m.marked.add(id);
+    if (unreadView) for (const id of ids) m.marked.set(id, WAS_LOADED);
     // A page layout keeps every story where it was planned: one marked read fades in place instead.
     if (pagedRef.current) return () => {};
     const left = place.mark();
@@ -875,15 +875,20 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       unhide(ids);
     };
   }, [key, unreadView, setSelectedId, place, unhide]);
-  /** A bulk mark can reach articles on a page still on its way: they are out too, when it comes. */
-  const hideMarked = useCallback((ids: string[]) => {
-    const m = memoryFor(key);
-    const more = ids.filter((id) => !m.hidden.has(id));
-    if (more.length === 0 || pagedRef.current) return;
-    hide(more.filter((id) => idsRef.current.has(id)));
-    const ahead = more.filter((id) => !idsRef.current.has(id));
-    m.hidden = new Set([...m.hidden, ...ahead]);
-    setHidden((h) => new Set([...h, ...ahead]));
+  /** A bulk mark can reach articles on a page still on its way, or not asked for yet: they are out too, when it comes.
+   * Called as the mark is made; what it returns is told which articles the server changed. */
+  const hideMarked = useCallback(() => {
+    const since = answersSoFar();
+    return (ids: string[]) => {
+      const m = memoryFor(key);
+      for (const id of ids) if (!m.marked.has(id)) m.marked.set(id, since);
+      const more = ids.filter((id) => !m.hidden.has(id));
+      if (more.length === 0 || pagedRef.current) return;
+      hide(more.filter((id) => idsRef.current.has(id)));
+      const ahead = more.filter((id) => !idsRef.current.has(id));
+      m.hidden = new Set([...m.hidden, ...ahead]);
+      setHidden((h) => new Set([...h, ...ahead]));
+    };
   }, [key, hide, idsRef, pagedRef]);
 
   // Marked unread again, here or on another device: the row comes back.
@@ -1009,7 +1014,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
         if (e.timer) clearTimeout(e.timer);
         if (e.undoHide || e.waiting) continue;
         m.hidden = new Set([...m.hidden, id]);
-        m.marked.add(id);
+        m.marked.set(id, WAS_LOADED);
       }
       pend.clear();
     };
@@ -1032,7 +1037,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const part = side === "above" ? list.slice(0, at) : list.slice(at + 1);
       const local = part.filter((i) => !i.read).map((i) => i.id);
       const restore = unreadView && local.length ? hide(local) : undefined;
-      void act.markSide({ scope: within, order: within.order === "oldest" ? "oldest" : "date", side, anchor: item, maxId: reach.asOf ?? asOf.current }, local, restore, unhide, unreadView ? hideMarked : undefined);
+      void act.markSide({ scope: within, order: within.order === "oldest" ? "oldest" : "date", side, anchor: item, maxId: reach.asOf ?? asOf.current }, local, restore, unhide, unreadView ? hideMarked() : undefined);
     },
     [srcRef, hiddenRef, act, hide, unhide, hideMarked, scope, markScope, unreadView, rank],
   );
@@ -1051,7 +1056,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const maxId = asOf.current;
       return () => {
         const restore = unreadView && local.length ? hide(local) : undefined;
-        void act.markAll(markScope, maxId, local, restore, unhide, unreadView ? hideMarked : undefined);
+        void act.markAll(markScope, maxId, local, restore, unhide, unreadView ? hideMarked() : undefined);
       };
     }
     // No section has come back, so there is no bound: marking would take in articles the reader has not seen.
@@ -1060,7 +1065,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
     const all = [...new Set(requests.flatMap((r) => r.local))];
     return () => {
       const restore = unreadView && all.length ? hide(all) : undefined;
-      void act.markAllIn(requests, restore, unhide, unreadView ? hideMarked : undefined);
+      void act.markAllIn(requests, restore, unhide, unreadView ? hideMarked() : undefined);
     };
   }, [act, hide, unhide, hideMarked, items, scope, markScope, unreadView, srcRef]);
 
@@ -1079,7 +1084,7 @@ export function ListPane({ scope, activeId, onControls }: Props) {
       const gone = hiddenRef.current;
       const local = reach.cards.filter((i) => !i.read && !gone.has(i.id)).map((i) => i.id);
       const restore = unreadView && local.length ? hide(local) : undefined;
-      void act.markAllIn([{ scope: reach.scope ?? markScope, maxId: reach.asOf ?? asOf.current, local }], restore, unhide, unreadView ? hideMarked : undefined);
+      void act.markAllIn([{ scope: reach.scope ?? markScope, maxId: reach.asOf ?? asOf.current, local }], restore, unhide, unreadView ? hideMarked() : undefined);
     },
     [srcRef, hiddenRef, act, hide, unhide, hideMarked, scope.view, markScope, unreadView],
   );
