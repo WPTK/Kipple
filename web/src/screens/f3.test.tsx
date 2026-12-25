@@ -1362,7 +1362,7 @@ describe("Feed health", () => {
   it("Mark this fetch read also marks the loaded article lists stale, not just the counts", async () => {
     const { calls } = base({
       "GET /api/health/feeds": () => json(HEALTH),
-      "GET /api/health/feeds/1/log": () => json({ log: [{ id: "77", trigger: "schedule", started_at: 900, duration_ms: 120, outcome: "ok", http_status: 200, error_class: null, error: null, new_items: 2, updated_items: 0, trimmed_items: 0, first_item_id: "1001", last_item_id: "1002", bytes: null, final_url: null, note: null, keep: false }] }),
+      "GET /api/health/feeds/1/log": () => json({ log: [{ id: "77", trigger: "schedule", started_at: 900, duration_ms: 120, outcome: "ok", http_status: 200, error_class: null, error: null, new_items: 1437, updated_items: 1002, trimmed_items: 2001, first_item_id: "1001", last_item_id: "1002", bytes: null, final_url: null, note: null, keep: false }] }),
       "POST /api/feeds/1/mark-fetch-read": () => json({ changed: 2 }),
     });
     const client = makeQueryClient({ retry: false });
@@ -1374,6 +1374,7 @@ describe("Feed health", () => {
     await user.click(await screen.findByRole("button", { name: "Actions for Zed Blog" }));
     await user.click(await screen.findByRole("menuitem", { name: "Fetch log" }));
     const dlg = await screen.findByRole("dialog", { name: "Fetch log for Zed Blog" });
+    expect(await within(dlg).findByText("HTTP 200 · 1,437 new · 1,002 updated · 2,001 trimmed · 120 ms")).toBeInTheDocument();
     expect(client.getQueryState(["items", "unread"])?.isInvalidated).toBe(false);
     await user.click(await within(dlg).findByRole("button", { name: "Mark this fetch read" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/feeds/1/mark-fetch-read")).toBe(true));

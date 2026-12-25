@@ -242,11 +242,11 @@ export function itemActions(qc: QueryClient) {
   ): Promise<UndoChange | null> {
     const r = await settleBulk(res, local, asOf, unhide, marked);
     if (r.overCap) {
-      announce(`Marked ${r.count} as read`);
+      announce(`Marked ${r.count.toLocaleString()} as read`);
       return null;
     }
     if (r.changed.length === 0) {
-      announce(r.count === 0 ? "Nothing to mark" : `Marked ${r.count} as read`);
+      announce(r.count === 0 ? "Nothing to mark" : `Marked ${r.count.toLocaleString()} as read`);
       return null;
     }
     return { ids: r.changed, restore, undo: (ids) => undoBulk(qc, ids, r.ledger) };
@@ -307,11 +307,11 @@ export function itemActions(qc: QueryClient) {
     const note = (lost.length ? " Some of it could not be marked." : "") + (capped && ids.length ? " Part of it is too large to undo." : "");
     if (ids.length === 0) {
       ticket.settle(null);
-      announce(count === 0 && !lost.length ? "Nothing to mark" : `Marked ${count} as read.${note}`.trim());
+      announce(count === 0 && !lost.length ? "Nothing to mark" : `Marked ${count.toLocaleString()} as read.${note}`.trim());
       return;
     }
     ticket.settle({ ids, restore, undo: (undoIds) => undoBulk(qc, undoIds, ledger) });
-    if (note) announce(`Marked ${count} as read.${note}`);
+    if (note) announce(`Marked ${count.toLocaleString()} as read.${note}`);
   }
 
   function markSide(p: RangeParams, local: string[], restore?: () => void, unhide?: (ids: string[]) => void, marked?: (ids: string[]) => void): Promise<void> {

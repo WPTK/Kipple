@@ -534,11 +534,26 @@ describe("Mark all over several lists is one undo group", () => {
     });
     await itemActions(new QueryClient()).markAllIn([req("big"), req("small")]);
     expect(undoStore.get().toast?.text).toBe("Marked 2 as read");
-    expect(announce).toHaveBeenLastCalledWith("Marked 12002 as read. Part of it is too large to undo.");
+    expect(announce).toHaveBeenLastCalledWith("Marked 12,002 as read. Part of it is too large to undo.");
     await undoLast();
     const undo = calls.map(body).filter((b) => b.undo);
     expect(undo).toHaveLength(1);
     expect(undo[0]!.ids).toEqual(["1001", "1002"]);
+    announce.mockRestore();
+  });
+
+  it("a mark too large to undo is announced with separators, as the undo message writes its count", async () => {
+    const announce = vi.spyOn(toasts, "announce");
+    mockFetch({
+      "POST /api/items/mark-read": () => json({ changed: [], restored: [], count: 12000, undoable: false }),
+      "GET /api/items": () => json(pageOf([])),
+    });
+    const act = itemActions(new QueryClient());
+    await act.markAll({ view: "unread" }, "9000", []);
+    expect(announce).toHaveBeenLastCalledWith("Marked 12,000 as read");
+    announce.mockClear();
+    await act.markAllIn([req("a"), req("b")]);
+    expect(announce).toHaveBeenLastCalledWith("Marked 24,000 as read.");
     announce.mockRestore();
   });
 

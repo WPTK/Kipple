@@ -134,7 +134,7 @@ function LogDialog({ feed, onClose }: { feed: HealthFeed; onClose: () => void })
               <span className="text-xs text-fg2">{fullDate(r.started_at)}</span>
             </div>
             <p className="text-fg2">
-              {[r.http_status ? `HTTP ${r.http_status}` : null, `${r.new_items} new`, r.updated_items ? `${r.updated_items} updated` : null, r.trimmed_items ? `${r.trimmed_items} trimmed` : null, `${r.duration_ms} ms`, r.bytes ? bytesLabel(r.bytes) : null]
+              {[r.http_status ? `HTTP ${r.http_status}` : null, `${r.new_items.toLocaleString()} new`, r.updated_items ? `${r.updated_items.toLocaleString()} updated` : null, r.trimmed_items ? `${r.trimmed_items.toLocaleString()} trimmed` : null, `${r.duration_ms} ms`, r.bytes ? bytesLabel(r.bytes) : null]
                 .filter(Boolean)
                 .join(" · ")}
             </p>

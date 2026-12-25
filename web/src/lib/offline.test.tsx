@@ -635,8 +635,9 @@ describe("<OfflineNotice />", () => {
     const c = makeQueryClient();
     c.setQueryData(keys.item("7"), { id: "7", feed_id: "1", read: false, title: "Ember" });
     await queueStar("7", true);
+    await queueRead(Array.from({ length: 1437 }, (_, i) => String(100 + i)), true);
     setOnline(false);
-    setPending(1);
+    setPending(2);
     render(
       <QueryClientProvider client={c}>
         <OfflineNotice />
@@ -644,6 +645,7 @@ describe("<OfflineNotice />", () => {
     );
     await userEvent.setup().click(screen.getByRole("button", { name: /Show changes/ }));
     expect(await screen.findByText("Starred Ember")).toBeInTheDocument();
+    expect(screen.getByText("Marked 1,437 articles read")).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 

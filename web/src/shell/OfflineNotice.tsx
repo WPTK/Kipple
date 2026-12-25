@@ -34,7 +34,7 @@ function describe(q: Queued, title: (id: string) => string | undefined): string 
   if (q.kind === "star") return `${q.starred ? "Starred" : "Unstarred"} ${title(q.id) ?? "an article"}`;
   const state = q.read ? "read" : "unread";
   const [only] = q.ids;
-  return q.ids.length === 1 && only ? `Marked ${title(only) ?? "an article"} ${state}` : `Marked ${q.ids.length} articles ${state}`;
+  return q.ids.length === 1 && only ? `Marked ${title(only) ?? "an article"} ${state}` : `Marked ${q.ids.length.toLocaleString()} articles ${state}`;
 }
 
 /** The changes waiting to be sent, named. Read when opened, and again when the count moves. */
