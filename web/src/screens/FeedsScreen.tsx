@@ -1,7 +1,7 @@
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { useFocusActions } from "./focusActions";
 import { focusFromScript } from "@/lib/lastInput";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -66,6 +66,9 @@ const OpmlImportDialog = lazyScreen(() => import("./feeds/OpmlDialog").then((m) 
 
 /** The padding shows on a row of several lines only: one line and it are under the 44 px every row has. */
 const row = "flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 hover:bg-selection";
+/** The room a row's name line keeps beside its grip or chevron: with less, the row's controls go under it. */
+const nameRoom = "min-w-[min(8rem,calc(100%-2.75rem))] flex-1";
+const RowControls = ({ children }: { children: ReactNode }) => <div className="ml-auto flex flex-wrap items-center justify-end">{children}</div>;
 const menuLabel = "px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-fg2 uppercase";
 
 type FolderDialog =
@@ -625,13 +628,13 @@ export function FeedsScreen() {
     const src: DragSource = { kind: "feed", id: f.id, group: fo.id };
     const before = dropAt?.kind === "feed" && dropAt.group === fo.id && dropAt.before === f.id && !isDragged("feed", f.id);
     const atEnd = endKey === `feed:${f.id}`;
-    const link = { to: openListTo({ feed: f.id }), "data-reveal-key": `feed:${f.id}`, className: `${row} min-w-0 flex-1 text-sm`, children: <FeedLine feed={f} status /> };
+    const link = { to: openListTo({ feed: f.id }), "data-reveal-key": `feed:${f.id}`, className: `${row} ${nameRoom} text-sm`, children: <FeedLine feed={f} status /> };
     return (
       <li
         key={f.id}
         {...(selecting || !editMode ? {} : dnd.rowProps(src))}
         style={rowStyle("feed", f.id)}
-        className={cn("flex items-center", DND_ROW_CLASS, dragCls("feed", f.id), before && "border-t-2 border-accent", atEnd && "border-b-2 border-accent")}
+        className={cn("flex flex-wrap items-center", DND_ROW_CLASS, dragCls("feed", f.id), before && "border-t-2 border-accent", atEnd && "border-b-2 border-accent")}
       >
         {selecting ? (
           // While selecting, the whole row is the checkbox's label: a tap anywhere on it ticks it and nothing opens.
@@ -652,7 +655,7 @@ export function FeedsScreen() {
           </>
         )}
         {!selecting ? (
-          <>
+          <RowControls>
             {moves(src, i, list.length, f.title)}
             <FavStar on={favs.has("feed", f.id)} name={f.title} onToggle={() => favs.toggle("feed", f.id)} />
             {editMode ? (
@@ -662,7 +665,7 @@ export function FeedsScreen() {
             ) : (
               <FeedRowMenu feed={f} actions={feedMenu.actions} from={f.id} />
             )}
-          </>
+          </RowControls>
         ) : null}
       </li>
     );
@@ -687,7 +690,7 @@ export function FeedsScreen() {
     const menuFeed = favFeed && !selecting && !editMode ? favFeed : undefined;
     const link = {
       to: openListTo(fav.t === "folder" ? { folder: fav.id } : { feed: fav.id }),
-      className: `${row} min-w-0 flex-1 text-sm`,
+      className: `${row} ${nameRoom} text-sm`,
       children: favFolder ? <FolderLine name={name} unread={favFolder.unread} icon /> : <FeedLine feed={favFeed!} status />,
     };
     return (
@@ -697,22 +700,22 @@ export function FeedsScreen() {
         style={rowStyle("fav", key)}
         className={cn(DND_ROW_CLASS, dragCls("fav", key), before && "border-t-2 border-accent", atEnd && "border-b-2 border-accent")}
       >
-        <div className="flex items-center">
+        <div className="flex flex-wrap items-center">
           {!selecting && editMode ? grip(src, `favorite ${name ?? ""}`) : null}
           {favFolder && favFeeds.length > 0 && !selecting && !editMode ? (
             <CollapseToggle folder={favFolder} collapsed={favCollapsed} listId={favListId} collapsedIds={dp.collapsedFolders} />
           ) : null}
           {menuFeed ? <FeedRowLink {...link} from={`fav-${menuFeed.id}`} /> : <Link {...link} draggable={false} />}
           {!selecting ? (
-            <>
+            <RowControls>
               {moves(src, i, favs.favorites.length, `favorite ${name ?? ""}`)}
               <FavStar on name={name ?? "favorite"} onToggle={() => favs.toggle(fav.t, fav.id)} />
               {menuFeed ? <FeedRowMenu feed={menuFeed} actions={feedMenu.actions} from={`fav-${menuFeed.id}`} /> : null}
-            </>
+            </RowControls>
           ) : null}
         </div>
         {favFolder && favFeeds.length > 0 && !favCollapsed && !selecting && !editMode ? (
-          <ul id={favListId} className="pl-6">
+          <ul id={favListId} className="pl-[24px]">
             {favFeeds.map((f) =>
               favReveal.shown(`fav:${fav.id}:${f.id}`) ? (
                 <li key={f.id} className="flex items-center">
@@ -733,7 +736,7 @@ export function FeedsScreen() {
   const canHold = useMemo(() => (dragging?.kind === "folder" ? new Set(parentChoices(ftree, dragging.id)) : null), [dragging, ftree]);
 
   /** A folder row, then (unless collapsed) its subfolders and its own feeds. */
-  const folderNode = (fo: Folder): React.ReactNode => {
+  const folderNode = (fo: Folder): ReactNode => {
     if (!reveal.shown(`folder:${fo.id}`)) return null;
     const depth = depthOf(ftree, fo.id);
     const parent = parentOf(ftree, fo.id);
@@ -757,7 +760,7 @@ export function FeedsScreen() {
         className={cn(dragCls("folder", fo.id), folderBefore && "border-t-2 border-accent", folderEnd && "border-b-2 border-accent")}
       >
         <div
-          className={cn("flex items-center", DND_ROW_CLASS, intoFolder && "rounded-lg outline-2 outline-accent")}
+          className={cn("flex flex-wrap items-center", DND_ROW_CLASS, intoFolder && "rounded-lg outline-2 outline-accent")}
           data-dnd-into={canHold && !canHold.has(fo.id) ? "no" : undefined}
           {...(selecting || !editMode ? {} : dnd.rowProps(fsrc))}
         >
@@ -778,13 +781,13 @@ export function FeedsScreen() {
           ) : (
             <>
               {editMode ? grip(fsrc, `folder ${label}`) : <CollapseToggle folder={fo} collapsed={collapsed} listId={listId} collapsedIds={dp.collapsedFolders} locked={!!match} />}
-              <Link to={openListTo({ folder: fo.id })} draggable={false} data-reveal-key={`folder:${fo.id}`} className={`${row} min-w-0 flex-1 text-sm font-semibold`}>
+              <Link to={openListTo({ folder: fo.id })} draggable={false} data-reveal-key={`folder:${fo.id}`} className={`${row} ${nameRoom} text-sm font-semibold`}>
                 <FolderLine name={fo.name} unread={fo.unread} empty={inFolder.length === 0 && subfolders.length === 0} />
               </Link>
             </>
           )}
           {!selecting ? (
-            <>
+            <RowControls>
               {moves(fsrc, siblings.indexOf(fo.id), siblings.length, `folder ${label}`)}
               <FavStar on={favs.has("folder", fo.id)} name={label} onToggle={() => favs.toggle("folder", fo.id)} />
               <DropdownMenu.Root>
@@ -829,11 +832,11 @@ export function FeedsScreen() {
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
               </DropdownMenu.Root>
-            </>
+            </RowControls>
           ) : null}
         </div>
         {collapsed ? null : (
-          <ul id={listId} className={depth < 4 ? "pl-6" : "pl-2"}>
+          <ul id={listId} className={depth < 4 ? "pl-[24px]" : "pl-2"}>
             {subfolders.map((id) => folderNode(ftree.byId.get(id) as Folder))}
             {inFolder.map((f, i) => (reveal.shown(`feed:${f.id}`) ? feedRow(f, i, inFolder, fo) : null))}
             {editMode && fo.is_default && inFolder.length === 0 ? <li className="px-3 py-1 text-xs text-fg2">Feeds added without a folder go here.</li> : null}

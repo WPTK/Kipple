@@ -142,6 +142,9 @@ await t.eachViewport(async (page, vp) => {
     await page.getByRole("button", { name: "Hide move buttons", exact: true }).waitFor({ timeout: 5000 });
     const shown = await moves.count();
     check(before === 0 && shown > 0, `${tag} O3 shows`, `Show move buttons adds the ${shown} move buttons`, `move buttons went from ${before} to ${shown}`);
+    const name = page.locator("main span.truncate").filter({ hasText: new RegExp("^\\s*" + FEED + "\\s*$") }).first();
+    const cut = await name.evaluate((el) => el.scrollWidth - el.clientWidth);
+    check(cut <= 0, `${tag} O3 name`, "a feed's name is whole beside its move buttons", `the name is cut by ${cut}px`);
     await t.shot(page, `${tag}-O3-move-buttons`);
     await page.getByRole("button", { name: "Hide move buttons", exact: true }).click();
     await show.waitFor({ timeout: 5000 });

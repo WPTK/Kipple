@@ -102,7 +102,7 @@ await t.eachViewport(async (page, vp) => {
     const rows = await buttons.evaluateAll((els) =>
       els.map((b) => {
         const at = b.getBoundingClientRect();
-        const name = b.parentElement.querySelector(":scope > a")?.getBoundingClientRect();
+        const name = b.closest("li").querySelector("a")?.getBoundingClientRect();
         return { width: Math.round(at.width), right: Math.round(at.right), name: Math.round(name?.width ?? 0) };
       }),
     );
