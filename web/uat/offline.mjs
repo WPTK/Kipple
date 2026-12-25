@@ -13,7 +13,9 @@
 //   O3  reloads offline: the app starts from the worker's copy of the bootstrap and the Unread list, with the notice;
 //   O4  opens that article again: it shows its heading, read from the worker's copy;
 //   O5  O1 again, after the offline reload;
-//   O6  back online: the queued changes are sent (the notice clears) and Stats loads without a click.
+//   O6  back online: the queued changes are sent (the notice clears) and Stats loads without a click;
+//   O7  without a service worker (plain http), offline, Feeds, whose code was never downloaded, leaves the navigation and
+//       the notice on screen, and loads without a click once back online.
 //
 // It opens and stars one article (marking it read and recording reading stats once the queue is sent) on the seed's
 // account, so it only runs against a loopback address with the seed's credentials unless --allow-remote is given.
@@ -48,7 +50,7 @@ const { values: opt } = (() => {
   }
 })();
 if (opt.help) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 20).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(0, 22).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(0);
 }
 const origin = new URL(opt.url).origin;
@@ -233,9 +235,38 @@ async function run(browser, vp) {
   }
 }
 
+/** O7: a screen that cannot be downloaded, where no service worker holds a copy of it. */
+async function withoutWorker(browser, vp) {
+  const context = await browser.newContext({ baseURL: origin, viewport: { width: vp.width, height: vp.height }, isMobile: vp.mobile, hasTouch: vp.mobile, serviceWorkers: "block" });
+  try {
+    const page = await context.newPage();
+    const res = await context.request.post(`${origin}/api/auth/login`, { headers: { "X-Kipple-Client": "web", Origin: origin }, data: { username: opt.user, password: opt.password } });
+    if (!res.ok()) return fail(`${vp.id} O7`, `sign-in answered ${res.status()}`);
+    await page.goto("/l/unread", { waitUntil: "load" });
+    await page.locator("main article").first().waitFor({ timeout: 20000 });
+    await context.setOffline(true);
+    const feeds = page.getByRole("link", { name: "Feeds", exact: true }).first();
+    await feeds.click();
+    await page.getByRole("button", { name: "Try again" }).waitFor({ timeout: 20000 });
+    await shot(page, `${vp.id}-o7-offline`);
+    if (!(await feeds.isVisible()) || (await noticeText(page)) === "") fail(`${vp.id} O7`, `offline, the navigation or the notice is gone: ${await page.locator("body").innerText()}`);
+    else pass(`${vp.id} O7`, "a screen that was never downloaded leaves the navigation and the notice");
+    await context.setOffline(false);
+    const back = await page.getByRole("heading", { name: "Feeds", level: 1 }).waitFor({ timeout: 20000 }).then(() => true, () => false);
+    await shot(page, `${vp.id}-o7-online`);
+    if (back) pass(`${vp.id} O7 back`, "back online: Feeds loaded without Try again");
+    else fail(`${vp.id} O7 back`, `back online, still: ${await mainText(page)}`);
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 const browser = await chromium.launch({ headless: !opt.headed }).catch((e) => setupError(`could not start Chromium (npx playwright install chromium): ${e.message.split("\n")[0]}`));
 try {
-  for (const vp of VIEWPORTS) await run(browser, vp);
+  for (const vp of VIEWPORTS) {
+    await run(browser, vp);
+    await withoutWorker(browser, vp);
+  }
 } catch (e) {
   setupError(`run failed: ${String(e?.message ?? e).split("\n")[0]}`);
 } finally {

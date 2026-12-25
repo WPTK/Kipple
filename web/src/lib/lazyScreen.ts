@@ -10,7 +10,7 @@ export class ChunkLoadError extends Error {
 
 /** Screens whose download failed, each with the way to start a fresh one. */
 const failed = new Set<() => void>();
-/** Whether "Try again" already downloaded the failed screens again once since the last success. */
+/** Whether "Try again" already had an answer from the server since the last success. */
 let retried = false;
 
 /**
@@ -52,17 +52,32 @@ export function resetFailedScreens(): boolean {
   return true;
 }
 
+/** What "Try again" came to: the screen is drawn again, Kipple does not answer, or it answers without the screen. */
+export type Retried = "again" | "unreachable" | "other";
+
 /**
- * "Try again" after a failed screen download: the first time, download it again in place; if that failed too,
- * reload the whole app (the browser or the network may have kept the failure, and a reload starts clean).
+ * "Try again" after a failed screen download. The files of a screen and of what it shares with others are named in the
+ * page's preload links. They are asked of the server first: WebKit keeps a script that failed and answers the next import
+ * with that failure, after a reload of the page too, until something else has fetched it. While the server does not answer
+ * nothing more is done. Then the screen is downloaded again in place, and if that has failed before, or the server no
+ * longer has a file (a build that has been replaced), the whole app is loaded again.
  */
-export function retryFailedScreens(reload: () => void = () => window.location.reload()): void {
+export async function retryFailedScreens(reload: () => void = () => window.location.reload()): Promise<Retried> {
+  const files = [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')];
+  let whole: boolean;
+  try {
+    whole = (await Promise.all(files.map((l) => fetch(l.href, { cache: "no-cache" })))).every((r) => r.ok);
+  } catch {
+    return "unreachable";
+  }
   if (retried) {
     reload();
-    return;
+    return "other";
   }
   retried = true;
+  if (!whole) return "other";
   resetFailedScreens();
+  return "again";
 }
 
 /** Tests: forget earlier failures. */

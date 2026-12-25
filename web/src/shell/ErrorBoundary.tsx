@@ -1,7 +1,13 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { useLocation } from "react-router";
+import { ApiError } from "@/api/client";
+import { handFocusOn } from "@/lib/handFocusOn";
 import { ChunkLoadError, resetFailedScreens, retryFailedScreens } from "@/lib/lazyScreen";
+import { offlineStore } from "@/lib/offlineState";
+import { useStore } from "@/lib/store";
+import { useLatestRef } from "@/lib/useLatestRef";
 import { EmptyState } from "@/ui/EmptyState";
+import { FailedBlock } from "@/ui/FailedBlock";
 import { Button } from "@/ui/button";
 
 interface State {
@@ -17,10 +23,37 @@ interface Props {
 }
 
 /**
+ * A screen that could not be downloaded: said like any read that failed, with the cause. It is downloaded again when
+ * Kipple answers again after it did not, and with "Try again".
+ */
+function NotDownloaded({ onAgain }: { onAgain: () => void }) {
+  const { online } = useStore(offlineStore);
+  const [busy, setBusy] = useState(false);
+  const [answered, setAnswered] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    const r = await retryFailedScreens();
+    setBusy(false);
+    setAnswered(r === "other");
+    if (r === "again") onAgain();
+  };
+  const latest = useLatestRef(retry);
+  const was = useRef(online);
+  useEffect(() => {
+    if (online && !was.current) void latest.current();
+    was.current = online;
+  }, [online, latest]);
+  return (
+    <div ref={handFocusOn}>
+      <FailedBlock what="This screen" error={answered ? null : new ApiError(0, "network")} busy={busy} onRetry={() => void retry()} />
+    </div>
+  );
+}
+
+/**
  * The last line: an error thrown while rendering shows a message with a way out instead of a blank page. "Try
- * again" re-renders in place (a passing glitch), and for a screen that could not be downloaded it downloads it
- * again (lib/lazyScreen.ts); "Go to Unread" leaves the address that may have caused it and loads the app fresh.
- * Moving to another address clears the message.
+ * again" re-renders in place (a passing glitch); "Go to Unread" leaves the address that may have caused it and loads the
+ * app fresh. A screen that could not be downloaded has its own message. Moving to another address clears either.
  */
 export class ErrorBoundary extends Component<Props, State> {
   override state: State = { failed: false, chunk: false };
@@ -42,12 +75,12 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private tryAgain = (): void => {
-    if (this.state.chunk) retryFailedScreens();
     this.setState({ failed: false, chunk: false });
   };
 
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children;
+    if (this.state.chunk) return <NotDownloaded onAgain={this.tryAgain} />;
     return (
       <EmptyState
         role="alert"
@@ -66,7 +99,10 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 }
 
-/** The boundary for the routed app: it clears itself when the address changes. Must sit inside the router. */
+/**
+ * The boundary for the routed app and for the screen in its shell, which keeps the navigation and the offline notice
+ * around a screen that failed: it clears itself when the address changes. Must sit inside the router.
+ */
 export function RoutedErrorBoundary({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   return <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>;

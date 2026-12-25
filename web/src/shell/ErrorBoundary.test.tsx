@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
-import { Suspense } from "react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { Suspense, type ReactNode } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { lazyScreen, resetLazyScreensForTests, retryFailedScreens } from "@/lib/lazyScreen";
 import userEvent from "@testing-library/user-event";
@@ -8,7 +8,13 @@ import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
 import { initialLive, liveStore } from "@/api/events";
 import { bootstrap, card, detail, json, mockFetch, pageOf } from "@/test/mockApi";
+import { setOnline } from "@/lib/offlineState";
 import { ErrorBoundary, RoutedErrorBoundary } from "./ErrorBoundary";
+
+// The Feeds screen cannot be downloaded.
+vi.mock("@/screens/FeedsScreen", () => {
+  throw new TypeError("Importing a module script failed.");
+});
 
 class NoES {
   addEventListener() {}
@@ -126,7 +132,7 @@ describe("<ErrorBoundary />", () => {
           </Suspense>
         </ErrorBoundary>,
       );
-      expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Kipple can't be reached");
       fail = false;
       await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
       expect(await screen.findByText("Settings loaded")).toBeInTheDocument();
@@ -148,10 +154,87 @@ describe("<ErrorBoundary />", () => {
       );
       await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
       await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
-      expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Kipple can't be reached");
       const reload = vi.fn();
-      retryFailedScreens(reload); // what the button does next
+      await retryFailedScreens(reload); // what the button does next
       expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    describe("with its files named in the page", () => {
+      let link: HTMLLinkElement;
+      beforeEach(() => {
+        link = Object.assign(document.createElement("link"), { rel: "modulepreload", href: "/assets/FeedsScreen-1.js" });
+        document.head.append(link);
+        vi.spyOn(console, "error").mockImplementation(() => {});
+      });
+      afterEach(() => {
+        link.remove();
+        setOnline(true);
+      });
+      const failing = () => {
+        const load = vi.fn(async (): Promise<{ default: () => ReactNode }> => {
+          throw new TypeError("Importing a module script failed.");
+        });
+        const Screen = lazyScreen(load);
+        render(
+          <ErrorBoundary>
+            <Suspense fallback={<p>Loading</p>}>
+              <Screen />
+            </Suspense>
+          </ErrorBoundary>,
+        );
+        return load;
+      };
+
+      it("asks the server for them past the browser's copies before it downloads the screen again", async () => {
+        const asked = vi.fn(async () => new Response(""));
+        vi.stubGlobal("fetch", asked);
+        const load = failing();
+        await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
+        await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+        expect(asked).toHaveBeenCalledWith(link.href, { cache: "no-cache" });
+      });
+
+      it("neither downloads nor reloads while Kipple does not answer, however often it is pressed", async () => {
+        vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Load failed")));
+        const load = failing();
+        await screen.findByRole("alert");
+        const reload = vi.fn();
+        for (let i = 0; i < 3; i++) expect(await retryFailedScreens(reload)).toBe("unreachable");
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(reload).not.toHaveBeenCalled();
+      });
+
+      it("reloads the app on the second press when the server no longer has them", async () => {
+        vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
+        failing();
+        await userEvent.setup().click(await screen.findByRole("button", { name: "Try again" }));
+        await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Kipple got an answer it didn't expect."));
+        const reload = vi.fn();
+        await retryFailedScreens(reload);
+        expect(reload).toHaveBeenCalledTimes(1);
+      });
+
+      it("downloads the screen by itself once Kipple answers again", async () => {
+        vi.stubGlobal("fetch", async () => new Response(""));
+        act(() => setOnline(false));
+        const load = failing();
+        // The offline notice says the cause, so the message does not.
+        expect(await screen.findByRole("alert")).toHaveTextContent("This screen didn't load");
+        expect(load).toHaveBeenCalledTimes(1);
+        act(() => setOnline(true));
+        await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      });
+    });
+
+    it("leaves the navigation and the offline notice of the app around it", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      mockFetch({ "GET /api/bootstrap": () => json(bootstrap), "GET /api/items": () => json(pageOf([card(1)])) });
+      window.history.replaceState({ idx: 0 }, "", "/feeds");
+      render(<App client={makeQueryClient({ retry: false })} />);
+      expect(await screen.findByText("Kipple can't be reached")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
+      expect(screen.getByTestId("offline-notice")).toBeInTheDocument();
     });
   });
 });
