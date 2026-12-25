@@ -348,7 +348,7 @@ func TestFeedLinksReadsNoLongAddress(t *testing.T) {
 
 // Converting a body takes the memory of the result, not a buffer that doubles until it fits.
 func TestConvertingABodyTakesItsSize(t *testing.T) {
-	skipMemoryTest(t)
+	skipLargeTest(t)
 	body := []byte(`<?xml version="1.0" encoding="windows-1252"?><rss><channel><title>` + strings.Repeat("\xe9", 3<<20) + `</title></channel></rss>`)
 	var dec Decoded
 	require.Less(t, bytesAllocated(func() { dec = DecodeBody(body, "") }), uint64(5*len(body)))

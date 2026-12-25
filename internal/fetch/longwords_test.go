@@ -14,6 +14,7 @@ import (
 // A list holds a page of articles, so what each is listed with is short whatever the feed gives it. Its keys and its text
 // hash still go by all of what the feed gave.
 func TestWhatAnArticleIsListedWithIsShort(t *testing.T) {
+	skipLargeTest(t)
 	t.Parallel()
 	const long = 50_000 // three times that in UTF-8, nine in an address
 	one := func(title, author, link, image string) (*Feed, Item) {

@@ -16,6 +16,7 @@ import (
 // The pre-scan does not copy the body to find its type: reading a body of many small tokens allocates a small
 // fraction of the body size.
 func TestFeedBodyDoesNotCopyTheBody(t *testing.T) {
+	skipLargeTest(t)
 	body := []byte(`<rss version="2.0"><channel>` + strings.Repeat("<!--"+strings.Repeat("x", 2000)+"-->", 5_000) + `</channel></rss>`)
 	require.Greater(t, len(body), 9<<20)
 	before := allocated()
@@ -168,7 +169,9 @@ func TestRefusesNamespaceFlood(t *testing.T) {
 	start := time.Now()
 	err = parseErr(many(MaxNamespaces, maxBindings/MaxNamespaces+1))
 	require.ErrorContains(t, err, "namespace declarations in scope of its elements together")
-	require.Less(t, time.Since(start), 3*time.Second)
+	if !raceEnabled {
+		require.Less(t, time.Since(start), 3*time.Second)
+	}
 	require.NoError(t, parseErr(many(3, 200_000)))
 	require.NoError(t, parseErr(many(MaxNamespaces, 10_000)))
 }
@@ -333,6 +336,7 @@ func TestPageThatIsNotAFeedReportsAsNotAFeed(t *testing.T) {
 // The scan and the parser read the same bytes: a noncharacter inside the end of an instruction or a comment, which the
 // parser drops, does not make the scan read past a document that is over a limit, on to a small one behind it.
 func TestScanReadsWhatTheParserReads(t *testing.T) {
+	skipLargeTest(t)
 	items := func(n int) string {
 		return `<rss version="2.0"><channel><title>t</title>` + strings.Repeat("<item/>", n) + `</channel></rss>`
 	}

@@ -59,6 +59,7 @@ func numbered(n int, form string) string {
 // What reading a document allocates is in proportion to its size, whatever is in it. Each of these is one of the forms
 // in which a few hundred kilobytes were worth hundreds of megabytes to the parser or to Kipple.
 func TestReadingADocumentCostsInProportionToIt(t *testing.T) {
+	skipLargeTest(t)
 	entry := func(in string) string { return `<entry><id>1</id><title>t</title>` + in + `</entry>` }
 	long := rep("é", 600)
 	open := "&lt;p>"
@@ -327,6 +328,7 @@ func TestABaseTooLongDropsTheLinks(t *testing.T) {
 
 // No address of a document that is too long to be one is written out again.
 func TestAnAddressTooLongIsNoAddress(t *testing.T) {
+	skipLargeTest(t)
 	long := "https://e.example/" + rep(`"`, sanitize.MaxAddress)
 	esc := strings.ReplaceAll(long, `"`, "&quot;")
 	for _, attrs := range []string{"", `xml:base="https://base.example/"`} {
@@ -351,6 +353,7 @@ func TestAnAddressTooLongIsNoAddress(t *testing.T) {
 // What resolving adds is counted as it is added, for the document and for what the parser is given at once. Past it a
 // relative address is dropped, and an absolute one is kept.
 func TestADocumentHasRoomForSoManyLinks(t *testing.T) {
+	skipLargeTest(t)
 	t.Parallel()
 	// In what the parser is given.
 	attrs := `xml:base="https://e.example/` + rep("a", 4000) + `/"`
@@ -419,6 +422,7 @@ func TestADocumentHasRoomForSoManyLinks(t *testing.T) {
 
 // The room is counted from what a server sent: a document that is longer once it is in UTF-8 gets no more.
 func TestTheRoomForLinksIsOfWhatWasReceived(t *testing.T) {
+	skipLargeTest(t)
 	doc := rssFeed("", "<!--"+rep("\x93", 900_000)+"-->"+
 		numbered(10, `<item><link>https://e.example/%d`+rep("a", 4000)+`/</link><description>`+rep(`&lt;a href=x>y&lt;/a>`, 500)+`</description></item>`))
 	dec := DecodeBody([]byte(doc), "windows-1252")
@@ -435,6 +439,7 @@ func TestTheRoomForLinksIsOfWhatWasReceived(t *testing.T) {
 
 // All articles of a document are in memory at once, so they are cut where they are too much together.
 func TestTheArticlesOfADocumentAreBoundedTogether(t *testing.T) {
+	skipLargeTest(t)
 	item := `<item><guid>%d</guid><description><![CDATA[<p>` + rep(`"`, 1_000_000) + `</p>]]></description></item>` // five times as long as HTML
 	f := parseText(t, rssFeed("", numbered(9, item)))
 	require.Len(t, f.Items, 9)
@@ -452,6 +457,7 @@ func TestTheArticlesOfADocumentAreBoundedTogether(t *testing.T) {
 
 // What the links of a document may add leaves room for its words: a link is dropped before a word is.
 func TestLinksDoNotTakeTheRoomOfTheWords(t *testing.T) {
+	skipLargeTest(t)
 	t.Parallel()
 	line := `&lt;a href=l>word &lt;/a>` + rep("x", 80) + "\n"
 	f := parseText(t, rssFeed("", numbered(200, `<item><link>https://e.example/%d`+rep("a", 450)+`/</link><description>`+rep(line, 300)+`the end</description></item>`)))
@@ -481,7 +487,7 @@ func TestADocumentCannotWriteAMark(t *testing.T) {
 
 // Writing an article out stops at maxTextBytes, wherever that is: in text, in one attribute, or in a comment.
 func TestWritingAnArticleStops(t *testing.T) {
-	skipMemoryTest(t)
+	skipLargeTest(t)
 	const n = maxTextBytes
 	room := 1 << 30
 	base := baseURL{}.in([]xml.Attr{{Name: xml.Name{Space: xmlNS, Local: "base"}, Value: "https://e.example/"}}, &room)

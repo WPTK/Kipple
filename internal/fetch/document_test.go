@@ -149,6 +149,7 @@ func entryAlone(d *document, i int) []byte {
 
 // The parser is never asked to build more than so many things at once, whatever the document is made of.
 func TestAPartIsBounded(t *testing.T) {
+	skipLargeTest(t)
 	sizes := func(doc string) (most int) {
 		body, d, err := feedBody([]byte(doc))
 		require.NoError(t, err)
@@ -227,6 +228,7 @@ func TestNamespacesAreShort(t *testing.T) {
 // The parser tries a text that is no date in every form it knows, so it is given only so many, and no long ones. Dates in
 // the usual forms are not counted.
 func TestSoManyTextsAreTriedAsDates(t *testing.T) {
+	skipLargeTest(t)
 	item := func(date string) string { return `<item><pubDate>` + date + `</pubDate></item>` }
 	for _, usual := range []string{"Mon, 02 Jan 2006 15:04:05 GMT", "Mon, 2 Jan 2006 15:04:05 +0100", " Mon, 02 Jan 2006 15:04:05 EST\n", "2006-01-02T15:04:05Z", "2006-01-02T15:04:05.123+01:00"} {
 		require.NotNil(t, parseText(t, rssFeed("", `<item><title>t</title>`+item(usual)[len("<item>"):])).Items[0].Published, usual)
@@ -286,6 +288,7 @@ func TestPartsAreCutByBytesToo(t *testing.T) {
 // The start tags around the entries are written for every part, so nothing the entries do not need is written with them,
 // and nothing long.
 func TestOuterTagIsShort(t *testing.T) {
+	skipLargeTest(t)
 	outer := func(tag string) string {
 		_, d, err := feedBody([]byte(strings.Replace(rssFeed("", ""), "<rss version=\"2.0\">", tag, 1)))
 		require.NoError(t, err)
@@ -310,6 +313,7 @@ func TestOuterTagIsShort(t *testing.T) {
 
 // A text is read up to maxTextSource, whatever it is written as, and the document goes on after it.
 func TestATextIsReadSoFar(t *testing.T) {
+	skipLargeTest(t)
 	t.Parallel()
 	const more = maxTextSource + 1<<20
 	next := `<item><guid>2</guid><title>next</title></item>`
@@ -344,6 +348,7 @@ func TestATextIsReadSoFar(t *testing.T) {
 // Nor is anything else longer than that given to it, and nothing at all that is long and no part of a feed. What is beside
 // it reads as ever.
 func TestNoTokenIsTooLong(t *testing.T) {
+	skipLargeTest(t)
 	t.Parallel()
 	const more = maxTextSource + 1<<20
 	note := rep("x", maxNote)
@@ -398,6 +403,7 @@ func TestNoTokenIsTooLong(t *testing.T) {
 
 // A long entry goes to the parser first, before there are articles beside it, and has its place among them after it.
 func TestLongEntriesAreReadFirst(t *testing.T) {
+	skipLargeTest(t)
 	item := func(i, n int) string {
 		return fmt.Sprintf(`<item><guid>%d</guid><description>%s</description></item>`, i, rep("x", n))
 	}
@@ -463,6 +469,7 @@ func TestPartsPassOnAnError(t *testing.T) {
 // What one part may hold is shared by the entries in it, so a part ends before they are more than that: every entry of a
 // large document keeps its picture, and is known by its date.
 func TestEntriesOfALargeDocumentLoseNothing(t *testing.T) {
+	skipLargeTest(t)
 	more := rep(`<x:a/>`, 300)
 	entries := ""
 	for i := range 100 {

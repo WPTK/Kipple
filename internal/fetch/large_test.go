@@ -393,7 +393,7 @@ func most(f func()) uint64 {
 
 // A document does not leave more behind than the collector is waited for, and what is made of a few of its entries.
 func TestADocumentWaitsForTheCollector(t *testing.T) {
-	skipMemoryTest(t)
+	skipLargeTest(t)
 	for name, entries := range map[string]string{
 		"links in articles":                          numbered(400, "<item><guid>%d</guid><description>"+strings.Repeat(`&lt;a href="/x">word&lt;/a> `, 400)+"</description></item>"),
 		"more entries than are kept, with odd dates": numbered(3000, "<item><guid>%d</guid>"+strings.Repeat("<pubDate>x</pubDate>", 6)+"</item>"),
