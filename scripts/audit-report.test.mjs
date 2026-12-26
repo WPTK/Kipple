@@ -22,19 +22,19 @@ function results(checks) {
   return dir;
 }
 
-// Minimal in-memory GitHub: list/create/edit/comment/close, recording every write. The body arrives on stdin
-// (`--body-file -`) exactly as with the real gh.
+// Minimal in-memory GitHub: list (with --app, what that app opened), create, edit, comment and close, recording every
+// write. The body arrives on stdin (`--body-file -`) exactly as with the real gh.
 function fakeGh(initial = []) {
-  const issues = initial.map((i) => ({ state: 'open', body: '', comments: [], ...i }));
+  const issues = initial.map((i) => ({ state: 'open', body: '', comments: [], app: 'github-actions', ...i }));
   const writes = [];
   const flag = (args, name) => args[args.indexOf(name) + 1];
   const gh = (args, input) => {
     const [, verb] = args;
-    if (verb === 'list') return JSON.stringify(issues.filter((i) => i.state === 'open'));
+    if (verb === 'list') return JSON.stringify(issues.filter((i) => i.state === 'open' && (!args.includes('--app') || i.app === flag(args, '--app'))));
     writes.push(args);
     if (verb === 'create') {
       assert.equal(flag(args, '--body-file'), '-');
-      issues.push({ number: issues.length + 1, state: 'open', title: flag(args, '--title'), body: input, comments: [], args });
+      issues.push({ number: issues.length + 1, state: 'open', title: flag(args, '--title'), body: input, comments: [], app: 'github-actions', args });
     } else if (verb === 'edit') {
       assert.equal(flag(args, '--body-file'), '-');
       issues.find((i) => i.number === Number(args[2])).body = input;
@@ -170,6 +170,15 @@ test('an issue with some other title is not touched', () => {
   report({ dir: results({}), ...OPTS, gh });
   assert.equal(writes.length, 0);
   assert.equal(issues[0].state, 'open');
+});
+
+test('an issue of the same title that the workflow did not open is left alone', () => {
+  const { gh, issues, writes } = fakeGh([{ number: 1, title: TITLE, body: 'hello', app: null }]);
+  report({ dir: results({ npm: { status: 'failure' } }), ...OPTS, gh });
+  report({ dir: results({}), ...OPTS, gh });
+  assert.deepEqual(writes.map((w) => w[1]), ['create', 'close']);
+  assert.deepEqual(issues.map((i) => i.state), ['open', 'closed']);
+  assert.equal(issues[0].body, 'hello');
 });
 
 test('dry run reads and reports but writes nothing, for open, update and close', () => {

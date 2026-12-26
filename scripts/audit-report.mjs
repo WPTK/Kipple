@@ -3,7 +3,7 @@
 //
 // The weekly audit (.github/workflows/audit.yml) runs govulncheck, npm audit and Trivy and leaves, per check, a
 // <check>.status file (the step outcome) and a <check>.log file in <results>. This turns that into exactly one
-// tracking issue, found by its exact title:
+// tracking issue, found by its exact title among the issues this workflow opened:
 //   - something failed, no open issue    -> open one
 //   - something failed, issue is open    -> edit its body and add a short comment, only when the set of findings
 //                                           changed (the edit keeps the list current, the comment notifies the
@@ -95,11 +95,12 @@ const defaultGh =(args, input) => execFileSync('gh', args, { encoding: 'utf8', i
 // `gh` is injected so the decision logic can be tested without a repository. Returns the actions taken, as text.
 export function report({ dir, runUrl, ref = 'unknown', sha = 'unknown', assignee, currency, dryRun, gh = defaultGh }) {
   const failed = collect(dir);
-  // The title is the identity; labels can be edited by hand and must not hide the issue from the audit.
+  // The title and the author are the identity: the tracked issue is one this workflow opened. Labels can be edited by
+  // hand and must not hide the issue from the audit.
   const found = JSON.parse(
-    gh(['issue', 'list', '--state', 'open', '--search', `"${TITLE}" in:title`, '--json', 'number,title,body', '--limit', '20']),
+    gh(['issue', 'list', '--state', 'open', '--app', 'github-actions', '--search', `"${TITLE}" in:title`, '--json', 'number,title,body', '--limit', '20']),
   ).filter((i) => i.title === TITLE);
-  // A second open issue can only come from a human; the oldest is the tracked one and the rest are left alone.
+  // The workflow keeps one open; should there be two, the oldest is the tracked one and the rest are left alone.
   const open = found.sort((a, b) => a.number - b.number)[0];
   const act = (text, calls) => {
     if (!dryRun) for (const [args, input] of calls) gh(args, input);

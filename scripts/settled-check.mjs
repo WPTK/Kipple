@@ -68,7 +68,7 @@ export function checkRelease({ latestRelease, tagNames, cosign }) {
 // ---- 2. The audit issue ---------------------------------------------------------------------------------------------
 
 // openIssues: open issues labelled `security` (number, title). The tracking issue this run is maintaining (found by its
-// exact title, as audit-report.mjs does) is the audit's own state, not a second advisory, so it is left out: counting it
+// exact title among them) is the audit's own state, not a second advisory, so it is left out: counting it
 // would make a failing audit always fail this check as well. A person's duplicate with the same title is not the run's
 // and still counts.
 export function checkAuditIssue({ openIssues }) {
