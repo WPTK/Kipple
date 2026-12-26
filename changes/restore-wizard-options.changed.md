@@ -1,0 +1,1 @@
+Restore in the setup wizard: the unsafe options of feeds are turned off, and a new password also ends the backup's app password. Turn the options on again in Edit feed where a feed needs them, and make a new app password for your sync apps.

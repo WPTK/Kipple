@@ -112,10 +112,10 @@ func printAddress(ctx context.Context, db *store.DB, out io.Writer) error {
 	if sec.Access.TeamDomain != "" {
 		access = "on, team " + sec.Access.TeamDomain
 	}
-	fmt.Fprintf(out, "Public address:             %s\n", url)
-	fmt.Fprintf(out, "Other names for this server: %s\n", list(sec.AllowedHosts))
-	fmt.Fprintf(out, "Proxy addresses:            %s\n", list(sec.TrustedProxies))
-	fmt.Fprintf(out, "Cloudflare Access:          %s\n", access)
+	fmt.Fprintf(out, "Public address:             %s\n", printable(url))
+	fmt.Fprintf(out, "Other names for this server: %s\n", printable(list(sec.AllowedHosts)))
+	fmt.Fprintf(out, "Proxy addresses:            %s\n", printable(list(sec.TrustedProxies)))
+	fmt.Fprintf(out, "Cloudflare Access:          %s\n", printable(access))
 	fmt.Fprintln(out, "\nTo empty one: kipple address clear <public-url|allowed-hosts|proxies|access|all> --yes")
 	return nil
 }

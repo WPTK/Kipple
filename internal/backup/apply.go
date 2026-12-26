@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WPTK/kipple/internal/setup"
 	"github.com/WPTK/kipple/internal/store"
 )
 
@@ -57,17 +59,88 @@ func checkStaged(ctx context.Context, path, kippleVersion string) (DBInfo, Backu
 // CheckRestore verifies a database file that `kipple restore` is about to
 // install, with the same checks the web restore applies to an upload: opened
 // with trusted_schema off, its schema compared with Kipple's own (CheckSchema)
-// before anything else runs on it, then the full integrity checks. It reads
-// the counts the command prints. The file is a copy under another name than
-// the one the user gave, so its errors call it "the database" (the command
-// names the backup itself).
-func CheckRestore(ctx context.Context, path string) (DBInfo, error) {
+// before anything else runs on it, then its contents (checkContents) and the
+// full integrity checks. With upgrade, an older one is also upgraded on a copy
+// (checkUpgrade). The command asks for that with a zip only: a bare database
+// can be the `pre-migration-*` snapshot that leads back to an older Kipple,
+// which has to work when the upgrade is what failed. It reads the counts the
+// command prints. The file is a copy under another name than the one the user
+// gave, so its errors call it "the database" (the command names the backup
+// itself).
+func CheckRestore(ctx context.Context, path string, upgrade bool) (DBInfo, error) {
 	db, err := openUntrusted(path)
 	if err != nil {
 		return DBInfo{}, err
 	}
 	defer db.Close()
-	return checkUntrusted(ctx, db, "the database")
+	info, err := checkUntrusted(ctx, db, "the database")
+	if err != nil || !upgrade {
+		return info, err
+	}
+	if err := db.Close(); err != nil {
+		return DBInfo{}, err
+	}
+	return info, checkUpgrade(ctx, path, info.SchemaVersion, "the database", restoreFreeBytes)
+}
+
+// upgradeTrial is what checkUpgrade adds to the name of the checked database for its copy.
+const upgradeTrial = "-upgrade"
+
+// checkUpgrade upgrades a copy of the checked database at path to this binary's schema and deletes the copy. An
+// older backup is upgraded by the first start on it, after the previous library was moved away: one the migrations
+// cannot upgrade is refused here, while nothing has changed. Without room for the copy and the upgrade, by free (the
+// free space of a folder), it is an *UploadSpaceError.
+func checkUpgrade(ctx context.Context, path string, version int, name string, free func(dir string) (uint64, error)) error {
+	if version >= store.LatestVersion() {
+		return nil
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	need := st.Size()*upgradeSpaceNum/upgradeSpaceDen + upgradeSpaceSlack
+	if n, err := free(filepath.Dir(path)); err == nil && n < uint64(need) {
+		return &UploadSpaceError{Need: need, Free: int64(n)}
+	}
+	trial := path + upgradeTrial
+	removeDatabase(trial)
+	defer removeDatabase(trial)
+	err = copyTo(ctx, path, trial)
+	if err == nil {
+		err = store.TryUpgrade(ctx, trial)
+	}
+	if err != nil && ctx.Err() == nil && !diskFull(err) {
+		return fmt.Errorf("%s cannot be upgraded to this version of Kipple: %w", name, err)
+	}
+	return err
+}
+
+// copyTo copies the closed file src to the new private file dst until ctx ends.
+func copyTo(ctx context.Context, src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, &ctxReader{ctx, in})
+	return errors.Join(err, out.Close())
+}
+
+// removeDatabase deletes a database file and anything SQLite left beside it.
+func removeDatabase(path string) {
+	for _, s := range []string{"", "-journal", "-wal", "-shm"} {
+		_ = os.Remove(path + s)
+	}
+}
+
+// RemoveChecked deletes a database that was written to be checked, and the copy that checkUpgrade made of it.
+func RemoveChecked(path string) {
+	removeDatabase(path)
+	removeDatabase(path + upgradeTrial)
 }
 
 // checkUntrusted is the check both restores share: a Kipple database of a
@@ -94,6 +167,9 @@ func checkUntrusted(ctx context.Context, db *sql.DB, name string) (DBInfo, error
 	// Before anything else runs on it: the integrity checks below write to the
 	// search index.
 	if err := checkSchema(ctx, db, version, name); err != nil {
+		return DBInfo{}, err
+	}
+	if err := checkContents(ctx, db, version, name); err != nil {
 		return DBInfo{}, err
 	}
 	return inspect(ctx, db, true)
@@ -168,17 +244,23 @@ func checkSchema(ctx context.Context, db *sql.DB, version int, name string) erro
 	return nil
 }
 
+// sqliteOwn are SQLite's bookkeeping tables as SQLite itself defines them.
+var sqliteOwn = map[string]string{
+	"sqlite_sequence": "CREATE TABLE sqlite_sequence(name,seq)",
+	"sqlite_stat1":    "CREATE TABLE sqlite_stat1(tbl,idx,stat)",
+	"sqlite_stat4":    "CREATE TABLE sqlite_stat4(tbl,idx,neq,nlt,ndlt,sample)",
+}
+
 // sqliteInternal reports SQLite's own bookkeeping, which comes and goes with
 // ANALYZE, PRAGMA optimize and AUTOINCREMENT: the sqlite_sequence and
 // sqlite_stat tables, and the indexes SQLite makes for UNIQUE and PRIMARY KEY
-// (no SQL). Nothing else named sqlite_* is, whatever its name says.
+// (no SQL). Nothing else named sqlite_* is, whatever its name says, and neither
+// is one of those tables under another definition.
 func sqliteInternal(o store.SchemaObject) bool {
 	switch o.Type {
 	case "table":
-		switch o.Name {
-		case "sqlite_sequence", "sqlite_stat1", "sqlite_stat2", "sqlite_stat3", "sqlite_stat4":
-			return true
-		}
+		def, ok := sqliteOwn[o.Name]
+		return ok && store.NormalizeSQL(o.SQL) == def
 	case "index":
 		return strings.HasPrefix(o.Name, "sqlite_autoindex_") && o.SQL == ""
 	}
@@ -221,12 +303,15 @@ func EstimateSeconds(dbBytes int64, older bool) int {
 	return max(s, 30)
 }
 
-// prepareStaged edits the staged copy before it is installed: every web session
-// is signed out, the backup's server settings (ServerSettingPrefixes: they
-// describe the server it was made on, and the trusted proxies also decide who
-// may claim to be which client) are replaced by the live instance's own (live may
-// be nil: then they are only cleared), and passwordHash, when not empty, becomes
-// the web password. A restore must not drop the address this instance answers at.
+// prepareStaged edits the staged copy before it is installed. Every web session
+// is signed out, the feeds' network exceptions are turned off, and the backup's
+// server settings (ServerSettingPrefixes: they describe the server it was made
+// on, and the trusted proxies also decide who may claim to be which client) are
+// replaced by the live instance's own, so a restore does not drop the address
+// this instance answers at (live may be nil: then they are only cleared).
+// passwordHash, when not empty, becomes the web password and the only way to
+// sign in: the Reader API password is removed (the owner makes a new one in
+// Settings) and the account secret, which keys the Reader API tokens, is new.
 func prepareStaged(ctx context.Context, path, passwordHash string, live *sql.DB) error {
 	db, err := openUntrusted(path)
 	if err != nil {
@@ -254,15 +339,24 @@ func prepareStaged(ctx context.Context, path, passwordHash string, live *sql.DB)
 			return fmt.Errorf("restore: keep this server's settings: %w", err)
 		}
 	}
+	// The exceptions belong to the network the backup was made in (an OPML import drops them too). The owner turns them
+	// on again for a feed that needs one, in its editor.
+	if _, err := tx.ExecContext(ctx, "UPDATE feeds SET allow_private_net = 0, allow_insecure_tls = 0 WHERE allow_private_net <> 0 OR allow_insecure_tls <> 0"); err != nil {
+		return fmt.Errorf("restore: turn off the feeds' network exceptions: %w", err)
+	}
 	if passwordHash != "" {
 		var modes int
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('account') WHERE name = 'auth_mode'").Scan(&modes); err != nil {
 			return err
 		}
-		q := "UPDATE account SET password_hash = ?, updated_at = unixepoch() WHERE id = 1"
-		args := []any{passwordHash}
+		secret, err := setup.NewSecret()
+		if err != nil {
+			return fmt.Errorf("restore: make a new account secret: %w", err)
+		}
+		q := "UPDATE account SET password_hash = ?, api_password_hash = NULL, secret = ?, updated_at = unixepoch() WHERE id = 1"
+		args := []any{passwordHash, secret}
 		if modes > 0 {
-			q = "UPDATE account SET password_hash = ?, auth_mode = ?, updated_at = unixepoch() WHERE id = 1"
+			q = "UPDATE account SET password_hash = ?, api_password_hash = NULL, secret = ?, auth_mode = ?, updated_at = unixepoch() WHERE id = 1"
 			args = append(args, store.AuthStandard)
 		}
 		res, err := tx.ExecContext(ctx, q, args...)
@@ -277,6 +371,36 @@ func prepareStaged(ctx context.Context, path, passwordHash string, live *sql.DB)
 		return err
 	}
 	return db.Close()
+}
+
+// Grants says, one plain phrase each, what the database at path has that its counts do not show and `kipple restore`
+// keeps.
+func Grants(ctx context.Context, path string) ([]string, error) {
+	db, err := openUntrusted(path)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	var private, insecure, security int
+	if err := db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM feeds WHERE allow_private_net = 1),
+		(SELECT count(*) FROM feeds WHERE allow_insecure_tls = 1),
+		(SELECT count(*) FROM settings WHERE key IN ('`+strings.Join(store.ReachKeys, "', '")+`') AND value NOT IN ('""', '[]', '{}'))`).Scan(&private, &insecure, &security); err != nil {
+		return nil, err
+	}
+	var out []string
+	if private > 0 {
+		out = append(out, fmt.Sprintf("%d feed(s) that may reach addresses in your private network", private))
+	}
+	if insecure > 0 {
+		out = append(out, fmt.Sprintf("%d feed(s) that accept an invalid security certificate", insecure))
+	}
+	if security > 0 {
+		out = append(out, "its own address and access settings (public address, trusted proxies, Cloudflare Access)")
+	}
+	if a, err := readAccount(ctx, db); err == nil && a.Open {
+		out = append(out, "an account without a password (open mode)")
+	}
+	return out, nil
 }
 
 // RecordRestoreGap marks the days up to today as a statistics gap in the database about to be
@@ -389,14 +513,14 @@ func syncDir(dir string) {
 // removeStaged deletes the files of an upload: the spool, the staged database
 // and anything SQLite left beside it.
 func removeStaged(dataDir string) {
-	staged := filepath.Join(dataDir, StagedFile)
-	for _, p := range []string{filepath.Join(dataDir, UploadFile), staged, staged + "-journal", staged + "-wal", staged + "-shm", filepath.Join(dataDir, MarkerFile+".tmp")} {
+	RemoveChecked(filepath.Join(dataDir, StagedFile))
+	for _, p := range []string{filepath.Join(dataDir, UploadFile), filepath.Join(dataDir, MarkerFile+".tmp")} {
 		_ = os.Remove(p)
 	}
 }
 
 // MaxMarkerAge is how old a confirmed restore or reset may be and still be
-// applied at start.
+// applied at start (one whose swap had begun may be older: ApplyStaged).
 const MaxMarkerAge = 7 * 24 * time.Hour
 
 // Applied is what ApplyStaged did.
@@ -418,11 +542,12 @@ type Applied struct {
 	KippleVersion, CreatedAt, Username string
 }
 
-// ApplyStaged finishes a restore confirmed in the setup wizard, or a reset
-// confirmed in Settings (a reset stages a fresh database that keeps the server
-// settings, so it is a restore like any other). Run it at start
-// under the data lock, before the database is opened. It is idempotent, so a
-// crash at any point is finished or cleaned up by the next start:
+// ApplyStaged finishes a restore confirmed in the setup wizard, a `kipple
+// restore` that was cut off (Install), or a reset confirmed in Settings (a reset
+// stages a fresh database that keeps the server settings, so it is a restore
+// like any other). Run it at start under the data lock, before the database is
+// opened. It is idempotent, so a crash at any point is finished or cleaned up by
+// the next start:
 //
 //   - marker and staged database: the staged one replaces kipple.db (the old one
 //     goes to backup/pre-restore-*, as with `kipple restore`), then the marker is
@@ -430,14 +555,18 @@ type Applied struct {
 //   - marker without a staged database: the swap was done and only the marker
 //     was left: it is removed;
 //   - staged database (or a spooled upload) without a marker: an upload that was
-//     never confirmed, or expired with the process: deleted.
+//     never confirmed, or expired with the process: deleted;
+//   - a database that `kipple restore` was still checking (CheckedFile): deleted.
 //
 // A failed swap puts the old database back and keeps the marker, so the next
 // start tries again; so does a staged database whose content policy mark
-// cannot be removed (ForgetContentPolicy), which is never installed. A marker older than MaxMarkerAge (by its file time) is
-// discarded with its staged database instead (Applied.Stale). local is the
+// cannot be removed (ForgetContentPolicy), which is never installed. A marker
+// older than MaxMarkerAge (by its file time) is discarded with its staged
+// database instead (Applied.Stale), unless kipple.db is missing. local is the
 // server's zone (PrunePreRestore).
 func ApplyStaged(dataDir string, now time.Time, local *time.Location) (Applied, error) {
+	// What a `kipple restore` was checking when it was cut off. It holds the data lock as well, so none runs now.
+	RemoveChecked(filepath.Join(dataDir, CheckedFile))
 	mpath := filepath.Join(dataDir, MarkerFile)
 	b, err := os.ReadFile(mpath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -451,8 +580,10 @@ func ApplyStaged(dataDir string, now time.Time, local *time.Location) (Applied, 
 	_ = json.Unmarshal(b, &m) // only for the log; the file's existence is the confirmation
 	out := Applied{KippleVersion: m.KippleVersion, CreatedAt: m.CreatedAt, Username: m.Username}
 	// A marker that outlived days of use (a rollback to a Kipple that ignores it,
-	// then an upgrade again) is a decision nobody still means: drop it.
-	if fi, err := os.Stat(mpath); err == nil && now.Sub(fi.ModTime()) > MaxMarkerAge {
+	// then an upgrade again) is a decision nobody still means: drop it. Not when
+	// kipple.db is missing: then the swap had begun.
+	_, live := os.Stat(filepath.Join(dataDir, "kipple.db"))
+	if fi, err := os.Stat(mpath); err == nil && live == nil && now.Sub(fi.ModTime()) > MaxMarkerAge {
 		out.Stale, out.MarkerTime = true, fi.ModTime()
 		if err := os.Remove(mpath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			out.StaleErr = err // it is not applied, and removed at a later start
@@ -461,17 +592,26 @@ func ApplyStaged(dataDir string, now time.Time, local *time.Location) (Applied, 
 		removeStaged(dataDir)
 		return out, nil
 	}
-	staged := filepath.Join(dataDir, StagedFile)
+	out, err = applyConfirmed(dataDir, out, now, local)
+	if err != nil && !out.Restored {
+		err = fmt.Errorf("%w (it is tried again at the next start; to start on the current database instead, delete %s and %s in the data folder)", err, MarkerFile, StagedFile)
+	}
+	return out, err
+}
+
+// applyConfirmed is ApplyStaged for a marker that counts. out is what it adds to.
+func applyConfirmed(dataDir string, out Applied, now time.Time, local *time.Location) (Applied, error) {
+	staged, mpath := filepath.Join(dataDir, StagedFile), filepath.Join(dataDir, MarkerFile)
 	if _, err := os.Stat(staged); err == nil {
 		out.GapErr = RecordRestoreGap(context.Background(), staged, now)
 		// A database that still carries the backup's own content policy mark is never installed: the start would
 		// trust the mark and skip cleaning the stored article HTML. `kipple restore` stops here too.
 		if err := ForgetContentPolicy(context.Background(), staged); err != nil {
-			return Applied{}, fmt.Errorf("%w (it is tried again at the next start; to start on the current database instead, delete %s and %s in the data folder)", err, MarkerFile, StagedFile)
+			return Applied{}, err
 		}
 		pre, err := Swap(dataDir, staged, now)
 		if err != nil {
-			return Applied{}, fmt.Errorf("restore: %w (it is tried again at the next start; to start on the current database instead, delete %s and %s in the data folder)", err, MarkerFile, StagedFile)
+			return Applied{}, fmt.Errorf("restore: %w", err)
 		}
 		syncDir(dataDir)
 		out.Restored, out.Pre = true, pre
@@ -484,6 +624,27 @@ func ApplyStaged(dataDir string, now time.Time, local *time.Location) (Applied, 
 	}
 	removeStaged(dataDir)
 	return out, nil
+}
+
+// Install puts the verified database tmp in the place of kipple.db for `kipple restore`, the way a restore confirmed in
+// the setup wizard is: staged and confirmed first, then applied, here at once. The next start finishes what a kill or a
+// power cut stopped half way (ApplyStaged). own is told the two files it made, for a restore run by another user than the
+// server's.
+func Install(dataDir, tmp string, own func(paths ...string), now time.Time, local *time.Location) (Applied, error) {
+	staged, mpath := filepath.Join(dataDir, StagedFile), filepath.Join(dataDir, MarkerFile)
+	if err := os.Rename(tmp, staged); err != nil {
+		return Applied{}, fmt.Errorf("restore: %w", err)
+	}
+	if err := writeMarker(mpath, marker{}, false); err != nil {
+		removeStaged(dataDir)
+		return Applied{}, err
+	}
+	own(staged, mpath)
+	done, err := applyConfirmed(dataDir, Applied{}, now, local)
+	if err != nil && !done.Restored {
+		DiscardStaged(dataDir) // it is reported as failed: the next start must not do it after all
+	}
+	return done, err
 }
 
 // DiscardStaged deletes a restore staged in the setup wizard, confirmed or not,
@@ -508,6 +669,13 @@ func ForgetContentPolicy(ctx context.Context, path string) error {
 	defer db.Close()
 	if _, err := db.ExecContext(ctx, "DELETE FROM settings WHERE key = ?", store.SettingContentPolicy); err != nil {
 		return fmt.Errorf("restore: forget the content policy mark: %w", err)
+	}
+	// The planner statistics came with the file too. Kipple gathers them again when it opens the library (PRAGMA
+	// optimize).
+	for _, table := range []string{"sqlite_stat1", "sqlite_stat4"} {
+		if _, err := db.ExecContext(ctx, "DROP TABLE IF EXISTS "+table); err != nil {
+			return fmt.Errorf("restore: drop the planner statistics: %w", err)
+		}
 	}
 	return db.Close()
 }

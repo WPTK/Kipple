@@ -314,18 +314,23 @@ func TestServerSettingsAreOneList(t *testing.T) {
 
 // A confirmed marker older than a week is discarded, not applied: a rollback to
 // a Kipple that ignores it and a later upgrade must not apply a stale decision.
+// One whose swap had begun (kipple.db is moved away) is finished at any age.
 func TestApplyStagedDiscardsAStaleMarker(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
-		name  string
-		age   time.Duration
-		stale bool
-	}{{"six days", 6 * 24 * time.Hour, false}, {"eight days", 8 * 24 * time.Hour, true}} {
+		name         string
+		age          time.Duration
+		moved, stale bool
+	}{{"six days", 6 * 24 * time.Hour, false, false}, {"eight days", 8 * 24 * time.Hour, false, true}, {"eight days, moved", 8 * 24 * time.Hour, true, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			library(t, dir, true, nil)
 			stagedLibrary(t, dir, nil)
+			if tc.moved {
+				_, _, err := keepLive(dir, now)
+				require.NoError(t, err)
+			}
 			at := now.Add(-tc.age)
 			require.NoError(t, os.Chtimes(filepath.Join(dir, MarkerFile), at, at))
 			done, err := ApplyStaged(dir, now, time.UTC)

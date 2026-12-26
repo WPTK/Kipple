@@ -22,7 +22,7 @@ reader: one account, one container, one SQLite database. To report a problem, se
 | Feed publishers and the sites their links lead to | A malicious or compromised feed | Feed XML, HTML content, image and icon URLs, article pages, redirects, response sizes and timing. |
 | LAN or tailnet to the port (open mode or a wider bind) | Another device on the network | Requests that arrive without a password if the owner turned open mode on. |
 | Reader API clients | A stolen app token | The Reader API surface only. |
-| Backup and restore files | Someone who hands the owner a zip, or reads a copy | Archive structure and size. |
+| Backup and restore files | Someone who hands the owner a zip, or reads a copy | Archive structure and size, and everything in the database. |
 
 Out of scope: the host operating system, Docker, the proxy and the access proxy themselves; an attacker who already has
 the owner's password or a shell on the host; denial of service by someone who can already sign in; multi-user isolation
@@ -45,7 +45,7 @@ the owner's password or a shell on the host; denial of service by someone who ca
 | DNS rebinding against the app | Host header gate in setup and open mode; open mode answers single-label and `.local`-style names only when listed, and choosing open mode never lists one (design §7.1e) | `internal/setup/hosts.go`, `internal/api/hostgate.go` |
 | Image proxy abuse (bombs, huge files) | Signed URLs, size and time caps, strict JPEG walk and decode-cost budget before transcoding | `internal/imgproxy` |
 | Feed document that holds far more memory than its size | Before gofeed reads a body, a token pass over the very bytes gofeed gets refuses nesting, elements, attributes, namespace declarations and entries past fixed limits, and a guard on the reader refuses one start or end tag with more than 64 KiB of markup outside its quoted values before the XML decoder holds it; an HTML tag is read with at most 1,000 attributes. gofeed then gets a large document a few entries at a time, and never an `xml:base` or a text it would build a page tree of. What relative links add is counted as it is added, for each article and each document; links past it are dropped. All that is kept of a document's articles until they are stored, their addresses and titles too, comes out of one fixed amount. Documents from 512 KiB on are worked on one at a time, those from 64 KiB on share as much room as one large one, and smaller ones wait for none. Whoever reads a document or an article waits for the garbage collector when that falls behind. A web page read for its full text is refused past fixed counts of tags and attributes, and the formatting that is copied in its tree comes out of the same count. What readability then does with a page has no limit that could be told beforehand, so each page is read in a process of its own, one at a time, which is ended when it takes too long or too much memory | `internal/fetch/parse.go`, `document.go`, `prepare.go`, `opentags.go`, `large.go`, `tagguard.go`, `internal/pace`, `internal/sanitize/url.go`, `taglimit.go`, `internal/extract/formatting.go`, `process.go`; tests beside them; design section 4.4, steps 5 to 5d, and 7.5 |
-| Hostile OPML or backup archive | Go's XML decoder has no external entities; imported feeds never get the private-network or insecure-TLS exceptions; archive entry names are flat and bounded | `internal/opml`, `internal/backup/archive.go` |
+| Hostile OPML or backup archive | Go's XML decoder has no external entities; imported feeds and those of a backup restored in the setup wizard never get the private-network or insecure-TLS exceptions; archive entry names are flat and bounded; a database to restore must have exactly Kipple's own schema, no value or table larger than Kipple can read, row numbers left, folders that are a tree and, in a zip, an upgrade that works on a copy, before it replaces anything; its planner statistics are dropped | `internal/opml`, `internal/backup/archive.go`, `apply.go`, `contents.go` |
 | Container compromise | Non-root, read-only root, no capabilities, no-new-privileges, memory and process limits | `docker-compose.example.yml`, `docs/deploy.md` |
 | Tampered image or dependency | Signed image, build provenance, SBOM, SHA-pinned actions and base image, Trivy, govulncheck, gitleaks | `.github/workflows/` |
 
@@ -96,8 +96,8 @@ Run against your own instance, from outside the network and from inside it. Repl
    truncated one: refused or capped, memory stays bounded.
 9. **OPML import.** Import a billion-laughs file, a file with `file:`, `ftp:` and private-address feeds, and one with
    `kipple:allow_private_net="1"`: nothing is fetched from the private addresses and no exception is applied.
-10. **Backup and restore.** Restore a zip with `../` and absolute names, a very large entry and a mismatched database
-    (`kipple restore`): refused.
+10. **Backup and restore.** Restore a zip with `../` and absolute names, a very large entry and a database that Kipple did
+    not write (`kipple restore`): refused.
 11. **Storage.** In the volume: backups and the database are not world-readable; the cookie value does not appear in the
     `sessions` table.
 12. **Container.** `docker inspect` shows non-root, read-only root, no capabilities; the port is bound to the address you

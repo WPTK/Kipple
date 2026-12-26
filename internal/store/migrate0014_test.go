@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -64,4 +66,24 @@ func TestMigration0014ClearsPlaceholderTitles(t *testing.T) {
 		require.Equal(t, want.refetch, validatorsGone, "%s: validators cleared only for a feed that will refetch", name)
 	}
 	require.Equal(t, "Unsubscribed (starred)", scalar[string](t, r, "SELECT title FROM feeds WHERE disabled_reason = 'archive'"))
+}
+
+// An address of any length and any characters costs the upgrade no more than its own length.
+func TestMigration0014TakesAnyAddressInItsStride(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for name, original := range map[string]string{
+		"at": "http://" + strings.Repeat("@", 2_000_000), "name": "http://" + strings.Repeat("b", 1_000_000) + "@" + strings.Repeat("a", 1_000_000),
+	} {
+		id := e.addFeed("https://" + name + ".example/feed")
+		e.exec("UPDATE feeds SET title = 'A title', url_original = ? WHERE id = ?", original, id)
+	}
+	e.exec(undo0017)
+	e.exec("PRAGMA user_version = 13")
+	path := scalar[string](t, e.db.Reader(), "SELECT file FROM pragma_database_list WHERE name = 'main'")
+	require.NoError(t, e.db.Close())
+	began := time.Now()
+	r := reopen(t, path).Reader()
+	require.Less(t, time.Since(began), time.Minute)
+	require.Equal(t, 2, scalar[int](t, r, "SELECT count(*) FROM feeds WHERE title = 'A title'"))
 }

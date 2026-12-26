@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -54,6 +55,23 @@ func TestAddressPrintsWhatIsSet(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, out, "Public address:             none")
 	require.Contains(t, out, "Cloudflare Access:          off")
+}
+
+func TestAddressPrintsNoControlCharacters(t *testing.T) {
+	const esc = "nas.local\x1b[1m"
+	dir := t.TempDir()
+	db := openDir(t, dir)
+	require.NoError(t, db.SetSettings(context.Background(), map[string]any{
+		store.SettingPublicURL:        esc,
+		store.SettingAllowedHosts:     []string{esc},
+		store.SettingTrustedProxies:   []string{esc},
+		store.SettingCloudflareAccess: store.AccessConfig{TeamDomain: esc, AUD: "aud-tag"},
+	}))
+	require.NoError(t, db.Close())
+	out, err := addr(t, "--data", dir)
+	require.NoError(t, err)
+	require.Equal(t, 4, strings.Count(out, "nas.local"))
+	require.NotContains(t, out, "\x1b")
 }
 
 func TestAddressClearNeedsYes(t *testing.T) {

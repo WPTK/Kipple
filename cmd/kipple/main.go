@@ -14,9 +14,11 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 
 	// Load the IANA time zone database into the binary so a time zone name (e.g.
 	// America/New_York) resolves without /usr/share/zoneinfo, which
@@ -95,9 +97,20 @@ func init() {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "kipple:", err)
+		fmt.Fprintln(os.Stderr, "kipple:", printable(err.Error()))
 		os.Exit(1)
 	}
+}
+
+// printable is s for a terminal, which acts on control characters. An error and a setting can hold text from a file, such
+// as a name in a database.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, s)
 }
 
 // helpText is what `kipple help` prints. docs/cli.md says more about each command.
@@ -441,7 +454,8 @@ func runServe(opts serveOptions) error {
 }
 
 // applyStagedRestore applies a restore confirmed in the setup wizard or a reset
-// confirmed in Settings (backup.ApplyStaged) and logs what it did.
+// confirmed in Settings, or finishes a `kipple restore` that was cut off
+// (backup.ApplyStaged), and logs what it did.
 func applyStagedRestore(dataDir string, logger *slog.Logger) error {
 	done, err := backup.ApplyStaged(dataDir, time.Now(), localZone())
 	if err != nil {
@@ -458,7 +472,7 @@ func applyStagedRestore(dataDir string, logger *slog.Logger) error {
 		if done.GapErr != nil {
 			logger.Warn("the restore is applied; its statistics gap could not be recorded, so comparisons may read the days since the backup as quiet", "err", done.GapErr)
 		}
-		logger.Info("applied the restore or reset confirmed in the browser; every web session was signed out",
+		logger.Info("applied the restore or reset that was confirmed before; every web session was signed out",
 			"username", done.Username, "backup_created_at", done.CreatedAt, "backup_kipple_version", done.KippleVersion,
 			"previous_database", done.Pre)
 	}

@@ -134,6 +134,7 @@ func TestRestoreRoundTripKeepsThePreRestoreCopy(t *testing.T) {
 	out, err = doRestore(dir, filepath.Join(pre, "kipple.db"), true)
 	require.NoError(t, err)
 	require.Contains(t, out, "bare database file")
+	require.NotContains(t, out, "older Kipple made it")
 	require.Equal(t, 6, countItems(t, dir))
 
 	// The restored database serves: it opens with the normal (migrating) open.
@@ -344,4 +345,59 @@ func TestRestoreFromStandardInput(t *testing.T) {
 	require.Contains(t, out.String(), "standard input")
 	require.Equal(t, 9, countItems(t, dir))
 	require.NoFileExists(t, filepath.Join(dir, "restore-upload.tmp"), "the spool is removed")
+}
+
+// What an interrupted restore left is deleted by the next one, the copy it tried the upgrade on too.
+func TestRestoreDeletesWhatAnInterruptedOneLeft(t *testing.T) {
+	zipPath, dir := export(t, newData(t, 1)), t.TempDir()
+	for _, f := range []string{"restore-tmp.db", "restore-tmp.db-wal", "restore-tmp.db-upgrade", "restore-tmp.db-upgrade-wal"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o600))
+	}
+	_, err := doRestore(dir, zipPath, true)
+	require.NoError(t, err)
+	left, err := filepath.Glob(filepath.Join(dir, "restore-tmp.db*"))
+	require.NoError(t, err)
+	require.Empty(t, left)
+}
+
+// A restore that fails is over: the library stays, nothing waits for the next start, and the message promises nothing else.
+func TestFailedRestoreLeavesNothingWaiting(t *testing.T) {
+	zipPath, dir := export(t, newData(t, 3)), newData(t, 5)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "backup"), nil, 0o600)) // the previous database has nowhere to go
+	_, err := doRestore(dir, zipPath, true)
+	require.ErrorContains(t, err, "pre-restore directory")
+	require.NotContains(t, err.Error(), "next start")
+	require.NoFileExists(t, filepath.Join(dir, backup.MarkerFile))
+	require.NoFileExists(t, filepath.Join(dir, backup.StagedFile))
+	require.Equal(t, 5, countItems(t, dir))
+}
+
+// A bare database can be the snapshot that leads back to an older Kipple. The command does not try its upgrade and says
+// so, and restores one whose upgrade fails. A zip of the same library is refused.
+func TestRestoreTakesAnOlderBareDatabaseAsItIs(t *testing.T) {
+	bare := filepath.Join(t.TempDir(), "pre-migration-20-21-1.db")
+	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(bare)+"?_pragma=synchronous(OFF)&_pragma=journal_mode(MEMORY)")
+	require.NoError(t, err)
+	raw.SetMaxOpenConns(1)
+	require.NoError(t, store.BuildSchema(context.Background(), raw, 20))
+	full := `{"client.digest_images":0,"x":"` // a profile of the full length, which the upgrade cannot take
+	full += strings.Repeat("a", 8192-len(full)-2) + `"}`
+	_, err = raw.Exec("INSERT INTO devices (id, settings, created_at, last_seen_at) VALUES ('0123456789abcdef', ?, 1, 1)", full)
+	require.NoError(t, err)
+	require.NoError(t, raw.Close())
+
+	dir := newData(t, 5)
+	_, err = doRestore(dir, withDatabase(t, export(t, dir), bare), true)
+	require.ErrorContains(t, err, "cannot be upgraded to this version of Kipple")
+	require.Equal(t, 5, countItems(t, dir))
+
+	const older = "  An older Kipple made it (schema 20): this version upgrades it at its next start, which was not tried here.\n"
+	out, err := doRestore(dir, bare, false)
+	require.ErrorIs(t, err, errNotConfirmed)
+	require.Contains(t, out, older)
+	out, err = doRestore(dir, bare, true)
+	require.NoError(t, err)
+	require.Contains(t, out, older)
+	require.Equal(t, 20, scalarFile(t, filepath.Join(dir, "kipple.db"), "PRAGMA user_version"))
+	require.Equal(t, 1, scalarFile(t, filepath.Join(dir, "kipple.db"), "SELECT count(*) FROM devices"))
 }

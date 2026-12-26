@@ -444,7 +444,7 @@ func TestCheckRestoreChecksTheSchema(t *testing.T) {
 	require.NoError(t, os.WriteFile(good, ents[DBFile], 0o600))
 	want, err := Inspect(ctx, good, true)
 	require.NoError(t, err)
-	info, err := CheckRestore(ctx, good)
+	info, err := CheckRestore(ctx, good, true)
 	require.NoError(t, err)
 	require.Equal(t, want, info)
 
@@ -460,7 +460,7 @@ func TestCheckRestoreChecksTheSchema(t *testing.T) {
 		_, err = db.Exec(change)
 		require.NoError(t, err)
 		require.NoError(t, db.Close())
-		_, err = CheckRestore(ctx, p)
+		_, err = CheckRestore(ctx, p, true)
 		require.Error(t, err, name)
 		require.Regexp(t, `which Kipple never creates|a changed trigger`, err.Error(), name)
 	}
@@ -849,7 +849,7 @@ func TestRefusalWords(t *testing.T) {
 	const (
 		damaged = "This backup is damaged or incomplete. Download it again, or choose another backup."
 		foreign = "This zip is not a Kipple backup, or it was unpacked and zipped again. Choose the zip as Export backup in Settings made it."
-		library = "The library in this backup is damaged, so Kipple can't restore it. Choose another backup."
+		library = "Kipple can't use the library in this backup: it is damaged, or it can't be upgraded to this version. Choose another backup."
 	)
 	flipped := bytes.Clone(b)
 	for i := len(b) / 2; i < len(b)/2+200; i++ {
@@ -1026,6 +1026,21 @@ func TestApplyStagedIsIdempotent(t *testing.T) {
 		for _, f := range []string{StagedFile, StagedFile + "-journal", UploadFile, MarkerFile + ".tmp"} {
 			require.NoFileExists(t, filepath.Join(dir, f))
 		}
+	})
+
+	t.Run("what a cut-off `kipple restore` was checking: deleted", func(t *testing.T) {
+		dir := t.TempDir()
+		write(filepath.Join(dir, "kipple.db"), "live")
+		for _, s := range []string{"", "-wal", upgradeTrial, upgradeTrial + "-wal", upgradeTrial + "-shm"} {
+			write(filepath.Join(dir, CheckedFile+s), "left")
+		}
+		done, err := ApplyStaged(dir, now, time.UTC)
+		require.NoError(t, err)
+		require.Equal(t, Applied{}, done)
+		require.Equal(t, "live", read(filepath.Join(dir, "kipple.db")))
+		left, err := filepath.Glob(filepath.Join(dir, CheckedFile+"*"))
+		require.NoError(t, err)
+		require.Empty(t, left)
 	})
 
 	t.Run("crash between the swap and the marker removal", func(t *testing.T) {

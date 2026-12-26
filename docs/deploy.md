@@ -93,7 +93,7 @@ Everything is on the `kipple_data` volume, mounted at `/data`. Compose prefixes 
 | `/data/restore-pending.json`, `/data/restore-staged.db` | A restore or reset that was confirmed and waits for the next start ([details](restore.md#a-restore-or-reset-that-is-waiting)) | until applied |
 | `/data/backup/export/` | Temporary files of an export in progress. Emptied at startup | transient |
 | `/data/imgcache/` | Image cache (`imgproxy.cache_mb`, default 1024 MiB, least recently used evicted; never in backups or snapshots) | capped |
-| `/data/restore-tmp.db*`, `/data/restore-upload.tmp` | Only while a `kipple restore` runs | transient |
+| `/data/restore-tmp.db*`, `/data/restore-upload.tmp` | Only while a restore runs. The next start deletes what a cut-off one left | transient |
 
 These are all on the same disk as the database. They protect against a bad migration or a bad
 restore, not against losing the machine. An off-box copy is the export (below) or a `docker cp` of the
@@ -116,9 +116,10 @@ Kipple's state is split in two places, and a backup of one does not cover the ot
 | Device profiles | Image tag, resource limits (`mem_limit`), the reverse proxy or tunnel setup |
 
 Kipple reads no environment variable, so nothing in your compose file is a setting. Every setting is in the database,
-and a restored backup brings all of them back. The one exception is a restore from the setup wizard: the backup's public
+and a restored backup brings all of them back. The exception is a restore from the setup wizard. The backup's public
 URL, allowed host names and trusted proxies describe the old server, so they are dropped and this server's own (set in
-Settings, Advanced, Address and access, before the restore) are kept. The four server settings (Settings, Advanced) also
+Settings, Advanced, Address and access, before the restore) are kept, and the unsafe options of every feed are turned off
+([details](restore.md#restore-in-the-setup-wizard)). The four server settings (Settings, Advanced) also
 stay with this server: a restore or a reset keeps the values this server has.
 
 Checklist, for a rebuild to be a copy and paste:
@@ -739,4 +740,4 @@ Space to keep free on the volume:
 | Steady state | The nightly snapshot lives on the same volume: plan for about 2 times the database in total. |
 | Export | About 2.2 times the database, temporarily (the snapshot copy plus the zip). Over 4 GiB an export is refused: copy the nightly snapshot instead. |
 | Upgrade that migrates the schema | The database size plus 64 MB (twice the size plus 64 MB when a migration rebuilds a table), plus 1.1 times the database for the pre-migration snapshot. The newest three pre-migration snapshots are kept, each about one more copy of the database. |
-| Restore | The new database, plus the previous one kept under `backup/pre-restore-*` (the newest three and every one from the last 30 days are kept, at most ten; an empty one is not kept). |
+| Restore | The new database, plus the previous one kept under `backup/pre-restore-*` (the newest three and every one from the last 30 days are kept, at most ten; an empty one is not kept). For a backup zip from an older Kipple also about 3.1 times its database plus 64 MB: the upgrade is tried on a copy first and done on the next start. |

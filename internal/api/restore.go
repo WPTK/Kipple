@@ -259,6 +259,7 @@ func (s *Server) restoreSummary(r *http.Request, up backup.Upload) map[string]an
 		"feeds":               up.Info.Feeds,
 		"items":               up.Info.Items,
 		"starred":             up.Info.Starred,
+		"unsafe_feeds":        up.Info.Unsafe,
 		"username":            up.Account.Username,
 		"password_state":      state,
 		"needs_new_password":  reason != "",

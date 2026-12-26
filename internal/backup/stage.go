@@ -38,6 +38,8 @@ const (
 	StagedFile = "restore-staged.db"
 	// MarkerFile confirms StagedFile; it is written last.
 	MarkerFile = "restore-pending.json"
+	// CheckedFile is where `kipple restore` writes the database it checks, before it is staged.
+	CheckedFile = "restore-tmp.db"
 
 	// DefaultUploadTTL is how long a checked, unconfirmed upload is kept.
 	DefaultUploadTTL = time.Hour
@@ -119,7 +121,7 @@ func (e *BadUploadError) Message() string {
 		return "This zip is not a Kipple backup, or it was unpacked and zipped again. Choose the zip as Export backup in Settings made it."
 	}
 	if e.Library {
-		return "The library in this backup is damaged, so Kipple can't restore it. Choose another backup."
+		return "Kipple can't use the library in this backup: it is damaged, or it can't be upgraded to this version. Choose another backup."
 	}
 	return "This backup is damaged or incomplete. Download it again, or choose another backup."
 }
@@ -546,10 +548,14 @@ func (r *Restorer) verify(ctx context.Context, g int) (Upload, error) {
 		return Upload{}, err
 	}
 	older = info.SchemaVersion < store.LatestVersion()
-	if older {
-		if err := r.needSpace(mf.DBBytes*upgradeSpaceNum/upgradeSpaceDen + upgradeSpaceSlack); err != nil {
+	if err := checkUpgrade(ctx, staged, info.SchemaVersion, DBFile, r.o.FreeBytes); err != nil {
+		if _, ok := errors.AsType[*UploadSpaceError](err); ok {
 			return Upload{}, err
 		}
+		if diskFull(err) {
+			return Upload{}, ErrDiskFull
+		}
+		return Upload{}, &BadUploadError{Err: err, Library: true}
 	}
 	return Upload{
 		Kind: KindBackup, Feeds: info.Feeds, Manifest: mf, Info: info, Account: acct,
@@ -692,12 +698,13 @@ func (r *Restorer) discardLocked() {
 // Confirm prepares the staged database of the checked upload and writes the
 // marker that makes the next start apply it. On the staged copy only: every
 // web session is signed out; the server settings (ServerSettingPrefixes: they
-// describe the old server, not the data) are replaced by this server's own; and
-// when passwordHash is not empty it becomes the web password, in standard
-// sign-in. The caller must hold setup mode (no account row) for the whole
-// call. ticket is Uploaded's: the upload that was looked at must be the one
-// confirmed. ErrNoUpload without that checked upload, ErrRestorePending when
-// already confirmed.
+// describe the old server, not the data) are replaced by this server's own; the
+// feeds' network exceptions are turned off; and when passwordHash is not empty
+// it becomes the web password, in standard sign-in, and the backup's app
+// password is removed (prepareStaged). The caller must hold setup mode (no
+// account row) for the whole call. ticket is Uploaded's: the upload that was
+// looked at must be the one confirmed. ErrNoUpload without that checked upload,
+// ErrRestorePending when already confirmed.
 func (r *Restorer) Confirm(ctx context.Context, ticket int, passwordHash string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

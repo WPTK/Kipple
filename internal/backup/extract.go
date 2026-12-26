@@ -25,9 +25,10 @@ const maxManifestBytes = 1 << 20
 // maxSmallEntry caps every entry but kipple.db: they are read into memory.
 const maxSmallEntry = 64 << 20
 
-// restoreFreeBytes reports the free space where ExtractDB writes (a variable so
-// tests can fake a full disk). When it fails the check is skipped: the write
-// itself still fails cleanly on a full disk and the partial file is removed.
+// restoreFreeBytes reports the free space where ExtractDB and CheckRestore write
+// (a variable so tests can fake a full disk). When it fails the check is skipped:
+// the write itself still fails cleanly on a full disk and the partial file is
+// removed.
 var restoreFreeBytes = diskFree
 
 // readEntry reads a small entry fully, refusing one that claims to be larger
@@ -99,10 +100,10 @@ func Extract(ctx context.Context, src, dst string, free func(string) (uint64, er
 			return Extracted{}, notKipple("the zip contains the entry %q, which is not a plain file name: it is not a Kipple backup", f.Name)
 		}
 		if _, dup := byName[f.Name]; dup {
-			return Extracted{}, notKipple("the zip lists %s twice", f.Name)
+			return Extracted{}, notKipple("the zip lists %q twice", f.Name)
 		}
 		if !slices.Contains(backupFiles, f.Name) {
-			return Extracted{}, notKipple("the zip contains %s, which is not part of a Kipple backup", f.Name)
+			return Extracted{}, notKipple("the zip contains %q, which is not part of a Kipple backup", f.Name)
 		}
 		byName[f.Name] = f
 	}
@@ -141,12 +142,12 @@ func Extract(ctx context.Context, src, dst string, free func(string) (uint64, er
 	listed := map[string]bool{}
 	for _, e := range mf.Files {
 		if listed[e.Name] || e.Name == ManifestFile {
-			return Extracted{}, notKipple("manifest.json lists %s twice", e.Name)
+			return Extracted{}, notKipple("manifest.json lists %q twice", e.Name)
 		}
 		listed[e.Name] = true
 		f, ok := byName[e.Name]
 		if !ok {
-			return Extracted{}, notKipple("the manifest lists %s but the zip does not contain it", e.Name)
+			return Extracted{}, notKipple("the manifest lists %q but the zip does not contain it", e.Name)
 		}
 		if int64(f.UncompressedSize64) != e.Bytes {
 			return Extracted{}, fmt.Errorf("%s has the wrong size (manifest %d, zip %d)", e.Name, e.Bytes, f.UncompressedSize64)

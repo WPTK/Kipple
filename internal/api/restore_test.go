@@ -87,7 +87,7 @@ func backupZip(t *testing.T, hash, mode string) []byte {
 		Secret: strings.Repeat("ab", 32)})
 	require.NoError(t, err)
 	require.NoError(t, db.WithWrite(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO feeds (url, url_key, host, title) VALUES ('http://a.test/rss', 'a.test/rss', 'a.test', 'A')`)
+		_, err := tx.ExecContext(ctx, `INSERT INTO feeds (url, url_key, host, title, allow_insecure_tls) VALUES ('http://a.test/rss', 'a.test/rss', 'a.test', 'A', 1)`)
 		return err
 	}))
 	m := backup.New(backup.Options{DB: db, Version: "0.8.0", FreeBytes: func(string) (uint64, error) { return 1 << 40, nil }})
@@ -161,7 +161,7 @@ func TestRestoreEverything(t *testing.T) {
 	require.EqualValues(t, http.StatusOK, out["status"], out)
 	delete(out, "created_at")
 	require.Equal(t, map[string]any{"status": float64(200), "kind": "backup", "kipple_version": "0.8.0", "feeds": float64(1), "items": float64(0),
-		"starred": float64(0), "username": "restored", "password_state": "password", "needs_new_password": false,
+		"starred": float64(0), "unsafe_feeds": float64(1), "username": "restored", "password_state": "password", "needs_new_password": false,
 		"new_password_reason": "", "estimate_seconds": float64(30)}, out)
 	require.Equal(t, "ready", h.restoreState())
 

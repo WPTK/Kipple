@@ -285,6 +285,24 @@ func RestoreCases(ctx context.Context) ([]RestoreCase, error) {
 		return nil, err
 	}
 	add("fk-violation", WantReject, b, nil)
+
+	// A library with an account and feeds with both network exceptions on.
+	b, err = buildDB(ctx, latest, 4096, "access", func(db *sql.DB) error {
+		if err := insertFeedAndItems(db, 3); err != nil {
+			return err
+		}
+		if _, err := db.Exec("UPDATE feeds SET allow_private_net = 1, allow_insecure_tls = 1"); err != nil {
+			return err
+		}
+		sum := "$" + strings.Repeat("A", 22) + "$" + strings.Repeat("A", 43)
+		_, err := db.Exec("INSERT INTO account (id, username, password_hash, api_password_hash, secret) VALUES (1, 'reader', ?, ?, ?)",
+			"$argon2id$v=19$m=262144,t=8,p=1"+sum, "$argon2id$v=19$m=19456,t=2,p=1"+sum, strings.Repeat("0", 64))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	add("valid-with-access", WantAccept, b, nil)
 	return out, nil
 }
 

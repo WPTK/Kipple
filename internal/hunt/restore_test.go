@@ -27,7 +27,7 @@ func checkRestore(c RestoreCase, dir string) (err error) {
 				ch <- res{fmt.Errorf("PANIC: %v", r)}
 			}
 		}()
-		_, e := backup.CheckRestore(ctx, p)
+		_, e := backup.CheckRestore(ctx, p, true)
 		ch <- res{e}
 	}()
 	select {

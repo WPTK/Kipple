@@ -137,6 +137,20 @@ describe("the repair surface", () => {
     expect(JSON.parse(String(m.calls.find((c) => c.method === "PATCH")!.init?.body))).toEqual({ http_auth: "bob:pw" });
   });
 
+  it.each([
+    ["ssrf", "192.168.1.5 is not a public address", "Allow addresses on my own network"],
+    ["tls", "x509: certificate signed by unknown authority", "Allow an invalid security certificate"],
+  ])("Edit feed says which box allows a server on the reader's own network (%s)", async (last_error_class, last_error, box) => {
+    const own = { last_error_class, last_error };
+    go("/health", [health(own)], { "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [{ ...failing, ...own }] }), "GET /api/feeds/1": () => json({ ...detail, ...own }) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^Edit address of/ }));
+    const dlg = await screen.findByRole("dialog", { name: "Edit feed" });
+    expect(await within(dlg).findByTestId("feed-reason")).toHaveTextContent(`tick ${box} under Unsafe options.`);
+    await user.click(within(dlg).getByRole("button", { name: "Unsafe options" }));
+    expect(within(dlg).getByLabelText(box)).not.toBeChecked();
+  });
+
   it("the empty list of a feed that asks for a login says where to type it", async () => {
     const locked = { ...failing, last_error_class: "http", last_error: "HTTP 401 Unauthorized" };
     go("/l?feed=1", [health({ last_error_class: "http", last_error: "HTTP 401 Unauthorized" })], { "GET /api/bootstrap": () => json({ ...bootstrap, feeds: [locked], counts: { unread: 0, starred: 0 } }) });

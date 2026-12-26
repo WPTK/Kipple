@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -101,4 +102,33 @@ func TestExtractRefusesWhenDiskTooSmall(t *testing.T) {
 	restoreFreeBytes = func(string) (uint64, error) { return 1 << 40, nil }
 	_, err = ExtractDB(src, out)
 	require.NoError(t, err)
+}
+
+// The upgrade of an older backup is tried only with room for the copy and the upgrade. Without it both restores say so,
+// and the wizard does not call the backup damaged.
+func TestUpgradeOnACopyNeedsRoom(t *testing.T) {
+	p := olderDB(t, "{}")
+	file, err := os.ReadFile(p)
+	require.NoError(t, err)
+	restoreFreeBytes = func(string) (uint64, error) { return 1024, nil }
+	t.Cleanup(func() { restoreFreeBytes = diskFree })
+	_, command := CheckRestore(context.Background(), p, true)
+
+	calls := 0
+	r, _ := newRestorer(t, func(o *RestorerOptions) {
+		o.FreeBytes = func(string) (uint64, error) {
+			if calls++; calls < 3 { // for the zip, then for the database in it
+				return 1 << 40, nil
+			}
+			return 1024, nil
+		}
+	})
+	_, wizard := upload(r, goodZip(file, map[string][]byte{OPMLFile: []byte("<opml/>")}))
+	for who, err := range map[string]error{"command": command, "wizard": wizard} {
+		space, ok := errors.AsType[*UploadSpaceError](err)
+		require.True(t, ok, "%s: %v", who, err)
+		require.Equal(t, UploadSpaceError{Need: int64(len(file))*31/10 + 64<<20, Free: 1024}, *space, who)
+	}
+	_, damaged := errors.AsType[*BadUploadError](wizard)
+	require.False(t, damaged)
 }
