@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const accessOfBackup = `UPDATE account SET api_password_hash = 'api-hash', secret = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const accessOfBackup = `UPDATE account SET api_password_hash = 'api-hash', secret = '` + testSecret + `';
 UPDATE feeds SET allow_private_net = 1, allow_insecure_tls = 1`
 
 // confirmed is the staged database of a wizard restore of b, confirmed with a new password hash ("" keeps the backup's).
