@@ -2,6 +2,7 @@ package opml
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +22,22 @@ func TestImportReportCountsRefusedFoldersBeyondTheList(t *testing.T) {
 	r := importString(t, db, b.String(), ImportOptions{})
 	require.Len(t, r.FoldersRefused, maxReportedFolders)
 	require.Equal(t, 50, r.FoldersRefusedMore)
+}
+
+// The import report lists a thousand attributes it could not use, each line cut like an address, and counts the rest.
+func TestImportReportCountsInvalidAttributesBeyondTheList(t *testing.T) {
+	db := openDB(t)
+	var b strings.Builder
+	b.WriteString(`<opml xmlns:kipple="https://kipple.invalid/opml/1"><body><outline xmlUrl="https://a.test/` + strings.Repeat("f", 1000) + `"`)
+	for i := range 1500 {
+		fmt.Fprintf(&b, ` kipple:x%d="1"`, i)
+	}
+	b.WriteString(`/></body></opml>`)
+	r := importString(t, db, b.String(), ImportOptions{})
+	require.Equal(t, 1, r.FeedsAdded)
+	require.Len(t, r.InvalidAttrs, 1001)
+	require.Equal(t, "and 500 more", r.InvalidAttrs[1000])
+	require.Less(t, len(r.InvalidAttrs[0]), 300)
 }
 
 // Import keeps what it knows of a chain once per level, not once per folder: thousands of folders under

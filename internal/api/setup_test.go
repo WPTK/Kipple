@@ -514,6 +514,7 @@ func TestSetupOpenMode(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, h.req("POST", "/api/account/password", `{"new":"four"}`, withCookies(first)).Code)
 	rec = h.req("POST", "/api/account/password", `{"new":"`+setupPass+`"}`, withCookies(first))
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	first = cookieNamed(rec, cookieName)
 	acct, _, _ := h.db.Account(context.Background())
 	require.Equal(t, store.AuthStandard, acct.AuthMode)
 	require.Equal(t, http.StatusUnauthorized, h.req("GET", "/api/auth/me", "", withCookies(tsSess)).Code, "other sessions are revoked")
@@ -549,7 +550,9 @@ func TestSwitchToOpenMode(t *testing.T) {
 	acct, _, _ := h.db.Account(context.Background())
 	require.Equal(t, store.AuthStandard, acct.AuthMode)
 
-	require.Equal(t, http.StatusNoContent, h.req("POST", "/api/account/password", body(setupPass), withCookies(sess)).Code)
+	rec = h.req("POST", "/api/account/password", body(setupPass), withCookies(sess))
+	require.Equal(t, http.StatusNoContent, rec.Code)
+	sess = cookieNamed(rec, cookieName)
 	acct, _, _ = h.db.Account(context.Background())
 	require.Equal(t, store.AuthOpen, acct.AuthMode)
 	require.Empty(t, acct.PasswordHash)
@@ -900,7 +903,7 @@ func TestSwitchToOpenNeedsAPassword(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	c := h.login()
-	require.NoError(t, h.db.SetPasswordHash(context.Background(), "", store.AuthStandard, sessionID(c.Value)))
+	require.NoError(t, h.db.SetPasswordHash(context.Background(), "", store.AuthStandard, sessionID(c.Value), sessionID(c.Value)))
 	rec := h.do("POST", "/api/account/password", `{"open":true}`, withCookie(c), func(r *http.Request) {
 		r.Header.Set("Origin", "http://example.com")
 	})

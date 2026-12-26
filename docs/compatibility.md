@@ -55,9 +55,11 @@ on which client is calling.
   token in `Authorization` or `T`.
 - **Status codes.** `401` with `X-Reader-Google-Bad-Token: true` and `Google-Bad-Token: true` for a missing, wrong or
   revoked token (sign in again); `405` for a write endpoint called without `POST`; `413` for a body over 4 MiB (64 KiB
-  before the client has authenticated); `400` for more than 20,000 parameters and for an unreadable OPML import; `404`
+  before the client has authenticated) or one that breaks off before its end; `400` for more than 20,000 parameters
+  (4,096 without a valid `Authorization` header, 100 for `ClientLogin`) and for an unreadable OPML import; `404`
   for a path under `/api/greader.php` that is not part of the API; `503`
-  with `Retry-After` while a search-index rebuild holds the database (retry); `500` only for a database failure. Data a
+  with `Retry-After` while a search-index rebuild holds the database, or when 16 requests (4 with a body over 64 KiB) are
+  already being answered and no place comes free in time (retry); `500` only for a database failure. Data a
   client sends that Kipple cannot use (an unknown id, feed, folder or stream) is never an error: the write answers
   `OK` and changes nothing, the read returns an empty list. Never `403`, `429` or a redirect.
 
@@ -84,7 +86,7 @@ Paths are below `/api/greader.php`. Every endpoint except the first three and `/
 | `/reader/api/0/subscription/edit` | `POST` | `ac` (`subscribe`, `edit`, `unsubscribe`), `s` (repeated), `t` (one per `s`), `a`, `r` | `OK` |
 | `/reader/api/0/rename-tag` | `POST` | `s`, `dest` | `OK` |
 | `/reader/api/0/disable-tag` | `POST` | `s` (repeated) | `OK` |
-| `/reader/api/0/subscription/import` | `POST` | the OPML document as the body (header authentication only) | `OK`, or `400 Bad OPML` (with the reason after a colon: the file is empty, has no feeds, is not an OPML file, or names an undefined entity) |
+| `/reader/api/0/subscription/import` | `POST` | the OPML document as the body (header authentication only) | `OK`, or `400 Bad OPML` (with the reason after a colon: the file is empty, has no feeds, is not an OPML file, has more than 10,000 feeds, 50,000 elements or 500,000 attributes, or names an undefined entity) |
 | `/reader/api/0/subscription/export` | `GET` | | the OPML file |
 | `/icon/<id>-<hash>-<mark>` | `GET` | | a feed's icon, the `iconUrl` of `subscription/list`; no token needed, but only that address is served (`<mark>` is part of it) |
 | any other `/reader/api/0/…` | any | | `200` `[]` |
@@ -138,8 +140,9 @@ single folder with that name. Four consequences follow, and each is the same on 
   A top-level folder whose name itself contains a slash (`AC/DC`) keeps being found by its full path.
 - **A label the folder rules refuse is ignored.** Kipple refuses a label that would create a folder when it has an empty
   level (`News/`, `/News`, `A//B`, or a level of only spaces), more than 8 levels, a level longer than 100 characters or
-  holding a control character, or a place below the Uncategorized folder. A label that already names a folder is used
-  as it is. Otherwise the request still answers OK, so the client shows no error, and the server log records the reason.
+  holding a control character, or a place below the Uncategorized folder, and when the library already has 1,000
+  folders. A label that already names a folder is used as it is. Otherwise the request still answers OK, so the client
+  shows no error, and the server log records the reason.
   Kipple creates no folder, not even the upper levels it had started to walk. A feed that is new goes to Uncategorized, and
   a feed that already exists stays in its folder. For `subscription/edit` with `ac=edit`, a refused label rolls back the
   whole edit: a title change in the same request is dropped, and in a batch no feed moves. For `ac=subscribe` on a
@@ -196,7 +199,9 @@ might not expect:
   address stored as given (a bare `example.com`, `feed://…` and surrounding spaces are read as the URL they mean). The
   feed is fetched within the next scheduler tick (about 30 seconds). When the address is a web page, that first fetch
   takes the first feed the page links and makes it the subscription's `url`; when that feed is already subscribed, the
-  new subscription is removed instead of becoming a duplicate (the next `subscription/list` does not list it).
+  new subscription is removed instead of becoming a duplicate (the next `subscription/list` does not list it). A library
+  takes at most 10,000 feeds: when there is no room for another, `quickadd` answers `"numResults":0` with the reason in
+  `error`, and `ac=subscribe` answers `OK` and adds nothing.
 - **Unsubscribing** a feed that has starred items keeps those items in a hidden archive feed; its items still appear
   in the reading list and starred streams with an `origin.streamId` that is not in `subscription/list`.
 - **New items of a feed set to Web page** (or of any feed not set to Feed text, while full text for all feeds is on) are

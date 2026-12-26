@@ -63,7 +63,7 @@ func (c *call) resolveStream(id, raw string) (store.StreamFilter, error) {
 }
 
 func (c *call) warnStream(id string) {
-	c.a.log.Warn("greader: unknown stream", "stream", id, "path", c.path, "ua", c.r.UserAgent())
+	c.a.log.Warn("greader: unknown stream", "stream", logCut(id), "path", c.path, "ua", c.r.UserAgent())
 }
 
 // pathStream is the stream id named by a stream/contents/<stream> path. The front
@@ -192,7 +192,7 @@ func (c *call) pageParams(maxN int) store.IDPage {
 	}
 	if (p.HasOT && p.OT == maxSeconds) || (p.HasNT && p.NT == maxSeconds) {
 		// Seconds are the unit (design §3); a millisecond value lands here: a clamped ot matches nothing, a clamped nt bounds nothing.
-		c.a.log.Warn("greader: ot/nt beyond year 2100 clamped; expected unix seconds", "ot", c.p.Get("ot"), "nt", c.p.Get("nt"))
+		c.a.log.Warn("greader: ot/nt beyond year 2100 clamped; expected unix seconds", "ot", logCut(c.p.Get("ot")), "nt", logCut(c.p.Get("nt")))
 	}
 	return p
 }

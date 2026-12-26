@@ -196,7 +196,7 @@ func TestAboutReportsAccessAndPasswordModes(t *testing.T) {
 	c := h.login()
 	_, out, _ := h.api(c, "GET", "/api/about", "")
 	require.Equal(t, "password", out["auth_mode"])
-	require.NoError(t, h.db.SetPasswordHash(context.Background(), "", store.AuthStandard, sessionID(c.Value)))
+	require.NoError(t, h.db.SetPasswordHash(context.Background(), "", store.AuthStandard, sessionID(c.Value), sessionID(c.Value)))
 	_, out, _ = h.api(c, "GET", "/api/about", "")
 	require.Equal(t, "access", out["auth_mode"])
 }
@@ -246,4 +246,63 @@ func TestEventStreamClosesWhenTheOpenGateStopsPassing(t *testing.T) {
 	rec := h.req("PATCH", "/api/settings", `{"security.allowed_hosts":[]}`, withCookies(sess))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	streamEnds(t, br, 3*time.Second)
+}
+
+// The first web password of an account in open mode ends its Reader API password, its account secret and its address and
+// access settings. A change from one password to the next keeps them.
+func TestAWebPasswordEndsWhatOpenModeLeft(t *testing.T) {
+	t.Parallel()
+	h := newSetupHarness(t)
+	sess := h.openAccount(nil)
+	change := func(method, path, body string, want int) {
+		t.Helper()
+		rec := h.req(method, path, body, withCookies(sess))
+		require.Equal(t, want, rec.Code, rec.Body.String())
+		if c := cookieNamed(rec, cookieName); c != nil {
+			sess = c
+		}
+	}
+	const address = `{"server.public_url":"http://nas.example.net:1919","security.allowed_hosts":["nas.example.net"]}`
+	account := func() store.Account {
+		a, _, err := h.db.Account(context.Background())
+		require.NoError(t, err)
+		return a
+	}
+	change("POST", "/api/account/api-password", `{"new":"an app password for sync"}`, http.StatusNoContent)
+	change("PATCH", "/api/settings", address, http.StatusOK)
+	open := account()
+
+	change("POST", "/api/account/password", `{"new":"a web password"}`, http.StatusNoContent)
+	require.Empty(t, account().APIPasswordHash)
+	require.NotEqual(t, open.Secret, account().Secret)
+	inForce, stored := h.srv.reach.Get(), func() store.Security {
+		s, err := h.db.SecuritySettings(context.Background())
+		require.NoError(t, err)
+		return s
+	}
+	require.Empty(t, inForce.PublicURL)
+	require.Empty(t, inForce.HostNames)
+	require.Empty(t, stored().PublicURL)
+	require.Empty(t, stored().AllowedHosts)
+
+	change("POST", "/api/account/api-password", `{"current":"a web password","new":"an app password for sync"}`, http.StatusNoContent)
+	change("PATCH", "/api/settings", address, http.StatusOK)
+	first := account()
+	change("POST", "/api/account/password", `{"current":"a web password","new":"another web password"}`, http.StatusNoContent)
+	require.Equal(t, first.APIPasswordHash, account().APIPasswordHash)
+	require.Equal(t, first.Secret, account().Secret)
+	require.Equal(t, "http://nas.example.net:1919", h.srv.reach.PublicURL())
+	require.Equal(t, "http://nas.example.net:1919", stored().PublicURL)
+}
+
+// `kipple password` ends open mode from another process. The running server follows, address settings included.
+func TestServerFollowsTheEndOfOpenModeFromTheCommandLine(t *testing.T) {
+	t.Parallel()
+	h := newSetupHarness(t)
+	sess := h.openAccount(nil)
+	require.Equal(t, http.StatusOK, h.req("PATCH", "/api/settings", `{"server.public_url":"https://nas.example.net"}`, withCookies(sess)).Code)
+	require.NoError(t, h.db.ResetPassword(context.Background(), "a hash", strings.Repeat("ab", 32)))
+	h.clk.Advance(2 * modeTTL)
+	require.Equal(t, http.StatusUnauthorized, h.req("GET", "/api/auth/me", "", withCookies(sess)).Code)
+	require.Empty(t, h.srv.reach.PublicURL())
 }

@@ -234,7 +234,7 @@ func settingString(ctx context.Context, q Querier, key, def string) string {
 // SetSettings writes the given overrides in one transaction: a nil value
 // deletes the row (back to the default). Validation is the caller's job.
 func (d *DB) SetSettings(ctx context.Context, set map[string]any) error {
-	return d.setSettings(ctx, set, "")
+	return d.setSettings(ctx, "", set, "")
 }
 
 // FixedTheme reports whether a ui.theme value is a fixed scheme rather than
@@ -243,7 +243,7 @@ func FixedTheme(theme string) bool { return theme != "" && theme != "system" }
 
 // ScheduleOffForFixedTheme is the rule "picking a fixed theme turns the theme
 // schedule off", shared by every write that can put a theme in force (PATCH
-// /api/device, and through SetSettingsFixedTheme PATCH /api/settings and
+// /api/device, and through SetAccountSettings PATCH /api/settings and
 // make-default, which on its own also never copies a device's fixed theme
 // together with a flag that is on): with the schedule flag on in force and a
 // write set that does not name ui.theme_schedule, a resulting fixed theme adds
@@ -256,27 +256,32 @@ func ScheduleOffForFixedTheme(set map[string]any, theme string, on bool) {
 	set["ui.theme_schedule"] = false
 }
 
-// SetSettingsFixedTheme is SetSettings for an account write that leaves a fixed
-// ui.theme in force. Inside the write transaction, against the stored account
-// flag (so a concurrent write cannot slip between the read and the write), it
-// applies ScheduleOffForFixedTheme to set, and when the write then leaves the
+// SetAccountSettings is SetSettings for a signed-in caller. session is the
+// caller's, which must still exist at the write (callerSignedIn, "" asks for
+// none). For a write that leaves a fixed ui.theme in force it also applies,
+// inside the write transaction and against the stored account flag (so a
+// concurrent write cannot slip between the read and the write),
+// ScheduleOffForFixedTheme to set, and when the write then leaves the
 // flag off while it is stored on, every device that shows the account's
 // schedule through its own "system" theme first gets the flag on its own
 // profile (pinInheritedThemeScheduleTx): the account's theme becoming a fixed
 // one does not end that device's schedule. theme is the ui.theme the write
-// leaves in force (the caller resolves a cleared value); set may be modified.
-func (d *DB) SetSettingsFixedTheme(ctx context.Context, set map[string]any, theme string) error {
-	return d.setSettings(ctx, set, theme)
+// leaves in force (the caller resolves a cleared value), "" when it does not
+// touch it; set may be modified.
+func (d *DB) SetAccountSettings(ctx context.Context, session string, set map[string]any, theme string) error {
+	return d.setSettings(ctx, session, set, theme)
 }
 
-// setSettings writes set; theme is the ui.theme the write leaves in force when
-// that matters (SetSettingsFixedTheme), else "". Only a fixed theme runs the
-// schedule rule.
-func (d *DB) setSettings(ctx context.Context, set map[string]any, theme string) error {
+// setSettings writes set; session and theme are SetAccountSettings', else "".
+// Only a fixed theme runs the schedule rule.
+func (d *DB) setSettings(ctx context.Context, session string, set map[string]any, theme string) error {
 	if _, ok := set[SettingFulltextAll]; ok {
 		defer d.ftAll.invalidate() // after the commit, whatever its outcome
 	}
 	return d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := callerSignedIn(ctx, tx, session); err != nil {
+			return err
+		}
 		if FixedTheme(theme) {
 			on, err := settingBoolErr(ctx, tx, "ui.theme_schedule", false)
 			if err != nil {

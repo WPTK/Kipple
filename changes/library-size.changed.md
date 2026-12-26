@@ -1,0 +1,1 @@
+Feeds: Kipple keeps at most 10,000 feeds and 1,000 folders, and a library that already has more keeps them. An import lists the feeds it had no room for, and a file with more than 10,000 feeds is refused.

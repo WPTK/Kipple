@@ -103,3 +103,28 @@ func TestParseManyCaseVariantsKeepsABoundedReport(t *testing.T) {
 	require.Len(t, doc.FoldersMergedCase, maxReportedFolders)
 	require.Equal(t, pairs-maxReportedFolders, doc.FoldersMergedCaseMore)
 }
+
+// All that is read of a file is in memory at once, so a file has a limit of feeds, of elements and of attributes. One at
+// the limit still reads.
+func TestParseLimitsOfAFile(t *testing.T) {
+	file := func(n int, outline string) string {
+		return `<opml version="2.0"><body><outline text="A" xmlUrl="https://a.example/feed"/>` + strings.Repeat(outline, n) + `</body></opml>`
+	}
+	const feed, empty = `<outline text="B" xmlUrl="https://b.example/feed"/>`, `<outline/>`
+	settings := `<outline` + strings.Repeat(` a=""`, 1000) + `/>`
+	for _, tc := range []struct{ name, in, code string }{
+		{"10,000 feeds", file(9_999, feed), ""},
+		{"one feed more", file(10_000, feed), "too_many_feeds"},
+		{"50,000 elements", file(50_000-3, empty), ""},
+		{"one element more", file(50_000-2, empty), "opml_too_many"},
+		{"499,003 attributes", file(499, settings), ""},
+		{"a thousand attributes more", file(500, settings), "opml_too_many"},
+	} {
+		_, err := Parse(strings.NewReader(tc.in))
+		ref, ok := AsRefused(err)
+		require.Equal(t, tc.code, ref.Code, tc.name)
+		if !ok {
+			require.NoError(t, err, tc.name)
+		}
+	}
+}

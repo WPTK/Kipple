@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
@@ -113,9 +115,13 @@ func (d *DB) CreateAccount(ctx context.Context, a Account) (created bool, err er
 
 // SetAPIPasswordHash replaces the Reader API password hash (an empty hash
 // disables the API). Because the Reader token is derived from the hash, this
-// revokes every signed-in client.
-func (d *DB) SetAPIPasswordHash(ctx context.Context, hash string) error {
+// revokes every signed-in client. session is the caller's, which must still
+// exist (callerSignedIn); "" from the command line.
+func (d *DB) SetAPIPasswordHash(ctx context.Context, hash, session string) error {
 	return d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := callerSignedIn(ctx, tx, session); err != nil {
+			return err
+		}
 		var v any
 		if hash != "" {
 			v = hash
@@ -131,15 +137,56 @@ func (d *DB) SetAPIPasswordHash(ctx context.Context, hash string) error {
 	})
 }
 
+// SettingRestoredAPIHash is the Reader API password hash a restored backup brought, as a JSON string: that password ends
+// with the first web password stored after the restore (endSharedAccessTx). One made since is another hash and stays.
+const SettingRestoredAPIHash = "sys.restored_api_hash"
+
+// endSharedAccessTx runs when a web password is stored: access that others may share ends with it, and the owner makes
+// or sets it again. On an account in open mode that is the Reader API password, the account secret (it signs Reader
+// tokens and the image proxy's addresses) and the reachability settings; after a restore it is the Reader API password
+// and the secret the backup brought (SettingRestoredAPIHash). On any other account everything stays.
+func endSharedAccessTx(ctx context.Context, tx *sql.Tx) error {
+	var open bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM account WHERE auth_mode = 'open')").Scan(&open); err != nil {
+		return err
+	}
+	if open {
+		if err := setSettingsTx(ctx, tx, ReachDefaults()); err != nil {
+			return err
+		}
+	}
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE account SET api_password_hash = NULL, secret = ? WHERE auth_mode = 'open'
+		OR json_quote(api_password_hash) = (SELECT value FROM settings WHERE key = ?)`, hex.EncodeToString(secret), SettingRestoredAPIHash)
+	return err
+}
+
 // SetPasswordHash replaces the web password hash and the auth mode (AuthOpen
 // requires an empty hash: the table CHECK refuses anything else) and, in the
-// same transaction, deletes every session except keepSession (the caller's),
-// so a changed password or mode signs out every other browser.
-func (d *DB) SetPasswordHash(ctx context.Context, hash, mode, keepSession string) error {
+// same transaction, deletes every session but the caller's, so a changed
+// password or mode signs out every other browser. The caller's goes on under a
+// new id, renewed. It must still exist: of two changes under way at once, the
+// first signs out the caller of the second, which is refused (ErrOvertaken).
+// session "" is a caller without one.
+func (d *DB) SetPasswordHash(ctx context.Context, hash, mode, session, renewed string) error {
 	if mode != AuthStandard && mode != AuthOpen {
 		return fmt.Errorf("store: unknown auth mode %q", mode)
 	}
 	return d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := callerSignedIn(ctx, tx, session); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE sessions SET id = ? WHERE id = ?", renewed, session); err != nil {
+			return err
+		}
+		if hash != "" {
+			if err := endSharedAccessTx(ctx, tx); err != nil {
+				return err
+			}
+		}
 		res, err := tx.ExecContext(ctx, "UPDATE account SET password_hash = ?, auth_mode = ?, updated_at = unixepoch() WHERE id = 1", hash, mode)
 		if err != nil {
 			return err
@@ -147,7 +194,7 @@ func (d *DB) SetPasswordHash(ctx context.Context, hash, mode, keepSession string
 		if n, _ := res.RowsAffected(); n == 0 {
 			return fmt.Errorf("store: no account row")
 		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE id <> ?", keepSession)
+		_, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE id <> ?", renewed)
 		return err
 	})
 }

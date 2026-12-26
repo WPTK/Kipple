@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -535,25 +534,23 @@ func (s *Server) fixedThemeEndsSchedule(r *http.Request, dv store.Device, set ma
 }
 
 // writeAccountSettings writes the account defaults (PATCH /api/settings, make-default). A write that leaves
-// a fixed theme in force (a cleared ui.theme falls back to the built-in default) goes through
-// SetSettingsFixedTheme, which applies store.ScheduleOffForFixedTheme against the stored account flag
+// a fixed theme in force (a cleared ui.theme falls back to the built-in default) names it to
+// SetAccountSettings, which applies store.ScheduleOffForFixedTheme against the stored account flag
 // inside the write transaction and keeps the schedule on the devices that show it through their own
 // "system" theme. Without it the account could keep a fixed theme with the flag still on, which every
 // device without its own override inherits and an older client that later picks "system" could neither
 // show nor clear. A write that names the flag is taken as sent, as on a device ("a patch that names the
 // flag keeps what it says"): both a fixed theme and the flag on, or the flag alone next to a stored fixed
 // theme.
-func (s *Server) writeAccountSettings(ctx context.Context, set map[string]any) error {
+func (s *Server) writeAccountSettings(r *http.Request, set map[string]any) error {
+	var th string // the ui.theme the write leaves in force, when it touches it
 	if v, touched := set["ui.theme"]; touched {
-		th, _ := v.(string)
+		th, _ = v.(string)
 		if v == nil {
 			th, _ = store.DefaultSettings["ui.theme"].(string)
 		}
-		if store.FixedTheme(th) {
-			return s.db.SetSettingsFixedTheme(ctx, set, th)
-		}
 	}
-	return s.db.SetSettings(ctx, set)
+	return s.db.SetAccountSettings(r.Context(), s.callerSession(r), set, th)
 }
 
 // patchDevice is PATCH /api/device: a partial profile update, all or nothing. A null
@@ -782,7 +779,7 @@ func (s *Server) makeDeviceDefault(w http.ResponseWriter, r *http.Request) {
 			delete(set, "ui.theme_schedule")
 		}
 	}
-	if err := s.writeAccountSettings(r.Context(), set); err != nil {
+	if err := s.writeAccountSettings(r, set); err != nil {
 		s.serverError(w, "device", err)
 		return
 	}

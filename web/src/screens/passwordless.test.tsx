@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App, { makeQueryClient } from "@/App";
 import { authStore } from "@/api/client";
@@ -38,6 +38,7 @@ function go(path: string) {
 }
 
 const body = (c: { init?: RequestInit }) => JSON.parse(String(c.init?.body));
+const settingsReads = (calls: { url: URL }[]) => calls.filter((c) => c.url.pathname === "/api/settings").length;
 
 beforeEach(() => {
   authStore.set("unknown");
@@ -90,10 +91,12 @@ describe("Passwordless account (Cloudflare Access)", () => {
     await user.click(await screen.findByRole("button", { name: "Set web password" }));
     const dlg = await screen.findByRole("dialog", { name: "Set web password" });
     expect(within(dlg).queryByLabelText("Current password")).toBeNull();
+    const before = settingsReads(calls);
     await user.type(within(dlg).getByLabelText("New password"), "abcdefgh");
     await user.click(within(dlg).getByRole("button", { name: "Set password" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/account/password")).toBe(true));
     expect(body(calls.find((c) => c.url.pathname === "/api/account/password") as never)).toEqual({ current: "", new: "abcdefgh" });
+    await waitFor(() => expect(settingsReads(calls)).toBeGreaterThan(before)); // the app reads its data again
   });
 
   it("generates an API password without a web password field", async () => {
@@ -184,5 +187,30 @@ describe("Access keys unavailable", () => {
     await user.type(await screen.findByLabelText("Username"), "dev");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("can't check your Cloudflare Access sign-in");
+  });
+});
+
+describe("Open mode", () => {
+  it("says what ends with the first password, and reads everything again after it", async () => {
+    const { calls } = base(
+      { password_set: false, access_enabled: false, access_email: null },
+      {
+        "GET /api/bootstrap": () => json({ ...bootstrap, user: { ...bootstrap.user, password_set: false, auth_mode: "open" } }),
+        "POST /api/account/password": () => new Response(null, { status: 204 }),
+      },
+    );
+    window.history.replaceState({ idx: 0 }, "", "/settings/account");
+    const client = makeQueryClient({ retry: false });
+    render(<App client={client} />);
+    client.setQueryData(["item", "1"], { id: "1" });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Set web password" }));
+    const dlg = await screen.findByRole("dialog", { name: "Set web password" });
+    expect(dlg).toHaveTextContent("ends the app password of your sync apps");
+    const before = settingsReads(calls);
+    await user.type(within(dlg).getByLabelText("New password"), "abcdefgh");
+    await user.click(within(dlg).getByRole("button", { name: "Set password" }));
+    await waitFor(() => expect(settingsReads(calls)).toBeGreaterThan(before));
+    expect(client.getQueryState(["item", "1"])?.isInvalidated).toBe(true);
   });
 });

@@ -1,10 +1,14 @@
 package greader
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -148,6 +152,52 @@ func TestEditTagOnTrimmedIDs(t *testing.T) {
 	require.Equal(t, 2, q[int](h, "SELECT count(*) FROM items_fts WHERE items_fts MATCH 'item' AND rowid IN (?, ?)", ids[0], ids[1]))
 }
 
+// Trimmed articles that one request brings back return in several transactions when their texts are long, and all of
+// them do, each with the state the request gives it.
+func TestEditTagRestoresLongTextsInParts(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	ids := seedN(h, h.addFeed("https://a.example/f", "A", ""), 7, nil)
+	var forms []string
+	for i, id := range ids {
+		if i != 3 { // one that is still there, between the others
+			h.trim(id, i != 5) // and one with nothing to restore it from
+			require.NoError(t, execSQL(h, "UPDATE trimmed_content SET content_text = ? WHERE id = ?", "word "+strings.Repeat("x", 400<<10), id))
+		}
+		forms = append(forms, FormatDecimal(id))
+	}
+	parts, err := h.db.RestoreParts(t.Context(), ids)
+	require.NoError(t, err)
+	require.Equal(t, [][]int64{ids[:3], ids[3:]}, parts, "three texts of 400 KiB are past 1 MiB")
+
+	require.Equal(t, 200, h.post(rd+"edit-tag", editBody("a="+starred, forms...)).Code)
+	require.Equal(t, 6, q[int](h, "SELECT count(*) FROM items WHERE starred = 1"))
+	require.Equal(t, 1, q[int](h, "SELECT count(*) FROM trimmed_items"))
+	require.Equal(t, 5, q[int](h, "SELECT count(*) FROM items_fts WHERE items_fts MATCH 'word'"))
+}
+
+// An article counts with all it has: its title and author go into the search index as well, and its lists are in memory
+// while they are copied.
+func TestRestorePartsCountTheWholeArticle(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.addFeed("https://a.example/f", "A", "")
+	// Texts of 500 KiB pass 1 MiB with the third, or with the second when the rest of the article counts too.
+	parts := func(rest string) int {
+		ids := seedN(h, f, 3, nil)
+		for _, id := range ids {
+			h.trim(id, true)
+			require.NoError(t, execSQL(h, "UPDATE trimmed_content SET content_text = hex(zeroblob(250 << 10))"+rest+" WHERE id = ?", id))
+		}
+		p, err := h.db.RestoreParts(t.Context(), ids)
+		require.NoError(t, err)
+		return len(p)
+	}
+	require.Equal(t, 1, parts(""))
+	require.Equal(t, 2, parts(", title = hex(zeroblob(4 << 10)), author = hex(zeroblob(4 << 10))"), "a title and an author of 8 KiB each")
+	require.Equal(t, 2, parts(`, enclosures_json = '["' || hex(zeroblob(320 << 10)) || '"]'`), "a 16th of a list of files of 640 KiB")
+}
+
 func TestEditTagFourPassesThousandIDs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -185,6 +235,58 @@ func TestEditTagFourPassesThousandIDs(t *testing.T) {
 	h.post(rd+"edit-tag", editBody("a="+readSt, long...))
 	require.Equal(t, 59, q[int](h, "SELECT count(*) FROM items WHERE read = 1"))
 	require.Equal(t, 1, q[int](h, "SELECT read FROM trimmed_items WHERE id = ?", ids[1]))
+}
+
+// A tag that a request repeats is changed once, to the state named last (removals are read after additions).
+func TestRepeatedTagsAreOneChange(t *testing.T) {
+	t.Parallel()
+	const read, unread, starred = "user/-/state/com.google/read", "user/-/state/com.google/kept-unread", "user/-/state/com.google/starred"
+	for _, tc := range []struct {
+		add, remove        []string
+		wantRead, wantStar any // nil: not touched
+	}{
+		{[]string{read, unread, read}, nil, true, nil},
+		{[]string{read, read, unread}, nil, false, nil},
+		{[]string{read}, []string{read}, false, nil},
+		{[]string{unread}, []string{unread}, true, nil},
+		{[]string{starred, starred}, nil, nil, true},
+		{[]string{starred, read}, []string{starred}, true, false},
+		{nil, []string{starred, read, starred}, false, false},
+		{[]string{"user/-/label/x", "user/-/state/com.google/like"}, nil, nil, nil},
+	} {
+		var gotRead, gotStar any
+		ops := tagOps(tc.add, tc.remove)
+		for _, op := range ops {
+			if op.read != nil {
+				require.Nil(t, gotRead, "%v", tc)
+				gotRead = *op.read
+			}
+			if op.starred != nil {
+				require.Nil(t, gotStar, "%v", tc)
+				gotStar = *op.starred
+			}
+		}
+		require.Equal(t, tc.wantRead, gotRead, "%v", tc)
+		require.Equal(t, tc.wantStar, gotStar, "%v", tc)
+	}
+}
+
+// The writes of the Reader API stand in one line (store.InLine).
+func TestWritesShareOneLine(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.addItem(h.addFeed("https://a.example/f", "A", ""), itemSeed{Title: "x"})
+	body := "a=" + readSt + "&i=" + FormatDecimal(id)
+	h.api.line <- struct{}{} // another request's write
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, base+rd+"edit-tag", strings.NewReader(body))
+	r.Header.Set("Authorization", "GoogleLogin auth="+h.tok)
+	h.h.ServeHTTP(httptest.NewRecorder(), r)
+	require.False(t, isRead(h, id))
+	<-h.api.line
+	require.Equal(t, http.StatusOK, h.post(rd+"edit-tag", body).Code)
+	require.True(t, isRead(h, id))
 }
 
 func TestMarkAllAsReadTSFormats(t *testing.T) {

@@ -36,7 +36,7 @@ func FuzzReadParams(f *testing.F) {
 				return
 			}
 			r.Header.Set("Content-Type", c)
-			p := readParamsLimit(r, false, 4096, repair)
+			p := readParamsLimit(r, false, 4096, maxPairs, repair)
 			_ = p.Get("s")
 			_ = p.All("i")
 			_ = p.Has("T")

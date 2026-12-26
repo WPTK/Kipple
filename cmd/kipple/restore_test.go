@@ -35,7 +35,7 @@ func newData(t *testing.T, n int) string {
 	ctx := context.Background()
 	_, err = db.CreateAccount(ctx, store.Account{Username: "owner", PasswordHash: "old-hash", Secret: testSecret})
 	require.NoError(t, err)
-	require.NoError(t, db.CreateSession(ctx, "s1", 1, 4_000_000_000, "ua", "127.0.0.1"))
+	require.NoError(t, db.CreateSession(ctx, store.Account{PasswordHash: "old-hash"}, "s1", 1, 4_000_000_000, "ua", "127.0.0.1"))
 	require.NoError(t, db.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO feeds (url, url_key, host, title) VALUES ('http://a.test/rss', 'a.test/rss', 'a.test', 'A')`); err != nil {
 			return err

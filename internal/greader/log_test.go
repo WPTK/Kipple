@@ -2,8 +2,10 @@ package greader
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -86,4 +88,52 @@ func TestRequestLogFormValuesFollowTheSettingAtOnce(t *testing.T) {
 	require.Contains(t, send(), "VISIBLEID")
 	on.Store(false)
 	require.NotContains(t, send(), "VISIBLEID")
+}
+
+// The request log names the parameters of a request. A body that is not a form is one long name, and the rest of a value
+// with an unescaped '&' is another: what does not look like a name a client sends is shown by its length only.
+func TestRequestLogShowsOnlyNames(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	h := newHarness(t, harnessOpts{logger: debugLogger(&buf), logForms: func() bool { return true }})
+	for _, body := range []string{`{"Email":"owner","Note":"my-own-words"}`, "Email=owner&client=mail&my-own-words", "my-own-words", "Email=owner&my-own-words=1"} {
+		buf.Reset()
+		h.do(http.MethodPost, base+"/accounts/ClientLogin", body, nil)
+		require.Contains(t, buf.String(), `"msg":"greader request"`)
+		require.NotContains(t, buf.String(), "my-own-words", body)
+	}
+	buf.Reset()
+	h.do(http.MethodPost, base+"/accounts/ClientLogin?output=json", "Email=owner&client=mail", nil)
+	require.Contains(t, buf.String(), `"query_keys":["output"],"form_keys":["Email","client"]`)
+}
+
+// A request leaves a few short lines in the log, however long and however many the values are that they name.
+func TestLogLinesOfARequestAreShort(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	h := newHarness(t, harnessOpts{logger: debugLogger(&buf)})
+	long := "begin" + strings.Repeat("\x01", 1<<20)
+	var folders strings.Builder
+	for i := range 1000 {
+		fmt.Fprintf(&folders, `<outline text="x%d&#127;"/>`, i)
+	}
+	for _, tc := range []struct{ msg, path, ctype, body string }{
+		{"unknown stream", "stream/items/ids", "", "s=" + long},
+		{"unknown stream", "mark-all-as-read", "", "s=" + long},
+		{"folder label refused", "subscription/edit", "", "ac=subscribe&s=feed/https://a.example/feed&a=user/-/label/" + long},
+		{"ot/nt beyond", "stream/items/ids", "", "s=user/-/state/com.google/reading-list&ot=" + strings.Repeat("9", 1<<20)},
+		{"unparseable item id", "edit-tag", "", "a=" + readSt + "&i=" + long},
+		{"feeds not added", "subscription/edit", "", "ac=subscribe" + strings.Repeat("&s=feed/ftp://a.example/feed", 1000)},
+		{"OPML", "subscription/import", "text/xml", "<opml><body><" + strings.Repeat("a", 1<<20) + "></b></body></opml>"},
+		{"folders not created", "subscription/import", "text/xml", `<opml><body><outline xmlUrl="https://a.example/feed"/>` + folders.String() + `</body></opml>`},
+		{"feeds not imported", "subscription/import", "text/xml", "<opml><body>" + strings.Repeat(`<outline xmlUrl="ftp://a.example/feed"/>`, 1000) + "</body></opml>"},
+	} {
+		buf.Reset()
+		h.do(http.MethodPost, base+rd+tc.path, tc.body, map[string]string{"Content-Type": tc.ctype})
+		require.Contains(t, buf.String(), tc.msg, "the line is there")
+		if strings.Contains(tc.body, "begin") {
+			require.Contains(t, buf.String(), "begin", "and shows how the value starts")
+		}
+		require.Less(t, buf.Len(), 8<<10, "bytes logged for one request (%s, %s)", tc.path, tc.msg)
+	}
 }

@@ -2,8 +2,10 @@ package greader
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -48,6 +50,30 @@ const (
 	logMaxValueLen = 200
 )
 
+// loginKeys are the names clients send to ClientLogin (lower case).
+var loginKeys = map[string]bool{
+	"email": true, "passwd": true, "accounttype": true, "service": true, "source": true, "client": true, "output": true,
+}
+
+var logKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
+
+// shownKey is a parameter name as the log shows it. A body that is no form is one long key, and a bare '&' inside a value
+// begins another: of a key that does not look like a name, or for ClientLogin is none that clients send there, only the
+// length is shown.
+func (c *call) shownKey(k string) string {
+	if !logKey.MatchString(k) || c.path == "/accounts/ClientLogin" && !loginKeys[strings.ToLower(k)] {
+		return fmt.Sprintf("(%d bytes)", len(k))
+	}
+	return k
+}
+
+func (c *call) shownKeys(keys []string) []string {
+	for i, k := range keys {
+		keys[i] = c.shownKey(k)
+	}
+	return keys
+}
+
 // logRequest is the debug-level request log (design §6.1): method, path, query
 // and form KEYS, user agent, content type, status and duration. Values are
 // logged only with the server.log_reader_forms setting, truncated, and never for the
@@ -63,9 +89,9 @@ func (a *API) logRequest(c *call, dur time.Duration) {
 		"status", c.w.status, "duration_ms", float64(dur.Microseconds()) / 1000,
 	}
 	if c.p != nil {
-		attrs = append(attrs, "query_keys", c.p.queryKeys(), "form_keys", c.p.bodyKeys())
+		attrs = append(attrs, "query_keys", c.shownKeys(c.p.queryKeys()), "form_keys", c.shownKeys(c.p.bodyKeys()))
 		if a.opt.LogForms != nil && a.opt.LogForms() {
-			attrs = append(attrs, "form_values", c.p.loggedValues())
+			attrs = append(attrs, "form_values", c.p.loggedValues(c.shownKey))
 		}
 	}
 	a.log.LogAttrs(ctx, slog.LevelDebug, "greader request", toAttrs(attrs)...)
@@ -79,9 +105,17 @@ func toAttrs(kv []any) []slog.Attr {
 	return out
 }
 
+// logCut is a client's text as the log shows it: at most its first logMaxValueLen bytes.
+func logCut(v string) string {
+	if len(v) > logMaxValueLen {
+		return v[:logMaxValueLen] + "..."
+	}
+	return v
+}
+
 // loggedValues returns key -> first few (truncated) values plus a count, with
-// secrets replaced by "[redacted]".
-func (p *Params) loggedValues() map[string]any {
+// secrets, and the value of a key that show leaves out, replaced by "[redacted]".
+func (p *Params) loggedValues(show func(string) string) map[string]any {
 	out := map[string]any{}
 	add := func(pairs []pair, scope string) {
 		vals := map[string][]string{}
@@ -89,8 +123,8 @@ func (p *Params) loggedValues() map[string]any {
 			vals[e.key] = append(vals[e.key], e.val)
 		}
 		for k, vs := range vals {
-			name := scope + k
-			if redactKeys[strings.ToLower(k)] {
+			name := scope + show(k)
+			if redactKeys[strings.ToLower(k)] || show(k) != k {
 				out[name] = "[redacted]"
 				continue
 			}
@@ -100,10 +134,7 @@ func (p *Params) loggedValues() map[string]any {
 			}
 			cut := make([]string, len(shown))
 			for i, v := range shown {
-				if len(v) > logMaxValueLen {
-					v = v[:logMaxValueLen] + "..."
-				}
-				cut[i] = v
+				cut[i] = logCut(v)
 			}
 			out[name] = map[string]any{"count": len(vs), "values": cut}
 		}

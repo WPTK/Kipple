@@ -79,7 +79,7 @@ func TestResetConfirms(t *testing.T) {
 	t.Run("an account without a password needs the same proof as changing it", func(t *testing.T) {
 		h, dir, restarts := newResetHarness(t)
 		me := h.login()
-		require.NoError(t, h.db.SetPasswordHash(t.Context(), "", store.AuthStandard, ""))
+		require.NoError(t, h.db.SetPasswordHash(t.Context(), "", store.AuthStandard, "", ""))
 		code, _, _ := h.api(me, "POST", "/api/reset", resetBody("", resetPhrase))
 		require.NotEqual(t, http.StatusAccepted, code, "no Access sign-in to stand in for the password")
 		require.False(t, backup.MarkerPending(dir))

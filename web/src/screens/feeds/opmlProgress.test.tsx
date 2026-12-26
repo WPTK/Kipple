@@ -27,6 +27,9 @@ describe("an import that is refused", () => {
     expect(opmlError(new ApiError(400, "opml_entity", { error: "opml_entity", message: "&x; on line 1 is not an entity XML or HTML defines" }))).toBe(
       "Kipple can't import that file: &x; on line 1 is not an entity XML or HTML defines.",
     );
+    expect(opmlError(new ApiError(400, "too_many_feeds", { error: "too_many_feeds", message: "that OPML file has more than 10,000 feeds, the most Kipple can keep" }))).toBe(
+      "Kipple can't import that file: that OPML file has more than 10,000 feeds, the most Kipple can keep.",
+    );
     expect(opmlError(new ApiError(400, "not_opml"))).toMatch(/^That is not an OPML file/);
   });
 });

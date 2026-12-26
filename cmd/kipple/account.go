@@ -62,7 +62,7 @@ func setAPIPassword(ctx context.Context, db *store.DB) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := db.SetAPIPasswordHash(ctx, hash); err != nil {
+	if err := db.SetAPIPasswordHash(ctx, hash, ""); err != nil {
 		return "", err
 	}
 	return pw, nil

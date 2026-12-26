@@ -107,7 +107,9 @@ func (l *Live) Reload(ctx context.Context) error {
 // reachability keys of set into force, under one lock so two writes cannot
 // swap in the wrong order. set holds the values exactly as written (a nil value
 // is a reset to the default). It never reads the database again: the values
-// just committed are the stored ones, as this process is their only writer.
+// just committed are the stored ones. Another process writes them only with
+// `kipple password`, after which the server calls Reload, and `kipple address`,
+// which asks for a restart.
 // check, when not nil, runs first under the same lock with the state in force
 // and may refuse the write.
 func (l *Live) Update(set map[string]any, check func(cur *State) error, write func() error) error {

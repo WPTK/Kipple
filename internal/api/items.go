@@ -706,6 +706,10 @@ func (s *Server) serverError(w http.ResponseWriter, what string, err error) {
 		writeErrorMsg(w, http.StatusUnprocessableEntity, "range_too_big", "There is too much in this range to add up at once. Pick a shorter one.")
 		return
 	}
+	if errors.Is(err, store.ErrOvertaken) {
+		writeError(w, http.StatusUnauthorized, "auth") // the password, mode or session it rests on was replaced meanwhile
+		return
+	}
 	store.LogFailure(s.log, slog.LevelError, "api: "+what, err)
 	writeError(w, http.StatusInternalServerError, "internal")
 }

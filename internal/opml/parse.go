@@ -163,6 +163,19 @@ func (o outline) name() string {
 // with no element at all (empty, or JSON).
 var ErrNotOPML = errors.New("opml: not an OPML document")
 
+// ErrTooManyFeeds is Parse's refusal of a file that names more feeds than a library can hold (store.MaxFeeds).
+var ErrTooManyFeeds = errors.New("opml: more feeds than a library can hold")
+
+// maxOutlines and maxAttributes are how many elements and attributes a file may have, since all that is read of a file is
+// in memory at once. The export of the largest library, 10,000 feeds in 1,000 folders, has about 11,000 elements.
+const (
+	maxOutlines   = 50_000
+	maxAttributes = 500_000
+)
+
+// ErrTooMany is Parse's refusal of a file with more than that.
+var ErrTooMany = errors.New("opml: too many outlines or attributes")
+
 // EmptyError is Parse's refusal of a file that holds no feeds: a blank file (Blank), or a document with no feed in it,
 // whether it has folders or no outline at all.
 type EmptyError struct{ Blank bool }
@@ -192,6 +205,10 @@ func AsRefused(err error) (Refused, bool) {
 	switch {
 	case errors.Is(err, ErrNotOPML):
 		return Refused{"not_opml", "that file is not an OPML file", true}, true
+	case errors.Is(err, ErrTooManyFeeds):
+		return Refused{Code: "too_many_feeds", Message: "that OPML file has more than 10,000 feeds, the most Kipple can keep"}, true
+	case errors.Is(err, ErrTooMany):
+		return Refused{Code: "opml_too_many", Message: "that OPML file has more than 50,000 feeds and folders, or more than 500,000 attributes, the most Kipple can read"}, true
 	case errors.As(err, &entity):
 		return Refused{Code: "opml_entity", Message: strings.TrimPrefix(entity.Error(), "opml: ")}, true
 	case errors.As(err, &empty):
@@ -249,22 +266,30 @@ func referenceRunes(name string) (string, bool) {
 // resolveEntities rewrites the named character references inside the start tags of b (where OPML keeps all its
 // data) that are not XML's own five as numeric references, so every HTML name decodes, and refuses a name neither XML
 // nor HTML defines. Comments, the DOCTYPE and text are left alone. A file the tokenizer cannot read is returned as it
-// is, for the decoder to report.
+// is, for the decoder to report. As it is the first to walk the file and keeps nothing of it, it also refuses one with
+// too much in it (ErrTooMany).
 func resolveEntities(b []byte) ([]byte, error) {
-	dec := xml.NewDecoder(bytes.NewReader(b))
+	dec := xml.NewDecoder(fetch.GuardTags(bytes.NewReader(b)))
 	dec.Strict = false
 	dec.Entity = xml.HTMLEntity
 	dec.CharsetReader = func(label string, in io.Reader) (io.Reader, error) { return in, nil }
 	var out bytes.Buffer
 	last := int64(0)
+	outlines, attributes := 0, 0
 	for {
 		start := dec.InputOffset()
 		tok, err := dec.RawToken()
 		if err != nil {
 			break
 		}
-		if _, ok := tok.(xml.StartElement); !ok {
+		t, ok := tok.(xml.StartElement)
+		if !ok {
 			continue
+		}
+		outlines++
+		attributes += len(t.Attr)
+		if outlines > maxOutlines || attributes > maxAttributes {
+			return nil, ErrTooMany
 		}
 		end := dec.InputOffset()
 		seg := b[start:end]
@@ -339,7 +364,7 @@ func parse(r io.Reader) (*Doc, error) {
 		return nil, err
 	}
 	// Non-strict, so the bare "&" of a hand-written URL query still reads.
-	dec := xml.NewDecoder(bytes.NewReader(body))
+	dec := xml.NewDecoder(fetch.GuardTags(bytes.NewReader(body)))
 	dec.Strict = false
 	dec.Entity = xml.HTMLEntity
 	dec.CharsetReader = func(label string, in io.Reader) (io.Reader, error) { return in, nil }
@@ -372,6 +397,9 @@ func parse(r io.Reader) (*Doc, error) {
 	walk = func(list []outline, parent *node, cut bool) {
 		for _, o := range list {
 			if u := o.get("xmlUrl"); u != "" {
+				if len(doc.Feeds) > store.MaxFeeds {
+					continue // refused below; not kept, so a file of any number takes no more room
+				}
 				f := Feed{URL: u, Title: o.name(), SiteURL: o.get("htmlUrl"), Folder: parent.chain, cut: cut}
 				f.Attrs, f.BadAttrs = parseAttrs(o.Attrs)
 				doc.Feeds = append(doc.Feeds, f)
@@ -427,6 +455,9 @@ func parse(r io.Reader) (*Doc, error) {
 		}
 	}
 	walk(d.Body.Outlines, &node{kids: map[string]*node{}}, false)
+	if len(doc.Feeds) > store.MaxFeeds {
+		return nil, ErrTooManyFeeds
+	}
 	return doc, nil
 }
 

@@ -77,8 +77,8 @@ type Result struct {
 	// FoldersMergedCaseMore counts the merged spellings FoldersMergedCase does not list (it holds at most
 	// maxReportedFolders).
 	FoldersMergedCaseMore int `json:"folders_merged_case_more"`
-	// FoldersRefused are folders not created (too deep, a name that is refused); their feeds went into
-	// the deepest ancestor that was kept, or Uncategorized. At most maxReportedFolders are listed.
+	// FoldersRefused are folders not created (too deep, a name that is refused, no room for another); their
+	// feeds went into the deepest ancestor that was kept, or Uncategorized. At most maxReportedFolders are listed.
 	FoldersRefused []RefusedFolder `json:"folders_refused"`
 	// FoldersRefusedMore counts the refused folders FoldersRefused does not list.
 	FoldersRefusedMore int `json:"folders_refused_more"`
@@ -95,7 +95,9 @@ type Result struct {
 	// names at most maxDroppedFeeds of them.
 	MembershipsDroppedMore int       `json:"memberships_dropped_more"`
 	Skipped                []Skipped `json:"skipped"`
-	InvalidAttrs           []string  `json:"invalid_attrs"`
+	// InvalidAttrs are kipple:* attributes with a value (or a name) Kipple cannot use, cut like an address, at most
+	// maxReportedAttrs of them. A last line counts the rest.
+	InvalidAttrs []string `json:"invalid_attrs"`
 	// IgnoredAttrs are valid but security-sensitive kipple:* attributes that an
 	// import never applies (allow_insecure_tls; allow_private_net on a feed that is not in FeedsPrivate).
 	IgnoredAttrs []string `json:"ignored_attrs"`
@@ -140,6 +142,10 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 	err := db.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var nextFeedPos int64
 		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(position)+1,0) FROM feeds").Scan(&nextFeedPos); err != nil {
+			return err
+		}
+		room, err := store.FeedRoom(ctx, tx)
+		if err != nil {
 			return err
 		}
 
@@ -249,6 +255,7 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 		var emptiedFrom []int64 // folders MoveExisting took a feed out of, first time first
 		seen := map[string]*firstSeen{}
 		var order []*firstSeen
+		moreInvalid := 0 // attributes InvalidAttrs has no room for
 		for _, f := range doc.Feeds {
 			// The URL syntax check every other way a feed enters the database makes
 			// (userinfo refused). A literal private address is still imported: the
@@ -315,8 +322,21 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 				}
 				continue
 			}
+			site := httpURLOrEmpty(f.SiteURL)
+			places := store.FeedPlaces(norm, site)
+			if places > room {
+				res.Skipped = append(res.Skipped, Skipped{shortURL(f.URL), store.MsgTooManyFeeds})
+				continue
+			}
+			room -= places
 			a := f.Attrs
-			res.InvalidAttrs = append(res.InvalidAttrs, prefixAll(norm, f.BadAttrs)...)
+			for _, s := range f.BadAttrs {
+				if len(res.InvalidAttrs) == maxReportedAttrs {
+					moreInvalid++
+					continue
+				}
+				res.InvalidAttrs = append(res.InvalidAttrs, shortURL(norm)+": "+shortURL(s))
+			}
 			// An imported file must not weaken the SSRF/TLS guards of a feed.
 			privateReason := ""
 			switch {
@@ -349,7 +369,7 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 				 interval_minutes, retention, dedup_mode, user_agent, ignore_http_cache,
 				 disable_http2, allow_insecure_tls, allow_private_net, initial_read_before, next_fetch_at)
 				VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-				target, norm, key, host, nullStr(fetch.FeedTitle(f.Title)), httpURLOrEmpty(f.SiteURL), nextFeedPos, enabled, reason,
+				target, norm, key, host, nullStr(fetch.FeedTitle(f.Title)), site, nextFeedPos, enabled, reason,
 				nullInt(a.Interval), nullInt(a.Retention), dedup, nullStrP(a.UserAgent),
 				b2i(a.IgnoreHTTPCache), b2i(a.DisableHTTP2), b2i(a.AllowInsecureTLS), b2i(a.AllowPrivateNet),
 				readBefore, now)
@@ -387,6 +407,9 @@ func Import(ctx context.Context, db *store.DB, doc *Doc, opts ImportOptions) (Re
 			}
 			res.FoldersEmptied = append(res.FoldersEmptied, Path(names))
 		}
+		if moreInvalid > 0 {
+			res.InvalidAttrs = append(res.InvalidAttrs, fmt.Sprintf("and %d more", moreInvalid))
+		}
 		for _, p := range order {
 			switch {
 			case len(p.dropped) == 0:
@@ -416,6 +439,8 @@ var (
 	maxDroppedFeeds = 1000
 	// maxReportedFolders bounds each of folders_refused and folders_merged_case; the *_more counts hold the rest.
 	maxReportedFolders = 1000
+	// maxReportedAttrs bounds invalid_attrs: each line repeats the address of its feed.
+	maxReportedAttrs = 1000
 )
 
 // shortPath is a folder path as a report lists it, cut like an address.
@@ -478,14 +503,6 @@ func httpURLOrEmpty(s string) string {
 	out := u.String() // the stored form, the one the length limit counts (as for a feed address)
 	if len(out) > feedurl.MaxLen {
 		return ""
-	}
-	return out
-}
-
-func prefixAll(u string, l []string) []string {
-	out := make([]string, len(l))
-	for i, s := range l {
-		out[i] = u + ": " + s
 	}
 	return out
 }

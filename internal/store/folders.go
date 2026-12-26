@@ -32,6 +32,10 @@ const MaxFolderDepth = 8
 // (the web UI, the Reader API, OPML import). It applies to each folder's own name, not to its path.
 const MaxFolderNameRunes = 100
 
+// MaxFolders is the most folders a library can grow to, the default folder included, for the reason MaxFeeds has: every
+// list of the feeds holds them all. A library that already has more keeps them.
+const MaxFolders = 1000
+
 var (
 	// ErrBadFolderName is returned for a folder name that is empty, longer than MaxFolderNameRunes or
 	// holds a control character.
@@ -50,14 +54,16 @@ var (
 	ErrEmptyFolderSegment = errors.New("store: a folder path has an empty level (a leading, trailing or doubled '/')")
 	// ErrParentNotFound is a create or move into a parent folder that does not exist.
 	ErrParentNotFound = errors.New("store: no such parent folder")
+	// ErrTooManyFolders refuses a folder past MaxFolders.
+	ErrTooManyFolders = errors.New("store: Kipple keeps at most 1,000 folders and there is no room for another; remove some first")
 )
 
 // FolderRefused reports whether err is a folder change the store refused because of the request
-// itself (a bad name, a taken path, the tree rules, a merge it cannot do), never a database failure.
+// itself (a bad name, a taken path, the tree rules, a merge it cannot do, no room for another), never a database failure.
 // The Reader API logs these and answers OK with nothing changed.
 func FolderRefused(err error) bool {
 	for _, e := range []error{ErrBadFolderName, ErrFolderExists, ErrFolderDepth, ErrFolderCycle, ErrFolderParent,
-		ErrMergeSubfolders, ErrMergeTooManyFilters, ErrEmptyFolderSegment} {
+		ErrMergeSubfolders, ErrMergeTooManyFilters, ErrEmptyFolderSegment, ErrTooManyFolders} {
 		if errors.Is(err, e) {
 			return true
 		}
@@ -87,11 +93,9 @@ func CheckFolderName(name string) error {
 const MaxFolderPathRunes = MaxFolderDepth*MaxFolderNameRunes + MaxFolderDepth - 1
 
 // checkFolderPath refuses a label path longer than any real folder path (ErrBadFolderName) before any
-// lookup. The two writes that resolve a client-supplied path call it first: resolveFolderPath
-// (subscribe, subscription/edit) and RenameLabel (rename-tag), the only callers of splitPath, whose
-// cost grows with the number of '/' in the label. folderByPath, which the reads (FindLabel) use, needs
-// no gate: it stops at the first level that matches no folder, so its probes are bounded by the tree
-// (TestFolderByPathLongLabelCostsFewProbes).
+// lookup, since the work of one grows with the number of '/' in it. Whatever resolves a client-supplied
+// path calls it first: resolveFolderPath (subscribe, subscription/edit), RenameLabel (rename-tag) and
+// folderByPath (the reads, for which such a path is no folder's).
 func checkFolderPath(path string) error {
 	if utf8.RuneCountInString(path) > MaxFolderPathRunes {
 		return ErrBadFolderName
@@ -140,7 +144,7 @@ func (d *DB) FindLabel(ctx context.Context, candidates []string) (int64, bool, e
 // paths are unique, so the first complete match is the folder. A run longer than a folder name can be
 // is not tried, and a (parent, part) that led nowhere is not tried twice.
 func folderByPath(ctx context.Context, q Querier, path string) (int64, bool, error) {
-	if path == "" {
+	if path == "" || checkFolderPath(path) != nil {
 		return 0, false, nil
 	}
 	parts := strings.Split(path, "/")
@@ -323,6 +327,13 @@ func placeFolder(ctx context.Context, tx *sql.Tx, id, parent int64, name string)
 // createFolder inserts a folder named name inside parent (0 = the top level) after placeFolder's
 // checks. position < 0 puts it after every other folder.
 func createFolder(ctx context.Context, tx *sql.Tx, parent int64, name string, position int64) (int64, error) {
+	var n int // first: an import asks this for every folder of its file
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM folders").Scan(&n); err != nil {
+		return 0, err
+	}
+	if n >= MaxFolders {
+		return 0, ErrTooManyFolders
+	}
 	name, err := placeFolder(ctx, tx, 0, parent, name)
 	if err != nil {
 		return 0, err
@@ -359,7 +370,7 @@ func placeAndSave(ctx context.Context, tx *sql.Tx, id, parent int64, name string
 
 // The two queries every folder lookup is made of: one sibling-index probe per level down
 // (childFolderSQL) and one primary-key read per level up (folderRowSQL). Neither reads the whole
-// table, so resolving or creating a folder costs a few index reads however many folders exist
+// table, so resolving a folder costs a few index reads however many folders exist
 // (TestFolderLookupPlans).
 const (
 	childFolderSQL = "SELECT id FROM folders WHERE ifnull(parent_id, 0) = ? AND name = ? COLLATE NOCASE"

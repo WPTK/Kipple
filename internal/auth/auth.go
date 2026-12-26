@@ -47,8 +47,9 @@ func HashPassword(pw string) (string, error) {
 
 // Limits on a stored hash. HashPassword writes the constants above; anything a row holds beyond these is a hand-edited
 // or restored row, refused instead of panicking in argon2.IDKey (zero rounds) or holding the one hashing slot for minutes.
+// Every sign-in hashes at the stored cost, so its memory must fit beside a running server in a container of 256 MB.
 const (
-	maxMemoryKiB = 1 << 18 // 256 MiB
+	maxMemoryKiB = 1 << 16 // 64 MiB
 	maxTimeCost  = 8
 	maxThreads   = 4
 	minSaltLen   = saltLen / 2

@@ -107,7 +107,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	t.prove()
-	if !s.startSession(w, r) {
+	if !s.startSession(w, r, acct) {
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")

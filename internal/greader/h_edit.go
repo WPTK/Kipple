@@ -23,28 +23,37 @@ type tagOp struct {
 }
 
 // tagOps maps a= (add) and r= (remove) tag values to state changes (design §6.7).
-// Labels, broadcast, like, tracking-* and unknown tags are ignored.
+// Labels, broadcast, like, tracking-* and unknown tags are ignored. Every change runs over all the ids of the
+// request inside a write transaction, so of those to the same state only the last is made: at most two in all,
+// however many tags a request repeats.
 func tagOps(add, remove []string) []tagOp {
-	var ops []tagOp
+	var read, starred *bool
 	for _, v := range add {
 		switch n, _ := stateName(v); n {
 		case "read":
-			ops = append(ops, tagOp{read: new(true)})
+			read = new(true)
 		case "kept-unread":
-			ops = append(ops, tagOp{read: new(false)})
+			read = new(false)
 		case "starred":
-			ops = append(ops, tagOp{starred: new(true)})
+			starred = new(true)
 		}
 	}
 	for _, v := range remove {
 		switch n, _ := stateName(v); n {
 		case "read":
-			ops = append(ops, tagOp{read: new(false)})
+			read = new(false)
 		case "kept-unread":
-			ops = append(ops, tagOp{read: new(true)})
+			read = new(true)
 		case "starred":
-			ops = append(ops, tagOp{starred: new(false)})
+			starred = new(false)
 		}
+	}
+	var ops []tagOp
+	if read != nil {
+		ops = append(ops, tagOp{read: read})
+	}
+	if starred != nil {
+		ops = append(ops, tagOp{starred: starred})
 	}
 	return ops
 }
@@ -63,6 +72,25 @@ func (c *call) editTag() {
 		c.ok()
 		return
 	}
+	parts := [][]int64{ids}
+	if slices.ContainsFunc(ops, func(op tagOp) bool { return op.read != nil && !*op.read || op.starred != nil && *op.starred }) {
+		var err error
+		if parts, err = c.a.db.RestoreParts(c.r.Context(), ids); err != nil {
+			c.serverError("edit-tag", err)
+			return
+		}
+	}
+	for _, part := range parts {
+		if err := c.edit(part, ops); err != nil {
+			c.serverError("edit-tag", err)
+			return
+		}
+	}
+	c.ok()
+}
+
+// edit makes the changes of an edit-tag to ids in one write transaction and publishes them.
+func (c *call) edit(ids []int64, ops []tagOp) error {
 	now := c.a.now().Unix()
 	type change struct {
 		op  tagOp
@@ -84,7 +112,7 @@ func (c *call) editTag() {
 				return err
 			}
 			if op.starred != nil && c.a.opt.Stats != nil {
-				// one star/unstar row per id RETURNING showed changing (restores included)
+				// one star/unstar row per id RETURNING showed changing (restores included), at most one of each a day
 				kind := stats.KindUnstar
 				if *op.starred {
 					kind = stats.KindStar
@@ -98,8 +126,7 @@ func (c *call) editTag() {
 		return nil
 	})
 	if err != nil {
-		c.serverError("edit-tag", err)
-		return
+		return err
 	}
 	for _, ch := range changes {
 		if len(ch.res.Changed) == 0 {
@@ -123,7 +150,7 @@ func (c *call) editTag() {
 		}
 		c.a.publish("items.state", ev)
 	}
-	c.ok()
+	return nil
 }
 
 // maxEditIDs caps the item ids processed in one edit-tag request; the rest are ignored.

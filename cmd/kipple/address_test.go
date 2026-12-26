@@ -146,7 +146,7 @@ func TestAddressRefusesToClearAccessUnderAnAccessOnlyAccount(t *testing.T) {
 	ctx := context.Background()
 	dir := lockedOut(t)
 	db := openDir(t, dir)
-	require.NoError(t, db.SetPasswordHash(ctx, "", store.AuthStandard, ""))
+	require.NoError(t, db.SetPasswordHash(ctx, "", store.AuthStandard, "", ""))
 	acct, _, err := db.Account(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "access", setup.DisplayMode(acct))

@@ -24,7 +24,7 @@ func TestCheckAccountNeverCreatesOne(t *testing.T) {
 	require.False(t, ok)
 
 	makeAccount(t, db)
-	require.NoError(t, db.SetPasswordHash(ctx, "", store.AuthStandard, ""))
+	require.NoError(t, db.SetPasswordHash(ctx, "", store.AuthStandard, "", ""))
 
 	// A start with Access off warns that web sign-in is impossible.
 	var buf bytes.Buffer

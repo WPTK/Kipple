@@ -210,7 +210,7 @@ func (s *Server) setupAccount(w http.ResponseWriter, r *http.Request) {
 	mode := setup.DisplayMode(acct)
 	s.log.Info("account created", "username", acct.Username, "reader_api", false,
 		"created_via", store.CreatedViaWizard, "auth_mode", mode, "client", s.clientIP(r))
-	if !s.startSession(w, r) {
+	if !s.startSession(w, r, acct) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"username": acct.Username, "auth_mode": mode})
@@ -235,15 +235,16 @@ func (s *Server) finishSetup(ctx context.Context, acct store.Account) {
 }
 
 // startSession mints a fresh session and sets its cookie, or answers the error
-// and reports false.
-func (s *Server) startSession(w http.ResponseWriter, r *http.Request) bool {
+// and reports false. proven is the account the sign-in was checked against.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, proven store.Account) bool {
 	val, err := newCookieValue()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal")
 		return false
 	}
 	now := s.now()
-	if err := s.db.CreateSession(r.Context(), sessionID(val), now.Unix(), now.Add(sessionTTL).Unix(), r.UserAgent(), s.clientIP(r)); err != nil {
+	err = s.db.CreateSession(r.Context(), proven, sessionID(val), now.Unix(), now.Add(sessionTTL).Unix(), r.UserAgent(), s.clientIP(r))
+	if err != nil {
 		s.serverError(w, "create session", err) // 503 maintenance during a search-index rebuild
 		return false
 	}
@@ -283,7 +284,7 @@ func (s *Server) authOpen(w http.ResponseWriter, r *http.Request) {
 		writeOpenRefused(w, reason)
 		return
 	}
-	if !s.startSession(w, r) {
+	if !s.startSession(w, r, acct) {
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")

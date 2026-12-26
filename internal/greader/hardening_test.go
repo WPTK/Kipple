@@ -1,11 +1,13 @@
 package greader
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/require"
 )
@@ -47,6 +49,52 @@ func TestPairFloodRejectedCheaply(t *testing.T) {
 	// Over the pair cap in a small body is a 400 too.
 	w = h.post(rd+"edit-tag", strings.Repeat("a&", maxPairs+1))
 	require.Equal(t, 400, w.Code)
+}
+
+// A request without a valid Authorization header has a small limit of parameters, checked before any is parsed.
+func TestPairLimitBeforeSignIn(t *testing.T) {
+	h := newHarness(t)
+	many := strings.Repeat("a&", 19_999)
+	form := map[string]string{"Authorization": "", "Content-Type": "application/x-www-form-urlencoded"}
+	for _, c := range []struct{ name, path, body string }{
+		{"sign-in, address", base + "/accounts/ClientLogin?" + many, "Email=x&Passwd=y"},
+		{"sign-in, body", base + "/accounts/ClientLogin", "Email=x&Passwd=y&" + many},
+		{"token in the body, address", base + rd + "edit-tag?" + many, "T=x"},
+		{"token in the body, body", base + rd + "edit-tag", "T=x&" + many},
+	} {
+		var code int
+		grew := allocDelta(func() { code = h.do(http.MethodPost, c.path, c.body, form).Code })
+		require.Equal(t, http.StatusBadRequest, code, c.name)
+		require.Less(t, grew, uint64(400<<10), c.name)
+	}
+}
+
+// An address with too many parameters is refused before the body is read.
+func TestManyPairsAreRefusedBeforeTheBody(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	r := httptest.NewRequest(http.MethodPost, base+"/accounts/ClientLogin?"+strings.Repeat("a&", 19_999), unread{t})
+	w := httptest.NewRecorder()
+	h.api.Front(http.NotFoundHandler()).ServeHTTP(w, r)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+type unread struct{ t *testing.T }
+
+func (u unread) Read([]byte) (int, error) {
+	u.t.Error("the body was read")
+	return 0, io.EOF
+}
+
+// A client that sends its token in the body (T) can send as many ids as fit the body's 64 KiB.
+func TestTokenInTheBodyTakesManyIDs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.addItem(h.addFeed("https://a.example/f", "A", ""), itemSeed{})
+	body := "T=" + h.tok + "&a=user/-/state/com.google/read&i=" + FormatDecimal(id) + strings.Repeat("&i=1798231191535543", 3000)
+	w := h.do(http.MethodPost, base+rd+"edit-tag", body, map[string]string{"Authorization": "", "Content-Type": "application/x-www-form-urlencoded"})
+	require.Equal(t, http.StatusOK, w.Code)
+	require.True(t, isRead(h, id))
 }
 
 func TestEditTagManyIDsStillWorks(t *testing.T) {
@@ -95,6 +143,30 @@ func TestBodyOverTheReadCapIs413NotATruncatedParse(t *testing.T) {
 	// Exactly at the cap is fine.
 	w = h.post(rd+"edit-tag", "a=user/-/state/com.google/read&i=1&"+strings.Repeat("z", 1024))
 	require.Equal(t, 200, w.Code)
+}
+
+// A body that breaks off before its end is not acted on: what is missing may be the rest of an id.
+func TestBodyThatBreaksOffChangesNothing(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	for range 12 {
+		h.addFeed("https://a.example/"+strings.Repeat("x", q[int](h, "SELECT count(*) FROM feeds")), "A", "")
+	}
+	n := q[int](h, "SELECT count(*) FROM feeds")
+	for _, tc := range []struct{ path, ctype, body string }{
+		{"subscription/edit", "application/x-www-form-urlencoded", "ac=unsubscribe&s=feed/1"},
+		{"subscription/edit", "multipart/form-data; boundary=x", "--x\r\nContent-Disposition: form-data; name=\"ac\"\r\n\r\nunsubscribe\r\n--x\r\nContent-Disposition: form-data; name=\"s\"\r\n\r\nfeed/1"},
+		{"subscription/import", "text/xml", `<opml><body><outline xmlUrl="https://new.example/f"/></body></opml>`},
+	} {
+		r := httptest.NewRequest(http.MethodPost, base+rd+tc.path, io.MultiReader(strings.NewReader(tc.body), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		r.ContentLength = int64(len(tc.body)) + 1 // "feed/12", without its last digit
+		r.Header.Set("Content-Type", tc.ctype)
+		r.Header.Set("Authorization", "GoogleLogin auth="+h.tok)
+		w := httptest.NewRecorder()
+		h.h.ServeHTTP(w, r)
+		require.Equal(t, http.StatusRequestEntityTooLarge, w.Code, tc.ctype)
+		require.Equal(t, n, q[int](h, "SELECT count(*) FROM feeds"), tc.ctype)
+	}
 }
 
 func TestIconOnlyServesSafeTypes(t *testing.T) {

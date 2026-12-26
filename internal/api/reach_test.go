@@ -254,7 +254,7 @@ func TestAccessChangeRefusedWhileItIsTheSignIn(t *testing.T) {
 	require.Equal(t, "https://rss.example.com", h.srv.reach.PublicURL())
 
 	// With a web password again, Access can go.
-	require.NoError(t, h.db.SetPasswordHash(context.Background(), "web-hash", store.AuthStandard, ""))
+	require.NoError(t, h.db.SetPasswordHash(context.Background(), "web-hash", store.AuthStandard, "", ""))
 	c = h.login()
 	require.Equal(t, http.StatusOK, h.do("PATCH", "/api/settings", withCurrent(`{"security.cloudflare_access":{}}`), withCookie(c)).Code)
 	require.Nil(t, h.srv.reach.Access())
@@ -404,23 +404,23 @@ func TestOpenModeAnswersThePublicURLHost(t *testing.T) {
 	require.Equal(t, http.StatusMisdirectedRequest, h.req("GET", "/api/instance", "", host(name)).Code)
 }
 
-// In open mode the open gate refuses a trusted peer as forwarded, so a list
-// that names the caller's own address would lock the caller out: refused, and
-// nothing is written. A list without it saves, from where open mode works.
-func TestOpenModeTrustedProxiesCannotLockTheCallerOut(t *testing.T) {
+// Open mode has no use for the trusted proxies and Cloudflare Access, and nothing proves the account there: a write of
+// either is refused and stores nothing. Emptying them is allowed.
+func TestOpenModeCannotSetWhomKippleBelieves(t *testing.T) {
 	t.Parallel()
 	h := newSetupHarness(t)
 	sess := h.openAccount(nil)
-	for _, list := range []string{`["127.0.0.1"]`, `["192.0.2.10","127.0.0.0/8"]`, `["::ffff:127.0.0.1"]`} {
-		rec := h.req("PATCH", "/api/settings", `{"security.trusted_proxies":`+list+`}`, withCookies(sess))
-		require.Equal(t, http.StatusConflict, rec.Code, list)
-		require.Equal(t, "proxy_is_you", decode(t, rec)["error"])
+	for _, body := range []string{
+		`{"security.trusted_proxies":["127.0.0.1"]}`, `{"security.trusted_proxies":["192.0.2.10"]}`, `{"security.trusted_proxies":["127.0.0.0/8"]}`,
+		`{"security.cloudflare_access":{"team_domain":"` + accTeam + `","aud":"` + accAUD + `"}}`,
+	} {
+		rec := h.req("PATCH", "/api/settings", body, withCookies(sess))
+		require.Equal(t, http.StatusConflict, rec.Code, body)
+		require.Equal(t, "password_required", decode(t, rec)["error"])
 	}
 	require.Empty(t, h.srv.reach.Trusted())
 	require.Equal(t, http.StatusOK, h.req("GET", "/api/bootstrap", "", withCookies(sess)).Code, "still signed in")
-	require.Equal(t, http.StatusOK, h.req("PATCH", "/api/settings", `{"security.trusted_proxies":["192.0.2.10"]}`, withCookies(sess)).Code)
-	require.Len(t, h.srv.reach.Trusted(), 1)
-	require.Equal(t, http.StatusOK, h.req("PATCH", "/api/settings", `{"security.trusted_proxies":null}`, withCookies(sess)).Code, "a reset can never name the caller")
+	require.Equal(t, http.StatusOK, h.req("PATCH", "/api/settings", `{"security.trusted_proxies":null,"security.cloudflare_access":{}}`, withCookies(sess)).Code)
 	// From a proxied request, open mode refuses the write at the gate.
 	rec := h.req("PATCH", "/api/settings", `{"security.trusted_proxies":["192.0.2.10"]}`, withCookies(sess), hdr("X-Forwarded-For", "203.0.113.9"))
 	require.Equal(t, http.StatusForbidden, rec.Code)

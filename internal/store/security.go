@@ -38,6 +38,15 @@ const SettingAllowedHostsMerged = "sys.allowed_hosts_env_merged"
 // ReachKeys are the reachability settings, in a fixed order.
 var ReachKeys = []string{SettingPublicURL, SettingAllowedHosts, SettingTrustedProxies, SettingCloudflareAccess}
 
+// ReachDefaults is the reachability settings at their defaults, stored as values, as a reset in Settings stores them.
+func ReachDefaults() map[string]any {
+	set := make(map[string]any, len(ReachKeys))
+	for _, k := range ReachKeys {
+		set[k] = DefaultSettings[k]
+	}
+	return set
+}
+
 // AccessConfig is the stored Cloudflare Access setting. Both fields empty means off.
 type AccessConfig struct {
 	TeamDomain string `json:"team_domain,omitempty"`

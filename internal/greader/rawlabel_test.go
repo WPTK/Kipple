@@ -17,7 +17,7 @@ import (
 func repairParams(body string) *Params {
 	r := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return readParamsLimit(r, false, maxBody, true)
+	return readParamsLimit(r, false, maxBody, maxPairs, true)
 }
 
 func TestMarkAllAsReadLabelWithTS(t *testing.T) {
@@ -166,7 +166,7 @@ func TestRepairIsLinearAndCapped(t *testing.T) {
 		qs := strings.Repeat("a&", n) + strings.Repeat("b", 58*n) // 1 MB at 18000
 		return len(qs), func() {
 			r := httptest.NewRequest(http.MethodGet, "/x?"+qs, nil)
-			readParamsLimit(r, false, maxBody, true)
+			readParamsLimit(r, false, maxBody, maxPairs, true)
 		}
 	})
 	// Many separate runs in one body stay linear.
@@ -297,7 +297,7 @@ func TestNoRepairOutsideDisableTag(t *testing.T) {
 		require.Equal(t, want, got, b)
 		r := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(b))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		require.Equal(t, want, readParamsLimit(r, false, maxBody, false).body, b)
+		require.Equal(t, want, readParamsLimit(r, false, maxBody, maxPairs, false).body, b)
 	}
 	require.False(t, (&route{}).repair)
 }

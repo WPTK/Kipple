@@ -36,6 +36,16 @@ var ErrMaintenance = errors.New("store: maintenance in progress, retry shortly")
 // MaintenanceRetryAfter is the Retry-After the HTTP layers send with ErrMaintenance.
 const MaintenanceRetryAfter = 15 * time.Second
 
+// lineKey is the context key of InLine.
+type lineKey struct{}
+
+// InLine returns a context whose writes first take line's one place: callers that share a line wait for the writer one at
+// a time. The Reader API's do, so however many writes its clients send at once, a write of the web app waits for one of
+// them at most.
+func InLine(ctx context.Context, line chan struct{}) context.Context {
+	return context.WithValue(ctx, lineKey{}, line)
+}
+
 // WithWrite is the only door to the writer pool. It derives a 10 s deadline, begins an
 // immediate transaction, runs fn (handing it the deadline-bound context), and commits on nil or rolls back otherwise. Rows opened
 // inside fn must be closed by fn (or the store method that opened them) before returning.
@@ -49,6 +59,17 @@ func (d *DB) WithWrite(ctx context.Context, fn func(ctx context.Context, tx *sql
 	}
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
+	if line, ok := ctx.Value(lineKey{}).(chan struct{}); ok {
+		select {
+		case line <- struct{}{}:
+			defer func() { <-line }()
+		case <-ctx.Done():
+			if d.maintActive.Load() || d.maintGen.Load() != gen {
+				return fmt.Errorf("%w (%w)", ErrMaintenance, ctx.Err())
+			}
+			return fmt.Errorf("store: wait for the writer: %w", ctx.Err())
+		}
+	}
 
 	h := &holder{start: time.Now()}
 	if pc, file, line, ok := runtime.Caller(1); ok {

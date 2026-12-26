@@ -18,7 +18,7 @@ export function opmlError(e: unknown): string {
   if (e instanceof ApiError) {
     const msg = typeof e.body?.message === "string" ? e.body.message : "";
     if (e.status === 413) return "That file is too large to import.";
-    if ((e.code === "empty_opml" || e.code === "opml_entity") && msg) return `Kipple can't import that file: ${msg}.`;
+    if (["empty_opml", "opml_entity", "too_many_feeds", "opml_too_many"].includes(e.code ?? "") && msg) return `Kipple can't import that file: ${msg}.`;
     if (e.code === "not_opml") return "That is not an OPML file. Choose the .opml or .xml file exported from your other reader.";
     if (e.code === "bad_opml") return "That OPML file is damaged or cut short, so Kipple couldn't read it. Export it again from your other reader.";
     if (e.status === 400 || e.status === 422) return msg ? `Kipple couldn't read that file: ${msg}` : "Kipple couldn't read that file. Choose an OPML file exported from another reader.";

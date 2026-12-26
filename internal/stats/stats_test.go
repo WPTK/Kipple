@@ -336,3 +336,22 @@ func TestRecordStarsRepeatedIDsRecordOnce(t *testing.T) {
 	require.Equal(t, 1, r.count("item_id = 77"))
 	require.Equal(t, 1, r.count("item_id = ?", itemID))
 }
+
+// The same star put back on the same day records nothing more; on the next day it counts again.
+func TestRecordStarsOnceADay(t *testing.T) {
+	r := newRig(t)
+	press := func() {
+		for _, kind := range []string{KindStar, KindUnstar, KindStar} {
+			require.NoError(t, r.db.WithWrite(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+				return r.rec.RecordStars(tx, kind, ClientAPI, []int64{itemID})
+			}))
+		}
+	}
+	press()
+	require.Equal(t, 1, r.count("kind = 'star'"))
+	require.Equal(t, 1, r.count("kind = 'unstar'"))
+	r.clk.Advance(24 * time.Hour)
+	press()
+	require.Equal(t, 2, r.count("kind = 'star'"))
+	require.Equal(t, 2, r.count("kind = 'unstar'"))
+}

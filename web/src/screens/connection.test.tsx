@@ -285,11 +285,11 @@ describe("Address and access: the web password", () => {
     expect(team).toHaveFocus();
   });
 
-  it("says a wrong password and the open-mode lock-out plainly, and links the Access error to its fields", async () => {
+  it("says a wrong password and a refusal without one plainly, and links the Access error to its fields", async () => {
     show(
       world(),
       (b) => {
-        if ("security.trusted_proxies" in b) return json({ error: "proxy_is_you", message: "x" }, 409);
+        if ("security.trusted_proxies" in b) return json({ error: "password_required", message: "x" }, 409);
         if ("security.cloudflare_access" in b) return json({ error: "bad_password" }, 403);
         return undefined as unknown as Response;
       },
@@ -300,7 +300,7 @@ describe("Address and access: the web password", () => {
     const proxies = await screen.findByLabelText("Proxy addresses");
     await user.type(proxies, "127.0.0.1");
     await user.type(await screen.findByLabelText("Your web password, to save proxy addresses"), "pw{Enter}");
-    expect(await screen.findByText(/Your own address is in this list/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Set a web password first/)).toBeInTheDocument();
 
     const access = screen.getByRole("group", { name: "Cloudflare Access" });
     await user.type(within(access).getByLabelText("Team domain"), "myteam.cloudflareaccess.com");

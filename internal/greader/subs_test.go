@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -76,6 +77,38 @@ func TestSubscriptionListShapeAndETag(t *testing.T) {
 	require.Equal(t, 304, w.Code)
 	w = h.do(http.MethodGet, base+rd+"subscription/list", "", map[string]string{"If-None-Match": `"other"`})
 	require.Equal(t, 200, w.Code)
+}
+
+// partsWriter records the longest single write of an answer.
+type partsWriter struct {
+	*httptest.ResponseRecorder
+	longest int
+}
+
+func (w *partsWriter) Write(b []byte) (int, error) {
+	w.longest = max(w.longest, len(b))
+	return w.ResponseRecorder.Write(b)
+}
+
+// subscription/list names a feed's folder twice, so the list of a large library is written feed by feed, not held whole.
+func TestSubscriptionListIsWrittenInParts(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	folder := h.addFolder(strings.Repeat("n", 100))
+	require.NoError(t, h.db.WithWrite(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO feeds (folder_id, url, url_key, host, title, site_url, next_fetch_at)
+			WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 300)
+			SELECT ?1, 'https://f' || i || '.example/', 'f' || i || '.example/', 'f' || i || '.example', 'Feed <' || i || '>' || hex(zeroblob(2000)), '', 4102444800 FROM k`, folder)
+		return err
+	}))
+	r := httptest.NewRequest(http.MethodGet, base+rd+"subscription/list?output=json", nil)
+	r.Header.Set("Authorization", "GoogleLogin auth="+h.tok)
+	w := &partsWriter{ResponseRecorder: httptest.NewRecorder()}
+	h.h.ServeHTTP(w, r)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Len(t, jsonBody(t, w.ResponseRecorder)["subscriptions"], 300)
+	require.Greater(t, w.Body.Len(), 1_000_000)
+	require.Less(t, w.longest, 64<<10, "the longest part of a list of %d bytes", w.Body.Len())
 }
 
 func TestTagList(t *testing.T) {

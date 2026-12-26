@@ -173,6 +173,25 @@ func StatItemFeeds(ctx context.Context, q Querier, ids []int64) (map[int64][]int
 	return byFeed, rows.Err()
 }
 
+// StatItemsOn returns the items that have a row of kind on localDate, the day that ts is in.
+func StatItemsOn(ctx context.Context, q Querier, kind, localDate string, ts int64) (map[int64]struct{}, error) {
+	rows, err := q.QueryContext(ctx, `SELECT item_id FROM stats_events INDEXED BY idx_stats_kind_ts
+		WHERE kind = ? AND ts >= ? AND local_date = ?`, kind, ts-26*3600, localDate) // no day is longer
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := map[int64]struct{}{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items[id] = struct{}{}
+	}
+	return items, rows.Err()
+}
+
 // InsertItemStats appends one stats row per live item in ids, in one statement. r carries what the rows
 // share (time, kind, client and the feed's snapshot); each row takes its id, title and URL from items, an
 // empty title or URL stored as NULL (as InsertStat's nullStr). The rows have no value, session key or
