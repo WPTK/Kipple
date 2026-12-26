@@ -23,10 +23,13 @@ function Write-KippleInfo {
   <#
   .SYNOPSIS
     Writes a message for the person running the script (information stream, always shown).
+  .DESCRIPTION
+    A message can hold text from elsewhere, such as the log of a job, so it is printed as text: of the control
+    characters only tabs and line breaks are passed on.
   #>
   [CmdletBinding()]
   param([Parameter(Mandatory)][AllowEmptyString()][string]$Message)
-  Write-Information -MessageData $Message -InformationAction Continue
+  Write-Information -MessageData ([regex]::Replace($Message, '[\p{Cc}-[\t\n]]', '')) -InformationAction Continue
 }
 
 function Format-CommandLine {

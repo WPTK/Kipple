@@ -33,6 +33,23 @@ test('Go: every setup-go in the workflows reads go.mod instead of repeating the 
   }
 });
 
+// The release build starts these images itself, and signs what comes out. A tag can be moved to another image; the
+// actions' own defaults (binfmt:latest, buildx-stable-1, the SBOM scanner's stable-1) are such tags.
+test('Release: every image the build starts is pinned by digest', () => {
+  const digest = String.raw`\S+@sha256:[0-9a-f]{64}\s*$`;
+  const steps = read('.github/workflows/release.yml').split(/\n(?= {6}- )/);
+  const need = (action, setting) => {
+    const used = steps.filter((s) => s.includes(`uses: docker/${action}@`));
+    assert.ok(used.length > 0, `release.yml does not use ${action}`);
+    for (const s of used) assert.match(s, new RegExp(String.raw`^\s+${setting}${digest}`, 'm'), `release.yml: ${action} without a digest`);
+  };
+  need('setup-qemu-action', 'image: ');
+  need('setup-buildx-action', 'driver-opts: image=');
+  need('build-push-action', 'sbom: generator=');
+  const syntax = /^#\s*syntax\s*=\s*(\S+)/im.exec(read('Dockerfile'));
+  if (syntax) assert.match(syntax[1], new RegExp(`^${digest}`), 'Dockerfile: the syntax image has no digest');
+});
+
 test('Node: Dockerfile web stage and ci.yml name the same major', () => {
   const image = dockerfileNodeMajor(read('Dockerfile'));
   assert.ok(image, 'Dockerfile node image: not found');

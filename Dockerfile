@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 # Base images are pinned by tag and digest; Dependabot (docker ecosystem) bumps both together.
 
 # --- frontend build -----------------------------------------------------

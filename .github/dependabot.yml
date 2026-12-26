@@ -62,7 +62,8 @@ updates:
 
   # The Dockerfile's base images are pinned as tag@sha256:digest; Dependabot updates the tag and
   # digest together, including digest-only rebuilds of the same tag. The gitleaks and Trivy images
-  # in scripts/ci-local.ps1 are not covered: bump them with the versions in ci.yml.
+  # in scripts/ci-local.ps1 are not covered: bump them with the versions in ci.yml. Nor are the
+  # three images release.yml starts: see docs/maintainers/RELEASING.md, "Release build images".
   - package-ecosystem: docker
     directory: /
     schedule:

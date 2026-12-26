@@ -12,7 +12,8 @@ without a sound, and what only a person with the right account can do. The relea
    known advisory, closed by the first clean run. An open one is the first thing to fix.
 3. **Look at the Dependabot pull requests.** Version updates wait seven days after a release, so they are safe to read
    and merge one at a time once CI is green. A major bump of Node or the Go toolchain is not proposed by Dependabot;
-   check the pinned versions in `Dockerfile` and the workflows against their end-of-life dates by hand.
+   check the pinned versions in `Dockerfile` and the workflows against their end-of-life dates by hand. New versions of
+   the images the release build starts are not proposed either: see "Release build images" in [RELEASING.md](RELEASING.md).
 4. **Check `main` is green** on its latest commit, then run `pwsh scripts/maintainers/release-gates.ps1` on it. If
    nothing in the code has changed since the last release, there is nothing to release.
 5. **Read the open issues and `CHANGELOG.md`** before touching code. `docs/design.md` holds the design decisions that are not

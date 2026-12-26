@@ -18,6 +18,13 @@ Describe 'Format-CommandLine' {
   }
 }
 
+Describe 'Write-KippleInfo' {
+  It 'passes on text, tabs and line breaks, and no other control character' {
+    $controls = -join [char[]](0..31 + 127..159)
+    (Write-KippleInfo "a${controls}b" 6>&1).MessageData | Should -BeExactly "a`t`nb"
+  }
+}
+
 Describe 'Invoke-Native' {
   It 'returns the output and exit code of a command that succeeds' {
     $r = Invoke-Native -FilePath $script:pwshExe -Arguments '-NoProfile', '-Command', 'Write-Output hello' -Step 'say hello'

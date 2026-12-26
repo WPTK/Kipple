@@ -108,7 +108,8 @@ bump): `0.9.0-beta.1` (the bug fixes plus those features), then `1.0.0-rc.N`, th
    another). Review the diff
    (`changes/README.md`).
 5. **THIRD_PARTY_NOTICES.md:** regenerate with `node scripts/gen-notices.mjs` (after `cd web && npm ci`; after any dependency change at least).
-   Any dependency change also needs a govulncheck run.
+   Any dependency change also needs a govulncheck run. For a minor or major release, also compare the images the release
+   build starts with their tags ("Release build images", below).
 6. Commit `chore(release): X.Y.Z`, push, wait for CI on that commit.
 
 ## Deploy
@@ -275,3 +276,15 @@ locks the actions those composites use under each workflow that calls them, and 
 pins. A `./` call to a composite is not followed. The runner reads a `$/` action from the source archive, so
 `.gitattributes` keeps `.github/actions` in it (`scripts/relock-actions.test.mjs` checks this). `release.yml` keeps `./.github/workflows/ci.yml` for the reusable
 workflow: the lockfile does not pin `jobs.<id>.uses`, and the actions `ci.yml` uses are locked under `ci.yml`.
+
+### Release build images
+
+`release.yml` names the three images it starts by tag and digest: BuildKit (`moby/buildkit`), the SBOM scanner
+(`docker/buildkit-syft-scanner`) and the emulator for arm64 (`tonistiigi/binfmt`, in two jobs: `build` and `smoke`).
+BuildKit and the emulator run privileged. Dependabot does not bump these images, and `scripts/toolchain.test.mjs` only
+checks that each has a digest. Before a minor or major release, and when the release build breaks without a change of
+ours, compare each with its tag:
+
+    docker buildx imagetools inspect moby/buildkit:buildx-stable-1
+
+Its `Digest:` line is what follows the `@` in the workflow. A new one comes in by pull request, like any version.
