@@ -366,6 +366,8 @@ func prepareStaged(ctx context.Context, path, passwordHash string, live *sql.DB)
 		if n, _ := res.RowsAffected(); n != 1 {
 			return errors.New("restore: the backup holds no account")
 		}
+	} else if err := noteRestoredAccess(ctx, tx); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err

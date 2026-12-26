@@ -1,22 +1,53 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"unicode/utf8"
 )
 
+// ErrOvertaken refuses a write that rests on a password, a mode or a session that is not in force: another change of the
+// account was stored first.
+var ErrOvertaken = errors.New("store: the account changed meanwhile")
+
+// callerSignedIn refuses (ErrOvertaken) a write whose caller's session ended since it was checked: a new password or
+// mode ended it, and with it what the caller had proven. "" is a caller without one (the command line).
+func callerSignedIn(ctx context.Context, tx *sql.Tx, session string) error {
+	if session == "" {
+		return nil
+	}
+	var alive bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?)", session).Scan(&alive); err != nil {
+		return err
+	}
+	if !alive {
+		return ErrOvertaken
+	}
+	return nil
+}
+
 // CreateSession stores a web session under id (the hex sha256 of the cookie
-// value; the cookie itself is never stored) and purges expired ones.
-func (d *DB) CreateSession(ctx context.Context, id string, now, expires int64, userAgent, remoteIP string) error {
+// value; the cookie itself is never stored) and purges expired ones. proven is
+// the account the sign-in was checked against: a new password or mode ends the
+// sessions stored before it (SetPasswordHash, ResetPassword), so one stored
+// after it must not rest on the old one (ErrOvertaken).
+func (d *DB) CreateSession(ctx context.Context, proven Account, id string, now, expires int64, userAgent, remoteIP string) error {
 	return d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at < ?", now); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (id, created_at, last_seen_at, expires_at, user_agent, remote_ip)
-			VALUES (?, ?, ?, ?, ?, ?)`, id, now, now, expires, truncate(userAgent, 300), remoteIP)
-		return err
+		res, err := tx.ExecContext(ctx, `INSERT INTO sessions (id, created_at, last_seen_at, expires_at, user_agent, remote_ip)
+			SELECT ?, ?, ?, ?, ?, ? FROM account WHERE id = 1 AND password_hash = ? AND auth_mode = ?`,
+			id, now, now, expires, truncate(userAgent, 300), remoteIP, proven.PasswordHash, cmp.Or(proven.AuthMode, AuthStandard))
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrOvertaken
+		}
+		return nil
 	})
 }
 

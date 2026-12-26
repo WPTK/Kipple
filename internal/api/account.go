@@ -200,7 +200,7 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request) {
 			if cur.Stored.Access != proven.Stored.Access {
 				return errAccessChanged
 			}
-			return s.storePassword(r, "", store.AuthStandard)
+			return s.storePassword(w, r, "", store.AuthStandard, false)
 		})
 		switch {
 		case errors.Is(err, errAccessChanged):
@@ -222,18 +222,19 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "hash password", err)
 		return
 	}
-	s.setPassword(w, r, hash, store.AuthStandard)
+	s.setPassword(w, r, hash, store.AuthStandard, false)
 }
 
 // setPassword stores the web password hash and auth mode, signing out every
-// other session, and answers 204.
-func (s *Server) setPassword(w http.ResponseWriter, r *http.Request, hash, mode string) {
-	if err := s.storePassword(r, hash, mode); err != nil {
+// other session, and answers 204; it reports whether it did. endsOpen: see storePassword.
+func (s *Server) setPassword(w http.ResponseWriter, r *http.Request, hash, mode string, endsOpen bool) bool {
+	if err := s.storePassword(w, r, hash, mode, endsOpen); err != nil {
 		s.serverError(w, "set password", err)
-		return
+		return false
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusNoContent)
+	return true
 }
 
 // errAccessOff refuses removing the web password once Access validation is off;
@@ -244,18 +245,45 @@ var (
 )
 
 // storePassword stores the web password hash and auth mode, signing out every
-// other session.
-func (s *Server) storePassword(r *http.Request, hash, mode string) error {
-	keep := ""
-	if c, err := s.sessionValue(r); err == nil {
-		keep = sessionID(c.Value)
-	}
-	if err := s.db.SetPasswordHash(r.Context(), hash, mode, keep); err != nil {
+// other session. The caller's gets a new cookie value. endsOpen says that the
+// account is in open mode and gets a password: the store then puts the
+// reachability settings back to their defaults, and the copy in force (s.reach)
+// follows before setCookie, which picks the cookie's name by these settings.
+// That takes the reach lock, so endsOpen is false for a caller that holds it.
+func (s *Server) storePassword(w http.ResponseWriter, r *http.Request, hash, mode string, endsOpen bool) error {
+	val, err := newCookieValue()
+	if err != nil {
 		return err
+	}
+	write := func() error {
+		return s.db.SetPasswordHash(r.Context(), hash, mode, s.callerSession(r), sessionID(val))
+	}
+	if endsOpen {
+		err = s.reach.Update(store.ReachDefaults(), nil, write)
+	} else {
+		err = write()
+	}
+	if err != nil {
+		return err
+	}
+	s.setCookie(w, r, val)
+	if s.opt.OnAPIPasswordChange != nil {
+		s.opt.OnAPIPasswordChange() // the Reader API password can have ended with it (store.SetPasswordHash)
 	}
 	s.verifier.ClearMemo()
 	s.noteMode(r.Context(), func(sn *modeSnapshot) { sn.mode = mode })
 	return nil
+}
+
+// callerSession is the id of the session r was admitted with. The public URL can change the cookie's name while r is
+// under way; r then carries no cookie of the right name, and the id returned is one that no session has. It is never "",
+// which the store takes for the command line.
+func (s *Server) callerSession(r *http.Request) string {
+	c, err := s.sessionValue(r)
+	if err != nil {
+		return sessionID("")
+	}
+	return sessionID(c.Value)
 }
 
 // switchToOpen is `{current, open: true}` on a password account: the current
@@ -268,8 +296,9 @@ func (s *Server) switchToOpen(w http.ResponseWriter, r *http.Request, current st
 		writeOpenRefused(w, reason)
 		return
 	}
-	s.setPassword(w, r, "", store.AuthOpen)
-	s.log.Info("account switched to open mode (no password)")
+	if s.setPassword(w, r, "", store.AuthOpen, false) {
+		s.log.Info("account switched to open mode (no password)")
+	}
 }
 
 // accountPasswordOpen is POST /api/account/password on an open-mode account:
@@ -292,8 +321,10 @@ func (s *Server) accountPasswordOpen(w http.ResponseWriter, r *http.Request, new
 		s.serverError(w, "hash password", err)
 		return
 	}
-	s.setPassword(w, r, hash, store.AuthStandard)
-	s.log.Info("account left open mode: a web password is set")
+	if !s.setPassword(w, r, hash, store.AuthStandard, true) {
+		return
+	}
+	s.log.Info("account left open mode: a web password is set, the Reader API password is removed, and the address and access settings are back to their defaults")
 }
 
 func btoi(b bool) int {
@@ -339,7 +370,7 @@ func (s *Server) accountAPIPassword(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, "hash password", err)
 		return
 	}
-	if err := s.db.SetAPIPasswordHash(r.Context(), hash); err != nil {
+	if err := s.db.SetAPIPasswordHash(r.Context(), hash, s.callerSession(r)); err != nil {
 		s.serverError(w, "set api password", err)
 		return
 	}

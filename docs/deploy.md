@@ -340,8 +340,8 @@ when there is no `X-Forwarded-For`; for any other peer the forwarding headers ar
 List every proxy in the chain and nothing wider. A range wider than an IPv4 `/8` or an IPv6 `/20` that covers public
 addresses (`0.0.0.0/0`, `::/0`) is refused, per entry (Cloudflare's published ranges all pass), since every address
 in a trusted range can choose its own client address; in the settings such a range is refused when you save it. Saving the trusted proxies or Cloudflare Access asks for your web password (an
-account without one proves itself through Access or open mode's own rules). In open mode a list that holds your own
-address is refused, since open mode refuses a trusted proxy and you would be locked out. Trust a Docker network, or any range that clients can reach directly, only when the published port is reachable by the proxy alone;
+account without one proves itself through Access). In open mode neither can be set, since Kipple refuses requests through a
+proxy or tunnel there. Set a web password first. Trust a Docker network, or any range that clients can reach directly, only when the published port is reachable by the proxy alone;
 otherwise any client in the range can write its own `X-Forwarded-For` or `CF-Connecting-IP` and be believed. A trusted
 peer also makes open mode refuse the request as `forwarded` (it fails closed), so a trusted Docker gateway cannot be used
 with open mode.
@@ -420,7 +420,9 @@ machine that is not reachable from the internet. For the same reason Tailscale d
 private peers. A plain binary on the same machine as the browser sees the real address and needs nothing special.
 
 Changing your mind: **Settings, Account & Devices, Set web password** (or `kipple password` on the host) gives the account a password and
-returns it to normal mode; either signs every other session out. Going from a password account to open mode is not in
+returns it to normal mode. Either signs every other session out, ends the app password (make a new one for your sync
+apps) and puts the address and access settings back to their defaults. Look through your feeds too: one added with
+"Allow addresses on my own network" keeps that option. Going from a password account to open mode is not in
 the Settings screen (it is `POST /api/account/password` with `{"current": ..., "open": true}`, which needs the current
 password and passes the same gate); choose open mode in the wizard on a new install. The Reader API is unaffected in
 open mode: sync apps still sign in with the app password, which is then the only credential that exists.
@@ -593,10 +595,11 @@ From a script or a pipe (one line on standard input; mind shell history and the 
 
 Rules: 8 to 256 characters (a shorter password set earlier still signs in until you change it). It signs out every web session **and revokes every Reader API token**
 (it rotates the account secret), so afterwards: sign in again in the browser, and re-enter the
-app password in your sync apps (that password itself is unchanged; if you have lost
-it too, `docker exec kipple /kipple api-password` sets a new one). The failed-login pacing is in
+app password in your sync apps (that password itself is unchanged, unless the command says that it has ended, as one
+from a restored backup can: then make a new one; if you have lost it too, `docker exec kipple /kipple api-password` sets a new one). The failed-login pacing is in
 memory: it clears after an hour with no failure or on a restart. On an account in open mode
-(no password) this sets a password and returns it to normal sign-in ("Open mode" above). If the account does not exist
+(no password) this sets a password and returns it to normal sign-in ("Open mode" above), removes the app password and puts
+the address and access settings back to their defaults. If the account does not exist
 yet, the command says so and points to the setup wizard.
 
 When you can still sign in, change either password in Settings, Account & Devices instead; the CLI is the recovery path.

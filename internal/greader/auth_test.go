@@ -367,7 +367,7 @@ func TestInvalidateAccountDuringInflightLoad(t *testing.T) {
 	h.api.afterAcctRead = func() {
 		// The password changes and is invalidated while the load is in flight.
 		h.api.afterAcctRead = nil
-		require.NoError(t, h.db.SetAPIPasswordHash(ctx, "new-hash"))
+		require.NoError(t, h.db.SetAPIPasswordHash(ctx, "new-hash", ""))
 		h.api.InvalidateAccount()
 	}
 	_, err := h.api.account(ctx) // read the old row, then lost the race

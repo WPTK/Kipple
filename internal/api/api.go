@@ -94,8 +94,8 @@ type Options struct {
 	// Verifier must be the one instance shared with greader.Options.Verifier
 	// (nil builds a private one, tests only).
 	Verifier *auth.Verifier
-	// OnAPIPasswordChange runs after the Reader API password changes (drops the
-	// Reader API cached token at once); optional.
+	// OnAPIPasswordChange runs after the Reader API password changes, and after the web password does, which can end it
+	// (drops the Reader API cached token at once); optional.
 	OnAPIPasswordChange func()
 	// Backups builds and serves backup exports; nil builds one on DB (tests).
 	Backups *backup.Manager

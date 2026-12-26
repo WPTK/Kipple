@@ -296,7 +296,7 @@ func RestoreCases(ctx context.Context) ([]RestoreCase, error) {
 		}
 		sum := "$" + strings.Repeat("A", 22) + "$" + strings.Repeat("A", 43)
 		_, err := db.Exec("INSERT INTO account (id, username, password_hash, api_password_hash, secret) VALUES (1, 'reader', ?, ?, ?)",
-			"$argon2id$v=19$m=262144,t=8,p=1"+sum, "$argon2id$v=19$m=19456,t=2,p=1"+sum, strings.Repeat("0", 64))
+			"$argon2id$v=19$m=19456,t=2,p=1"+sum, "$argon2id$v=19$m=19456,t=2,p=1"+sum, strings.Repeat("0", 64))
 		return err
 	})
 	if err != nil {

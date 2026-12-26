@@ -20,8 +20,10 @@ import (
 
 // resetPassword sets the web password, signs out every web session and revokes
 // every Reader API token (by rotating the account secret; the Reader API
-// password itself is kept). An open-mode account returns to the standard mode
-// (a password is set). A running server notices within a few seconds.
+// password itself is kept, unless a restored backup brought it). An open-mode
+// account returns to the standard mode (a password is set), and its Reader API
+// password and its address and access settings end, whenever they were made. A
+// running server notices within a few seconds.
 func resetPassword(ctx context.Context, db *store.DB, pw string) error {
 	// The same rules as the wizard: the length limits, and never the example
 	// placeholder.
@@ -112,8 +114,28 @@ func runPassword(args []string) error {
 			logger.Warn("closing store", "err", err)
 		}
 	}()
+	before, _, err := db.Account(ctx)
+	if err != nil {
+		return err
+	}
 	if err := resetPassword(ctx, db, pw); err != nil {
 		return err
+	}
+	after, _, err := db.Account(ctx)
+	if err != nil {
+		return err
+	}
+	if before.AuthMode == store.AuthStandard && before.APIPasswordHash != "" && after.APIPasswordHash == "" {
+		fmt.Fprintln(os.Stderr, "Web password changed. Every web session was signed out, and the Reader API password that came with the restored backup has")
+		fmt.Fprintln(os.Stderr, "ended: sign in again in the browser, and make a new Reader API password for your sync apps.")
+		return nil
+	}
+	if before.AuthMode == store.AuthOpen {
+		fmt.Fprintln(os.Stderr, "Web password set. Every web session was signed out: sign in again in the browser. Until now anyone who could reach Kipple")
+		fmt.Fprintln(os.Stderr, "could change it, so the Reader API password has ended and Settings, Advanced, Address and access is back to its")
+		fmt.Fprintln(os.Stderr, "defaults: make a new Reader API password for your sync apps, and set those again. Look through your feeds too: one")
+		fmt.Fprintln(os.Stderr, "added with \"Allow addresses on my own network\" keeps that option.")
+		return nil
 	}
 	fmt.Fprintln(os.Stderr, "Web password changed. Every web session was signed out and every Reader API token revoked:")
 	fmt.Fprintln(os.Stderr, "sign in again in the browser, and re-enter the Reader API password in your sync apps.")

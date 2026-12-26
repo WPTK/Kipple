@@ -31,7 +31,9 @@ func TestSessionAndDeviceUserAgentsStayValidUTF8(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	ua := strings.Repeat("a", 299) + "😀"
-	require.NoError(t, e.db.CreateSession(e.ctx, "sid", 100, 1_000_000, ua, "127.0.0.1"))
+	_, err := e.db.CreateAccount(e.ctx, Account{Username: "owner", PasswordHash: "h", Secret: fixtureKey})
+	require.NoError(t, err)
+	require.NoError(t, e.db.CreateSession(e.ctx, Account{PasswordHash: "h"}, "sid", 100, 1_000_000, ua, "127.0.0.1"))
 	got := scalar[string](t, e.db.Reader(), "SELECT user_agent FROM sessions WHERE id = 'sid'")
 	require.True(t, utf8.ValidString(got))
 	require.Equal(t, strings.Repeat("a", 299), got)

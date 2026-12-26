@@ -25,7 +25,7 @@ func TestResetPasswordRevokesSessionsAndReaderTokens(t *testing.T) {
 	dir := newData(t, 1)
 	db := openLive(t, dir)
 	ctx := context.Background()
-	require.NoError(t, db.SetAPIPasswordHash(ctx, "api-hash"))
+	require.NoError(t, db.SetAPIPasswordHash(ctx, "api-hash", ""))
 	before, _, err := db.Account(ctx)
 	require.NoError(t, err)
 
@@ -86,7 +86,7 @@ func TestResetPasswordLeavesOpenMode(t *testing.T) {
 	dir := newData(t, 1)
 	db := openLive(t, dir)
 	ctx := context.Background()
-	require.NoError(t, db.SetPasswordHash(ctx, "", store.AuthOpen, ""))
+	require.NoError(t, db.SetPasswordHash(ctx, "", store.AuthOpen, "", ""))
 	require.NoError(t, resetPassword(ctx, db, "a brand new pass"))
 	after, _, _ := db.Account(ctx)
 	require.Equal(t, store.AuthStandard, after.AuthMode)

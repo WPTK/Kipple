@@ -384,7 +384,7 @@ claimed, working instance, and note every place a real newcomer would get stuck.
 | B2 | Note that there is no extra checkbox (this run is in Docker). | Only the acknowledgement is asked: nothing about a local-network switch, because open mode has no such setting. Tick it and continue; the account is created. |
 | B3 | Finish the wizard, close the browser, reopen the address. | It opens straight into the app with no sign-in screen (a session is minted silently). Settings has no "Sign out". |
 | B4 | Send a request with an unexpected `Host`, for example `curl -H 'Host: evil.example' http://127.0.0.1:<port>/`; put a reverse proxy (or any request carrying `X-Forwarded-For`) in front and open the app through it. | The unexpected `Host` gets `421 Misdirected Request` naming Allowed host names in Settings. The proxied request is refused as `forwarded`. With the default `127.0.0.1:` mapping another machine cannot reach the port at all. |
-| B5 | Settings, Account & Devices, Set web password. | Gives the account a password and signs every other session out; a reload shows the sign-in screen. |
+| B5 | Settings, Account & Devices, Set web password. | Gives the account a password, signs every other session out and keeps this one; the app password is gone and Address and access is back to its defaults. |
 
 **Run C: verify.** `cosign verify ghcr.io/wptk/kipple:<version> ...` exactly as the deploy guide prints it succeeds and names the
 release workflow of this repository; the digest equals the one in the GitHub Release's notes and in A1.

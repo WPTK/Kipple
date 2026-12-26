@@ -14,12 +14,14 @@ import (
 // modeTTL bounds how stale the cached auth mode may be.
 // Changes made through this API invalidate the cache at once; the TTL only
 // covers `kipple password` from another process, which can only move open mode
-// back to standard (so a stale value enforces the Host gate a little longer).
+// back to standard (so a stale value enforces the Host gate a little longer) and
+// then puts the reachability settings back to their defaults (snapshot).
 const modeTTL = 5 * time.Second
 
 // modeSnapshot is the auth mode the Host gate needs on every request. The
 // allowed names are not cached here: they are the reachability settings in
-// force (s.reach), which change only through this API.
+// force (s.reach), which change through this API and when `kipple password` is
+// seen to have ended open mode (snapshot).
 type modeSnapshot struct {
 	mode   string // store.AuthStandard or store.AuthOpen ("" without an account)
 	loaded time.Time
@@ -70,6 +72,13 @@ func (s *Server) snapshot(ctx context.Context) *modeSnapshot {
 	snap := &modeSnapshot{loaded: now}
 	if ok {
 		snap.mode = acct.AuthMode
+	}
+	if cur != nil && cur.mode == store.AuthOpen && snap.mode == store.AuthStandard {
+		// Not a change made here: noteMode puts its own into cur first (and may run under the reach lock).
+		if err := s.reach.Reload(ctx); err != nil {
+			store.LogFailure(s.log, slog.LevelWarn, "api: reading the reachability settings", err)
+			return cur // tried again at the next request
+		}
 	}
 	s.mode.mu.Lock()
 	if s.mode.gen == gen {

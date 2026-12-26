@@ -298,10 +298,12 @@ func TestAccountPassword(t *testing.T) {
 	t.Run("changes password, keeps this session, drops others", func(t *testing.T) {
 		h := newHarness(t, realVerifier)
 		me, other := h.login(), h.login()
-		code, _, _ := h.api(me, "POST", "/api/account/password", jsonStr(map[string]string{"current": testPass, "new": newPass}))
+		code, _, rec := h.api(me, "POST", "/api/account/password", jsonStr(map[string]string{"current": testPass, "new": newPass}))
 		require.Equal(t, http.StatusNoContent, code)
+		code, _, _ = h.api(cookieNamed(rec, cookieName), "GET", "/api/status", "")
+		require.Equal(t, http.StatusOK, code, "this session kept, with a new cookie")
 		code, _, _ = h.api(me, "GET", "/api/status", "")
-		require.Equal(t, http.StatusOK, code, "this session kept")
+		require.Equal(t, http.StatusUnauthorized, code, "the old cookie value has ended")
 		code, _, _ = h.api(other, "GET", "/api/status", "")
 		require.Equal(t, http.StatusUnauthorized, code, "other session revoked")
 		// old password no longer logs in; the new one does
@@ -512,7 +514,7 @@ func TestShortExistingPasswordStillSignsIn(t *testing.T) {
 	const short = "abcde"
 	hash, err := auth.HashPassword(short)
 	require.NoError(t, err)
-	require.NoError(t, h.db.SetPasswordHash(context.Background(), hash, store.AuthStandard, ""))
+	require.NoError(t, h.db.SetPasswordHash(context.Background(), hash, store.AuthStandard, "", ""))
 	rec := h.do("POST", "/api/auth/login", loginBody(short))
 	require.Equal(t, http.StatusNoContent, rec.Code)
 	c := rec.Result().Cookies()[0]

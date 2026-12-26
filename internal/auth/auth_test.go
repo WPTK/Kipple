@@ -383,7 +383,7 @@ func TestCheckPasswordRefusesBadHash(t *testing.T) {
 		"too many rounds":     rebuild(parts[2], "m=8,t=9,p=1", parts[4], parts[5]),
 		"too many threads":    rebuild(parts[2], "m=8,t=1,p=5", parts[4], parts[5]),
 		"threads overflow":    rebuild(parts[2], "m=8,t=1,p=256", parts[4], parts[5]),
-		"too much memory":     rebuild(parts[2], "m=262145,t=1,p=1", parts[4], parts[5]),
+		"too much memory":     rebuild(parts[2], "m=65537,t=1,p=1", parts[4], parts[5]),
 		"memory overflow":     rebuild(parts[2], "m=4294967296,t=1,p=1", parts[4], parts[5]),
 		"memory under 8p":     rebuild(parts[2], "m=7,t=1,p=1", parts[4], parts[5]),
 		"zero memory":         rebuild(parts[2], "m=0,t=1,p=1", parts[4], parts[5]),
@@ -417,9 +417,9 @@ func TestParseHashLimits(t *testing.T) {
 		return "$argon2id$v=19$" + cost + "$" + b64(salt) + "$" + b64(tag)
 	}
 	for _, ok := range []string{
-		phc("m=8,t=1,p=1", 9, 18),       // the least memory for one thread, one round
-		phc("m=32,t=8,p=4", 9, 18),      // the most rounds and threads, the least memory for four
-		phc("m=262144,t=1,p=1", 63, 63), // the most memory, long salt and tag
+		phc("m=8,t=1,p=1", 9, 18),      // the least memory for one thread, one round
+		phc("m=32,t=8,p=4", 9, 18),     // the most rounds and threads, the least memory for four
+		phc("m=65536,t=1,p=1", 63, 63), // the most memory, long salt and tag
 		"$argon2id$v=19$m=8,t=1,p=1$" + strings.Repeat("A", 11) + "$" + strings.Repeat("A", 22), // salt 8 and tag 16 bytes
 		"$argon2id$v=19$m=8,t=1,p=1$" + strings.Repeat("A", 86) + "$" + strings.Repeat("A", 86), // salt and tag 64 bytes
 	} {
@@ -430,7 +430,7 @@ func TestParseHashLimits(t *testing.T) {
 		"rounds over":        phc("m=32,t=9,p=4", 9, 18),
 		"threads over":       phc("m=40,t=1,p=5", 9, 18),
 		"memory under 8p":    phc("m=31,t=1,p=4", 9, 18),
-		"memory over":        phc("m=262145,t=1,p=1", 9, 18),
+		"memory over":        phc("m=65537,t=1,p=1", 9, 18),
 		"salt under 8 bytes": "$argon2id$v=19$m=8,t=1,p=1$" + strings.Repeat("A", 10) + "$" + b64(18),
 		"tag under 16 bytes": "$argon2id$v=19$m=8,t=1,p=1$" + b64(9) + "$" + strings.Repeat("A", 20),
 		"salt over 64 bytes": "$argon2id$v=19$m=8,t=1,p=1$" + strings.Repeat("A", 87) + "$" + b64(18),

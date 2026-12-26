@@ -127,7 +127,9 @@ a trusted `X-Forwarded-Proto: https`, makes every action fail with 403 while the
   login page from another service, a proxy or Cloudflare Access is intercepting it. Only `/api/greader.php` needs to
   skip an access layer, since sync apps cannot sign in to one.
 - An authentication error after a password reset or a restore: resetting the web password revokes every Reader API
-  token, so re-enter the app password in the app.
+  token, so re-enter the app password in the app. Make a new app password when the old one has ended: with a new password
+  chosen while restoring in the setup wizard, with the first change of the web password after a restore, or with the first
+  web password of a Kipple in open mode.
 - Use `https://` when the app connects through a proxy or tunnel, and `http://` plus the port on a LAN.
 - To see what a client sends, choose Debug under **Log detail** and turn on **Log sync app form values** in Settings, Advanced for a while (passwords and
   tokens are always redacted).
@@ -152,5 +154,6 @@ command-line route, a new empty volume and how to undo a restore.
     docker exec -it kipple /kipple password
 
 It works while the server runs, signs out every web session and revokes every Reader API token, so enter the Reader API
-password again in your sync apps afterwards. A lost app password has its own command,
+password again in your sync apps afterwards. If Kipple was in open mode (no password), or the app password came with a
+restored backup, make a new app password instead. A lost app password has its own command,
 `docker exec kipple /kipple api-password`. Details: [deploy.md](deploy.md#reset-the-web-password).

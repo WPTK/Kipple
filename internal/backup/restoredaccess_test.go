@@ -2,11 +2,16 @@ package backup
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/store"
 )
 
 const accessOfBackup = `UPDATE account SET api_password_hash = 'api-hash', secret = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -64,5 +69,64 @@ func TestGrantsNameWhatIsTurnedOn(t *testing.T) {
 		got, err := Grants(context.Background(), p)
 		require.NoError(t, err)
 		require.Equal(t, want, got, change)
+	}
+}
+
+// The Reader API password that came with a restored backup works on after the restore, and ends with the first web
+// password set after it, in the browser or on the command line. One made since the restore stays.
+func TestTheNextWebPasswordEndsTheRestoredAppPassword(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := rebuilt(t, hostBackup(t), accessOfBackup)
+	for name, tc := range map[string]struct {
+		restored func(t *testing.T) string
+		change   func(db *store.DB, hash string) error
+	}{
+		"setup wizard, changed in the browser": {
+			func(t *testing.T) string { return confirmed(t, b, "") },
+			func(db *store.DB, hash string) error {
+				return db.SetPasswordHash(ctx, hash, store.AuthStandard, "", "")
+			},
+		},
+		"command line, changed on the command line": {
+			func(t *testing.T) string {
+				file := filepath.Join(t.TempDir(), "restored.db")
+				require.NoError(t, os.WriteFile(file, zipEntries(t, b)[DBFile], 0o600))
+				_, err := RevokeSessions(ctx, file)
+				require.NoError(t, err)
+				return file
+			},
+			func(db *store.DB, hash string) error { return db.ResetPassword(ctx, hash, strings.Repeat("ab", 32)) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db, err := store.Open(ctx, store.Options{Path: tc.restored(t), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, db.Close()) }()
+			account := func() store.Account {
+				a, ok, err := db.Account(ctx)
+				require.NoError(t, err)
+				require.True(t, ok)
+				return a
+			}
+			before := account()
+			require.Equal(t, "api-hash", before.APIPasswordHash, "a restore alone keeps it")
+			// Neither the switch to open mode nor removing the web password ends it: no web password is stored.
+			for _, mode := range []string{store.AuthOpen, store.AuthStandard} {
+				require.NoError(t, db.SetPasswordHash(ctx, "", mode, "", ""))
+				require.Equal(t, "api-hash", account().APIPasswordHash, mode)
+			}
+
+			require.NoError(t, tc.change(db, "first-hash"))
+			after := account()
+			require.Equal(t, "first-hash", after.PasswordHash)
+			require.Empty(t, after.APIPasswordHash)
+			require.NotEqual(t, before.Secret, after.Secret)
+
+			require.NoError(t, db.SetAPIPasswordHash(ctx, "own-hash", ""))
+			require.NoError(t, tc.change(db, "second-hash"))
+			require.Equal(t, "own-hash", account().APIPasswordHash, "the owner's own stays")
+		})
 	}
 }

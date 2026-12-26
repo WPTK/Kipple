@@ -94,7 +94,7 @@ func withJWT(tok string) func(*http.Request) {
 
 func (h *harness) dropPassword() {
 	h.t.Helper()
-	require.NoError(h.t, h.db.SetPasswordHash(context.Background(), "", store.AuthStandard, ""))
+	require.NoError(h.t, h.db.SetPasswordHash(context.Background(), "", store.AuthStandard, "", ""))
 }
 
 func (h *harness) me(mod ...func(*http.Request)) map[string]any {
@@ -266,6 +266,7 @@ func TestRemoveAndRestorePassword(t *testing.T) {
 
 	rec = h.do("POST", "/api/account/password", remove, withCookie(c), withJWT(h.jwt(k, nil)))
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	c = sessionCookie(t, rec)
 	acct, _, err := h.db.Account(context.Background())
 	require.NoError(t, err)
 	require.Empty(t, acct.PasswordHash)
@@ -344,7 +345,7 @@ func TestPasswordlessWithAccessOffPointsToTheCLI(t *testing.T) {
 	h := newHarness(t)
 	c := h.login()
 	// The password was removed while Access was on; Access is now off.
-	require.NoError(t, h.db.SetPasswordHash(context.Background(), "", store.AuthStandard, sessionID(c.Value)))
+	require.NoError(t, h.db.SetPasswordHash(context.Background(), "", store.AuthStandard, sessionID(c.Value), sessionID(c.Value)))
 	k, _ := accessKeys(t)
 	for _, path := range []string{"/api/account/password", "/api/account/api-password"} {
 		body := `{"current":"","new":"a new pass"}`

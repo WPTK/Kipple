@@ -70,7 +70,7 @@ func seed(t *testing.T, db *store.DB, n int) {
 		_, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value, updated_at) VALUES('refresh.interval_minutes','45',1),('sys.last_nightly_date','"2026-09-24"',1)`)
 		return err
 	}))
-	require.NoError(t, db.CreateSession(ctx, "sess1", 1, 4_000_000_000, "ua", "127.0.0.1"))
+	require.NoError(t, db.CreateSession(ctx, store.Account{PasswordHash: "h"}, "sess1", 1, 4_000_000_000, "ua", "127.0.0.1"))
 }
 
 func newManager(t *testing.T, db *store.DB, tune ...func(*Options)) *Manager {

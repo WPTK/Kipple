@@ -250,7 +250,7 @@ func TestConformanceRevokedTokenUntilSignInAgain(t *testing.T) {
 	old := c.token
 	edit := "i=" + l.dec("tech-unread") + "&a=" + url.QueryEscape(stateStarred)
 
-	require.NoError(t, h.db.SetAPIPasswordHash(context.Background(), newHash))
+	require.NoError(t, h.db.SetAPIPasswordHash(context.Background(), newHash, ""))
 	h.api.InvalidateAccount()
 	requireUnauthorized(t, c.call(http.MethodGet, rd+"subscription/list", "", nil), "old token on GET")
 	requireUnauthorized(t, c.call(http.MethodPost, rd+"edit-tag", edit+"&T="+url.QueryEscape(old), nil), "old token on POST")

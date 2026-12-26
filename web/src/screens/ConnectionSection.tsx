@@ -32,13 +32,13 @@ export function parseList(text: string): string[] {
 const ACCESS_IN_USE =
   "This account has no web password and signs in through Cloudflare Access. Set a web password first (Settings, Account & Devices, Sign-in), then change or turn off Access.";
 
-/** What the server's proxy_is_you refusal means for the person. */
-const PROXY_IS_YOU =
-  "Your own address is in this list. Kipple runs without a password, and then it refuses every request from a trusted proxy, so saving this would lock you out. Leave your address out, or set a password first.";
+/** What the server's password_required refusal means for the person. */
+const PASSWORD_REQUIRED =
+  "Set a web password first (Settings, Account & Devices, Sign-in). Without one, Kipple refuses requests through a proxy or tunnel, and anyone who can reach this address could change this setting.";
 
 /**
  * Whether a write to the trusted proxies or Cloudflare Access must carry the web password: an account with one. Without
- * one, the server takes the Cloudflare Access sign-in (or, in open mode, the open gate) as the proof.
+ * one, the server takes the Cloudflare Access sign-in as the proof, and in open mode it only lets them be emptied.
  */
 function useNeedsPassword(): boolean {
   const user = useBootstrap().data?.user;
@@ -87,7 +87,7 @@ function useSaveSetting(meta: SettingMeta, about: readonly unknown[]) {
       const bad = settingsIssues(e)?.issues.find((i) => i.key === meta.key);
       if (bad) setError(bad.message);
       else if (e instanceof ApiError && e.code === "access_in_use") setError(ACCESS_IN_USE);
-      else if (e instanceof ApiError && e.code === "proxy_is_you") setError(PROXY_IS_YOU);
+      else if (e instanceof ApiError && e.code === "password_required") setError(PASSWORD_REQUIRED);
       else setError(accountError(e));
       return false;
     }

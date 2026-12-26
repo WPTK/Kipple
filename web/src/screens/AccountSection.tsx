@@ -49,7 +49,11 @@ export function accountError(e: unknown): string {
 
 /** Change the web password, or set one when the account has none (the server then checks the Access sign-in instead). */
 function ChangePasswordDialog({ hasPassword, onDone, onClose }: { hasPassword: boolean; onDone: () => void; onClose: () => void }) {
-  const username = useBootstrap().data?.user.username ?? "";
+  const qc = useQueryClient();
+  const account = useBootstrap().data?.user;
+  const username = account?.username ?? "";
+  // On the server, the first password of an account in open mode also ends the app password and the address settings.
+  const open = account?.auth_mode === "open";
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,6 +65,8 @@ function ChangePasswordDialog({ hasPassword, onDone, onClose }: { hasPassword: b
     setError(null);
     try {
       await changePassword(cur, next);
+      // It can put settings back and sign the addresses of pictures anew, so what was read before is out of date.
+      void qc.invalidateQueries();
       toast(hasPassword ? "Password changed. Other devices are signed out." : "Password set. Other devices are signed out.");
       onDone();
       onClose();
@@ -75,7 +81,11 @@ function ChangePasswordDialog({ hasPassword, onDone, onClose }: { hasPassword: b
       open
       onOpenChange={(o) => !o && onClose()}
       title={hasPassword ? "Change web password" : "Set web password"}
-      description="Your sync apps use a separate app password."
+      description={
+        open
+          ? 'Until now anyone who could reach this address could change Kipple, so this also ends the app password of your sync apps and puts the address and access settings back to their defaults. Make a new app password and set those again afterwards. Look through your feeds too: one added with "Allow addresses on my own network" keeps that option.'
+          : "Your sync apps use a separate app password and stay signed in. Only an app password that came with a restored backup can end with this change: if your sync apps are signed out, make a new one."
+      }
       onSubmit={() => void submit()}
       footer={
         <>

@@ -1,13 +1,18 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/store"
 )
 
 // A session id in the database is the hash of the cookie value, so a copy of the
@@ -104,4 +109,74 @@ func TestSessionExpiresAfterNinetyIdleDaysAndSlidesWithUse(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, code, "unused for 91 days")
 	code, _, _ = h.api(busy, "GET", "/api/status", "")
 	require.Equal(t, http.StatusOK, code, "used at day 60, so valid until day 150")
+}
+
+// whenRead runs do before the first byte of a request's body is read: the request is admitted by then.
+type whenRead struct {
+	io.Reader
+	do func()
+}
+
+func (b *whenRead) Read(p []byte) (int, error) {
+	if b.do != nil {
+		b.do()
+		b.do = nil
+	}
+	return b.Reader.Read(p)
+}
+
+// A change is stored only for a session that still exists when it is written: not for one that a new password has ended,
+// nor for one whose cookie goes by another name since the public URL changed.
+func TestAChangeIsStoredOnlyForASessionThatStillExists(t *testing.T) {
+	t.Parallel()
+	newPassword := func(h *setupHarness, _ *http.Cookie) {
+		other := cookieNamed(h.req("POST", "/api/auth/open", ""), cookieName)
+		require.Equal(t, http.StatusNoContent, h.req("POST", "/api/account/password", `{"new":"a web password"}`, withCookies(other)).Code)
+	}
+	newAddress := func(h *setupHarness, sess *http.Cookie) {
+		require.Equal(t, http.StatusOK, h.req("PATCH", "/api/settings", `{"server.public_url":"https://`+setupHost+`"}`, withCookies(sess)).Code)
+	}
+	for _, c := range []struct {
+		method, path, body string
+		meanwhile          func(*setupHarness, *http.Cookie)
+	}{
+		{"PATCH", "/api/settings", `{"server.public_url":"http://nas.example.net:1919"}`, newPassword},
+		{"POST", "/api/account/api-password", `{"new":"an app password for sync"}`, newAddress},
+		{"POST", "/api/account/password", `{"new":"another web password"}`, newAddress},
+	} {
+		h := newSetupHarness(t)
+		sess := h.openAccount(nil)
+		stored := func() (store.Account, store.Security) {
+			a, _, err := h.db.Account(context.Background())
+			require.NoError(t, err)
+			s, err := h.db.SecuritySettings(context.Background())
+			require.NoError(t, err)
+			return a, s
+		}
+		var account store.Account
+		var security store.Security
+		rec := h.req(c.method, c.path, "", withCookies(sess), func(r *http.Request) {
+			r.ContentLength = int64(len(c.body))
+			r.Body = io.NopCloser(&whenRead{strings.NewReader(c.body), func() {
+				c.meanwhile(h, sess)
+				account, security = stored()
+			}})
+		})
+		require.Equal(t, http.StatusUnauthorized, rec.Code, c.path)
+		a, s := stored()
+		require.Equal(t, account, a, c.path)
+		require.Equal(t, security, s, c.path)
+	}
+}
+
+// "Make default" reads no body: here the session ends while the request registers its device.
+func TestMakeDefaultIsStoredOnlyForASessionThatStillExists(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	c := h.login()
+	h.exec("CREATE TRIGGER sign_out AFTER INSERT ON devices BEGIN DELETE FROM sessions; END")
+	code, out, _ := h.api(c, "POST", "/api/device/make-default", "")
+	require.Equal(t, http.StatusUnauthorized, code)
+	require.Equal(t, "auth", out["error"])
+	require.Zero(t, h.count("SELECT count(*) FROM settings WHERE key = 'ui.device_defaults'"))
 }

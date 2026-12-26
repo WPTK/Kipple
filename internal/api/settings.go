@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/WPTK/kipple/internal/auth"
 	"github.com/WPTK/kipple/internal/reach"
 	"github.com/WPTK/kipple/internal/sched"
 	"github.com/WPTK/kipple/internal/setup"
@@ -93,7 +92,7 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	before := s.db.FetchSettings(ctx)
-	write := func() error { return s.writeAccountSettings(ctx, set) }
+	write := func() error { return s.writeAccountSettings(r, set) }
 	reachSet := touchesReach(set)
 	var err error
 	if reachSet {
@@ -103,9 +102,9 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		err = write()
 	}
 	if err != nil {
-		if errors.Is(err, errProxyIsYou) {
-			writeErrorMsg(w, http.StatusConflict, "proxy_is_you",
-				"your own address is in this list: Kipple runs without a password, and it refuses every request from a trusted proxy, so saving it would lock you out. Leave your address out, or set a password first")
+		if errors.Is(err, errOpenGuarded) {
+			writeErrorMsg(w, http.StatusConflict, "password_required",
+				"set a web password first: in open mode (no password) trusted proxies and Cloudflare Access can only be emptied")
 			return
 		}
 		if errors.Is(err, errAccessInUse) {
@@ -239,10 +238,10 @@ func touchesReach(set map[string]any) bool {
 	return false
 }
 
-// errProxyIsYou refuses a trusted-proxies write in open mode that lists the
-// caller's own address: the open gate refuses a trusted peer as forwarded, so
-// the write would lock the caller out.
-var errProxyIsYou = errors.New("trusted proxies include the caller")
+// errOpenGuarded refuses a write of guardedKeys in open mode: nobody can prove the account there. Open mode has no use
+// for them either: it refuses every proxied request, and the first password puts them back to their defaults
+// (store.SetPasswordHash).
+var errOpenGuarded = errors.New("no password to prove the account with")
 
 // guardedKeys are the settings a write must prove the account for (checkCurrent).
 var guardedKeys = []string{store.SettingTrustedProxies, store.SettingCloudflareAccess}
@@ -264,8 +263,7 @@ func guarded(set map[string]any) bool {
 //     password and signs in through it: that would lock the owner out, or hand
 //     sign-in to whoever the new team admits. A password is set first
 //     (Account), which needs a verified Access sign-in anyway.
-//   - in open mode, a trusted-proxies list that contains the caller's own
-//     address: the open gate would then refuse the caller as forwarded.
+//   - in open mode, trusted proxies or Cloudflare Access at all (errOpenGuarded).
 func (s *Server) checkReachChange(r *http.Request, cur *reach.State, set map[string]any) error {
 	acct, exists, err := s.db.Account(r.Context())
 	if err != nil {
@@ -282,15 +280,11 @@ func (s *Server) checkReachChange(r *http.Request, cur *reach.State, set map[str
 			return errAccessInUse
 		}
 	}
-	if v, ok := set[store.SettingTrustedProxies]; ok && acct.AuthMode == store.AuthOpen {
-		peer, known := auth.Peer(r)
-		l, _ := v.([]any)
-		for _, e := range l {
-			ps, err := auth.ParseProxies(fmt.Sprint(e))
-			if known && err == nil && len(ps) == 1 && ps[0].Contains(peer) {
-				return errProxyIsYou
-			}
-		}
+	// Emptying them stays possible: that only takes trust away.
+	l, _ := set[store.SettingTrustedProxies].([]any)
+	m, _ := set[store.SettingCloudflareAccess].(map[string]any)
+	if acct.AuthMode == store.AuthOpen && len(l)+len(m) > 0 {
+		return errOpenGuarded
 	}
 	return nil
 }

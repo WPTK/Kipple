@@ -42,7 +42,8 @@ Things to know:
   Access or open mode) and that sign-in would not work from where you are (this server's own Cloudflare Access does not
   verify the request, or the open-mode gate refuses it), the wizard asks for a new password first.
   You can set a new password in any case. The backup's app password and its sign-in tokens then stop working too: make a
-  new app password for your sync apps. Without a new password both stay as they were in the backup.
+  new app password for your sync apps. Without a new password both stay as they were in the backup, and end with the
+  first web password you set after the restore.
 - **The address is not restored.** The public URL, allowed host names and trusted proxies describe the old server, so
   a wizard restore drops the backup's and keeps this server's own (the ones set in Settings, Advanced, Address and access, before the restore, as after a
   reset). The same goes for the Cloudflare Access sign-in settings: the backup's are dropped, which is why a backup whose
@@ -198,7 +199,8 @@ directory at `/data`) needs `chown 65532:65532` on that directory first.
 The account comes from the backup: sign in with the web password and use the app password
 that were current when the backup was taken. The restore prints
 "There was no previous library to keep (the database was absent or empty)." on an empty volume. If a Reader
-API client reports an authentication error, sign in again in the app with that password. If the backed-up account had no web
+API client reports an authentication error, sign in again in the app with that password. It ends with the first web
+password you set after the restore: make a new one then. If the backed-up account had no web
 password (removed through Cloudflare Access), sign in through Access (the backup keeps its Access setting), or set
 one first with `kipple password` (it works on the stopped service:
 `docker compose run --rm -T --no-deps kipple password --stdin`).
