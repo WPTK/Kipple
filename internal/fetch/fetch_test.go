@@ -394,6 +394,21 @@ func TestTimeout(t *testing.T) {
 	require.Equal(t, ClassTimeout, res.ErrClass, res.ErrMsg)
 }
 
+// The words of a failed fetch stay with the feed and in its log, so they are cut like a title (CutWords): the address in
+// them can be as long as a redirect makes it.
+func TestAFailedFetchKeepsAShortError(t *testing.T) {
+	srv, c := feedServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/feed.xml" {
+			panic(http.ErrAbortHandler) // no answer
+		}
+		http.Redirect(w, r, "/"+strings.Repeat("a", 5000), http.StatusFound)
+	})
+	res := doFetch(t, c, snapFor(srv.URL+"/feed.xml"))
+	require.Equal(t, ClassConnect, res.ErrClass)
+	require.Contains(t, res.ErrMsg, srv.URL)
+	require.Len(t, res.ErrMsg, MaxWords)
+}
+
 func TestHeaderTimeout(t *testing.T) {
 	srv, _ := feedServer(t, func(w http.ResponseWriter, r *http.Request) {
 		select {

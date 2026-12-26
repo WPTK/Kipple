@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // ErrTooManyHops is returned by CheckRedirect after more than 5 redirects.
@@ -20,7 +21,8 @@ var (
 // CheckRedirect is the redirect policy of every outbound HTTP client (feeds,
 // discovery, full-text extraction, icons, the image proxy): at most 5 hops,
 // http and https only, never from https down to http, and nothing the last hop
-// said travels on: the user name and password of a Location, and the Referer.
+// said travels on: the user name and password of a Location, the Referer, and
+// the answer itself (req.Response).
 // A client that holds its own credentials (a feed's HTTP auth) layers its own
 // rule on top.
 func CheckRedirect(req *http.Request, via []*http.Request) error {
@@ -37,5 +39,12 @@ func CheckRedirect(req *http.Request, via []*http.Request) error {
 	// it sends the hop, which happens after this check.
 	req.URL.User = nil
 	req.Header.Del("Referer")
+	// Else the last answer keeps the ones before it, and their connections, for as long as its body is read.
+	req.Response = nil
 	return nil
+}
+
+// Downgrade reports whether a move from one address to another leaves https for plain http.
+func Downgrade(from, to string) bool {
+	return strings.HasPrefix(from, "https://") && strings.HasPrefix(to, "http://")
 }

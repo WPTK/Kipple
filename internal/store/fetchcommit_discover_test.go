@@ -50,7 +50,7 @@ func TestCommitDiscoveredAdoptsTheFeedURL(t *testing.T) {
 	require.Equal(t, id, res2.FeedID)
 }
 
-// HTTP credentials never follow a change of host, nor network exceptions a change of site.
+// HTTP credentials never follow a change of host or a move off https, nor network exceptions a change of site.
 func TestCommitDiscoveredDropsCredentialsOffTheirHost(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -69,6 +69,16 @@ func TestCommitDiscoveredDropsCredentialsOffTheirHost(t *testing.T) {
 	e.exec("UPDATE feeds SET allow_private_net = 1 WHERE id = ?", id3)
 	e.commitDiscovered(e.discovered(id3, "https://other.example.io/rss"))
 	require.Equal(t, 1, e.count("SELECT count(*) FROM feeds WHERE id = ? AND allow_private_net = 0", id3), "another site: dropped")
+
+	for _, tc := range []struct{ page, feed, login string }{
+		{"https://a.example/", "http://a.example/rss", ""},
+		{"http://b.example/", "http://b.example/rss", "bob:pw"},
+	} {
+		id := e.addFeed(tc.page)
+		e.exec("UPDATE feeds SET http_auth = 'bob:pw' WHERE id = ?", id)
+		e.commitDiscovered(e.discovered(id, tc.feed))
+		require.Equal(t, tc.login, scalar[string](t, e.db.Reader(), "SELECT COALESCE(http_auth, '') FROM feeds WHERE url = ?", tc.feed), tc.page)
+	}
 }
 
 // When another feed already has the discovered URL, the new feed (empty) is removed, and the kept

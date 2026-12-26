@@ -37,6 +37,7 @@ const NOTES: readonly [code: RegExp, words: (m: string[], at: number) => string]
     /^redirect_held_new_site: (\S+) is on another site; the feed's HTTP credentials or network exceptions apply only to (\S+), so .*$/,
     ([to, host]) => `The feed moved to another site: ${to}. Its login or unsafe options are only for ${host}, so Kipple didn't change the address. Edit the feed to accept the move.`,
   ],
+  [/^redirect_not_recorded: the address redirected to is longer than (\d+) characters$/, ([n]) => `The feed moved to an address longer than ${count(n!)} characters, so its address was left as it is.`],
   [/^redirect_not_recorded: .*$/, () => "The feed moved to an address that can't be right, so its address was left as it is."],
   [/^fulltext: skipped \(re-key pending\)$/, () => "Full text was not fetched while duplicate detection was being applied again."],
   [/^fulltext: skipped \(could not check existing items\)$/, () => "Full text was not fetched because Kipple couldn't check the articles it has."],

@@ -346,6 +346,19 @@ func TestFeedLinksReadsNoLongAddress(t *testing.T) {
 	require.Empty(t, page(`<link rel="alternate" type="application/rss+xml" href="`+href(4097)+`">`))
 }
 
+// The title of a feed link is kept like any other title: no more than MaxWords bytes of it.
+func TestFeedLinksCutsALongTitle(t *testing.T) {
+	title := func(s string) string {
+		links := FeedLinks([]byte(`<html><head><link rel="alternate" type="application/rss+xml" href="/feed.xml" title="`+s+`"></head>`), "https://example.com/")
+		require.Len(t, links, 1)
+		return links[0].Title
+	}
+	require.Equal(t, "Comments", title(" Comments "))
+	long := title(strings.Repeat("a", MaxWords+1))
+	require.Len(t, long, MaxWords)
+	require.True(t, strings.HasSuffix(long, "a…"))
+}
+
 // Converting a body takes the memory of the result, not a buffer that doubles until it fits.
 func TestConvertingABodyTakesItsSize(t *testing.T) {
 	skipLargeTest(t)
