@@ -436,6 +436,24 @@ func TestNightlyDateSurvivesRestart(t *testing.T) {
 	e2.nightlyOnce(200 * time.Millisecond)
 }
 
+// A restored library brings the record of its own last night. One that is ahead of this server's clock is no run that
+// happened, so the next night runs as usual.
+func TestNightlyRunsWhateverALaterRecordSays(t *testing.T) {
+	for name, record := range map[string]string{
+		"an instant":         `('sys.last_nightly_at', '"2031-01-01T09:10:00Z"', 1)`,
+		"a date":             `('sys.last_nightly_date', '"2031-01-01"', 1)`,
+		"an instant, a date": `('sys.last_nightly_at', '"2031-01-01T09:10:00Z"', 1), ('sys.last_nightly_date', '"2031-01-01"', 1)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, local(23, 3, 59))
+			e.exec(`INSERT INTO settings(key, value, updated_at) VALUES` + record)
+			e.start(Options{})
+			e.clk.Advance(12 * time.Minute) // 04:11: due
+			e.nightlyOnce(200 * time.Millisecond)
+		})
+	}
+}
+
 type syncBuf struct {
 	mu sync.Mutex
 	b  strings.Builder

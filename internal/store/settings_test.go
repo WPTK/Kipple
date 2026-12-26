@@ -29,6 +29,15 @@ func TestRestoreDaysClamped(t *testing.T) {
 	}
 }
 
+func TestFetchSettingsKeepTheIntervalInRange(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	for value, want := range map[string]int{"0": 5, "45": 45, "999999999": 10080} {
+		e.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('refresh.interval_minutes', ?)", value)
+		require.Equal(t, want, e.db.FetchSettings(e.ctx).IntervalMinutes, value)
+	}
+}
+
 func TestResolveUserAgent(t *testing.T) {
 	t.Parallel()
 	mk := func(mode, custom string) FetchSettings { return FetchSettings{UAMode: mode, UserAgent: custom} }

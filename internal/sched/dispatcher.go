@@ -327,7 +327,7 @@ func (s *Scheduler) handleDone(r result) {
 		}
 	}
 	if r.cancelled || f == nil {
-		return // shutdown aborted it; nothing was written
+		return // shutdown aborted it; nothing of it was written
 	}
 	if r.trimPending {
 		s.queueTrimLater(r.feedID)
@@ -345,13 +345,15 @@ func (s *Scheduler) handleDone(r result) {
 	}
 
 	if r.commitFailed {
-		// Nothing was written, so next_fetch_at is still in the past and the feed
-		// would be redispatched every tick. Back it off in memory instead.
+		// Nothing of the fetch was written. A due feed has the time bookNext gave it,
+		// unless that write failed too: then next_fetch_at is still in the past and
+		// the feed would be redispatched every tick. Back it off in memory as well.
 		// The persisted failure counter does not move when the write itself
 		// fails, so escalate on an in-memory count of consecutive commit
 		// failures on top of it. FailureDelaySeconds caps the delay (24 h, or the
 		// feed's interval when longer), which bounds retries on a dead database.
 		s.commitFails[r.feedID] = min(s.commitFails[r.feedID]+1, maxCommitFailCount)
+		s.unsaved.Store(r.feedID, true)
 		n := f.snap.ConsecutiveFailures + s.commitFails[r.feedID]
 		nb, _ := fetch.NextOnFailure(now, f.snap.IntervalS, n, 0, time.Time{}, s.opt.Rand)
 		if r.nextFetch.After(nb) {
@@ -361,6 +363,7 @@ func (s *Scheduler) handleDone(r result) {
 	} else if f.kind == kindFetch {
 		delete(s.notBefore, r.feedID)
 		delete(s.commitFails, r.feedID)
+		s.unsaved.Delete(r.feedID)
 	}
 
 	// Ids are strings in every JSON body (design §7).

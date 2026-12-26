@@ -198,7 +198,7 @@ function Sidebar() {
 
 const WARN_KEY = "kipple.warnings.dismissed";
 
-/** Bootstrap warnings (clock ahead, stale snapshot, too many unread for sync apps): shown once per session. */
+/** Bootstrap warnings (clock ahead, stale snapshot, fetches that could not be saved, too many unread for sync apps): shown once per session. */
 function WarningsBanner() {
   const boot = useBootstrap();
   const [gone, setGone] = useState(() => {

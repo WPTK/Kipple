@@ -114,8 +114,9 @@ a trusted `X-Forwarded-Proto: https`, makes every action fail with 403 while the
   is a web page, and the page does not link to a feed"): find the feed's address on the site and edit the feed's URL.
 - **Nothing runs until the account exists.** A Kipple still in setup mode fetches nothing.
 - **The clock or time zone looks wrong.** The nightly work and the statistics use the `tz` setting; fetching does not.
-- **Disk full.** A full volume stops writes. See the disk-space notes in [deploy.md](deploy.md#disk-space-during-an-upgrade)
-  and [Database size](deploy.md#database-size-and-compacting).
+- **Disk full.** A full volume stops writes, and the app says that it could not save what it last fetched. See the
+  disk-space notes in [deploy.md](deploy.md#disk-space-during-an-upgrade) and
+  [Database size](deploy.md#database-size-and-compacting).
 
 ## A Reader API client will not connect
 

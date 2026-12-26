@@ -139,6 +139,20 @@ func (st *commitState) note(s string, keep bool) {
 	st.keep = st.keep || keep
 }
 
+// noteAddress is an address as a note holds it: one word of plain ASCII. The notes of a fetch are joined with "; " and told
+// apart by their codes, and the query of a stored address can have spaces.
+func noteAddress(address string) string {
+	var b strings.Builder
+	for i := range len(address) {
+		if c := address[i]; c > ' ' && c < 0x7F {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
+
 // DefaultCommitTimeout bounds each chunk's transaction (gate wait included).
 const DefaultCommitTimeout = 10 * time.Second
 
@@ -599,6 +613,11 @@ func (d *DB) commitTx(ctx context.Context, tx *sql.Tx, res *fetch.Result, items 
 		len(st.newIDs), st.updated, st.trimmed, firstID, lastID, res.Bytes, nullStr(res.FinalURL),
 		nullStr(strings.Join(notes, "; ")), boolInt(st.keep)); err != nil {
 		return err
+	}
+	if st.keep {
+		if err := capKeptFetchLog(ctx, tx, feedID, now); err != nil {
+			return err
+		}
 	}
 	return capFetchLog(ctx, tx, feedID, now)
 }
@@ -1200,7 +1219,7 @@ func (d *DB) applyRedirect(ctx context.Context, tx *sql.Tx, res *fetch.Result, s
 				return err
 			}
 			if held {
-				st.note(fmt.Sprintf("redirect_held_new_site: %s is on another site; the feed's HTTP credentials or network exceptions apply only to %s, so the move is not automatic: edit the feed URL to accept it (they are then cleared unless the edit keeps them on)", dec.To, oldHost), false)
+				st.note(fmt.Sprintf("redirect_held_new_site: %s is on another site; the feed's HTTP credentials or network exceptions apply only to %s, so the move is not automatic: edit the feed URL to accept it (they are then cleared unless the edit keeps them on)", noteAddress(dec.To), oldHost), false)
 				_, err := tx.ExecContext(ctx, `UPDATE feeds SET redirect_to = ?, redirect_kind = 'permanent', redirect_count = ? WHERE id = ?`,
 					dec.To, min(dec.Count, 2), feedID)
 				return err
@@ -1215,7 +1234,7 @@ func (d *DB) applyRedirect(ctx context.Context, tx *sql.Tx, res *fetch.Result, s
 			WHERE id = ?1`, feedID, dec.To, key, host, moved); err != nil {
 			return err
 		}
-		st.note(fmt.Sprintf("redirect_migrated: %s -> %s", res.Snap.URL, dec.To), true)
+		st.note(fmt.Sprintf("redirect_migrated: %s -> %s", noteAddress(res.Snap.URL), noteAddress(dec.To)), true)
 		st.migrated, st.url = true, dec.To
 		return nil
 	default: // clear

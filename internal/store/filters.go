@@ -131,7 +131,8 @@ const (
 )
 
 func loadFilters(ctx context.Context, q Querier) ([]Filter, error) {
-	rows, err := q.QueryContext(ctx, "SELECT "+filterCols+" FROM filters ORDER BY position, id")
+	// Kipple stores at most filter.MaxRules filters. A restored file can hold more: ten times as many are read at most.
+	rows, err := q.QueryContext(ctx, "SELECT "+filterCols+" FROM filters ORDER BY position, id LIMIT ?", 10*filter.MaxRules)
 	if err != nil {
 		return nil, err
 	}
@@ -420,6 +421,10 @@ func (d *DB) filters(ctx context.Context, q Querier) *filterSet {
 // row from another version) is logged and dropped rather than failing every fetch.
 func (d *DB) compileSkippingBad(rules []filter.Rule) *filterSet {
 	src := rules // the removal below always copies (capped slice), so src stays whole
+	if len(rules) > filter.MaxRules {
+		d.log.Warn("store: skipping the stored filters over the limit", "filters", len(rules), "limit", filter.MaxRules)
+		rules = rules[:filter.MaxRules:filter.MaxRules]
+	}
 	for {
 		set, err := filter.NewSet(rules)
 		if err == nil {

@@ -702,6 +702,10 @@ func (s *Server) serverError(w http.ResponseWriter, what string, err error) {
 		writeError(w, http.StatusServiceUnavailable, "maintenance")
 		return
 	}
+	if errors.Is(err, store.ErrStatsTooMany) {
+		writeErrorMsg(w, http.StatusUnprocessableEntity, "range_too_big", "There is too much in this range to add up at once. Pick a shorter one.")
+		return
+	}
 	store.LogFailure(s.log, slog.LevelError, "api: "+what, err)
 	writeError(w, http.StatusInternalServerError, "internal")
 }

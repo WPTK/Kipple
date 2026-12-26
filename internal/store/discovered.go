@@ -72,7 +72,7 @@ func (d *DB) CommitDiscovered(ctx context.Context, res *fetch.Result) (CommitInf
 			WHERE id = ?1`, feedID, res.Discovered, key, host, !loginStays, siteChanged, now, nullInt(res.Status)); err != nil {
 			return err
 		}
-		note := fmt.Sprintf("discovered: %s -> %s", res.Snap.URL, res.Discovered)
+		note := fmt.Sprintf("discovered: %s -> %s", noteAddress(res.Snap.URL), noteAddress(res.Discovered))
 		if _, err := tx.ExecContext(ctx, `INSERT INTO fetch_log
 			(feed_id, trigger, started_at, duration_ms, outcome, http_status, new_items, updated_items, trimmed_items,
 			 bytes, final_url, note, keep)

@@ -162,6 +162,21 @@ func TestTouchDeviceRecentDeviceDoesNotTakeTheWriter(t *testing.T) {
 	}))
 }
 
+// A database that takes no write (a full disk) still answers which device it is.
+func TestTouchDeviceThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	now := int64(1_800_000_000)
+	was, err := e.db.RegisterDevice(e.ctx, devID(1), "ua", "web", now)
+	require.NoError(t, err)
+	e.exec(`CREATE TRIGGER full BEFORE UPDATE ON devices BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`)
+	dv, found, touched, err := e.db.TouchDevice(e.ctx, devID(1), "ua", "web", now+DeviceTouchInterval)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.False(t, touched)
+	require.Equal(t, was, dv)
+}
+
 func TestPurgeDevicesAndDelete(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

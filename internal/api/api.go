@@ -69,6 +69,8 @@ type Scheduler interface {
 	Status() (runs []sched.RunStatus, inflight int, ok bool)
 	// HostHolds is the per-host politeness deadlines still in the future.
 	HostHolds() map[string]time.Time
+	// Unsaved is the feeds whose last fetch could not be saved.
+	Unsaved() []int64
 	// Submit queues a per-feed priority job; Wake nudges a tick; Shutdown closes
 	// when the scheduler stops, so a waiting handler can bail out.
 	Submit(p sched.Priority) (<-chan sched.Reply, error)

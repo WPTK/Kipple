@@ -287,6 +287,7 @@ export function errorMessage(e: unknown): string {
   const cause = failureCause(e);
   if (cause) return `${CAUSE_PHRASE[cause]}.`;
   if (e instanceof ApiError) {
+    if (e.code === "range_too_big" && typeof e.body?.message === "string") return e.body.message;
     if (e.code === SESSION_EXPIRED) return "Your sign-in has expired. Reload Kipple to sign in again.";
     if (e.status === 429) return "Too many attempts. Wait a few minutes.";
     if (e.code === "maintenance") return "Kipple is busy rebuilding its search index. Wait a minute.";

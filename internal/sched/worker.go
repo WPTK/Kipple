@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"runtime/debug"
 	"time"
 
@@ -107,9 +108,11 @@ func (s *Scheduler) exec(f *flight) (out result) {
 		if s.fetchFn != nil {
 			fetchFn = s.fetchFn
 		}
+		booked := s.bookNext(f.snap)
 		res := fetchFn(s.fetchCtx, f.snap, s.clk.Now())
 		defer res.Done()
 		if res.Cancelled {
+			s.unbookNext(f.snap, booked)
 			out.cancelled = true
 			return out
 		}
@@ -205,6 +208,37 @@ func (s *Scheduler) exec(f *flight) (out result) {
 		}
 	}
 	return out
+}
+
+// bookNext gives a due feed its next fetch before this one starts, the one a failure would get: a fetch that the end of
+// the process cuts off is never committed, and the next start would begin with the same feed. The commit writes the real
+// schedule over it. It returns the time written, 0 when the feed was not due.
+func (s *Scheduler) bookNext(snap fetch.Snapshot) int64 {
+	now := s.clk.Now()
+	// Counted from an hour at most: a power cut must not cost a weekly feed its week.
+	next, _ := fetch.NextOnFailure(now, min(snap.IntervalS, 3600), snap.ConsecutiveFailures+1, 0, time.Time{}, s.opt.Rand)
+	ctx, cancel := s.commitCtx()
+	defer cancel()
+	moved, err := s.db.MoveNextFetch(ctx, snap.ID, math.MinInt64, now.Unix(), next.Unix())
+	if err != nil {
+		s.log.Warn("sched: book the next fetch", "feed", snap.ID, "err", err)
+	}
+	if !moved {
+		return 0
+	}
+	return next.Unix()
+}
+
+// unbookNext makes a feed whose fetch a shutdown cut short due again.
+func (s *Scheduler) unbookNext(snap fetch.Snapshot, booked int64) {
+	if booked == 0 {
+		return
+	}
+	ctx, cancel := s.commitCtx()
+	defer cancel()
+	if _, err := s.db.MoveNextFetch(ctx, snap.ID, booked, booked, s.clk.Now().Unix()); err != nil {
+		s.log.Warn("sched: unbook the next fetch", "feed", snap.ID, "err", err)
+	}
 }
 
 // panicMsg is the fetch_log error of a job that panicked; the stack is logged.

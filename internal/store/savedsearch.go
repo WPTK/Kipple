@@ -186,10 +186,25 @@ func NormalizeSavedSearches(list []SavedSearch) ([]SavedSearch, error) {
 	return out, nil
 }
 
+// decodeSavedSearches reads a stored list. A restored library can hold any list, and the sidebar draws every entry on every
+// page. It reads MaxSavedSearches entries, the most that can be saved, and leaves out one that cannot be saved:
+// NormalizeSavedSearches would refuse every later change of the list because of it, so it could not even be deleted.
 func decodeSavedSearches(raw string) []SavedSearch {
-	var list []SavedSearch
-	if json.Unmarshal([]byte(raw), &list) != nil {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if t, err := dec.Token(); err != nil || t != json.Delim('[') {
 		return nil
+	}
+	var list []SavedSearch
+	seen := map[string]bool{}
+	for i := 0; i < MaxSavedSearches && dec.More(); i++ {
+		var s SavedSearch
+		if dec.Decode(&s) != nil {
+			return nil
+		}
+		if n, err := s.Normalize(); err == nil && validSavedSearchID(n.ID) && !seen[n.ID] {
+			seen[n.ID] = true
+			list = append(list, n)
+		}
 	}
 	return list
 }

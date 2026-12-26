@@ -41,6 +41,21 @@ func TestDueFeedsExceptFiltersBeforeTheLimit(t *testing.T) {
 	require.Len(t, plain, 4)
 }
 
+// The longest interval is a week, and a plan is at most one and a half of them ahead. A feed planned later than that, by a
+// clock that was wrong, is due at once.
+func TestAFeedPlannedYearsAheadIsDue(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	now := e.clk.Now().Unix()
+	week, years := e.addFeed("https://week.example/feed"), e.addFeed("https://years.example/feed")
+	e.exec("UPDATE feeds SET next_fetch_at = ? WHERE id = ?", now+10*86400, week)
+	e.exec("UPDATE feeds SET next_fetch_at = ? WHERE id = ?", now+30*365*86400, years)
+	due, err := e.db.DueFeeds(e.ctx, FetchSettings{}, now, 10)
+	require.NoError(t, err)
+	require.Len(t, due, 1)
+	require.Equal(t, years, due[0].ID)
+}
+
 // EnabledFeeds lists the soonest due first, and by id among feeds due at the same time; a disabled feed is left out.
 func TestEnabledFeedsAreListedDueFirst(t *testing.T) {
 	t.Parallel()

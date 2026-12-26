@@ -418,7 +418,7 @@ func (d *DB) uiFeedsURLs(ctx context.Context, env StatusEnv, where string, args 
 		SELECT f.id, f.folder_id, `+feedTitleSQL("f")+`, `+siteURLSQL("f")+`, f.url, fi.hash,
 		       COALESCE(u.n, 0), f.enabled, f.disabled_reason, f.consecutive_failures, `+FeedTextModeSQL("f")+`, f.retention, f.interval_minutes, f.auto_read_days,
 		       f.host, f.redirect_kind, f.redirect_to, COALESCE(f.last_new_items_at, f.created_at),
-		       COALESCE(s.n, 0), f.last_error, f.last_error_class
+		       COALESCE(s.n, 0), `+wordsSQL("f.last_error")+`, f.last_error_class
 		FROM feeds f JOIN folders fo ON fo.id = f.folder_id
 		LEFT JOIN feed_icons fi ON fi.feed_id = f.id
 		LEFT JOIN (SELECT feed_id, count(*) AS n FROM items WHERE read = 0 GROUP BY feed_id) u ON u.feed_id = f.id

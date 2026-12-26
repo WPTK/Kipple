@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -322,6 +324,32 @@ func TestStatsSummaryCustomRangeCap(t *testing.T) {
 			require.EqualValues(t, 3660, num(out["range"].(map[string]any)["days"]))
 		}
 	}
+}
+
+// A range that holds more than one summary can take is refused with a reason that the app shows: the whole summary, one
+// feed's and the exported one. A shorter range is answered.
+func TestStatsSummaryRangeWithTooMuchInIt(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	// One feed more than a summary takes. Not with WithWrite, whose deadline this can pass under the race detector.
+	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(h.db.Path()))
+	require.NoError(t, err)
+	defer raw.Close()
+	_, err = raw.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20001)
+		INSERT INTO stats_events (ts, local_date, local_hour, local_weekday, kind, client, item_id, feed_id, feed_title)
+		SELECT unixepoch('2026-07-01 16:00:00'), '2026-07-01', 12, 3, 'star', 'web', i, i, 'Feed' FROM n`)
+	require.NoError(t, err)
+	cc := h.login()
+	for _, path := range []string{"summary?range=all", "summary?range=all&feed=1", "export?content=summary&range=all"} {
+		rec := h.do("GET", "/api/stats/"+path, "", withCookie(cc))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, path)
+		var out struct{ Error, Message string }
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		require.Equal(t, "range_too_big", out.Error, path)
+		require.NotEmpty(t, out.Message, path)
+	}
+	code, _ := h.summary(nil, "?range=month")
+	require.Equal(t, http.StatusOK, code)
 }
 
 // A feed subscribed after the end of the range was not there to be opened.

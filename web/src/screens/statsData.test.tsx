@@ -91,6 +91,22 @@ describe("export dialog", () => {
     expect(hrefs).toEqual(["/api/stats/export?format=json&content=summary&range=month&titles=1"]);
   });
 
+  it("says that a range holds too much for a summary, and downloads a shorter one", async () => {
+    const message = "There is too much in this range to add up at once. Pick a shorter one.";
+    mockFetch({
+      "GET /api/stats/export": (u) => (u.searchParams.get("range") === "all" ? json({ error: "range_too_big", message }, 422) : json({})),
+    });
+    const user = userEvent.setup();
+    open("all");
+    await user.click(screen.getByRole("radio", { name: "Summary" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("button", { name: "Download" })).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: "Month" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    expect(hrefs).toEqual(["/api/stats/export?format=json&content=summary&range=month&titles=1"]);
+  });
+
   it("checks a custom range before it allows the download", async () => {
     const user = userEvent.setup();
     open();

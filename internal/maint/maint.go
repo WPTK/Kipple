@@ -167,16 +167,20 @@ func baseline(start time.Time, at time.Duration, loc *time.Location) time.Time {
 
 // lastRun is the instant of the last nightly run: the recorded one, else (a
 // database from before the instant was stored) the nightly time on the recorded
-// local date, else the baseline.
+// local date, else the baseline. A record more than a day ahead of the clock (a
+// restored library brings its own) is no run that happened and does not count.
 func (m *Maint) lastRun(ctx context.Context, start time.Time, loc *time.Location) time.Time {
 	q := m.o.DB.Reader()
-	if t, ok := store.NightlyAt(ctx, q); ok {
+	latest := start.AddDate(0, 0, 1)
+	if t, ok := store.NightlyAt(ctx, q); ok && !t.After(latest) {
 		return t
 	}
 	if d := store.NightlyDate(ctx, q); d != "" {
 		if day, err := time.ParseInLocation(dateFmt, d, loc); err == nil {
 			y, mo, dd := day.Date()
-			return time.Date(y, mo, dd, int(m.o.NightlyAt/time.Hour), int(m.o.NightlyAt%time.Hour/time.Minute), 0, 0, loc)
+			if t := time.Date(y, mo, dd, int(m.o.NightlyAt/time.Hour), int(m.o.NightlyAt%time.Hour/time.Minute), 0, 0, loc); !t.After(latest) {
+				return t
+			}
 		}
 	}
 	return baseline(start, m.o.NightlyAt, loc)

@@ -48,7 +48,7 @@ type FeedHealth struct {
 func (d *DB) FeedHealth(ctx context.Context) ([]FeedHealth, error) {
 	rows, err := d.reader.QueryContext(ctx, `
 		SELECT id, `+feedTitleSQL("feeds")+`, url, url_original, enabled, disabled_reason,
-		       last_success_at, last_fetch_at, last_error_at, last_error_class, last_error, last_status,
+		       last_success_at, last_fetch_at, last_error_at, last_error_class, `+wordsSQL("last_error")+`, last_status,
 		       consecutive_failures, current_delay_s, next_fetch_at, redirect_to, redirect_kind, redirect_count,
 		       last_new_items_at, trimmed_unread_count, trimmed_unread_since, host, created_at
 		FROM feeds WHERE disabled_reason IS NOT 'archive'

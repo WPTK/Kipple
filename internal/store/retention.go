@@ -553,8 +553,21 @@ func (d *DB) purgeFeedItems(ctx context.Context, id int64, archiveStarred bool) 
 	return nil
 }
 
+// keptFetchLogRows is how many keep = 1 rows of one feed's fetch_log outlast the 14 days. The age limit does not reach
+// them, so their number has a limit of its own.
+const keptFetchLogRows = 50
+
+// capKeptFetchLog deletes a feed's keep = 1 rows that are older than 14 days and not among its newest keptFetchLogRows. It
+// runs only after one was written.
+func capKeptFetchLog(ctx context.Context, tx *sql.Tx, feedID, now int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM fetch_log WHERE feed_id = ?1 AND keep = 1 AND started_at < ?3
+	  AND id <= (SELECT id FROM fetch_log WHERE feed_id = ?1 AND keep = 1 ORDER BY id DESC LIMIT 1 OFFSET ?2)`,
+		feedID, keptFetchLogRows, now-14*86400)
+	return err
+}
+
 // capFetchLog applies the fetch_log retention: 14 days with a 50-row floor,
-// keeping the last 10 error rows and every keep = 1 row. Rows are written in
+// keeping the last 10 error rows and the keep = 1 rows (capKeptFetchLog). Rows are written in
 // time order, so the rows past the age limit are the oldest ones: the delete is
 // bounded to them (expiredFetchLogBound) instead of reading the feed's whole
 // history to find the one row that has just expired.

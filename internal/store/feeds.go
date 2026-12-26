@@ -178,7 +178,12 @@ func (d *DB) feedSnapshots(ctx context.Context, set FetchSettings, where string,
 	return out, rows.Err()
 }
 
-// DueFeeds returns enabled feeds with next_fetch_at <= now, oldest first.
+// maxPlan is more seconds ahead than a feed is ever planned: the longest interval is a week, and such a feed is planned one
+// and a half of them ahead at most (fetch.NextOnSuccess). One planned later came so with a restored library, or from a
+// clock that was wrong: it is due.
+const maxPlan = 14 * 86400
+
+// DueFeeds returns enabled feeds with next_fetch_at <= now, or later than any plan, oldest first.
 func (d *DB) DueFeeds(ctx context.Context, set FetchSettings, now int64, limit int) ([]fetch.Snapshot, error) {
 	return d.DueFeedsExcept(ctx, set, now, limit, nil, nil)
 }
@@ -190,7 +195,7 @@ func (d *DB) DueFeeds(ctx context.Context, set FetchSettings, now int64, limit i
 // one held host) from filling every page and starving the rest.
 func (d *DB) DueFeedsExcept(ctx context.Context, set FetchSettings, now int64, limit int, skipHosts []string, skipIDs []int64) ([]fetch.Snapshot, error) {
 	if len(skipHosts) == 0 && len(skipIDs) == 0 {
-		return d.feedSnapshots(ctx, set, "WHERE enabled = 1 AND next_fetch_at <= ? ORDER BY next_fetch_at LIMIT ?", now, limit)
+		return d.feedSnapshots(ctx, set, "WHERE enabled = 1 AND (next_fetch_at <= ? OR next_fetch_at > ?) ORDER BY next_fetch_at LIMIT ?", now, now+maxPlan, limit)
 	}
 	if skipHosts == nil {
 		skipHosts = []string{}
@@ -206,10 +211,10 @@ func (d *DB) DueFeedsExcept(ctx context.Context, set FetchSettings, now int64, l
 	if err != nil {
 		return nil, err
 	}
-	return d.feedSnapshots(ctx, set, `WHERE enabled = 1 AND next_fetch_at <= ?
+	return d.feedSnapshots(ctx, set, `WHERE enabled = 1 AND (next_fetch_at <= ? OR next_fetch_at > ?)
 		AND host NOT IN (SELECT value FROM json_each(?))
 		AND id NOT IN (SELECT value FROM json_each(?))
-		ORDER BY next_fetch_at LIMIT ?`, now, string(hosts), string(ids), limit)
+		ORDER BY next_fetch_at LIMIT ?`, now, now+maxPlan, string(hosts), string(ids), limit)
 }
 
 // EnabledFeeds returns every enabled feed, the soonest due first and by id among equals (for refresh-all and
@@ -264,6 +269,22 @@ func ResolveUserAgent(set FetchSettings, feedUA string, uaFallback bool) (ua, re
 		}
 		return "", browser
 	}
+}
+
+// MoveNextFetch sets a feed's next fetch to `to` when it lies between from and until, or later than any plan made then
+// (maxPlan), and reports whether it did.
+func (d *DB) MoveNextFetch(ctx context.Context, feedID, from, until, to int64) (moved bool, err error) {
+	err = d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		r, err := tx.ExecContext(ctx, "UPDATE feeds SET next_fetch_at = ? WHERE id = ? AND (next_fetch_at BETWEEN ? AND ? OR next_fetch_at > ?)",
+			to, feedID, from, until, until+maxPlan)
+		if err != nil {
+			return err
+		}
+		n, err := r.RowsAffected()
+		moved = n > 0
+		return err
+	})
+	return moved, err
 }
 
 // SetFeedUAFallback remembers that a feed needs the browser User-Agent. It is

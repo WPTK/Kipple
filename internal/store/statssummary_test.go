@@ -213,6 +213,50 @@ func TestStatsSummaryIsBoundedBySnapshot(t *testing.T) {
 	require.EqualValues(t, 64, next.Totals.ActiveSeconds)
 }
 
+// The events of a database can name any number of feeds, those that are gone too, and carry keys and names of any length. A
+// summary refuses more feeds than statsFeedsMax and reads the start of a long text.
+func TestStatsSummaryIsBoundedInFeedsAndText(t *testing.T) {
+	t.Parallel()
+	const day = "unixepoch('2026-09-20 12:00:00'), '2026-09-20', 12, 0"
+	events := func(kind, feed, title, value, key string, n int) string {
+		return fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+			INSERT INTO stats_events (ts, local_date, local_hour, local_weekday, kind, client, item_id, feed_id, feed_title, folder_name, value, session_key)
+			SELECT %s, '%s', 'web', i, %s, %s, %[5]s, %s, %s FROM n`, n, day, kind, feed, title, value, key)
+	}
+	for name, q := range map[string]string{
+		"opens":     events("open", "i", "''", "NULL", "'a'", statsFeedsMax+1),
+		"read time": events("read_time", "i", "''", "45", "'a'", statsFeedsMax+1),
+		"stars":     events("star", "i", "''", "NULL", "NULL", statsFeedsMax+1),
+		"new items": fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+			INSERT INTO feed_daily_new (local_date, feed_id, first_item, last_item, new_items) SELECT '2026-09-20', i, i, i, 1 FROM n`, statsFeedsMax+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('tz', '\"UTC\"')")
+			e.putStat("open", "2026-09-19", 9, 1, "s", nil, "F")
+			// Not with WithWrite, whose deadline this can pass under the race detector.
+			_, err := e.db.writer.ExecContext(e.ctx, q)
+			require.NoError(t, err)
+			_, err = StatsSummaryFor(e.ctx, e.db.Reader(), StatsSummaryParams{Key: "custom", From: "2026-09-01", To: "2026-09-24", Now: base})
+			require.ErrorIs(t, err, ErrStatsTooMany)
+		})
+	}
+
+	e := newEnv(t)
+	e.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('tz', '\"UTC\"')")
+	const long = "hex(zeroblob(2500))"
+	e.exec(events("open", "i", "i || "+long, "NULL", "i || "+long, 10))
+	e.exec(events("read_time", "i", "i || "+long, "45", "i || "+long, 10))
+	out := e.summary("2026-09-01", "2026-09-24")
+	require.Equal(t, 10, out.Totals.Opens)
+	require.Len(t, out.Sources, 10)
+	for _, s := range out.Sources {
+		require.Len(t, s.FeedTitle, 4096)
+		require.Len(t, *s.FolderName, 4096)
+	}
+}
+
 // A feed with only read time in the range is named from its read_time snapshot row.
 func TestStatsSourceNamedFromReadTimeSnapshot(t *testing.T) {
 	t.Parallel()

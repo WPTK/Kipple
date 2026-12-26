@@ -441,6 +441,18 @@ describe("Stats screen", () => {
     expect(await screen.findByRole("heading", { name: "Daily activity" })).toBeInTheDocument();
   });
 
+  it("says that a range holds too much, and shows a shorter one", async () => {
+    const message = "There is too much in this range to add up at once. Pick a shorter one.";
+    setup((range) => (range === "all" ? json({ error: "range_too_big", message }, 422) : richStats));
+    const user = userEvent.setup();
+    go();
+    await user.click(await screen.findByRole("radio", { name: "All" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Year" }));
+    expect(await screen.findByRole("heading", { name: "Daily activity" })).toBeInTheDocument();
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
   it("tiles show plain numbers; a tap reveals the previous period and a second tap hides it", async () => {
     const prev: StatsSummary = { ...richStats, totals: { items_read: 70, opens: 90, active_seconds: 4000, days_active: 12 } };
     const m = mockFetch({
