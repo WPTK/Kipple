@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -244,4 +245,124 @@ func TestFinderLoopRunsOnTheTickAndStops(t *testing.T) {
 
 	g := New(Options{DB: e.db, Guard: fetch.NewClient(fetch.ClientOptions{}).Transport})
 	g.Stop() // never started: returns at once
+}
+
+// Between two lookups of a site the finder keeps the outcome, not the icon: that is in the database.
+func TestFinderKeepsNoIconInMemory(t *testing.T) {
+	e := newFEnv(t)
+	icon := append(pngOf(t, 32), make([]byte, 250<<10)...)
+	const sites = 20
+	for range sites {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(icon) }))
+		t.Cleanup(srv.Close)
+		e.fetchedFeed(srv.URL+"/feed.xml", "", true)
+	}
+	heap := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	before := heap()
+	for range sites {
+		did, err := e.f.RunOnce(e.ctx)
+		require.NoError(t, err)
+		require.True(t, did)
+	}
+	grown := heap() - before
+	require.Equal(t, int64(sites), e.int("SELECT count(*) FROM feed_icons"))
+	require.Len(t, e.f.visits, sites)
+	require.Less(t, grown, int64(1<<20))
+}
+
+// The error of a failed lookup is kept as short in memory as in the database: it has the address of the icon in it.
+func TestFinderKeepsAShortError(t *testing.T) {
+	e := newFEnv(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		// The last one tried is the long one. It is refused without a request: the exception is for the feed's own host.
+		_, _ = w.Write([]byte(`<html><head><link rel="icon" sizes="64x64" href="/favicon.ico"><link rel="icon" href="http://127.0.0.2/` +
+			strings.Repeat("a", 4000) + `"></head></html>`))
+	}))
+	t.Cleanup(srv.Close)
+	e.fetchedFeed(srv.URL+"/feed.xml", "", true)
+	did, err := e.f.RunOnce(e.ctx)
+	require.NoError(t, err)
+	require.True(t, did)
+	require.Equal(t, int64(500), e.int("SELECT length(last_error) FROM feed_icon_checks"))
+	require.Len(t, e.f.visits, 1)
+	for _, v := range e.f.visits {
+		require.Len(t, v.lerr.Error(), 500)
+	}
+}
+
+// madeUpWeb serves made-up hosts, without a network. The address of refused.example is one the guard refuses.
+type madeUpWeb http.HandlerFunc
+
+func (f madeUpWeb) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == "refused.example" {
+		return nil, &fetch.BlockedError{}
+	}
+	w := httptest.NewRecorder()
+	f(w, r)
+	resp := w.Result()
+	resp.Request = r
+	return resp, nil
+}
+
+// Feeds of one site share one lookup, but not one that ended on a page of another site or at a refused address: that
+// outcome is not the site's own.
+func TestFinderSharesOnlyTheSitesOwnIcon(t *testing.T) {
+	e := newFEnv(t)
+	own, other := icoOf(t, 32), icoOf(t, 48)
+	leads := map[string]string{ // the pages that redirect, and where to
+		"/www": "https://www.news.example/", "/moved": "https://other.example/", "/login": "https://other.example/closed",
+		"/check": "https://other.example/back", "/back": "https://blog.example/", "/inside": "https://refused.example/",
+	}
+	requests := 0
+	e.f = New(Options{DB: e.db, Clock: e.clk, Guard: func(_, _, _ bool) http.RoundTripper {
+		return madeUpWeb(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			to := leads[r.URL.Path]
+			switch {
+			case to != "":
+				http.Redirect(w, r, to, http.StatusFound)
+			case r.URL.Path == "/closed":
+				w.WriteHeader(http.StatusForbidden)
+			case r.URL.Path == "/favicon.ico" && r.URL.Host == "other.example":
+				_, _ = w.Write(other)
+			case r.URL.Path == "/favicon.ico":
+				_, _ = w.Write(own)
+			}
+		})
+	}})
+	icon := func(site string) []byte {
+		feed := e.fetchedFeed("https://feeds.example/"+site, "https://"+site, false)
+		did, err := e.f.RunOnce(e.ctx)
+		require.NoError(t, err)
+		require.True(t, did)
+		b, _, _, err := e.db.FeedIconAny(e.ctx, feed)
+		require.NoError(t, err)
+		return b
+	}
+	for _, c := range []struct {
+		site, page string
+		icon       []byte // of the feed with that page
+		shared     bool   // with the next feed of the site
+	}{
+		{"news.example", "/www", own, true},
+		{"moved.example", "/moved", other, false},
+		{"paper.example", "/login", own, true}, // the page fails there, and /favicon.ico is the site's own
+		{"blog.example", "/check", own, true},  // the page there leads back
+		{"shop.example", "/inside", nil, false},
+	} {
+		require.Equal(t, c.icon, icon(c.site+c.page), c.site)
+		before := requests
+		require.Equal(t, own, icon(c.site+"/"), c.site)
+		require.Equal(t, c.shared, requests == before, c.site)
+	}
 }

@@ -35,8 +35,9 @@ type candidate struct {
 // iconLinks extracts the <link rel="icon" | "shortcut icon" | "apple-touch-icon">
 // candidates from the head of an HTML page, resolved against base (and a
 // <base href> in the head), and returns them best first. Only absolute http(s)
-// URLs survive; SVG (by type or extension) and data: URLs are dropped. It never
-// fetches anything, so it is safe to fuzz.
+// URLs survive; SVG (by type or extension) and data: URLs are dropped, and so is
+// an address longer than any Kipple keeps (feedurl.MaxLen). It never fetches
+// anything, so it is safe to fuzz.
 func iconLinks(body []byte, base string) []candidate {
 	b, err := url.Parse(base)
 	if err != nil || !httpURL(b) {
@@ -77,7 +78,7 @@ func iconLinks(body []byte, base string) []candidate {
 			// Only the first <base href> counts, and only an http(s) one.
 			if h := strings.TrimSpace(attrs["href"]); !baseSet && h != "" {
 				baseSet = true
-				if ref, err := url.Parse(h); err == nil {
+				if ref, err := url.Parse(h); err == nil && len(h) <= feedurl.MaxLen {
 					if nb := b.ResolveReference(ref); httpURL(nb) {
 						b = nb
 					}
@@ -90,7 +91,7 @@ func iconLinks(body []byte, base string) []candidate {
 			continue
 		}
 		href := strings.TrimSpace(attrs["href"])
-		if href == "" {
+		if href == "" || len(href) > feedurl.MaxLen {
 			continue
 		}
 		ref, err := url.Parse(href)

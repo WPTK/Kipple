@@ -160,6 +160,16 @@ func (d *DB) NextIconJob(ctx context.Context, set FetchSettings, now int64, skip
 	return IconJob{}, false, nil
 }
 
+// StoredIcon is the icon a feed has, when it is still the one with that hash.
+func (d *DB) StoredIcon(ctx context.Context, feedID int64, hash string) (res IconResult, ok bool, err error) {
+	err = d.reader.QueryRowContext(ctx, "SELECT data, content_type, COALESCE(source_url, ''), hash FROM feed_icons WHERE feed_id = ? AND hash = ?", feedID, hash).
+		Scan(&res.Data, &res.ContentType, &res.SourceURL, &res.Hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return IconResult{}, false, nil
+	}
+	return res, err == nil, err
+}
+
 // SaveIconCheck records one lookup for job: the icon when res is non-nil
 // (replacing a stored one only when its bytes changed; fetched_at and
 // source_url are refreshed either way), and the check row with its next due

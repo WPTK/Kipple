@@ -67,8 +67,9 @@ const (
 	filesSubdir        = "v1"
 	maxHintHostLen     = 253
 	maxStoredURLLength = 4096
-	blockSize          = 4096  // the least a cached file costs on disk
-	maxHostHints       = 10000 // hotlink hint rows; past that the least recently updated go
+	blockSize          = 4096     // the least a cached file costs on disk
+	maxHostHints       = 10000    // hotlink hint rows; past that the least recently updated go
+	maxVacuumIndex     = 24 << 20 // the largest index (its rows, without free pages) that the nightly job compacts
 )
 
 // Errors.
@@ -173,6 +174,7 @@ type Cache struct {
 	markN              atomic.Int64 // of negN, the in-progress markers (failures are negN - markN)
 	maxNeg, maxMarkers int64        // the caps of each (maxNegEntries, maxMarkerEntries; tests lower them)
 	maxHosts           int          // the cap of the hosts table (maxHostHints; tests lower it)
+	maxVacuum          int64        // the largest index that is compacted (maxVacuumIndex; tests lower it)
 	maxBytes           atomic.Int64
 	hits, misses       atomic.Int64
 	evictions, fails   atomic.Int64
@@ -254,7 +256,7 @@ func Open(o Options) (*Cache, error) {
 		o: o, log: o.Logger, now: o.Now, dir: o.Dir,
 		filesDir: filepath.Join(o.Dir, filesSubdir), tmpDir: filepath.Join(o.Dir, tmpSubdir),
 		access: map[string]accessRec{}, flights: map[string]chan struct{}{}, since: o.Now(),
-		maxNeg: maxNegEntries, maxMarkers: maxMarkerEntries, maxHosts: maxHostHints,
+		maxNeg: maxNegEntries, maxMarkers: maxMarkerEntries, maxHosts: maxHostHints, maxVacuum: maxVacuumIndex,
 	}
 	if c.log == nil {
 		c.log = slog.Default()
@@ -1102,7 +1104,7 @@ func (r SweepResult) Rows() int64 { return r.IdleExpired + r.NegExpired + r.Evic
 
 // Sweep flushes access times, removes entries idle for the expiry period and
 // failures past their retry-after, evicts down to the cap, and prunes old host
-// hints. With vacuum it then checkpoints and VACUUMs the index (the nightly job).
+// hints. With vacuum it then checkpoints the index and, up to maxVacuumIndex, VACUUMs it (the nightly job).
 func (c *Cache) Sweep(ctx context.Context, vacuum bool) (SweepResult, error) {
 	var r SweepResult
 	if c.closed.Load() {
@@ -1176,6 +1178,17 @@ func (c *Cache) Sweep(ctx context.Context, vacuum bool) (SweepResult, error) {
 		defer c.mu.Unlock()
 		if _, err := c.wr.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 			return r, err
+		}
+		// VACUUM builds the new file in memory (temp_store(MEMORY)): about twice the bytes of the rows, outside the Go
+		// heap and its limit. An index too large for that keeps its free pages, which later rows use again.
+		var live int64
+		if err := c.wr.QueryRowContext(ctx, `SELECT (p.page_count - f.freelist_count) * s.page_size
+			FROM pragma_page_count p, pragma_freelist_count f, pragma_page_size s`).Scan(&live); err != nil {
+			return r, err
+		}
+		if live > c.maxVacuum {
+			c.log.Debug("imgcache: index not compacted", "bytes", live)
+			return r, nil
 		}
 		if _, err := c.wr.ExecContext(ctx, "VACUUM"); err != nil {
 			return r, err

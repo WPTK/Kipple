@@ -424,8 +424,9 @@ func (s *sink) begin(expected int64, log *slog.Logger) *imgcache.Writer {
 // commit publishes the download. The source's ETag is stored for revalidation
 // (the client is never sent it: hits answer with the checksum tag).
 func (s *sink) commit(w *imgcache.Writer, contentType string, resp *http.Response, log *slog.Logger) bool {
+	etag, lastModified := fetch.CleanValidators(resp.Header.Get("ETag"), resp.Header.Get("Last-Modified"))
 	err := w.Commit(imgcache.Meta{
-		ContentType: contentType, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified"),
+		ContentType: contentType, ETag: etag, LastModified: lastModified,
 		FreshFor: imgcache.Freshness(resp.Header.Get("Cache-Control")),
 	})
 	if err != nil {

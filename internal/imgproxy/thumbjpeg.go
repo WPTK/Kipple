@@ -21,7 +21,7 @@ import (
 // segments that each start with FF and a known marker (legal FF fill bytes
 // before a marker allowed), with lengths that fit the file; exactly one frame
 // header (SOF0, SOF1 or SOF2) with 1, 3 or 4 components and sampling factors
-// the decoder supports; at least one scan; entropy-coded data after each SOS
+// the decoder supports; 1 to maxScans scans; entropy-coded data after each SOS
 // (the only place "FF 00" stuffing and RSTn markers may appear); and the JFIF
 // and Adobe markers read wherever they are, the last one of each winning, as
 // in the decoder. Anything else is "unknown" and the image is not
@@ -29,6 +29,10 @@ import (
 // stream every byte is where the decoder looks for it too, so the frame the
 // model prices is the frame the decoder decodes. planThumb also checks the
 // size against image.DecodeConfig.
+
+// maxScans is the most scans a JPEG may have; a progressive one has about ten. Each costs the decoder a pass over every
+// block of the picture, however few bytes it has.
+const maxScans = 64
 
 // jpegFrame is what the JPEG stream says about the decoder's buffers.
 type jpegFrame struct {
@@ -123,7 +127,9 @@ func parseJPEG(r io.ReaderAt, size int64) (jpegFrame, bool) {
 			if !sawSOF || n < 6 || n > 4+2*f.n || n%2 != 0 || !s.read(b[:1]) || int(b[0]) < 1 || n != 4+2*int(b[0]) || !s.skip(n-1) {
 				return f, false
 			}
-			scans++
+			if scans++; scans > maxScans {
+				return f, false
+			}
 			inScan = true
 		case m == 0xC4 || m == 0xDB || m == 0xDD: // DHT, DQT, DRI: the decoder checks their contents; they do not size anything
 			if !s.skip(n) {

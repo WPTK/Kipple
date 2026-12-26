@@ -33,7 +33,7 @@ func decodeCost(r io.ReaderAt, size int64, format string, w, h int) (int64, bool
 		}
 		return jpegDecodeCost(f), true
 	case "png":
-		return pngDecodeCost(r, size, w, h), true
+		return pngDecodeCost(r, size, w, h)
 	case "webp":
 		return webpDecodeCost(r, size, w, h)
 	}
@@ -69,12 +69,14 @@ func halvingCost(w, h, rw, rh int) int64 {
 // gray or paletted, 2 for 16-bit gray, 4 for 8-bit color or any 8-bit image
 // with transparency, 8 for 16-bit color or 16-bit transparency), twice for an
 // Adam7-interlaced file (every pass is decoded into its own picture before it
-// is merged), plus the two row buffers per pass.
-func pngDecodeCost(r io.ReaderAt, size int64, w, h int) int64 {
-	var ihdr [13]byte
-	if _, err := r.ReadAt(ihdr[:], 16); err != nil {
-		return 16 * int64(w) * int64(h)
+// is merged), plus the two row buffers per pass. It reports false when IHDR is
+// not the first chunk, as the format requires it to be.
+func pngDecodeCost(r io.ReaderAt, size int64, w, h int) (int64, bool) {
+	var first [21]byte // the length, the type and the 13 bytes of the first chunk
+	if _, err := r.ReadAt(first[:], 8); err != nil || string(first[4:8]) != "IHDR" {
+		return 0, false
 	}
+	ihdr := first[8:]
 	depth, ct, interlaced := ihdr[8], ihdr[9], ihdr[12] == 1
 	trns := pngHasTRNS(r, size)
 	var bpp int64
@@ -97,7 +99,7 @@ func pngDecodeCost(r io.ReaderAt, size int64, w, h int) int64 {
 		n *= 2
 		rows *= 7
 	}
-	return n + rows
+	return n + rows, true
 }
 
 // pngHasTRNS reports a tRNS chunk before the image data (an unreadable chunk

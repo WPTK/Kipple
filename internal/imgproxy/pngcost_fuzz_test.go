@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"image"
 	_ "image/png"
+	"slices"
 	"testing"
 )
 
-// FuzzPNGCost: the PNG allocation model never panics on arbitrary bytes and, for a file whose header
+// FuzzPNGCost: the PNG allocation model never panics on arbitrary bytes and, for a PNG whose first chunk is a header
 // image.DecodeConfig accepts, prices the decode at no less than the decoded picture. It prices only; it never
 // decodes (a decode in a fuzz body stalls the Go fuzzer on Windows). Pictures over 1<<20 px are skipped.
 func FuzzPNGCost(f *testing.F) {
@@ -25,21 +26,25 @@ func FuzzPNGCost(f *testing.F) {
 	}
 	f.Add(synthPNG(f, 40, 30, 8, 6, false, false, 300))
 	f.Add(bombPNG(100, 100))
+	// Another chunk before the header: the file is not priced.
+	b := synthPNG(f, 40, 30, 8, 6, false, false, 0)
+	f.Add(slices.Concat(b[:8], pngChunk("prVt", make([]byte, 13)), b[8:]))
+	f.Add([]byte("GIF89a\x01\x00\x01\x00\x00\x00\x00")) // another format, shorter than a PNG header
 	f.Add([]byte("\x89PNG\r\n\x1a\n"))
 	f.Fuzz(func(t *testing.T, data []byte) {
-		cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-		if err != nil || cfg.Width*cfg.Height > 1<<20 {
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || format != "png" || cfg.Width*cfg.Height > 1<<20 {
 			return
 		}
 		n, ok := decodeCost(bytes.NewReader(data), int64(len(data)), "png", cfg.Width, cfg.Height)
+		if first := string(data[12:16]) == "IHDR"; ok != first {
+			t.Fatalf("priced: %t, the header is the first chunk: %t", ok, first)
+		}
 		if !ok {
-			t.Fatal("a PNG with a readable header was not priced")
+			return
 		}
 		// The smallest decoded picture for each colour type and depth: 1 byte per pixel for paletted and
 		// below-16-bit gray, 2 for 16-bit gray, 4 for 8-bit color or gray-alpha, 8 for 16-bit with color or alpha.
-		if len(data) < 26 {
-			return
-		}
 		depth, ct := data[24], data[25]
 		bpp := int64(4)
 		switch {

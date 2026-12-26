@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"math/rand"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -772,6 +773,17 @@ func TestParseJPEGReadsFrameAndMarkers(t *testing.T) {
 	f, ok = parseJPEG(bytes.NewReader(rst), int64(len(rst)))
 	require.True(t, ok)
 	require.Equal(t, 200, f.w)
+}
+
+// A progressive picture has about ten scans. One with more than maxScans gets no thumbnail.
+func TestParseJPEGLimitsTheScans(t *testing.T) {
+	data := synthJPEG(jpegSpec{w: 100, h: 60, samp: [][2]int{{1, 1}}, progressive: true, adobe: -1})
+	scan, end := bytes.LastIndex(data, []byte{0xFF, 0xDA}), len(data)-2
+	for _, n := range []int{1, 64, 65} {
+		b := slices.Concat(data[:scan], bytes.Repeat(data[scan:end], n), data[end:])
+		_, ok := parseJPEG(bytes.NewReader(b), int64(len(b)))
+		require.Equal(t, n <= 64, ok, "%d scans", n)
+	}
 }
 
 // ---- review item 1: the "FF 00" frame substitution ----

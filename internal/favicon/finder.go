@@ -198,13 +198,20 @@ func (f *Finder) RunOnce(ctx context.Context) (did bool, err error) {
 }
 
 // siteVisit is one lookup of a site in the last siteSpacing: its outcome, and
-// the network scope it ran under.
+// the network scope it ran under. There may be hundreds, so none holds more of a
+// site than a few hundred bytes: the icon is read back from the feed it was found
+// for, and of an error only the text is kept, cut as the database has it (the
+// error itself holds addresses the site chose, and what its server sent).
 type siteVisit struct {
-	at    time.Time
-	scope string
-	icon  *Icon // nil: it failed with lerr
-	lerr  error
+	at     time.Time
+	scope  string
+	feedID int64  // the feed the site was looked up for
+	hash   string // of the icon it got; "" when the lookup failed, with lerr
+	lerr   error
 }
+
+// maxErrText is how much of a failed lookup's error is kept, in memory and in the database.
+const maxErrText = 500
 
 // scopeOf is the network scope a job's lookup runs under: "" for the guarded
 // default, else the feed host and its exceptions (ContentScopedTransport). Two jobs
@@ -220,7 +227,8 @@ func scopeOf(j store.IconJob) string {
 // site (store.IconSiteKey) was looked up in the last siteSpacing under the same
 // scope takes that outcome without a request; under another scope it waits
 // (NextIconJob passes it over), so one site sees at most one lookup per
-// siteSpacing however many of its feeds are due (subreddits, channels).
+// siteSpacing however many of its feeds are due (subreddits, channels). An outcome
+// that is not the site's own (lookupSite) is not kept: the next feed is looked up.
 // beforeFetch (optional) runs just before a lookup that uses the network; an
 // error from it ends runOnce with nothing written (the feed stays due).
 func (f *Finder) runOnce(ctx context.Context, beforeFetch func() error) (did, fetched bool, err error) {
@@ -243,13 +251,18 @@ func (f *Finder) runOnce(ctx context.Context, beforeFetch func() error) (did, fe
 	key, scope := store.IconSiteKey(job.SiteURL, job.FeedURL), scopeOf(job)
 	var icon Icon
 	var lerr error
+	known := false
 	if v, hit := visits[key]; hit && v.scope == scope {
-		if v.icon != nil {
-			icon = *v.icon
-		} else {
-			lerr = v.lerr
+		// An icon that is not there (its feed is gone, or has another one) is looked up again.
+		if known, lerr = v.lerr != nil, v.lerr; !known {
+			var res store.IconResult
+			if res, known, err = f.opt.DB.StoredIcon(ctx, v.feedID, v.hash); err != nil {
+				return false, false, err
+			}
+			icon = Icon{Data: res.Data, ContentType: res.ContentType, SourceURL: res.SourceURL, Hash: res.Hash}
 		}
-	} else {
+	}
+	if !known {
 		if beforeFetch != nil {
 			if err := beforeFetch(); err != nil {
 				return false, false, err
@@ -261,7 +274,8 @@ func (f *Finder) runOnce(ctx context.Context, beforeFetch func() error) (did, fe
 			ua = f.opt.UserAgent()
 		}
 		lctx, cancel := context.WithTimeout(ctx, jobTimeout)
-		icon, lerr = f.lookup(lctx, job.FeedID, Request{
+		var own bool
+		icon, own, lerr = f.lookup(lctx, job.FeedID, Request{
 			SiteURL: job.SiteURL, FeedURL: job.FeedURL,
 			Transport: fetch.ContentScopedTransport(f.opt.Guard, job.FeedHost, job.AllowPrivateNet, job.AllowInsecureTLS, job.DisableHTTP2),
 			UserAgent: ua, RetryUA: job.RetryUserAgent,
@@ -270,13 +284,13 @@ func (f *Finder) runOnce(ctx context.Context, beforeFetch func() error) (did, fe
 		if ctx.Err() != nil {
 			return false, true, ctx.Err() // shutdown: write nothing, the feed stays due
 		}
-		v := siteVisit{at: now, scope: scope, lerr: lerr}
-		if lerr == nil {
-			v.icon = &icon
+		if lerr != nil {
+			// The words alone are kept (siteVisit), and a copy of them: a piece of a string keeps the whole in memory.
+			lerr = errors.New(strings.Clone(truncate(lerr.Error(), maxErrText)))
 		}
-		if key != "" {
+		if key != "" && own { // else the outcome is this feed's alone
 			f.mu.Lock()
-			f.visits[key] = v
+			f.visits[key] = siteVisit{at: now, scope: scope, feedID: job.FeedID, hash: icon.Hash, lerr: lerr}
 			f.mu.Unlock()
 		}
 	}
@@ -290,14 +304,14 @@ func (f *Finder) runOnce(ctx context.Context, beforeFetch func() error) (did, fe
 // panic: an unrecovered one would end the process with the feed still due, so the same bytes
 // would be fetched again after every restart. As a failed lookup it is recorded and backed off
 // like any other.
-func (f *Finder) lookup(ctx context.Context, feedID int64, r Request) (icon Icon, err error) {
+func (f *Finder) lookup(ctx context.Context, feedID int64, r Request) (icon Icon, own bool, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			f.log.Error("favicon: lookup panicked", "feed", feedID, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
-			icon, err = Icon{}, fmt.Errorf("the icon lookup panicked: %v", v)
+			icon, own, err = Icon{}, false, fmt.Errorf("the icon lookup panicked: %v", v)
 		}
 	}()
-	return Lookup(ctx, r)
+	return lookupSite(ctx, r)
 }
 
 // record saves one lookup's outcome for job.
@@ -306,7 +320,7 @@ func (f *Finder) record(ctx context.Context, job store.IconJob, icon Icon, lerr 
 	if lerr != nil {
 		failures := job.Failures + 1
 		f.log.Debug("favicon: no icon", "feed", job.FeedID, "failures", failures, "err", lerr)
-		return f.opt.DB.SaveIconCheck(ctx, job, nil, truncate(lerr.Error(), 500), failures,
+		return f.opt.DB.SaveIconCheck(ctx, job, nil, lerr.Error(), failures,
 			now.Unix(), NextCheck(now, false, failures).Unix())
 	}
 	f.log.Debug("favicon: stored", "feed", job.FeedID, "source", icon.SourceURL, "type", icon.ContentType, "bytes", len(icon.Data))

@@ -558,6 +558,32 @@ func TestSweepVacuumAndHostExpiry(t *testing.T) {
 	require.Equal(t, int64(2), r.Rows())
 }
 
+// SQLite compacts a file in memory, so the nightly sweep leaves an index with very many rows as it is. The space of rows
+// that go is used again, and once there are few rows the file gets small.
+func TestSweepCompactsOnlyASmallIndex(t *testing.T) {
+	c, _ := newCache(t)
+	c.maxVacuum = 256 << 10
+	_, err := c.wr.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
+		INSERT INTO entries (key, url, flags, status, fetched_at, fresh_until, last_access_at)
+		SELECT printf('%032x', i), 'https://img.example/' || printf('%.*c', 8000, 'a'), 0, 'ok', ?1, ?1, ?1 FROM n`, c.now().Unix())
+	require.NoError(t, err)
+	freePages := func() (n int) {
+		require.NoError(t, c.wr.QueryRow("SELECT freelist_count FROM pragma_freelist_count").Scan(&n))
+		return n
+	}
+	drop := func(rows int) {
+		_, err := c.wr.Exec("DELETE FROM entries WHERE key IN (SELECT key FROM entries LIMIT ?)", rows)
+		require.NoError(t, err)
+		require.Positive(t, freePages())
+		_, err = c.Sweep(context.Background(), true)
+		require.NoError(t, err)
+	}
+	drop(10) // 720 KB of rows are left
+	require.Positive(t, freePages(), "too large to compact")
+	drop(80)
+	require.Zero(t, freePages())
+}
+
 func TestConcurrentUseStaysConsistent(t *testing.T) {
 	c, clk := newCache(t, func(o *Options) { o.MaxBytes = 20000 })
 	var wg sync.WaitGroup

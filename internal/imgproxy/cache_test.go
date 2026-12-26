@@ -367,6 +367,35 @@ func TestStaleEntryIsRevalidatedWith304(t *testing.T) {
 	require.EqualValues(t, 2, n.Load(), "fresh again after the 304")
 }
 
+// A source's ETag is kept by the rule for a feed's (fetch.CleanValidators), from the download as from a 304.
+func TestAnETagTooLongToKeepIsNotStored(t *testing.T) {
+	long := `"` + strings.Repeat("x", 2000) + `"`
+	up := upstream(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", long)
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		if r.URL.Path == "/a.png" {
+			w.Header().Set("ETag", `"v1"`)
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBytes)
+	})
+	cr := newCacheRig(t)
+	stored := func(name string) string {
+		read(t, cr.get(Path(secret, FlagPrivateNet, up.URL+name)))
+		e, ok := cr.entry(up.URL + name)
+		require.True(t, ok)
+		require.True(t, e.Fresh(cr.clk.Now()))
+		return e.ETag
+	}
+	require.Equal(t, `"v1"`, stored("/a.png"))
+	require.Empty(t, stored("/b.png"))
+	cr.clk.Advance(8 * 24 * time.Hour)
+	require.Equal(t, `"v1"`, stored("/a.png"), "a 304 renews the picture and keeps the tag it was asked with")
+}
+
 func TestStaleEntryReplacedWhenSourceChanged(t *testing.T) {
 	cr := newCacheRig(t)
 	var body atomic.Value

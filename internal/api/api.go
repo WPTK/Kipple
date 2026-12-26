@@ -110,8 +110,9 @@ type Options struct {
 	// DataDir is the data directory; /api/about only reports whether it is writable, never where it is.
 	DataDir string
 	// UserAgent returns Kipple's own outgoing User-Agent (fetch.Client.DefaultUserAgent,
-	// which names the public URL in force); the image proxy, web feed discovery and
-	// article extraction send it. Nil builds one from Reach (tests).
+	// which names the public URL in force); web feed discovery and article extraction
+	// send it, the image proxy without that address (pictureUA). Nil builds one from
+	// Reach (tests).
 	UserAgent func() string
 	// Guard supplies the SSRF-guarded HTTP transports of the image proxy and
 	// full-text extraction (fetch.Client.Transport); nil builds a private client.
