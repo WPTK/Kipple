@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"time"
 )
@@ -17,6 +18,11 @@ import (
 // tests can shrink it.
 var trimBatch = 2000
 
+// batchText is the text after which a batch, or a chunk of a fetch commit, ends with the article it is at, whatever its
+// rows: putting a text into the search index, or taking it out, costs what the text is long (up to 1 s for 1 MiB on that
+// desktop). An article that an older release stored can have more than maxSearchText. A variable so tests can shrink it.
+var batchText = 1 << 20
+
 // trimFeedBatch applies design §5 to one feed inside a write transaction: keep the newest
 // (sort_at DESC, id DESC) real items and the newest muted ones under the muted allowance
 // (see mutedAllowance), tombstone everything else into trimmed_items (plus restore stubs when
@@ -24,11 +30,11 @@ var trimBatch = 2000
 // neverShownFrom is the first id the surrounding fetch commit never showed (MaxInt64 when none; see
 // commitState.neverShownFrom): unread items trimmed at or past it are not counted in trimmed_unread_count.
 //
-// At most limit items go per call, the oldest (sort_at ASC, id ASC) of the trim
-// set first, so the transaction stays short on a feed with a huge backlog.
+// At most limit items go per call, and no more once they have batchText of text, the oldest (sort_at ASC, id ASC) of the
+// trim set first, so the transaction stays short on a feed with a huge backlog.
 // Repeating the call converges on exactly the one-shot result: the kept items
 // never enter the trim set, so the muted allowance recomputed from the smaller
-// counts does not change. more reports a full batch, so another call may find
+// counts does not change. more reports a batch that ended at a limit, so another call may find
 // more to trim (TrimOnly loops on it; a fetch commit reports it as
 // CommitInfo.TrimPending and the scheduler queues a trim job for the feed).
 //
@@ -37,36 +43,31 @@ var trimBatch = 2000
 // then the count and the trim-set window, which read every row of the feed, are skipped.
 // N counts only the non-starred, non-held items, so after the count a feed whose real and muted
 // items together are at most N also stops there: the trim-set window is not built.
-func trimFeedBatch(ctx context.Context, tx *sql.Tx, feedID, now, neverShownFrom int64, limit, total int) (n int64, more bool, err error) {
-	n, err = trimFeedLimit(ctx, tx, feedID, now, neverShownFrom, limit, total)
-	return n, err == nil && n >= int64(limit), err
-}
-
-func trimFeedLimit(ctx context.Context, tx *sql.Tx, feedID, now, neverShownFrom int64, limit, total int) (int64, error) {
+func trimFeedBatch(ctx context.Context, tx *sql.Tx, feedID, now, neverShownFrom int64, limit, total int) (trimmed int64, more bool, err error) {
 	var override sql.NullInt64
 	if err := tx.QueryRowContext(ctx, "SELECT retention FROM feeds WHERE id = ?", feedID).Scan(&override); err != nil {
-		return 0, fmt.Errorf("retention: read feed: %w", err)
+		return 0, false, fmt.Errorf("retention: read feed: %w", err)
 	}
 	n := int(override.Int64)
 	if !override.Valid {
 		var err error
 		if n, err = retentionDefault(ctx, tx); err != nil {
-			return 0, fmt.Errorf("retention: settings: %w", err)
+			return 0, false, fmt.Errorf("retention: settings: %w", err)
 		}
 	}
 	if n <= 0 || (total >= 0 && total <= n) {
-		return 0, nil
+		return 0, false, nil
 	}
 
 	var real, muted int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE muted_by IS NULL), count(*) FILTER (WHERE muted_by IS NOT NULL)
 		FROM items WHERE feed_id = ?1 AND starred = 0 AND (retain_until IS NULL OR retain_until <= ?2)`, feedID, now).Scan(&real, &muted); err != nil {
-		return 0, fmt.Errorf("retention: count: %w", err)
+		return 0, false, fmt.Errorf("retention: count: %w", err)
 	}
 	// N counts the non-starred, non-held items only. At most N of them leaves nothing to trim,
 	// whatever the feed's total, so the trim-set window is not built.
 	if real+muted <= n {
-		return 0, nil
+		return 0, false, nil
 	}
 	keepMuted := mutedAllowance(n, real, muted)
 
@@ -87,32 +88,59 @@ func trimFeedLimit(ctx context.Context, tx *sql.Tx, feedID, now, neverShownFrom 
 	}
 	for _, s := range stmts {
 		if _, err := tx.ExecContext(ctx, s.sql, s.args...); err != nil {
-			return 0, fmt.Errorf("retention: %w", err)
+			return 0, false, fmt.Errorf("retention: %w", err)
 		}
 	}
-	var count int64
+	var count, left int64
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM temp.trim_set").Scan(&count); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if count == 0 {
-		return 0, nil
+		return 0, false, nil
+	}
+
+	res, err := tx.ExecContext(ctx, cutTrimSetSQL, batchText)
+	if err != nil {
+		return 0, false, fmt.Errorf("retention: %w", err)
+	}
+	if left, err = res.RowsAffected(); err != nil {
+		return 0, false, err
 	}
 
 	keepDays, err := restoreDaysErr(ctx, tx)
 	if err != nil {
-		return 0, fmt.Errorf("retention: settings: %w", err)
+		return 0, false, fmt.Errorf("retention: settings: %w", err)
 	}
 	for i, args := range [][]any{{now}, {keepDays}, {feedID, neverShownFrom, now}} {
 		if _, err := tx.ExecContext(ctx, trimSetSQL[i], args...); err != nil {
-			return 0, fmt.Errorf("retention: %w", err)
+			return 0, false, fmt.Errorf("retention: %w", err)
 		}
 	}
-	res, err := tx.ExecContext(ctx, trimDeleteSQL)
-	if err != nil {
-		return 0, fmt.Errorf("retention: delete: %w", err)
+	if res, err = tx.ExecContext(ctx, trimDeleteSQL); err != nil {
+		return 0, false, fmt.Errorf("retention: delete: %w", err)
 	}
-	return res.RowsAffected()
+	trimmed, err = res.RowsAffected()
+	return trimmed, err == nil && (left > 0 || trimmed >= int64(limit)), err
 }
+
+// articleTextSQL is what an article c counts toward batchText when it goes: its text, which leaves the search index, and
+// a 16th of its HTML and of its lists of files and categories, which are in none but have to be copied or freed.
+// octet_length reads a size from the row and not the text.
+const articleTextSQL = `octet_length(c.content_text) + (octet_length(c.content_html) +
+	COALESCE(octet_length(c.enclosures_json), 0) + COALESCE(octet_length(c.categories_json), 0)) / 16`
+
+// titleTextSQL is what else the search index has of an article i: its title and its author, 4 KiB at most unless an older
+// release stored them.
+const titleTextSQL = "octet_length(i.title) + octet_length(i.author)"
+
+// cutTrimSetSQL leaves in temp.trim_set the oldest items, up to the one at which they reach batchText (articleTextSQL,
+// titleTextSQL).
+const cutTrimSetSQL = `DELETE FROM temp.trim_set WHERE id IN (
+	SELECT id FROM (
+	  SELECT t.id, sum(` + articleTextSQL + ` + ` + titleTextSQL + `) OVER (ORDER BY i.sort_at, i.id
+	    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before
+	  FROM temp.trim_set t CROSS JOIN items i ON i.id = t.id CROSS JOIN item_content c ON c.item_id = t.id)
+	WHERE before >= ?1)`
 
 // trimSetSQL are the statements that tombstone the rows in temp.trim_set, keep their restore stubs
 // and count the unread ones, in that order. Each walks trim_set and looks each row up in items by id:
@@ -145,6 +173,76 @@ var trimSetSQL = [...]string{
 }
 
 const trimDeleteSQL = "DELETE FROM items WHERE id IN (SELECT id FROM temp.trim_set)"
+
+// What the trims of one feed leave behind is held to maxStubBytes of restore stubs and maxLedgerRows ledger rows: the days
+// of retention.restore_days and LedgerDays limit its age, and these its size. The stubs trimmed first go first, and the
+// ledger rows not seen for longest: those of the current document (MaxItemsPerFetch) are the last. A feed with 100 articles
+// of 6 KB a day has 54 MB in 90 days and 18,000 rows in 180. Variables so tests can shrink them.
+var maxStubBytes, maxLedgerRows = 64 << 20, 50_000
+
+// The check of these limits (capLeftBehind) reads every row the feed has in the two tables, which can take a slow disk
+// longer than a commit may take. So it comes after the trim's transaction and reads beside the writer: the fetch is
+// committed whatever becomes of it. A trim that added leftBehindBytes or more always makes the check. One that added less
+// makes it with the probability added/leftBehindBytes, so a feed passes the limits by about leftBehindBytes before the
+// next check, whatever the size of its trims. One check deletes at most what was added and capBatchBytes more, and at most
+// 2*trimBatch rows, so a feed far over the limits comes down over some fetches.
+const (
+	leftBehindBytes = 256 << 10
+	leftBehindRow   = 512 // what one article costs in the two tables and their indexes besides its texts
+	capBatchBytes   = 16 << 20
+)
+
+// stubBytesSQL is what a stub (c) holds. octet_length reads the size of a text from its row and not the text.
+const stubBytesSQL = `512 + octet_length(c.content_html) + octet_length(c.content_text) + octet_length(c.url) + octet_length(c.title) +
+	octet_length(c.author) + COALESCE(octet_length(c.image_url), 0) + COALESCE(octet_length(c.origin_title), 0) +
+	COALESCE(octet_length(c.enclosures_json), 0) + COALESCE(octet_length(c.categories_json), 0)`
+
+// capLeftBehind holds a feed to maxStubBytes and maxLedgerRows after a trim took count articles, at since or later.
+func (d *DB) capLeftBehind(ctx context.Context, feedID, since, count int64) error {
+	var added int64
+	cctx, cancel := context.WithTimeout(ctx, DefaultCommitTimeout)
+	defer cancel()
+	// The + leaves the planner the index on trimmed_at alone: the rows of this trim, and not all of the feed.
+	if err := d.reader.QueryRowContext(cctx, `SELECT COALESCE(sum(`+stubBytesSQL+`), 0)
+		FROM trimmed_items t CROSS JOIN trimmed_content c ON c.id = t.id
+		WHERE t.trimmed_at >= ?2 AND +t.feed_id = ?1`, feedID, since).Scan(&added); err != nil {
+		return err
+	}
+	if added = max(added, count*leftBehindRow); added < leftBehindBytes && rand.Int64N(leftBehindBytes) >= added {
+		return nil
+	}
+	d.leftBehind.Lock()
+	defer d.leftBehind.Unlock()
+	// drop deletes from table the rows that query finds, given the feed (?1), the most to find (?2) and args.
+	drop := func(table, query string, args ...any) error {
+		ctx, cancel := context.WithTimeout(ctx, DefaultCommitTimeout)
+		defer cancel()
+		ids, err := queryIDs(ctx, d.reader, query, append([]any{feedID, 2 * trimBatch}, args...)...)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		b, err := jsonText(ids)
+		if err != nil {
+			return err
+		}
+		return d.gated(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE id IN (SELECT value FROM json_each(?))", b)
+			return err
+		})
+	}
+	// held is the bytes of a stub and all trimmed after it, total - held those of the ones trimmed before it. Each of the
+	// two has a deadline of its own: with more stubs than can be read in time the ledger still comes down, and its rows
+	// take their stubs along.
+	return errors.Join(
+		drop("trimmed_content", `SELECT id FROM (
+		  SELECT id, sum(bytes) OVER (ORDER BY trimmed_at DESC, id DESC) AS held, sum(bytes) OVER () AS total FROM (
+		    SELECT c.id, t.trimmed_at, `+stubBytesSQL+` AS bytes
+		    FROM trimmed_items t CROSS JOIN trimmed_content c ON c.id = t.id
+		    WHERE t.feed_id = ?1))
+		WHERE held > ?3 AND total - held < ?4 ORDER BY held DESC LIMIT ?2`, maxStubBytes, added+capBatchBytes),
+		drop("trimmed_items", `SELECT id FROM trimmed_items WHERE feed_id = ?1 ORDER BY last_seen_at, id
+		LIMIT max(0, min(?2, (SELECT count(*) FROM trimmed_items WHERE feed_id = ?1) - ?3))`, maxLedgerRows))
+}
 
 // mutedAllowance is how many muted items a feed keeps under cap n, given its real and muted
 // counts (starred and held items excluded). Muted items count against n, but they are kept
@@ -237,6 +335,11 @@ func (d *DB) trimBacklog(ctx context.Context, feedID int64, trigger string, b Tr
 		total += trimmed
 		if logID == 0 {
 			logID = newLogID
+		}
+		if trimmed > 0 {
+			if err := d.capLeftBehind(ctx, feedID, started.Unix(), trimmed); err != nil && ctx.Err() == nil {
+				d.log.Warn("store: limit on a feed's removed articles not applied, a later trim tries again", "feed", feedID, "err", err)
+			}
 		}
 		if afterTrimBatch != nil {
 			afterTrimBatch()
@@ -384,8 +487,16 @@ func (d *DB) ResumeFeedDeletes(ctx context.Context) ([]int64, error) {
 	return done, nil
 }
 
+// purgeItemsSQL deletes at most ?3 items of feed ?1, and no more once they have ?4 of text; with ?2 the starred ones stay.
+const purgeItemsSQL = `DELETE FROM items WHERE id IN (
+		SELECT id FROM (
+		  SELECT i.id, sum(COALESCE(` + articleTextSQL + `, 0) + ` + titleTextSQL + `) OVER (ORDER BY i.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before
+		  FROM (SELECT id, title, author FROM items WHERE feed_id = ?1 AND (starred = 0 OR NOT ?2) LIMIT ?3) i
+		  LEFT JOIN item_content c ON c.item_id = i.id)
+		WHERE COALESCE(before, 0) < ?4)`
+
 // purgeFeedItems empties a feed that is about to be removed (removeFeed), in
-// transactions of at most trimBatch rows each behind the commit gate: first its
+// transactions of at most trimBatch rows (and batchText) each behind the commit gate: first its
 // items (the FTS delete trigger makes these the expensive rows), then its
 // trimmed ledger rows (their stubs cascade). What is left for removeFeed's own
 // transaction is then small however large the feed was. With archiveStarred
@@ -401,8 +512,14 @@ var afterPurgeBatch, afterTrimBatch func()
 
 func (d *DB) purgeFeedItems(ctx context.Context, id int64, archiveStarred bool) error {
 	for _, q := range []string{
-		`DELETE FROM items WHERE id IN (SELECT id FROM items WHERE feed_id = ?1 AND (starred = 0 OR NOT ?2) LIMIT ?3)`,
-		`DELETE FROM trimmed_items WHERE id IN (SELECT id FROM trimmed_items WHERE feed_id = ?1 LIMIT ?3)`,
+		purgeItemsSQL,
+		`DELETE FROM trimmed_items WHERE id IN (
+			SELECT id FROM (
+			  SELECT t.id, sum(octet_length(c.content_html) + octet_length(c.content_text)) OVER (ORDER BY t.id
+			    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before
+			  FROM (SELECT id FROM trimmed_items WHERE feed_id = ?1 LIMIT ?3) t
+			  LEFT JOIN trimmed_content c ON c.id = t.id)
+			WHERE COALESCE(before, 0) < 64 * ?4)`, // a stub is in no index
 	} {
 		for {
 			n, err := d.batch(ctx, func(ctx context.Context, tx *sql.Tx) (int64, error) {
@@ -416,7 +533,7 @@ func (d *DB) purgeFeedItems(ctx context.Context, id int64, archiveStarred bool) 
 				if archiveStarred && reason.String == "archive" {
 					return 0, nil
 				}
-				res, err := tx.ExecContext(ctx, q, id, archiveStarred, trimBatch)
+				res, err := tx.ExecContext(ctx, q, id, archiveStarred, trimBatch, batchText)
 				if err != nil {
 					return 0, fmt.Errorf("store: purge feed %d: %w", id, err)
 				}
@@ -428,7 +545,7 @@ func (d *DB) purgeFeedItems(ctx context.Context, id int64, archiveStarred bool) 
 			if afterPurgeBatch != nil {
 				afterPurgeBatch()
 			}
-			if n < int64(trimBatch) {
+			if n == 0 { // batchText may have ended a batch before trimBatch
 				break
 			}
 		}
@@ -436,8 +553,21 @@ func (d *DB) purgeFeedItems(ctx context.Context, id int64, archiveStarred bool) 
 	return nil
 }
 
+// keptFetchLogRows is how many keep = 1 rows of one feed's fetch_log outlast the 14 days. The age limit does not reach
+// them, so their number has a limit of its own.
+const keptFetchLogRows = 50
+
+// capKeptFetchLog deletes a feed's keep = 1 rows that are older than 14 days and not among its newest keptFetchLogRows. It
+// runs only after one was written.
+func capKeptFetchLog(ctx context.Context, tx *sql.Tx, feedID, now int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM fetch_log WHERE feed_id = ?1 AND keep = 1 AND started_at < ?3
+	  AND id <= (SELECT id FROM fetch_log WHERE feed_id = ?1 AND keep = 1 ORDER BY id DESC LIMIT 1 OFFSET ?2)`,
+		feedID, keptFetchLogRows, now-14*86400)
+	return err
+}
+
 // capFetchLog applies the fetch_log retention: 14 days with a 50-row floor,
-// keeping the last 10 error rows and every keep = 1 row. Rows are written in
+// keeping the last 10 error rows and the keep = 1 rows (capKeptFetchLog). Rows are written in
 // time order, so the rows past the age limit are the oldest ones: the delete is
 // bounded to them (expiredFetchLogBound) instead of reading the feed's whole
 // history to find the one row that has just expired.

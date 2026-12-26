@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,6 +78,42 @@ func TestNormalizeSavedSearchesList(t *testing.T) {
 	out, err := NormalizeSavedSearches(nil)
 	require.NoError(t, err)
 	require.Empty(t, out)
+}
+
+// A restored library can hold any list. An entry that NormalizeSavedSearches refuses is left out, or no later change of the
+// list would be saved, not even one that deletes it.
+func TestStoredSavedSearchesThatCannotBeSavedAreLeftOut(t *testing.T) {
+	t.Parallel()
+	list := func(n int, entry string) string {
+		return "[" + strings.TrimSuffix(strings.Repeat(entry+",", n), ",") + "]"
+	}
+	for name, c := range map[string]struct {
+		raw  string
+		kept int
+	}{
+		"no name and no id": {list(MaxSavedSearches, "{}"), 0},
+		"one id for all":    {list(MaxSavedSearches, `{"id":"a","name":"n","q":"q"}`), 1},
+		"a long name":       {`[{"id":"a","name":"` + strings.Repeat("x", 100_000) + `","q":"q"},{"id":"b","name":"n","q":"q"}]`, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, _ := openTest(t)
+			ctx := context.Background()
+			require.NoError(t, db.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				_, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?)", SettingSavedSearches, c.raw)
+				return err
+			}))
+			got, err := db.SavedSearches(ctx)
+			require.NoError(t, err)
+			require.Len(t, got, c.kept)
+			_, err = db.EditSavedSearches(ctx, func(l []SavedSearch) ([]SavedSearch, error) {
+				return append(l, SavedSearch{ID: "new", Name: "new", Q: "new"}), nil
+			})
+			require.NoError(t, err)
+			got, err = db.SavedSearches(ctx)
+			require.NoError(t, err)
+			require.Len(t, got, c.kept+1)
+		})
+	}
 }
 
 func TestEditSavedSearchesLosesNoUpdate(t *testing.T) {
@@ -211,4 +250,31 @@ func TestSetSettingsRefusesAScopeForAGoneFeed(t *testing.T) {
 	require.Empty(t, got)
 	list[0].(map[string]any)["scope"] = map[string]any{"feed_id": itoa(e.feed)}
 	require.NoError(t, e.db.SetSettings(ctx, map[string]any{SettingSavedSearches: list}))
+}
+
+// A stored list that is longer than MaxSavedSearches (a library another program wrote, or one edited by hand) is read
+// up to the limit, and taking a search out of it works.
+func TestSavedSearchesAreReadUpToTheLimit(t *testing.T) {
+	t.Parallel()
+	db, _ := openTest(t)
+	ctx := context.Background()
+	long := make([]SavedSearch, MaxSavedSearches+5)
+	for i := range long {
+		long[i] = SavedSearch{ID: fmt.Sprintf("s%d", i), Name: fmt.Sprintf("n%d", i), Q: fmt.Sprintf("q%d", i)}
+	}
+	b, err := json.Marshal(long)
+	require.NoError(t, err)
+	require.NoError(t, db.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?)", SettingSavedSearches, string(b))
+		return err
+	}))
+
+	list, err := db.SavedSearches(ctx)
+	require.NoError(t, err)
+	require.Len(t, list, MaxSavedSearches)
+	require.Equal(t, "s0", list[0].ID, "the first ones, in their order")
+
+	list, err = db.EditSavedSearches(ctx, func(l []SavedSearch) ([]SavedSearch, error) { return l[1:], nil })
+	require.NoError(t, err)
+	require.Len(t, list, MaxSavedSearches-1)
 }

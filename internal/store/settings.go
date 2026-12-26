@@ -56,6 +56,7 @@ func LoadFetchSettingsErr(ctx context.Context, q Querier) (FetchSettings, error)
 	var s FetchSettings
 	var err error
 	s.IntervalMinutes, err = settingIntErr(ctx, q, "refresh.interval_minutes", 30)
+	s.IntervalMinutes = min(max(s.IntervalMinutes, 5), 10080) // as feeds.interval_minutes: a restored library can hold any number
 	keep(err)
 	s.RetentionDefault, err = retentionDefault(ctx, q)
 	keep(err)

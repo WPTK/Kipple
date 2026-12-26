@@ -84,8 +84,8 @@ func (d *DB) PurgeStubs(ctx context.Context, now int64, limit int) (int64, error
 
 // PurgeLedger deletes up to limit ledger rows (and, by cascade, any stub) whose
 // uid was last seen in the feed document more than the ledger horizon before
-// now: max(LedgerDays, retention.restore_days + LedgerMarginDays), so a restore
-// stub (which cascades from its ledger row) never vanishes inside its window.
+// now: max(LedgerDays, retention.restore_days + LedgerMarginDays), so this purge
+// never takes a restore stub (which cascades from its ledger row) inside its window.
 func (d *DB) PurgeLedger(ctx context.Context, now int64, limit int) (int64, error) {
 	return d.batch(ctx, func(ctx context.Context, tx *sql.Tx) (int64, error) {
 		set, err := LoadFetchSettingsErr(ctx, tx)

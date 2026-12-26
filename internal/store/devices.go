@@ -103,7 +103,8 @@ func (d *DB) ListDevices(ctx context.Context) ([]Device, error) {
 // TouchDevice loads a registered device, bumping last_seen_at (and the user agent and
 // client) when the stored value is a day old. found is false for an unknown id.
 // touched is true when the row was bumped (the caller slides the cookie). The common case, a
-// device seen within the day, is answered on the reader pool and never takes the writer.
+// device seen within the day, is answered on the reader pool and never takes the writer. A bump that fails (a full disk)
+// leaves the device as it was: the app must still load, and say what is wrong.
 func (d *DB) TouchDevice(ctx context.Context, id, userAgent, client string, now int64) (dv Device, found, touched bool, err error) {
 	dv, err = scanDevice(d.reader.QueryRowContext(ctx, "SELECT "+deviceCols+" FROM devices WHERE id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -116,7 +117,7 @@ func (d *DB) TouchDevice(ctx context.Context, id, userAgent, client string, now 
 		return dv, true, false, nil
 	}
 	client = deviceClient(client)
-	ua := truncate(userAgent, 300)
+	ua, known := truncate(userAgent, 300), dv
 	err = d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		found, touched = false, false
 		row, e := scanDevice(tx.QueryRowContext(ctx, "SELECT "+deviceCols+" FROM devices WHERE id = ?", id))
@@ -136,7 +137,10 @@ func (d *DB) TouchDevice(ctx context.Context, id, userAgent, client string, now 
 		dv.LastSeenAt, dv.UserAgent, dv.Client, touched = now, ua, client, true
 		return nil
 	})
-	return dv, found, touched, err
+	if err != nil {
+		return known, true, false, nil
+	}
+	return dv, found, touched, nil
 }
 
 func deviceClient(c string) string {

@@ -67,6 +67,12 @@ type DB struct {
 	maintActive atomic.Bool
 	maintGen    atomic.Uint64
 
+	// uncleaned is set while the library may hold article HTML that was not cleaned under the current policy: from
+	// Open until EnsureContentPolicy has gone through all of it (htmlOut). cleaning is held while one long article is
+	// cleaned (resanitize).
+	uncleaned atomic.Bool
+	cleaning  sync.Mutex
+
 	// ftAll caches fetch.fulltext_all; SetSettings invalidates it.
 	ftAll boolCache
 	// filterGen counts filter writes; fcache holds the rule set compiled at one generation.
@@ -83,6 +89,9 @@ type DB struct {
 
 	// ftPend is the set of items queued for ingest extraction (the Reader hold).
 	ftPend ftPending
+
+	// leftBehind lets one capLeftBehind read at a time: the workers together would take every reader connection.
+	leftBehind sync.Mutex
 
 	closeOnce sync.Once
 	closeErr  error
@@ -280,6 +289,11 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 		return nil, fmt.Errorf("store: ping reader: %w", err)
 	}
 	if d.alloc, err = seedIDAlloc(ctx, d.reader, clk, log); err != nil {
+		d.writer.Close()
+		d.reader.Close()
+		return nil, err
+	}
+	if err := d.noteContentPolicy(ctx); err != nil {
 		d.writer.Close()
 		d.reader.Close()
 		return nil, err

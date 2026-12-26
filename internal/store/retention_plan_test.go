@@ -34,7 +34,7 @@ func TestTrimStatementsSearchItemsByID(t *testing.T) {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO temp.trim_set SELECT id FROM items WHERE feed_id = ? LIMIT 5`, a); err != nil {
 				return err
 			}
-			for i, args := range [][]any{{0}, {0}, {0, 0, 0}} { // the parameters trimFeedLimit binds
+			for i, args := range [][]any{{0}, {0}, {0, 0, 0}} { // the parameters trimFeedBatch binds
 				p := queryPlan(t, tx, trimSetSQL[i], args...)
 				requireDrivenByTrimSet(t, p, "statement %d, analyze=%v:\n%s", i, analyze, p)
 			}

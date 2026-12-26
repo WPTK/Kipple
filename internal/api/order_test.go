@@ -443,6 +443,40 @@ func TestMarkReadBoundUndoAndEvents(t *testing.T) {
 	require.Zero(t, rec.n.Load())
 }
 
+// More trimmed articles than an undo can list are marked in batches (store.MarkLongScope).
+func TestMarkReadOverALongLedger(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	c := h.login()
+	f, other := h.addFeed("A", 0), h.addFeed("B", 0)
+	add := func(feed int64, from, n int) {
+		h.exec(fmt.Sprintf(`INSERT INTO trimmed_items (id, feed_id, uid, read, trimmed_at, last_seen_at)
+			WITH RECURSIVE n(i) AS (SELECT %d UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+			SELECT 1790000000000000 + i, ?, 'l' || i, 0, 1790000000, 1790000000 FROM n`, from, from+n-1), feed)
+	}
+	const rows, part = maxLedgerIDs + 5, 5_000 // in parts: under the race detector one write of them all is long
+	for from := 1; from <= rows; from += part {
+		add(f, from, min(part, rows-from+1))
+	}
+	add(other, rows+1, 3)
+	item := h.addItem(f, seedItem{})
+
+	code, out, _ := h.api(c, "POST", "/api/items/mark-read", fmt.Sprintf(`{"scope":{"feed_id":"%d"},"read":true}`, f))
+	require.Equal(t, 200, code)
+	require.Equal(t, float64(1), out["count"], "the article")
+	require.Equal(t, false, out["undoable"])
+	require.Empty(t, out["ledger_ids"])
+	require.Equal(t, 1, h.count("SELECT read FROM items WHERE id = ?", item))
+	require.Equal(t, 0, h.count("SELECT count(*) FROM trimmed_items WHERE read = 0 AND feed_id = ?", f))
+	require.Equal(t, 3, h.count("SELECT count(*) FROM trimmed_items WHERE read = 0 AND feed_id = ?", other), "outside the scope")
+
+	// The ledger has a limit of its own: an undo can list more rows than articles.
+	h.exec("UPDATE trimmed_items SET read = 0 WHERE id <= ?", 1790000000000000+maxMarkIDs+1)
+	code, out, _ = h.api(c, "POST", "/api/items/mark-read", fmt.Sprintf(`{"scope":{"feed_id":"%d"},"read":true}`, f))
+	require.Equal(t, 200, code)
+	require.Len(t, out["ledger_ids"], maxMarkIDs+1)
+}
+
 func TestMarkReadOverCapWithholdsIDs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

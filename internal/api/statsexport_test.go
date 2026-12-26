@@ -132,7 +132,7 @@ func TestStatsExportPagingAndFormats(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.addFeed("Alpha", 0)
-	const n = 25034 // five pages: four full and a partial one
+	const n = 25034 // 26 pages: 25 full and a partial one
 	h.bulkStats(n, "2026-09-20")
 	h.bulkStats(50, "2026-09-10")
 
@@ -234,7 +234,7 @@ func TestStatsExportStopsWhenCancelled(t *testing.T) {
 	w := cancelAfterFlush{httptest.NewRecorder(), cancel}
 	h.mux.ServeHTTP(w, r)
 	lines := strings.Count(w.Body.String(), "\n")
-	require.Equal(t, 5000, lines, "one page was written, then it stopped")
+	require.Equal(t, store.StatsExportPageSize, lines, "one page was written, then it stopped")
 
 }
 

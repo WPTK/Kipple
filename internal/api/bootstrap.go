@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/WPTK/kipple/internal/store"
 )
 
 const (
@@ -85,6 +87,21 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 		warnings = append(warnings, warning{"snapshot", "The nightly database snapshot is failing: " + snap.LastError})
 	} else if snap.LastAt > 0 && now.Sub(time.Unix(snap.LastAt, 0)) > snapshotStale {
 		warnings = append(warnings, warning{"snapshot", "The last database snapshot is more than 48 hours old."})
+	}
+	unsaved := map[int64]bool{}
+	for _, id := range s.opt.Sched.Unsaved() {
+		unsaved[id] = true
+	}
+	lost := 0 // of the feeds there still are: a paused one is not fetched again, so nothing would take it off the list
+	for _, f := range feeds {
+		if unsaved[f.ID] && f.Status != store.StatusDisabled {
+			lost++
+		}
+	}
+	if lost > 0 {
+		warnings = append(warnings, warning{"unsaved", fmt.Sprintf(
+			"Kipple could not save what it last fetched from %d of your feeds, so new articles may be missing. It tries again by itself. "+
+				"If this message stays, the server's disk may be full; the server log says why.", lost)})
 	}
 	if unread > unreadWarnAt {
 		warnings = append(warnings, warning{"unread_cap", "Unread total is above 10,000: some sync apps only load the newest 10,000 unread ids."})

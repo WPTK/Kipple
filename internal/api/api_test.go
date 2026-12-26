@@ -52,6 +52,7 @@ type fakeSched struct {
 	wakes        int
 	down         chan struct{}
 	holds        map[string]time.Time
+	unsaved      []int64
 
 	// What a test sets to act inside the call, as the real scheduler would: onStatus publishes while Status looks and
 	// says whether the dispatcher answered; onRun publishes a run's run.start inside RefreshAll and StartImport.
@@ -133,6 +134,12 @@ func (f *fakeSched) HostHolds() map[string]time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.holds
+}
+
+func (f *fakeSched) Unsaved() []int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.unsaved
 }
 
 type harness struct {

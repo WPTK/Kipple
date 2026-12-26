@@ -234,14 +234,14 @@ const (
 		WHERE o.kind = 'open' AND o.ts >= ?1 AND o.ts < ?2 AND o.rowid <= ?3
 		 AND EXISTS (SELECT 1 FROM stats_events r WHERE r.session_key = o.session_key AND r.kind IN ('read_time', 'scroll') AND r.id <= ?3)
 		ORDER BY o.ts LIMIT 1`
-	sqlOpens = `SELECT rowid, local_date, local_hour, feed_id, item_id, COALESCE(session_key, ''), ts
+	sqlOpens = `SELECT rowid, substr(local_date, 1, 10), local_hour, feed_id, item_id, COALESCE(substr(session_key, 1, 64), ''), ts
 		FROM stats_events INDEXED BY idx_stats_open_cov
 		WHERE kind = 'open' AND inferred <= ?1 AND local_date BETWEEN ?2 AND ?3 AND rowid <= ?4`
-	sqlReadTime = `SELECT local_date, local_hour, feed_id, COALESCE(session_key, ''), SUM(value)
+	sqlReadTime = `SELECT substr(local_date, 1, 10), local_hour, feed_id, COALESCE(substr(session_key, 1, 64), ''), SUM(value)
 		FROM stats_events INDEXED BY idx_stats_rt_cov
 		WHERE kind = 'read_time' AND local_date BETWEEN ?1 AND ?2 AND rowid <= ?3
 		GROUP BY local_date, local_hour, feed_id, session_key`
-	sqlScroll = `SELECT COALESCE(session_key, ''), value FROM stats_events INDEXED BY idx_stats_scroll_cov
+	sqlScroll = `SELECT COALESCE(substr(session_key, 1, 64), ''), value FROM stats_events INDEXED BY idx_stats_scroll_cov
 		WHERE kind = 'scroll' AND local_date BETWEEN ?1 AND ?2 AND rowid <= ?3`
 	sqlStars = `SELECT feed_id, COUNT(*), MAX(id) FROM stats_events INDEXED BY idx_stats_kind_ts
 		WHERE kind = 'star' AND inferred <= ?1 AND ts BETWEEN ?2 AND ?3 AND local_date BETWEEN ?4 AND ?5 AND id <= ?6 GROUP BY feed_id`
@@ -252,7 +252,7 @@ const (
 	// The read rule is statsIsRead's: legacy (ts < ?1), or read time >= ?4, or a scroll >= ?3 with
 	// read time >= ?6. The scroll probe (one row per session) runs before the second read-time sum,
 	// so that sum is taken again only for a session that scrolled far enough and has under ?4.
-	sqlStreaks = `SELECT d.local_date FROM (
+	sqlStreaks = `SELECT substr(d.local_date, 1, 10) FROM (
 		SELECT local_date FROM stats_events INDEXED BY idx_stats_open_cov WHERE kind = 'open' AND inferred <= ?2 AND rowid <= ?5 GROUP BY local_date) d
 		WHERE EXISTS (SELECT 1 FROM stats_events e INDEXED BY idx_stats_open_cov
 		 WHERE e.kind = 'open' AND e.inferred <= ?2 AND e.local_date = d.local_date AND e.rowid <= ?5 AND (e.ts < ?1
@@ -262,7 +262,7 @@ const (
 		ORDER BY d.local_date`
 	// sqlNameByReadTime names a feed that only has read time in the range from its newest read_time
 	// snapshot (feed_title is NOT NULL on every row).
-	sqlNameByReadTime = `SELECT feed_title, folder_id, folder_name FROM stats_events INDEXED BY idx_stats_feed
+	sqlNameByReadTime = `SELECT substr(feed_title, 1, 4096), folder_id, substr(folder_name, 1, 4096) FROM stats_events INDEXED BY idx_stats_feed
 		WHERE feed_id = ?1 AND kind = 'read_time' AND ts BETWEEN ?2 AND ?3 AND local_date BETWEEN ?4 AND ?5 AND id <= ?6
 		ORDER BY ts DESC, id DESC LIMIT 1`
 	// sqlDailyNewFirst is the day counting began, one seek at the start of the key; sqlDailyNew reads
@@ -322,6 +322,38 @@ func statsHinted() []statsHint {
 		{"streaks sessions", sqlStreaks, "idx_stats_session", 3, []any{0, 0, StatsReadScroll, StatsReadSeconds, max, StatsReadScrollSeconds}},
 		{"name by read time", sqlNameByReadTime, "idx_stats_feed", 1, []any{1, 0, 1 << 40, lo, hi, max}},
 		{"feed first date", sqlFeedFirstDate, "idx_stats_feed", 7, []any{1, max}},
+	}
+}
+
+// The most rows a summary takes into memory; statistics are never trimmed. shortcut: a range with more is refused; add
+// the figures up in SQL when a real library comes near a limit.
+const (
+	statsLoadMax     = 300_000   // opens, read-time groups, scrolled sessions, days: 82 opens a day for ten years
+	statsArrivalsMax = 2_000_000 // runs of a feed's new items, 16 bytes each: 1,000 feeds, each new every day for five years
+	statsFeedsMax    = 20_000    // feeds, those that are gone too: a feed takes more room than a row
+)
+
+// ErrStatsTooMany means that a range holds more than one summary can take: a shorter one can be shown.
+var ErrStatsTooMany = errors.New("store: more statistics in this range than one summary can hold")
+
+// statsFeeds are the feeds that the rows of one query name.
+type statsFeeds map[int64]struct{}
+
+func (s statsFeeds) add(feed int64) error {
+	s[feed] = struct{}{}
+	if len(s) > statsFeedsMax {
+		return ErrStatsTooMany
+	}
+	return nil
+}
+
+// atMost is scan for eachRow, failing past n rows.
+func atMost(n int, scan func() error) func() error {
+	return func() error {
+		if n--; n < 0 {
+			return ErrStatsTooMany
+		}
+		return scan()
 	}
 }
 
@@ -548,7 +580,7 @@ func statsArrivals(ctx context.Context, q Querier, from, to string, feed int64) 
 		return nil, err
 	}
 	m := map[int64]*arrivals{}
-	if err := eachRow(rows, func() error {
+	if err := eachRow(rows, atMost(statsArrivalsMax, func() error {
 		var f, first, last int64
 		var n int
 		if err := rows.Scan(&f, &n, &first, &last); err != nil {
@@ -556,13 +588,16 @@ func statsArrivals(ctx context.Context, q Querier, from, to string, feed int64) 
 		}
 		a := m[f]
 		if a == nil {
+			if len(m) == statsFeedsMax {
+				return ErrStatsTooMany
+			}
 			a = &arrivals{}
 			m[f] = a
 		}
 		a.n += n
 		a.spans = append(a.spans, [2]int64{first, last})
 		return nil
-	}); err != nil {
+	})); err != nil {
 		return nil, err
 	}
 	for _, a := range m {
@@ -623,7 +658,7 @@ func statsStarsOrig(ctx context.Context, q Querier, inc int, loTS, hiTS int64, f
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := eachRow(stRows, func() error {
+	if err := eachRow(stRows, atMost(statsFeedsMax, func() error {
 		var f int64
 		var a starAgg
 		if err := stRows.Scan(&f, &a.n, &a.maxID); err != nil {
@@ -631,7 +666,7 @@ func statsStarsOrig(ctx context.Context, q Querier, inc int, loTS, hiTS int64, f
 		}
 		stars[f] = a
 		return nil
-	}); err != nil {
+	})); err != nil {
 		return nil, nil, err
 	}
 	origs, err = statsCountByFeed(ctx, q, sqlOrig, inc, loTS, hiTS, from, to, maxID)
@@ -652,7 +687,7 @@ func statsScroll(ctx context.Context, q Querier, from, to string, maxID int64) (
 	if err != nil {
 		return nil, err
 	}
-	if err := eachRow(scRows, func() error {
+	if err := eachRow(scRows, atMost(statsLoadMax, func() error {
 		var sk string
 		var v int64
 		if err := scRows.Scan(&sk, &v); err != nil {
@@ -662,7 +697,7 @@ func statsScroll(ctx context.Context, q Querier, from, to string, maxID int64) (
 			sessScroll[sk] = v
 		}
 		return nil
-	}); err != nil {
+	})); err != nil {
 		return nil, err
 	}
 	return sessScroll, nil
@@ -676,7 +711,8 @@ func statsReadTime(ctx context.Context, q Querier, from, to string, maxID int64)
 		return nil, nil, err
 	}
 	rt, sessRT = map[statsRTKey]int64{}, map[string]int64{}
-	if err := eachRow(rtRows, func() error {
+	feeds := statsFeeds{}
+	if err := eachRow(rtRows, atMost(statsLoadMax, func() error {
 		var k statsRTKey
 		var sk string
 		var v int64
@@ -687,8 +723,8 @@ func statsReadTime(ctx context.Context, q Querier, from, to string, maxID int64)
 		if sk != "" { // a NULL key belongs to no session
 			sessRT[sk] += v
 		}
-		return nil
-	}); err != nil {
+		return feeds.add(k.feed)
+	})); err != nil {
 		return nil, nil, err
 	}
 	return rt, sessRT, nil
@@ -870,7 +906,8 @@ func StatsSummaryFor(ctx context.Context, q Querier, p StatsSummaryParams) (*Sta
 		if err != nil {
 			return err
 		}
-		return eachRow(rows, func() error {
+		feeds := statsFeeds{}
+		return eachRow(rows, atMost(statsLoadMax, func() error {
 			var o openRow
 			var ts int64
 			if err := rows.Scan(&o.id, &o.date, &o.hour, &o.feed, &o.item, &o.session, &ts); err != nil {
@@ -878,8 +915,8 @@ func StatsSummaryFor(ctx context.Context, q Querier, p StatsSummaryParams) (*Sta
 			}
 			o.legacy = ts < cut
 			opens = append(opens, o)
-			return nil
-		})
+			return feeds.add(o.feed)
+		}))
 	})
 	g.Go(func(c context.Context) (e error) {
 		sessScroll, e = statsScroll(c, q, from, to, maxID)
@@ -1083,7 +1120,7 @@ func StatsSummaryFor(ctx context.Context, q Querier, p StatsSummaryParams) (*Sta
 		var it, ft sql.NullString
 		// A statistics delete can commit between the opens query and this one (the summary is not one read
 		// transaction): the longest read then keeps its figures without a title instead of failing the summary.
-		if err := q.QueryRowContext(ctx, "SELECT "+wordsSQL("item_title")+", feed_title FROM stats_events WHERE id = ?", longest.id).Scan(&it, &ft); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := q.QueryRowContext(ctx, "SELECT "+wordsSQL("item_title")+", substr(feed_title, 1, 4096) FROM stats_events WHERE id = ?", longest.id).Scan(&it, &ft); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
 		l.Title, l.FeedTitle = it.String, ft.String
@@ -1177,7 +1214,7 @@ func StatsSummaryFor(ctx context.Context, q Querier, p StatsSummaryParams) (*Sta
 		}
 	}
 	if len(args) > 0 {
-		idRows, err := q.QueryContext(ctx, "SELECT id, feed_title, folder_id, folder_name FROM stats_events WHERE id IN (?"+strings.Repeat(",?", len(args)-1)+")", args...)
+		idRows, err := q.QueryContext(ctx, "SELECT id, substr(feed_title, 1, 4096), folder_id, substr(folder_name, 1, 4096) FROM stats_events WHERE id IN (?"+strings.Repeat(",?", len(args)-1)+")", args...)
 		if err != nil {
 			return nil, err
 		}
@@ -1268,7 +1305,7 @@ func statsCountByFeed(ctx context.Context, q Querier, query string, args ...any)
 		return nil, err
 	}
 	m := map[int64]int{}
-	if err := eachRow(rows, func() error {
+	if err := eachRow(rows, atMost(statsFeedsMax, func() error {
 		var f int64
 		var n int
 		if err := rows.Scan(&f, &n); err != nil {
@@ -1276,7 +1313,7 @@ func statsCountByFeed(ctx context.Context, q Querier, query string, args ...any)
 		}
 		m[f] = n
 		return nil
-	}); err != nil {
+	})); err != nil {
 		return nil, err
 	}
 	return m, nil
@@ -1292,7 +1329,7 @@ func statsStreaks(ctx context.Context, q Querier, cut int64, inc int, today stri
 		return st, err
 	}
 	var dates []string
-	if err := eachRow(rows, func() error {
+	if err := eachRow(rows, atMost(statsLoadMax, func() error {
 		var d string
 		if err := rows.Scan(&d); err != nil {
 			return err
@@ -1304,7 +1341,7 @@ func statsStreaks(ctx context.Context, q Querier, cut int64, inc int, today stri
 			dates = append(dates, d)
 		}
 		return nil
-	}); err != nil {
+	})); err != nil {
 		return st, err
 	}
 	run := 0

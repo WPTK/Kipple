@@ -1140,6 +1140,14 @@ func TestBootstrapWarningsAndArchive(t *testing.T) {
 	h.exec("INSERT INTO settings (key, value) VALUES ('sys.last_snapshot_error', '\"disk full\"')")
 	require.Equal(t, []string{"snapshot"}, codes())
 	h.exec("DELETE FROM settings WHERE key = 'sys.last_snapshot_error'")
+	h.sched.unsaved = []int64{77} // a feed that is gone
+	require.Empty(t, codes())
+	feed := h.addFeed("A", 0)
+	h.sched.unsaved = []int64{77, feed}
+	require.Equal(t, []string{"unsaved"}, codes())
+	h.exec("UPDATE feeds SET enabled = 0, disabled_reason = 'user' WHERE id = ?", feed)
+	require.Empty(t, codes(), "a paused feed is not fetched again, so nothing would end the warning")
+	h.sched.unsaved = nil
 
 	h.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 10001)
 		INSERT INTO items (id, feed_id, published_at, sort_at, uid, content_hash, text_hash, title)

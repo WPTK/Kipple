@@ -1,10 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -449,4 +451,28 @@ func TestFilterCRUDValidationAndLimits(t *testing.T) {
 	_, ok, err = e.db.UpdateFilter(e.ctx, 12345, func(*Filter) error { return nil })
 	require.NoError(t, err)
 	require.False(t, ok)
+}
+
+// Kipple stores at most filter.MaxRules filters, and a restored library can hold more. A fetch uses the first
+// filter.MaxRules of them, and ten times as many are read at most.
+func TestFetchUsesTheFirstOfTooManyFilters(t *testing.T) {
+	e := newEnv(t)
+	var log bytes.Buffer
+	e.db.log = slog.New(slog.NewTextHandler(&log, nil))
+	feed := e.addFeed("https://a.test/rss")
+	add := func(n int) {
+		e.exec(`WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < ?)
+			INSERT INTO filters (name, scope, kind, terms, action) SELECT '', 'global', 'text', '["zebra"]', 'star' FROM s`, n)
+	}
+	add(filter.MaxRules + 50)
+	_, err := e.db.CommitFetch(e.ctx, e.okResult(e.snap(feed), rss(spec{guid: "g0", title: "zebra"})))
+	require.NoError(t, err)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE starred = 1"))
+	require.Less(t, strings.Count(log.String(), "store: skipping"), 5, "one line in the log each time they are read")
+
+	add(5 * filter.MaxRules)
+	add(5 * filter.MaxRules)
+	fs, err := loadFilters(e.ctx, e.db.reader)
+	require.NoError(t, err)
+	require.Len(t, fs, 10*filter.MaxRules)
 }

@@ -3,9 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/WPTK/kipple/internal/fetch"
 )
 
 func (e *env) seedFetchLog(feedID int64, n int, startedAt func(i int) int64, outcome string, keep int) {
@@ -84,4 +87,88 @@ func TestCapFetchLogKeepsTheFloor(t *testing.T) {
 	base := now - 60*86400
 	require.Equal(t, base+30, scalar[int64](t, e.db.Reader(), "SELECT min(started_at) FROM fetch_log WHERE feed_id = ?", id))
 	require.Equal(t, base+79, scalar[int64](t, e.db.Reader(), "SELECT max(started_at) FROM fetch_log WHERE feed_id = ?", id))
+}
+
+// The rows a feed's log keeps past the age limit have a limit of their own: the newest keptFetchLogRows of them stay.
+func TestKeptFetchLogRowsAreCapped(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	old := e.clk.Now().Unix() - 100*86400
+	e.seedFetchLog(id, 80, func(i int) int64 { return old + int64(i) }, "ok", 1)
+
+	// Two documents that share no guid: the second is logged as guid_churn_suspected, which is such a row.
+	e.fetchBody(id, rss(numbered(25)...))
+	second := numbered(25)
+	for i := range second {
+		second[i].guid = "other-" + second[i].guid
+	}
+	e.fetchBody(id, rss(second...))
+	require.Equal(t, 1, e.count("SELECT count(*) FROM fetch_log WHERE note LIKE '%guid_churn_suspected%' AND keep = 1"))
+	require.Equal(t, 50, e.count("SELECT count(*) FROM fetch_log WHERE feed_id = ? AND keep = 1", id))
+	require.Equal(t, old+31, scalar[int64](t, e.db.Reader(), "SELECT min(started_at) FROM fetch_log WHERE feed_id = ?", id), "the oldest go first")
+
+	// Those of the last 14 days all stay.
+	busy := e.addFeed("http://b.example/feed")
+	e.seedFetchLog(busy, 80, func(i int) int64 { return e.clk.Now().Unix() - 3600 + int64(i) }, "ok", 1)
+	e.fetchBody(busy, rss(numbered(25)...))
+	e.fetchBody(busy, rss(second...))
+	require.Equal(t, 81, e.count("SELECT count(*) FROM fetch_log WHERE feed_id = ? AND keep = 1", busy))
+}
+
+// The log of a feed lists as many of those rows, the newest, and all rows of the last 14 days.
+func TestFetchLogListsTheNewestKeptRows(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id, other := e.addFeed("http://a.example/feed"), e.addFeed("http://b.example/feed")
+	now := e.clk.Now().Unix()
+	e.seedFetchLog(id, 80, func(i int) int64 { return now - 100*86400 + int64(i) }, "ok", 1)
+	e.seedFetchLog(id, 60, func(i int) int64 { return now - 3600 + int64(i) }, "ok", 0)
+	e.seedFetchLog(other, 60, func(i int) int64 { return now - 3600 + int64(i) }, "ok", 1)
+	rows, found, err := e.db.FetchLog(e.ctx, id)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Len(t, rows, 60+50)
+	require.Equal(t, now-100*86400+30, rows[109].StartedAt)
+	rows, _, err = e.db.FetchLog(e.ctx, other)
+	require.NoError(t, err)
+	require.Len(t, rows, 60, "all of the last 14 days")
+}
+
+// A row from an older release can hold the words of a failure whole, so they are cut when read too.
+func TestLongWordsOfOldFailuresAreCut(t *testing.T) {
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	words := strings.Repeat("a", 400_000)
+	e.seedFetchLog(id, 1, func(int) int64 { return e.clk.Now().Unix() }, "error", 0)
+	e.exec("UPDATE fetch_log SET error = ? WHERE feed_id = ?", words, id)
+	e.exec("UPDATE feeds SET last_error = ?, last_error_class = 'connect', consecutive_failures = 1 WHERE id = ?", words, id)
+
+	log, found, err := e.db.FetchLog(e.ctx, id)
+	require.NoError(t, err)
+	require.True(t, found)
+	health, err := e.db.FeedHealth(e.ctx)
+	require.NoError(t, err)
+	feeds, err := e.db.UIFeeds(e.ctx, StatusEnv{})
+	require.NoError(t, err)
+	for _, got := range []*string{log[0].Error, health[0].LastError, feeds[0].LastError} {
+		require.NotNil(t, got)
+		require.Len(t, *got, fetch.MaxWords)
+	}
+}
+
+// The log of a feed in a restored library can hold rows of any length: the newest are given, up to maxFetchLogBytes.
+func TestFetchLogIsBounded(t *testing.T) {
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	for range 20 {
+		e.exec(`INSERT INTO fetch_log (feed_id, trigger, started_at, duration_ms, outcome, note)
+			VALUES (?, 'scheduled', ?, 5, 'ok', printf('%.*c', 500000, 'n'))`, id, e.clk.Now().Unix())
+	}
+	last := scalar[int64](t, e.db.Reader(), "SELECT max(id) FROM fetch_log WHERE feed_id = ?", id)
+
+	log, _, err := e.db.FetchLog(e.ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, last, log[0].ID)
+	require.Len(t, log, maxFetchLogBytes/500_000+1)
 }

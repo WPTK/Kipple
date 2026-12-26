@@ -491,23 +491,30 @@ func (d *DB) finishFeedDelete(ctx context.Context, id int64, deleteStarred bool)
 	return removed && err == nil, err
 }
 
-// PurgeArchiveUnstarred deletes the archive feed's unstarred items and returns
-// how many went and the archive feed's id (0 when there is none).
+// PurgeArchiveUnstarred deletes the archive feed's unstarred items, in batches as purgeFeedItems does, and returns
+// how many went (also when a later batch fails) and the archive feed's id (0 when there is none).
 func (d *DB) PurgeArchiveUnstarred(ctx context.Context) (deleted, archiveID int64, err error) {
-	err = d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM feeds WHERE disabled_reason = 'archive'").Scan(&archiveID); errors.Is(err, sql.ErrNoRows) {
-			return nil
-		} else if err != nil {
-			return err
+	for {
+		n, err := d.batch(ctx, func(ctx context.Context, tx *sql.Tx) (int64, error) {
+			if err := tx.QueryRowContext(ctx, "SELECT id FROM feeds WHERE disabled_reason = 'archive'").Scan(&archiveID); errors.Is(err, sql.ErrNoRows) {
+				return 0, nil
+			} else if err != nil {
+				return 0, err
+			}
+			res, err := tx.ExecContext(ctx, purgeItemsSQL, archiveID, true, trimBatch, batchText)
+			if err != nil {
+				return 0, err
+			}
+			return res.RowsAffected()
+		})
+		if err != nil || n == 0 {
+			return deleted, archiveID, err
 		}
-		res, err := tx.ExecContext(ctx, "DELETE FROM items WHERE starred = 0 AND feed_id = ?", archiveID)
-		if err != nil {
-			return err
+		deleted += n
+		if afterPurgeBatch != nil {
+			afterPurgeBatch()
 		}
-		deleted, err = res.RowsAffected()
-		return err
-	})
-	return deleted, archiveID, err
+	}
 }
 
 // MarkFetchRead marks read the unread items (and ledger rows) of feedID whose
@@ -622,23 +629,30 @@ type FetchLogRow struct {
 	Keep         bool    `json:"keep"`
 }
 
-// FetchLog returns a feed's fetch_log rows, newest first: the last 14 days plus
-// every kept row. found is false when the feed does not exist.
+// maxFetchLogBytes is how much of a feed's log is given at once, the newest rows first. Two weeks of it take about a
+// sixth of that when the feed is fetched every five minutes.
+const maxFetchLogBytes = 8 << 20
+
+// FetchLog returns a feed's fetch_log rows, newest first and no more of them than maxFetchLogBytes: the last 14 days plus
+// the newest keptFetchLogRows kept rows. A feed can have more of those from an older release until it gets its next one
+// (capKeptFetchLog). found is false when the feed does not exist.
 func (d *DB) FetchLog(ctx context.Context, feedID int64) (rows []FetchLogRow, found bool, err error) {
 	var n int
 	if err := d.reader.QueryRowContext(ctx, "SELECT count(*) FROM feeds WHERE id = ?", feedID).Scan(&n); err != nil || n == 0 {
 		return nil, false, err
 	}
 	since := d.clock.Now().Unix() - 14*86400
-	rs, err := d.reader.QueryContext(ctx, `SELECT id, trigger, started_at, duration_ms, outcome, http_status, error_class, error,
+	rs, err := d.reader.QueryContext(ctx, `SELECT id, trigger, started_at, duration_ms, outcome, http_status, error_class, `+wordsSQL("error")+`,
 		new_items, updated_items, trimmed_items, first_item_id, last_item_id, bytes, final_url, note, keep
-		FROM fetch_log WHERE feed_id = ? AND (started_at >= ? OR keep = 1) ORDER BY id DESC`, feedID, since)
+		FROM fetch_log WHERE feed_id = ?1 AND (started_at >= ?2 OR keep = 1 AND id > COALESCE(
+			(SELECT id FROM fetch_log WHERE feed_id = ?1 AND keep = 1 ORDER BY id DESC LIMIT 1 OFFSET ?3), 0))
+		ORDER BY id DESC`, feedID, since, keptFetchLogRows)
 	if err != nil {
 		return nil, true, err
 	}
 	defer rs.Close()
 	rows = []FetchLogRow{}
-	for rs.Next() {
+	for size := 0; size < maxFetchLogBytes && rs.Next(); {
 		var r FetchLogRow
 		var status, first, last, bytes sql.NullInt64
 		var class, msg, final, note sql.NullString
@@ -650,6 +664,7 @@ func (d *DB) FetchLog(ctx context.Context, feedID int64) (rows []FetchLogRow, fo
 		r.HTTPStatus, r.FirstItemID, r.LastItemID, r.Bytes = intp(status), intp(first), intp(last), intp(bytes)
 		r.ErrorClass, r.Error, r.FinalURL, r.Note, r.Keep = strp(class), strp(msg), strp(final), strp(note), keep == 1
 		rows = append(rows, r)
+		size += 256 + len(class.String) + len(msg.String) + len(final.String) + len(note.String)
 	}
 	return rows, true, rs.Err()
 }

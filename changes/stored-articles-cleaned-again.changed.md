@@ -1,0 +1,1 @@
+Library: the HTML of all stored articles is cleaned again in the background after the update, and after a restore, which takes a while in a large library. Until that is done, each article is cleaned as it is opened or synced.

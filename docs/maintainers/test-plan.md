@@ -75,7 +75,7 @@ CI runs `go test -race -shuffle=on -timeout 15m` over every package, split acros
   - a run with `total = 0` finishes immediately.
 - **Reply channels:** a per-feed refresh whose handler timed out, followed by another priority job, both complete, and the dispatcher keeps ticking.
 - **Commit-gate fairness:** during a 138-feed run against local fixtures, a loop of API `SetRead` writes has p99 latency ≤ 250 ms.
-- Chunked commits over 500 items.
+- Chunked commits over 500 items, and over 1 MiB of text.
 - **Trim on every success:** a `not_modified` fetch after lowering N trims.
 - **Shutdown:**
   - `TestShutdownDuringLargeRun` covers shutdown during a large run in under 15 s, a completed fetch committing its fetch_log row, no worker blocking on `doneCh`, and waiting handlers returning (`ErrStopped`, which the API maps to 503 `shutting_down`);
@@ -95,6 +95,7 @@ CI runs `go test -race -shuffle=on -timeout 15m` over every package, split acros
   - a restore after the stub purge is ignored with `OK`.
 - A tombstoned uid is not re-inserted and its `last_seen_at` is bumped.
 - The purges respect `trimmed_at`/`restore_days` and `last_seen_at`.
+- What the trims of one feed leave: at most 64 MB of stubs, those trimmed last, and 50,000 ledger rows, those seen last.
 - **Unsubscribe with starred items:**
   - the items move to the archive feed, which is never in `subscription/list`; `origin.streamId` = archive, `origin.title` = the original feed;
   - ledger rows and stubs cascade;
@@ -190,7 +191,7 @@ CI runs `go test -race -shuffle=on -timeout 15m` over every package, split acros
   - a `session_key` from another item is dropped.
 - **Views:** with default parameters (`include_inferred=0`), inferred rows are excluded from streaks and feeds-never-opened (built; **TODO**: no summary test seeds an inferred row).
 - **Local-time fields** across the DST boundaries (2026-03-08 and 2026-11-01, America/New_York): **TODO** (`TestRecordSnapshotAndLocalTime` covers the fields, not the DST dates).
-- **Stats export, dictionary and delete (built, `internal/api/statsexport_test.go`, `statsexport_more_test.go`, `internal/store/statsexport_test.go`):** CSV round-trip (commas, quotes, newlines, lone CR and CRLF in titles), the formula guard, `bom`, and every header (`X-Kipple-Rows`, `-Titles-Included`, `-TZ`, `-Include-Inferred`, the `-no-titles` filename); a 25,034-row export in csv, jsonl and json that crosses four page boundaries, with `event_count` and the row header agreeing; a cancelled context stopping after one page; every 400 path; origin and auth guards; the full dictionary embedded in raw and summary; summary export matching the summary endpoint, and working with recording off; the `all` range covering rows dated after today; delete: a range delete keeps rows outside it and leaves every other table untouched, dry run, `all` with the confirm phrase, a partial failure (a trigger aborting the second window) reporting `deleted` and `complete:false` and a rerun finishing, one progress call per window, the persisted legacy cutoff (deleting the earliest timed rows and then everything leaves kept opens' classification and `items_read` unchanged and a new short session a bounce); export and delete with recording off. `TestStatsExportPerf` (opt-in) times a million rows.
+- **Stats export, dictionary and delete (built, `internal/api/statsexport_test.go`, `statsexport_more_test.go`, `internal/store/statsexport_test.go`):** CSV round-trip (commas, quotes, newlines, lone CR and CRLF in titles), the formula guard, `bom`, and every header (`X-Kipple-Rows`, `-Titles-Included`, `-TZ`, `-Include-Inferred`, the `-no-titles` filename); a 25,034-row export in csv, jsonl and json that takes 26 pages, with `event_count` and the row header agreeing; a cancelled context stopping after one page; every 400 path; origin and auth guards; the full dictionary embedded in raw and summary; summary export matching the summary endpoint, and working with recording off; the `all` range covering rows dated after today; delete: a range delete keeps rows outside it and leaves every other table untouched, dry run, `all` with the confirm phrase, a partial failure (a trigger aborting the second window) reporting `deleted` and `complete:false` and a rerun finishing, one progress call per window, the persisted legacy cutoff (deleting the earliest timed rows and then everything leaves kept opens' classification and `items_read` unchanged and a new short session a bounce); export and delete with recording off. `TestStatsExportPerf` (opt-in) times a million rows.
 - **CSRF:**
   - a POST with `Sec-Fetch-Site: same-site` → 403;
   - no `Sec-Fetch-Site` with a mismatched `Origin` → 403;

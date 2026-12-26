@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/WPTK/kipple/internal/sanitize"
 	"github.com/WPTK/kipple/internal/testseed"
 	"github.com/stretchr/testify/require"
 )
@@ -486,6 +488,51 @@ func TestMarkScopeHonorsListFallback(t *testing.T) {
 	require.Empty(t, mark(nil), "without the flag the fresh decision is exact and marks little or nothing: the old behavior")
 }
 
+// More than an undo can list are marked in batches, and what they mark is decided once: when every exact match is read,
+// the later batches do not turn to the articles that hold only some of the words.
+func TestMarkLongScope(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	seedSearch(t, e, sitem{"Apple orchards", "Ann", "apples grow"}, sitem{"Pie recipes", "Bob", "a pie needs pastry"}, sitem{"Weather", "Cy", "rain"})
+	feed := scalar[int64](t, e.db.Reader(), "SELECT id FROM feeds")
+	e.seedItems(feed, 1, MarkAllBatch+5, 0)
+	e.exec("UPDATE items SET title = 'Orchards and pastry' WHERE id <= ?", MarkAllBatch+5)
+	e.exec("INSERT INTO item_content (item_id, content_text) SELECT id, 'both words' FROM items WHERE id <= ?", MarkAllBatch+5)
+	unread := func() (n int) {
+		require.NoError(t, e.db.Reader().QueryRow("SELECT count(*) FROM items WHERE read = 0").Scan(&n))
+		return n
+	}
+	f := MarkFilter{Query: "orchards pastry ", Unread: true}
+
+	n, long, err := e.db.MarkLongScope(e.ctx, MarkScope{}, f, 1<<62, 1, MarkAllBatch+5, 10)
+	require.NoError(t, err)
+	require.False(t, long, "an undo can list them")
+	require.Zero(t, n)
+	require.Equal(t, MarkAllBatch+8, unread(), "nothing is marked")
+
+	n, long, err = e.db.MarkLongScope(e.ctx, MarkScope{}, f, 1<<62, 1, MarkAllBatch+4, 10)
+	require.NoError(t, err)
+	require.True(t, long)
+	require.Equal(t, MarkAllBatch+5, n)
+	require.Equal(t, 3, unread(), "only the articles with both words")
+
+	n, long, err = e.db.MarkLongScope(e.ctx, MarkScope{}, MarkFilter{Query: "nothing holds this"}, 1<<62, 1, 0, 0)
+	require.NoError(t, err)
+	require.False(t, long)
+	require.Zero(t, n)
+
+	// The ledger has a limit of its own: 3 articles and 5 rows are left.
+	e.seedLedger(feed, 10_000, 5)
+	_, long, err = e.db.MarkLongScope(e.ctx, MarkScope{FeedID: feed}, MarkFilter{}, 1<<62, 1, 3, 5)
+	require.NoError(t, err)
+	require.False(t, long)
+	n, long, err = e.db.MarkLongScope(e.ctx, MarkScope{FeedID: feed}, MarkFilter{}, 1<<62, 1, 3, 4)
+	require.NoError(t, err)
+	require.True(t, long)
+	require.Equal(t, 3, n)
+	require.Zero(t, e.count("SELECT count(*) FROM trimmed_items WHERE read = 0"))
+}
+
 // A search that outruns its budget answers ErrSearchTooBroad instead of holding a reader.
 func TestSearchTooBroad(t *testing.T) {
 	e := newEnv(t)
@@ -598,4 +645,32 @@ func TestSearchScanLimit(t *testing.T) {
 		_, _, _, err = list(CardQuery{Query: "apple ", Rank: rank, Cursor: cur})
 		require.NoError(t, err, "page 2 of a scroll answered on page 1, rank=%v", rank)
 	}
+}
+
+// Of an article's text the first maxSearchText bytes are stored, which is what the search looks in; the article itself is
+// stored whole, and its words are counted whole.
+func TestTextIsStoredUpToMaxSearchText(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	body := func(first string) string { return first + strings.Repeat(" käse", 120<<10) + " finale" }
+	check := func(first string) {
+		var html, text string
+		var words int
+		require.NoError(t, e.db.Reader().QueryRow(`SELECT content_html, content_text, word_count FROM items JOIN item_content ON item_id = id`).Scan(&html, &text, &words))
+		require.LessOrEqual(t, len(text), 512<<10)
+		require.Greater(t, len(text), 512<<10-utf8.UTFMax)
+		require.True(t, utf8.ValidString(text))
+		require.True(t, strings.HasPrefix(html, "<p>"+first))
+		require.True(t, strings.HasSuffix(html, " finale</p>"))
+		require.Equal(t, sanitize.WordCount(html), words)
+		require.Equal(t, 1, e.count("SELECT count(*) FROM items_fts WHERE items_fts MATCH ?", first))
+		require.Zero(t, e.count("SELECT count(*) FROM items_fts WHERE items_fts MATCH 'finale'"))
+	}
+	e.fetchBody(id, rss(spec{guid: "a", body: "<p>" + body("anfang") + "</p>"}))
+	check("anfang")
+	e.fetchBody(id, rss(spec{guid: "a", body: "<p>" + body("neubeginn") + "</p>"}))
+	check("neubeginn")
+	require.Zero(t, e.count("SELECT count(*) FROM items_fts WHERE items_fts MATCH 'anfang'"))
+	e.exec("INSERT INTO items_fts(items_fts) VALUES('integrity-check')")
 }

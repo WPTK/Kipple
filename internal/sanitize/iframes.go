@@ -22,9 +22,10 @@ var vimeoEmbed = regexp.MustCompile(`^https://player\.vimeo\.com/video/[0-9]{1,2
 // IframesToLinks is the ingest pre-pass that runs before bluemonday (design
 // 4.4): a YouTube or Vimeo iframe is kept for the policy to vet, any other
 // iframe with an absolute http(s) source becomes a plain link paragraph
-// ("Embedded content from host"), and an iframe without a usable source goes.
-// Before this the policy dropped every other iframe silently. Markup without an
-// iframe comes back byte for byte.
+// ("Embedded content from host"), and an iframe without a usable source goes,
+// with an empty comment in its place, which keeps the text on its two sides
+// apart until the policy drops it. Before this the policy dropped every other
+// iframe silently. Markup without an iframe comes back byte for byte.
 func IframesToLinks(src string) string {
 	if !strings.Contains(strings.ToLower(src), "<iframe") {
 		return src
@@ -70,14 +71,14 @@ func IframesToLinks(src string) string {
 			// and the end tag the skip would swallow.
 			setAttr(&t, "sandbox", EmbedSandbox)
 			b.WriteString(t.String())
-			if tt == html.StartTagToken {
-				b.WriteString("</iframe>")
-			}
+			b.WriteString("</iframe>")
 			continue
 		}
 		if p, err := url.Parse(u); err == nil && isHTTP(u) && p.Hostname() != "" {
 			host := strings.TrimPrefix(strings.ToLower(p.Hostname()), "www.")
 			b.WriteString(`<p><a href="` + html.EscapeString(u) + `">Embedded content from ` + html.EscapeString(host) + `</a></p>`)
+		} else {
+			b.WriteString("<!---->")
 		}
 	}
 }

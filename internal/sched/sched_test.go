@@ -1241,7 +1241,8 @@ func TestCommitFailureBacksOffInMemory(t *testing.T) {
 	r.s.inDispatcher(func() { nb = r.s.notBefore[id] })
 	require.True(t, nb.After(r.clk.Now()), "backoff recorded")
 
-	// the row is still due (nothing was written), but the next tick leaves it alone
+	// a row that is still due (bookNext can fail too) is left alone by the next tick
+	r.sql("UPDATE feeds SET next_fetch_at = 0 WHERE id = ?", id)
 	r.clk.Advance(time.Minute)
 	r.s.Wake()
 	r.barrier()
@@ -1533,6 +1534,12 @@ func TestCommitFailureBackoffEscalatesAndCaps(t *testing.T) {
 	require.InDelta(t, (24 * time.Hour).Seconds(), delays[9].Seconds(), 24*3600*0.16, "capped near 24 h")
 	require.LessOrEqual(t, delays[9], time.Duration(float64(24*time.Hour)*1.16))
 	require.InDelta(t, delays[8].Seconds(), delays[9].Seconds(), 24*3600*0.32, "stays at the cap")
+
+	require.Equal(t, []int64{id}, r.s.Unsaved())
+	r.s.inDispatcher(func() { r.s.failCommit = nil })
+	r.s.Wake()
+	r.waitEvents("fetch.done", 11)
+	require.Empty(t, r.s.Unsaved())
 }
 
 func TestCommitFetchGetsNoDeadlineAndPerChunkBudget(t *testing.T) {

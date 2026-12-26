@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, errorMessage, ApiError } from "@/api/client";
 import type { StatsRange, StatsSummary } from "@/api/types";
 import { DICTIONARY_MD_URL, exportUrl, rangeProblem, startDownload, type ExportContent, type ExportFormat, type ExportRange } from "@/lib/statsExport";
@@ -83,9 +83,17 @@ function ExportBody({ onOpenChange, defaultRange }: { onOpenChange: (o: boolean)
   const [bom, setBom] = useState(false);
   const summary = content === "summary";
   const problem = range === "custom" ? rangeProblem(from, to, true) : null;
+  const url = exportUrl({ format, content, range, from, to, titles, bom });
+  // A browser does not say why a download was refused, so the server is asked for a summary before its download.
+  const { error } = useQuery({
+    queryKey: ["stats", "export", url],
+    queryFn: ({ signal }) => api(url, { signal, quiet: true }).then(() => true),
+    enabled: summary && !problem,
+  });
+  const tooBig = error instanceof ApiError && error.code === "range_too_big" ? errorMessage(error) : null;
   const download = () => {
-    if (problem) return;
-    startDownload(exportUrl({ format, content, range, from, to, titles, bom }));
+    if (problem || tooBig) return;
+    startDownload(url);
     onOpenChange(false);
     toast("Download started");
   };
@@ -97,7 +105,7 @@ function ExportBody({ onOpenChange, defaultRange }: { onOpenChange: (o: boolean)
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="solid" disabled={!!problem} onClick={download}>
+          <Button variant="solid" disabled={!!problem || !!tooBig} onClick={download}>
             Download
           </Button>
         </>
@@ -137,6 +145,7 @@ function ExportBody({ onOpenChange, defaultRange }: { onOpenChange: (o: boolean)
           <p className="text-xs text-fg2">{ZONE_NOTE}</p>
         </>
       ) : null}
+      {tooBig ? <Notice tone="error">{tooBig}</Notice> : null}
       <Checkbox
         label="Include article titles and links"
         help="Untick this before sharing the file. Feed and folder names, times and your time zone stay in."

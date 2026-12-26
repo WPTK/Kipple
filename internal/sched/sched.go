@@ -226,6 +226,7 @@ type Scheduler struct {
 	// a failed write leaves the persisted counter untouched). Reset by a commit
 	// that succeeds; drives the notBefore backoff.
 	commitFails map[int64]int
+	unsaved     sync.Map // the feed ids in commitFails, for Unsaved
 	pending     []*flight
 	// replays are the follow-ups (priority requests, run jobs) of flights dropped
 	// by tryStart, replayed once drainPending has finished rebuilding pending.
@@ -351,8 +352,8 @@ func (s *Scheduler) Stopped() <-chan struct{} { return s.stopped }
 
 // Stop begins shutdown (design §4.10 step 1): refuse new work, cancel
 // in-flight HTTP, close the job queue. Workers finish the job in hand; a
-// completed fetch still commits, an aborted one writes nothing. Wait on
-// Stopped() for the drain.
+// completed fetch still commits, an aborted one only takes its booking back
+// (unbookNext). Wait on Stopped() for the drain.
 func (s *Scheduler) Stop() {
 	s.stopOnce.Do(func() {
 		close(s.shutdownCh)
@@ -477,6 +478,17 @@ func (s *Scheduler) Busy() bool {
 	default:
 	}
 	return s.activeRuns.Load() > 0
+}
+
+// Unsaved lists the feeds whose last fetch could not be saved (a full disk, say). The database cannot say it: the write
+// that would have recorded the failure is the one that failed. Like Busy it never waits on the dispatcher.
+func (s *Scheduler) Unsaved() []int64 {
+	var ids []int64
+	s.unsaved.Range(func(id, _ any) bool {
+		ids = append(ids, id.(int64))
+		return true
+	})
+	return ids
 }
 
 // RunStatus is one active run as GET /api/status reports it.

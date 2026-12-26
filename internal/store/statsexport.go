@@ -8,7 +8,7 @@ import (
 // StatsExportPageSize is the rows one export page reads; StatsDeleteBatch is the id window one
 // delete transaction covers (so at most that many rows).
 const (
-	StatsExportPageSize = 5000
+	StatsExportPageSize = 1000
 	StatsDeleteBatch    = 10000
 )
 
@@ -66,8 +66,8 @@ func StatsExportPage(ctx context.Context, q Querier, from, to string, includeInf
 	if includeInferred {
 		inc = 1
 	}
-	rows, err := q.QueryContext(ctx, `SELECT id, ts, local_date, local_hour, local_weekday, kind, client, inferred, item_id, feed_id,
-		feed_title, folder_id, folder_name, `+wordsSQL("item_title")+`, `+AddressSQL("item_url")+`, value, session_key
+	rows, err := q.QueryContext(ctx, `SELECT id, ts, substr(local_date, 1, 10), local_hour, local_weekday, kind, client, inferred, item_id, feed_id,
+		`+wordsSQL("feed_title")+`, folder_id, `+wordsSQL("folder_name")+`, `+wordsSQL("item_title")+`, `+AddressSQL("item_url")+`, value, substr(session_key, 1, 64)
 		FROM stats_events WHERE id > ?1 AND id <= ?2 AND local_date BETWEEN ?3 AND ?4 AND inferred <= ?5
 		ORDER BY id LIMIT ?6`, after, maxID, from, to, inc, limit)
 	if err != nil {

@@ -506,6 +506,19 @@ func TestFetchLogCap(t *testing.T) {
 	require.GreaterOrEqual(t, e.count("SELECT count(*) FROM fetch_log"), 50, "the 50-row floor holds")
 }
 
+// The notes of a fetch are joined with "; " and told apart by their codes: an address in one is a single word of plain ASCII.
+func TestNoteAddressIsOneWord(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"https://a.example/feed?a=b%20c":       "https://a.example/feed?a=b%20c",
+		"https://a.example/feed?x; ok: y":      "https://a.example/feed?x;%20ok:%20y",
+		"https://a.example/feed?x\u00a0\u2003": "https://a.example/feed?x%C2%A0%E2%80%83",
+		"https://a.example/\u202e\x7f\n":       "https://a.example/%E2%80%AE%7F%0A",
+	} {
+		require.Equal(t, want, noteAddress(in))
+	}
+}
+
 func TestRedirectMigration(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

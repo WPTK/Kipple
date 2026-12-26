@@ -13,9 +13,15 @@ import (
 // withTrimBatch shrinks the per-transaction trim/purge bound for one test.
 func withTrimBatch(t *testing.T, n int) {
 	t.Helper()
-	old := trimBatch
-	trimBatch = n
-	t.Cleanup(func() { trimBatch = old })
+	shrink(t, &trimBatch, n)
+}
+
+// shrink gives a bound of the package another value for one test, which cannot be a parallel one.
+func shrink(t *testing.T, bound *int, n int) {
+	t.Helper()
+	old := *bound
+	*bound = n
+	t.Cleanup(func() { *bound = old })
 }
 
 // loadFeed adds a feed holding n items g0..g(n-1) (g0 the oldest), untrimmed.
@@ -299,4 +305,51 @@ func TestTrimLeavesRealAndMutedWithinTheCap(t *testing.T) {
 	require.Zero(t, n)
 	require.Equal(t, 56, e.count("SELECT count(*) FROM items WHERE feed_id = ?", id))
 	require.Zero(t, e.count("SELECT count(*) FROM trimmed_items"))
+}
+
+// The restore stubs of one feed take maxStubBytes at most, whatever retention.restore_days says: those trimmed first go
+// first, and their ledger rows stay. Another feed's are not touched.
+func TestStubsOfAFeedAreCappedInBytes(t *testing.T) {
+	shrink(t, &maxStubBytes, 1<<20)
+	e := newEnv(t)
+	id, other := e.addFeed("http://a.example/feed"), e.addFeed("http://b.example/feed")
+	stubs := func(feed, first int64, n int) {
+		e.seedLedger(feed, first, n)
+		e.exec(`INSERT INTO trimmed_content (id, published_at, sort_at, word_count, content_hash, text_hash, url, title, author, content_html, content_text)
+			SELECT id, 1, 1, 1, 'c', 't', '', '', '', replace(hex(zeroblob(32 << 10)), '00', 'xx'), 'x' FROM trimmed_items WHERE id >= ?1 AND feed_id = ?2`, first, feed)
+	}
+	stubs(id, 1, 18) // of 64 KiB each
+	stubs(other, 100, 2)
+	e.exec("UPDATE trimmed_items SET trimmed_at = 200 - id") // a higher id was trimmed longer ago
+
+	e.exec("UPDATE feeds SET retention = 500 WHERE id = ?", id)
+	e.fetchBody(id, rss(numbered(1100)...)) // 600 are trimmed: enough for the check to be sure to run
+	held := scalar[int64](t, e.db.Reader(), `SELECT sum(`+stubBytesSQL+`) FROM trimmed_content c JOIN trimmed_items t ON t.id = c.id WHERE t.feed_id = ?`, id)
+	require.LessOrEqual(t, held, int64(maxStubBytes))
+	require.Greater(t, held, int64(maxStubBytes)*9/10)
+	require.Zero(t, e.count("SELECT count(*) FROM trimmed_content WHERE id IN (17, 18)"), "trimmed first")
+	require.Equal(t, 1, e.count("SELECT count(*) FROM trimmed_content WHERE id = 1"))
+	require.Equal(t, 618, e.count("SELECT count(*) FROM trimmed_items WHERE feed_id = ?", id), "the ledger rows stay")
+	require.Equal(t, 600, e.count("SELECT count(*) FROM trimmed_content c JOIN trimmed_items t ON t.id = c.id WHERE t.uid LIKE 'g%'"), "what was just trimmed can be restored")
+	require.Equal(t, 2, e.count("SELECT count(*) FROM trimmed_content WHERE id IN (100, 101)"))
+}
+
+// The ledger holds maxLedgerRows of one feed at most: those not seen in the feed's document for longest go first.
+func TestLedgerOfAFeedIsCappedInRows(t *testing.T) {
+	shrink(t, &maxLedgerRows, 1500)
+	e := newEnv(t)
+	id := e.addFeed("http://a.example/feed")
+	e.seedLedger(id, 1, maxLedgerRows)
+	e.exec("UPDATE trimmed_items SET last_seen_at = 2000 - id") // a higher id was seen longer ago
+	e.exec("UPDATE feeds SET retention = 100 WHERE id = ?", id)
+	info := e.fetchBody(id, rss(numbered(1100)...))
+	require.EqualValues(t, 1000, info.Trimmed)
+	require.Equal(t, maxLedgerRows, e.count("SELECT count(*) FROM trimmed_items WHERE feed_id = ?", id))
+	require.Equal(t, 1000, e.count("SELECT count(*) FROM trimmed_items WHERE uid LIKE 'g%'"), "what the document has")
+	require.Equal(t, 500, e.count("SELECT max(id) FROM trimmed_items WHERE uid LIKE 'l%'"))
+
+	n, err := e.db.TrimOnly(e.ctx, id, fetch.TriggerRetention)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Equal(t, 100, e.fetchBody(id, rss(numbered(1100)...)).New+e.count("SELECT count(*) FROM items WHERE feed_id = ?", id), "none comes back")
 }

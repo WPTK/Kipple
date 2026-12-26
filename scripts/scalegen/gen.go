@@ -240,7 +240,7 @@ func generate(ctx context.Context, o genOpts) error {
 		plans[0].count += o.items - got
 	}
 	tg := newTextGen()
-	farFuture := now + 30*86400
+	farFuture := now + 13*86400 // the server fetches nothing by itself: a feed planned more than 14 days ahead is due (store.DueFeeds)
 	for i := range plans {
 		plans[i].title = fmt.Sprintf("Feed %03d %s", i+1, tg.words[r.Intn(2000)])
 		folder := folderIDs[0]

@@ -18,6 +18,10 @@ var urlAttrs = map[string][]string{
 	"iframe": {"src"},
 }
 
+// TextOnly are the elements whose content HTML reads as text up to their end tag. One that is written "<iframe ... />", as
+// XHTML does, has no end tag, so it gets one: what follows it is the article's.
+var TextOnly = map[string]bool{"iframe": true, "noembed": true, "noframes": true, "noscript": true, "script": true, "style": true, "textarea": true, "title": true, "xmp": true}
+
 // Absolutize resolves every URL attribute in an HTML fragment against the
 // base chain (first usable base wins, see ResolveURL). A value that cannot be
 // resolved to an absolute http(s) URL is dropped, except fragment-only hrefs
@@ -42,7 +46,12 @@ func absolutize(src string, l *Links) string {
 		case html.StartTagToken, html.SelfClosingTagToken:
 			raw := append([]byte(nil), z.Raw()...)
 			t := z.Token()
-			if rewriteTag(&t, l) {
+			changed := rewriteTag(&t, l)
+			if tt == html.SelfClosingTagToken && TextOnly[t.Data] {
+				z.NextIsNotRawText()
+				t.Type = html.StartTagToken
+				b.WriteString(t.String() + "</" + t.Data + ">")
+			} else if changed {
 				b.WriteString(t.String())
 			} else {
 				b.Write(raw)

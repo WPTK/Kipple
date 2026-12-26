@@ -32,6 +32,7 @@ func TestLeadImage(t *testing.T) {
 	require.Equal(t, "https://a.com/lazy.jpg", LeadImage(`<img src="data:image/gif;base64,R0lG" data-src="/lazy.jpg">`, base))
 	require.Equal(t, "", LeadImage(`<img src="http://feeds.feedburner.com/~r/x/~4/1">`, base))
 	require.Equal(t, "", LeadImage(`<p>no images</p>`, base))
+	require.Equal(t, "https://a.com/after.jpg", LeadImage(`<iframe src="https://b.com/"/><img src="/after.jpg">`, base))
 	// A small featured-image crop ahead of the real photo (WordPress "Bones" theme style, issue #71): the
 	// larger one wins even though it comes second, so cards don't stretch a 300x100 thumbnail.
 	require.Equal(t, "https://a.com/post/full.jpg",

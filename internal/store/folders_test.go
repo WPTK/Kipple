@@ -630,11 +630,13 @@ func TestEnsureFolderChainPrefersAWholeLiteralPath(t *testing.T) {
 	checkFolderInvariants(t, e.db.Reader())
 }
 
-// The two mark-read functions each refuse the other's folder scope.
+// The mark-read functions of the Reader API and those of the web app each refuse the other's folder scope.
 func TestMarkScopeFolderFieldsBelongToOneFunctionEach(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	_, err := e.db.MarkAllReadBatched(e.ctx, MarkScope{FolderTreeID: 1}, 1, 1)
+	require.Error(t, err)
+	_, _, err = e.db.MarkLongScope(e.ctx, MarkScope{FolderID: 1}, MarkFilter{}, 1, 1, 10, 10)
 	require.Error(t, err)
 	require.NoError(t, e.db.WithWrite(e.ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := MarkScopeRead(ctx, tx, MarkScope{FolderID: 1}, MarkFilter{}, 1, 1)
