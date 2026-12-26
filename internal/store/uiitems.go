@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -664,6 +665,85 @@ func MarkScopeRead(ctx context.Context, tx *sql.Tx, scope MarkScope, f MarkFilte
 		}
 	}
 	return res, nil
+}
+
+// MarkLongScope does what MarkScopeRead does when that is more than an undo can list: more than maxItems articles or more
+// than maxLedger rows of the ledger. One statement over that many would hold the writer until its end, with the old copy of
+// every page it changes in memory. So these go in batches, each its own transaction (as MarkAllReadBatched). long is false,
+// and nothing is marked, when MarkScopeRead can do it. An error in a later batch leaves the earlier ones marked: n counts
+// their articles.
+func (d *DB) MarkLongScope(ctx context.Context, scope MarkScope, f MarkFilter, maxID, now int64, maxItems, maxLedger int) (n int, long bool, err error) {
+	if scope.FolderID != 0 {
+		return 0, false, errors.New("store: MarkLongScope takes the web app's FolderTreeID, not a label's FolderID")
+	}
+	tx, err := d.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	all, err := txFulltextAll(ctx, tx)
+	if err != nil {
+		return 0, false, err
+	}
+	match, ok, err := markMatch(ctx, tx, scope, f, all)
+	if err != nil || !ok {
+		return 0, false, err
+	}
+	items, itemArgs, feedWhere, ledgerArgs := markSelectSQL(scope, f, maxID, match, false, all)
+	rows, err := tx.QueryContext(ctx, items, itemArgs...)
+	if err != nil {
+		return 0, false, err
+	}
+	ids, err := scanIDs(rows) // all at once: each batch would have to pass every unread article outside the scope again
+	if err != nil {
+		return 0, false, err
+	}
+	long = len(ids) > maxItems
+	ledger := ""
+	if !scope.Starred && !scope.Muted && !f.any() {
+		ledger = "SELECT id FROM trimmed_items WHERE read = 0 AND id <= :max" + feedWhere + " AND " + notDeletingItemSQL
+		more, err := longer(ctx, tx, ledger, ledgerArgs, maxLedger)
+		if err != nil {
+			return 0, false, err
+		}
+		long = long || more
+	}
+	if !long {
+		return 0, false, nil
+	}
+	_ = tx.Rollback() // no reader stays open while the batches write
+	for part := range slices.Chunk(ids, MarkAllBatch) {
+		marked, err := d.batch(ctx, func(ctx context.Context, tx *sql.Tx) (int64, error) {
+			res, err := SetRead(ctx, tx, part, true, now)
+			return int64(len(res.Changed)), err
+		})
+		if err != nil {
+			return n, true, err
+		}
+		n += int(marked)
+	}
+	limit := " LIMIT " + strconv.Itoa(MarkAllBatch)
+	for more := ledger != ""; more; {
+		marked, err := d.batch(ctx, func(ctx context.Context, tx *sql.Tx) (int64, error) {
+			res, err := tx.ExecContext(ctx, "UPDATE trimmed_items SET read = 1 WHERE id IN ("+ledger+limit+")", ledgerArgs...)
+			if err != nil {
+				return 0, err
+			}
+			return res.RowsAffected()
+		})
+		if err != nil {
+			return n, true, err
+		}
+		more = marked == MarkAllBatch
+	}
+	return n, true, nil
+}
+
+// longer reports whether a query finds more than n rows.
+func longer(ctx context.Context, tx *sql.Tx, query string, args []any, n int) (bool, error) {
+	var found int
+	err := tx.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT 1 FROM ("+query+") LIMIT "+strconv.Itoa(n+1)+")", args...).Scan(&found)
+	return found > n, err
 }
 
 // markSelectSQL builds the query that picks the unread ids to mark. base holds

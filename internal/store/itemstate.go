@@ -293,14 +293,14 @@ func restoreTrimmed(ctx context.Context, tx *sql.Tx, ids []int64, mode string, n
 	return inserted, nil
 }
 
-// MarkScope selects what MarkAllReadBatched (the Reader API) or MarkScopeRead (the web app) touches. The
-// zero value is every item. The two folder scopes belong to one function each, which refuses the other.
+// MarkScope selects what MarkAllReadBatched (the Reader API) or MarkScopeRead and MarkLongScope (the web app) touch. The
+// zero value is every item. Each side has a folder scope of its own and refuses the other's.
 type MarkScope struct {
 	FeedID int64
 	// FolderID is a Reader API label: the folder's own feeds (inFolderSQL). MarkAllReadBatched only.
 	FolderID int64
 	// FolderTreeID is the web app's folder scope: the folder and its subfolders (inFolderTreeSQL).
-	// MarkScopeRead only.
+	// MarkScopeRead and MarkLongScope only.
 	FolderTreeID int64
 	Starred      bool // starred items only; the ledger is skipped (starred items are never in it)
 	Muted        bool // muted items only (view=muted); the ledger is skipped

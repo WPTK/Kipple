@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/WPTK/kipple/internal/feedurl"
 	"github.com/WPTK/kipple/internal/fetch"
@@ -18,6 +19,23 @@ const (
 	chunkThreshold = 500 // a fetch with more items than this is committed in chunks
 	chunkSize      = 250
 )
+
+// maxSearchText is the most of an article's text that is stored, which is the text search looks in: a novel is as long.
+// The search index keeps every different word of an article in memory until it has the whole article, outside the memory
+// the collector counts.
+const maxSearchText = 512 << 10
+
+// searchText is as much of an article's text as is stored.
+func searchText(s string) string {
+	if len(s) <= maxSearchText {
+		return s
+	}
+	n := maxSearchText
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
 
 // CommitInfo summarizes one committed fetch.
 type CommitInfo struct {
@@ -96,6 +114,7 @@ type commitState struct {
 	tombUsed     map[string]bool // tombstones that kept an entry out under a legacy key in this commit, across chunks
 	legacy       int             // rows found under a legacy key
 	refused      int             // entries a row under a legacy key was found for, but not taken
+	rekeyKeys    map[string]int  // for a re-key in several chunks: how many new entries of the document have an address (rekey)
 }
 
 type heldItem struct {
@@ -125,7 +144,8 @@ const DefaultCommitTimeout = 10 * time.Second
 
 // CommitFetch applies a successful fetch (ok, unchanged or not_modified) in
 // one transaction: items, retention trim, feed bookkeeping, fetch_log
-// (design §4.8). More than 500 items are committed in chunks of 250, the gate
+// (design §4.8). More than 500 items are committed in chunks of 250, and a
+// document of long texts in chunks of batchText (inChunks), the gate
 // taken and released per chunk, with the trim and bookkeeping in the last one.
 //
 // Each chunk gets its own DefaultCommitTimeout; ctx should carry no deadline of
@@ -138,16 +158,20 @@ func (d *DB) CommitFetch(ctx context.Context, res *fetch.Result) (CommitInfo, er
 
 // CommitFetchTimeout is CommitFetch with an explicit per-chunk deadline.
 func (d *DB) CommitFetchTimeout(ctx context.Context, res *fetch.Result, perChunk time.Duration) (CommitInfo, error) {
+	began := d.clock.Now().Unix()
 	var items []fetch.Item
 	if res.Outcome == fetch.OutcomeOK && res.Feed != nil {
 		items = oldestFirst(res.Feed.Items)
 	}
 	chunks := [][]fetch.Item{items}
-	if len(items) > chunkThreshold && !res.Snap.RekeyPending {
-		chunks = chunks[:0]
-		for i := 0; i < len(items); i += chunkSize {
-			chunks = append(chunks, items[i:min(i+chunkSize, len(items))])
+	if len(items) > 0 {
+		cctx, cancel := context.WithTimeout(ctx, perChunk)
+		defer cancel()
+		work, err := d.indexWork(cctx, res.Snap.ID, items)
+		if err != nil {
+			return CommitInfo{}, fmt.Errorf("store: commit fetch of feed %d: %w", res.Snap.ID, err)
 		}
+		chunks = inChunks(items, work, res.Snap.RekeyPending)
 	}
 
 	st := &commitState{firstNewID: maxInt64, chunkFirstID: maxInt64, countsArrivals: res.Snap.URLSucceeded}
@@ -190,6 +214,12 @@ func (d *DB) CommitFetchTimeout(ctx context.Context, res *fetch.Result, perChunk
 			break // the URL changed under the fetch: stop here and report what did commit
 		}
 	}
+	if st.trimmed > 0 {
+		if err := d.capLeftBehind(ctx, res.Snap.ID, began, st.trimmed); err != nil {
+			// The fetch is committed; a later trim looks again.
+			d.log.Warn("store: limit on a feed's removed articles not applied, a later trim tries again", "feed", res.Snap.ID, "err", err)
+		}
+	}
 	if st.trimMore && !st.stale {
 		// The commit trimmed one batch and more is over the cap: finish it here, in batches of their own like
 		// the chunks, with this commit's boundary, which a trim job knows nothing of. A batch that fails leaves
@@ -216,6 +246,74 @@ func (d *DB) CommitFetchTimeout(ctx context.Context, res *fetch.Result, perChunk
 		}
 	}
 	return info(), nil
+}
+
+// indexWork is, for each item of a fetch, the bytes of text its commit puts into the search index and takes out of it:
+// the item's own if it is new or has changed, and those of the article it replaces, which can be long when it is short.
+// It is an estimate: an item that was trimmed counts as a new one, and an article a 1.x release stored under a key of that
+// release is not looked for.
+func (d *DB) indexWork(ctx context.Context, feedID int64, items []fetch.Item) ([]int, error) {
+	keys := make([]string, 0, len(items))
+	for i := range items {
+		keys = append(keys, items[i].UID)
+		if items[i].AltUID != "" {
+			keys = append(keys, items[i].AltUID)
+		}
+	}
+	b, err := jsonText(keys)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.reader.QueryContext(ctx, `WITH u(uid) AS MATERIALIZED (SELECT value FROM json_each(?2))
+		SELECT i.uid, i.content_hash, octet_length(c.content_text) + `+titleTextSQL+` FROM items i CROSS JOIN item_content c ON c.item_id = i.id
+		WHERE i.feed_id = ?1 AND i.uid IN (SELECT uid FROM u)`, feedID, b)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type storedText struct {
+		hash string
+		size int
+	}
+	stored := map[string]storedText{}
+	for rows.Next() {
+		var uid string
+		var s storedText
+		if err := rows.Scan(&uid, &s.hash, &s.size); err != nil {
+			return nil, err
+		}
+		stored[uid] = s
+	}
+	work := make([]int, len(items))
+	for i := range items {
+		it := &items[i]
+		if old := stored[it.UID]; old.hash != it.ContentHash {
+			work[i] = len(it.ContentText) + len(it.Title) + len(it.Author) + old.size + stored[it.AltUID].size
+		}
+	}
+	return work, rows.Err()
+}
+
+// inChunks splits the items of a fetch into the transactions they are committed in: one up to chunkThreshold items, and
+// for a re-key however many, else chunkSize in each, and either way a chunk ends with the item at which its work
+// (indexWork) reaches batchText.
+func inChunks(items []fetch.Item, work []int, rekey bool) [][]fetch.Item {
+	size := chunkThreshold
+	if rekey {
+		size = len(items)
+	} else if len(items) > chunkThreshold {
+		size = chunkSize
+	}
+	var chunks [][]fetch.Item
+	from, text := 0, 0
+	for i := range items {
+		if i-from == size || text >= batchText {
+			chunks = append(chunks, items[from:i])
+			from, text = i, 0
+		}
+		text += work[i]
+	}
+	return append(chunks, items[from:])
 }
 
 // dropTrimmedNew takes the items the trim removed out of the new ones the commit reports.
@@ -574,9 +672,9 @@ func (d *DB) applyItems(ctx context.Context, tx *sql.Tx, res *fetch.Result, item
 	seenTomb = append(seenTomb, carriedTomb...)
 
 	rekeyLeftover := map[string]bool{}
-	if single && res.Snap.RekeyPending && res.Outcome == fetch.OutcomeOK {
+	if res.Snap.RekeyPending && res.Outcome == fetch.OutcomeOK {
 		var err error
-		if fresh, err = d.rekey(ctx, tx, feedID, res.Feed.Items, fresh, rekeyLeftover, st); err != nil {
+		if fresh, err = d.rekey(ctx, tx, feedID, res.Feed.Items, fresh, single, rekeyLeftover, st); err != nil {
 			return err
 		}
 	}
@@ -675,7 +773,7 @@ func (d *DB) applyItems(ctx context.Context, tx *sql.Tx, res *fetch.Result, item
 			if err != nil {
 				return err
 			}
-			if _, err := insContent.ExecContext(ctx, id, it.ContentHTML, it.ContentText, enc, cats); err != nil {
+			if _, err := insContent.ExecContext(ctx, id, it.ContentHTML, searchText(it.ContentText), enc, cats); err != nil {
 				return err
 			}
 			if res.HoldUIDs[it.UID] && mutedBy == nil {
@@ -753,6 +851,12 @@ func updateItem(ctx context.Context, tx *sql.Tx, e existingRow, it *fetch.Item, 
 		sets, args = append(sets, "content_changed_at = ?"), append(args, now)
 	}
 	args = append(args, e.id)
+	if textChanged && (it.Title != e.title || it.Author != e.author) {
+		// The search index takes the whole article out and in again for a new title, so the old text goes first.
+		if _, err := tx.ExecContext(ctx, "UPDATE item_content SET content_text = '' WHERE item_id = ?", e.id); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, "UPDATE items SET "+strings.Join(sets, ", ")+" WHERE id = ?", args...); err != nil {
 		return err
 	}
@@ -762,7 +866,7 @@ func updateItem(ctx context.Context, tx *sql.Tx, e existingRow, it *fetch.Item, 
 	}
 	if textChanged {
 		_, err = tx.ExecContext(ctx, `UPDATE item_content SET content_html = ?, content_text = ?, enclosures_json = ? WHERE item_id = ?`,
-			it.ContentHTML, it.ContentText, enc, e.id)
+			it.ContentHTML, searchText(it.ContentText), enc, e.id)
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE item_content SET content_html = ?, enclosures_json = ? WHERE item_id = ?`,
@@ -773,7 +877,9 @@ func updateItem(ctx context.Context, tx *sql.Tx, e existingRow, it *fetch.Item, 
 // rekey re-keys rows of this feed that are missing from the document by uid
 // but whose URL uniquely matches exactly one new item, keeping their state.
 // Unmatched new items are inserted read. It returns the items still to insert.
-func (d *DB) rekey(ctx context.Context, tx *sql.Tx, feedID int64, doc, fresh []fetch.Item, leftover map[string]bool, st *commitState) ([]fetch.Item, error) {
+// A document of long texts comes in several chunks (inChunks), and fresh are the new items of one: how many have an
+// address is then counted over the document once, before the first is stored.
+func (d *DB) rekey(ctx context.Context, tx *sql.Tx, feedID int64, doc, fresh []fetch.Item, single bool, leftover map[string]bool, st *commitState) ([]fetch.Item, error) {
 	inDoc := make(map[string]bool, len(doc))
 	for _, it := range doc {
 		inDoc[it.UID] = true
@@ -785,12 +891,17 @@ func (d *DB) rekey(ctx context.Context, tx *sql.Tx, feedID int64, doc, fresh []f
 		}
 		return url
 	}
+	wanted := make(map[string]bool, len(fresh))
+	for i := range fresh {
+		wanted[key(fresh[i].URLLeftOut, fresh[i].URL, fresh[i].TextHash)] = true
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT id, uid, "+storedAddressSQL("url")+
 		", CASE WHEN url = '' OR "+longAddressSQL("url")+" THEN text_hash ELSE '' END FROM items WHERE feed_id = ?", feedID)
 	if err != nil {
 		return nil, err
 	}
-	cand := map[string][]int64{}
+	stored := map[string]bool{}
+	cand := map[string][]int64{} // at most two for each key of a new item: enough to see that the key is not unique
 	for rows.Next() {
 		var id int64
 		var uid, url, textHash string
@@ -798,17 +909,27 @@ func (d *DB) rekey(ctx context.Context, tx *sql.Tx, feedID int64, doc, fresh []f
 			rows.Close()
 			return nil, err
 		}
-		if k := key(textHash != "", url, textHash); k != "" && !inDoc[uid] && !st.adopted[id] {
+		if inDoc[uid] {
+			stored[uid] = true
+		} else if k := key(textHash != "", url, textHash); k != "" && wanted[k] && len(cand[k]) < 2 && !st.adopted[id] {
 			cand[k] = append(cand[k], id)
 		}
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	newByURL := map[string]int{}
-	for i := range fresh {
-		if k := key(fresh[i].URLLeftOut, fresh[i].URL, fresh[i].TextHash); k != "" {
-			newByURL[k]++
+	newByURL := st.rekeyKeys
+	if newByURL == nil {
+		newByURL = map[string]int{}
+		all := fresh
+		if !single {
+			all = doc
+			st.rekeyKeys = newByURL
+		}
+		for i := range all {
+			if k := key(all[i].URLLeftOut, all[i].URL, all[i].TextHash); k != "" && !stored[all[i].UID] {
+				newByURL[k]++
+			}
 		}
 	}
 	var out []fetch.Item

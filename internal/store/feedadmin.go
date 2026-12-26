@@ -491,23 +491,30 @@ func (d *DB) finishFeedDelete(ctx context.Context, id int64, deleteStarred bool)
 	return removed && err == nil, err
 }
 
-// PurgeArchiveUnstarred deletes the archive feed's unstarred items and returns
-// how many went and the archive feed's id (0 when there is none).
+// PurgeArchiveUnstarred deletes the archive feed's unstarred items, in batches as purgeFeedItems does, and returns
+// how many went (also when a later batch fails) and the archive feed's id (0 when there is none).
 func (d *DB) PurgeArchiveUnstarred(ctx context.Context) (deleted, archiveID int64, err error) {
-	err = d.WithWrite(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, "SELECT id FROM feeds WHERE disabled_reason = 'archive'").Scan(&archiveID); errors.Is(err, sql.ErrNoRows) {
-			return nil
-		} else if err != nil {
-			return err
+	for {
+		n, err := d.batch(ctx, func(ctx context.Context, tx *sql.Tx) (int64, error) {
+			if err := tx.QueryRowContext(ctx, "SELECT id FROM feeds WHERE disabled_reason = 'archive'").Scan(&archiveID); errors.Is(err, sql.ErrNoRows) {
+				return 0, nil
+			} else if err != nil {
+				return 0, err
+			}
+			res, err := tx.ExecContext(ctx, purgeItemsSQL, archiveID, true, trimBatch, batchText)
+			if err != nil {
+				return 0, err
+			}
+			return res.RowsAffected()
+		})
+		if err != nil || n == 0 {
+			return deleted, archiveID, err
 		}
-		res, err := tx.ExecContext(ctx, "DELETE FROM items WHERE starred = 0 AND feed_id = ?", archiveID)
-		if err != nil {
-			return err
+		deleted += n
+		if afterPurgeBatch != nil {
+			afterPurgeBatch()
 		}
-		deleted, err = res.RowsAffected()
-		return err
-	})
-	return deleted, archiveID, err
+	}
 }
 
 // MarkFetchRead marks read the unread items (and ledger rows) of feedID whose

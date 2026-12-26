@@ -450,7 +450,7 @@ var settingDefs = withScopes([]settingDef{
 			}
 			return nil, "must be " + retentionChoicesText() + ", or 0 (unlimited)"
 		}},
-	{Key: "retention.restore_days", Label: "Days you can restore removed articles", Description: "How long a removed article can still be brought back by a sync app. Zero turns this off.",
+	{Key: "retention.restore_days", Label: "Days you can restore removed articles", Description: "How long a removed article can still be brought back by a sync app. Kipple keeps up to 64 MB of them for each feed. Zero turns this off.",
 		Group: groupLibrary, Kind: "int", Min: new(0), Max: new(store.MaxRestoreDays), Step: new(1), Unit: "days", Surface: surfaceSettings, check: intIn(0, store.MaxRestoreDays)},
 
 	{Key: "imgproxy.mode", Label: "Load images through Kipple", Description: "Kipple fetches each image and serves it itself, so the sites that host images never see you. \"Only insecure images\" lets your device load secure images straight from their sites.",

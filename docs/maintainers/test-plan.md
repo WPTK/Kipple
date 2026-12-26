@@ -75,7 +75,7 @@ CI runs `go test -race -shuffle=on -timeout 15m` over every package, split acros
   - a run with `total = 0` finishes immediately.
 - **Reply channels:** a per-feed refresh whose handler timed out, followed by another priority job, both complete, and the dispatcher keeps ticking.
 - **Commit-gate fairness:** during a 138-feed run against local fixtures, a loop of API `SetRead` writes has p99 latency ≤ 250 ms.
-- Chunked commits over 500 items.
+- Chunked commits over 500 items, and over 1 MiB of text.
 - **Trim on every success:** a `not_modified` fetch after lowering N trims.
 - **Shutdown:**
   - `TestShutdownDuringLargeRun` covers shutdown during a large run in under 15 s, a completed fetch committing its fetch_log row, no worker blocking on `doneCh`, and waiting handlers returning (`ErrStopped`, which the API maps to 503 `shutting_down`);
@@ -95,6 +95,7 @@ CI runs `go test -race -shuffle=on -timeout 15m` over every package, split acros
   - a restore after the stub purge is ignored with `OK`.
 - A tombstoned uid is not re-inserted and its `last_seen_at` is bumped.
 - The purges respect `trimmed_at`/`restore_days` and `last_seen_at`.
+- What the trims of one feed leave: at most 64 MB of stubs, those trimmed last, and 50,000 ledger rows, those seen last.
 - **Unsubscribe with starred items:**
   - the items move to the archive feed, which is never in `subscription/list`; `origin.streamId` = archive, `origin.title` = the original feed;
   - ledger rows and stubs cascade;

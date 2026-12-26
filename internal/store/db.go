@@ -84,6 +84,9 @@ type DB struct {
 	// ftPend is the set of items queued for ingest extraction (the Reader hold).
 	ftPend ftPending
 
+	// leftBehind lets one capLeftBehind read at a time: the workers together would take every reader connection.
+	leftBehind sync.Mutex
+
 	closeOnce sync.Once
 	closeErr  error
 }

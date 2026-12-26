@@ -79,3 +79,34 @@ func TestUnsubscribeEmptyArchiveIsDeleted(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, e.count("SELECT count(*) FROM feeds WHERE id = ?", arch))
 }
+
+// Emptying the archive of unstarred articles ends a batch with the one at which the texts reach batchText, as every other
+// deletion does. What is starred stays, and when the request ends between two batches the count is what went.
+func TestPurgeArchiveInBatches(t *testing.T) {
+	shrink(t, &batchText, 1<<10)
+	e := newEnv(t)
+	a := e.addFeed("https://ex.com/a")
+	e.fetchBody(a, rss(longSpecs(8, 400)...))
+	e.exec("UPDATE items SET starred = 1")
+	_, err := e.db.Unsubscribe(e.ctx, []FeedRef{{ID: a}})
+	require.NoError(t, err)
+	arch := archiveID(e)
+	e.exec("UPDATE items SET starred = 0 WHERE title != 'title g0'")
+
+	ctx, cancel := context.WithCancel(e.ctx)
+	defer cancel()
+	afterPurgeBatch = cancel
+	t.Cleanup(func() { afterPurgeBatch = nil })
+	n, id, err := e.db.PurgeArchiveUnstarred(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, arch, id)
+	require.EqualValues(t, 3, n, "three articles of 400 bytes are past 1 KiB")
+	require.Equal(t, 5, e.count("SELECT count(*) FROM items"))
+
+	afterPurgeBatch = nil
+	n, _, err = e.db.PurgeArchiveUnstarred(e.ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, n)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM items WHERE feed_id = ? AND title = 'title g0'", arch))
+	e.exec("INSERT INTO items_fts(items_fts) VALUES('integrity-check')")
+}

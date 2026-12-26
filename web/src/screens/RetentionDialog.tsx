@@ -29,7 +29,7 @@ export function RetentionDialog({ keep, apply, onConfirm, onClose }: { keep?: nu
         preview.isSuccess
           ? none
             ? "Every feed is already within its limit, so nothing is removed."
-            : `About ${plural(n, "article", "articles")} from ${plural(preview.data.feeds, "feed", "feeds")} will be removed now, read or unread. Starred articles stay.${days > 0 ? ` Sync apps can still open the removed articles for ${plural(days, "day", "days")}.` : ""}`
+            : `About ${plural(n, "article", "articles")} from ${plural(preview.data.feeds, "feed", "feeds")} will be removed now, read or unread. Starred articles stay.${days > 0 ? ` Sync apps can still open the removed articles for up to ${plural(days, "day", "days")}.` : ""}`
           : "Articles beyond each feed's limit are removed now, read or unread. Starred articles stay."
       }
       footer={

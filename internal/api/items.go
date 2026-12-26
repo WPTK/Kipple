@@ -597,6 +597,24 @@ func (s *Server) markRead(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if req.Scope != nil {
+		n, long, err := s.db.MarkLongScope(r.Context(), scope, filter, maxID, now, maxMarkIDs, maxLedgerIDs)
+		if long {
+			s.log.Debug("api: mark-read", "reason", req.Reason, "read", read, "changed", n)
+			if s.opt.Hub != nil {
+				s.opt.Hub.Publish("resync", map[string]any{}) // also when a later batch failed: the earlier ones stay marked
+			}
+			s.noteCounts()
+		}
+		if err != nil {
+			s.serverError(w, "mark-read", err)
+			return
+		}
+		if long {
+			writeJSON(w, http.StatusOK, map[string]any{"changed": []string{}, "restored": []string{}, "ledger_ids": []string{}, "count": n, "undoable": false})
+			return
+		}
+	}
 	var res store.StateResult
 	err := s.db.WithWrite(r.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		var err error

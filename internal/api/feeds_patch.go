@@ -434,13 +434,13 @@ func (s *Server) deleteFeed(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) purgeArchive(w http.ResponseWriter, r *http.Request) {
 	n, archive, err := s.db.PurgeArchiveUnstarred(r.Context())
+	if n > 0 { // also when a later batch failed
+		s.publishFeedChanged(archive)
+		s.noteCounts()
+	}
 	if err != nil {
 		s.serverError(w, "purge archive", err)
 		return
-	}
-	if n > 0 {
-		s.publishFeedChanged(archive)
-		s.noteCounts()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": n})
 }

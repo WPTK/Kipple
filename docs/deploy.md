@@ -720,8 +720,8 @@ every release you skip in `CHANGELOG.md`.
 Kipple keeps the newest N articles per feed (the global `retention.default`, 250 unless you change it, or a per-feed
 value) and trims after each fetch and when you lower a value. Starred articles are never trimmed. Trimmed articles leave
 small stubs so that read state and Reader API ids stay consistent, and `retention.restore_days` (90 by default) keeps
-enough to bring a recently trimmed article back; a nightly job removes the trimmed records once they are at least 180 days old. Stats events are never
-trimmed.
+enough to bring a recently trimmed article back, up to 64 MB for each feed; a nightly job removes the trimmed records
+once they are at least 180 days old. Stats events are never trimmed.
 
 SQLite reuses space freed by trimming for new articles, but it does not shrink the file by itself: Kipple does not run
 `VACUUM` or use `auto_vacuum`, so `kipple.db` stays at its high-water mark after you lower retention or delete many
