@@ -63,6 +63,11 @@ describe("searchSettings", () => {
     expect(ids("dark", list)).toEqual(["dark", "theme"]);
     expect(ids("font size", list)).toEqual(["size"]);
   });
+
+  it("counts the first 12 words", () => {
+    expect(ids("font ".repeat(11) + "nothing")).toEqual([]);
+    expect(ids("font ".repeat(12) + "nothing")).toEqual(["a.font"]);
+  });
 });
 
 describe("the written entries", () => {

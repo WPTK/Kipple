@@ -207,8 +207,26 @@
       else err("Sign-in failed.");
     });
   });
+  // What the app keeps on this device goes with an explicit sign-out, as with the app's own (wipeOfflineData in
+  // web/src/lib/offline.ts): the changes and statistics waiting to be sent, and the copies of articles, lists and pictures.
+  function wipeDevice() {
+    try {
+      Object.keys(localStorage).forEach(function (k) { if (k === "kipple-offline-counts" || k.indexOf("kipple.stats.q") === 0) localStorage.removeItem(k); });
+      indexedDB.deleteDatabase("kipple-offline");
+    } catch (e) { /* storage is off: nothing is kept */ }
+    // The worker too: an answer still on its way to it must not be kept after this.
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: "clear-data" });
+    if (typeof caches === "undefined") return Promise.resolve();
+    return Promise.all(["kipple-data", "kipple-images-2", "kipple-images"].map(function (n) { return caches.delete(n); })).catch(function () {});
+  }
   $("logout").addEventListener("click", function () {
-    api("POST", "/api/auth/logout").then(function () { stop(); show(false); });
+    err("");
+    api("POST", "/api/auth/logout").then(function (r) {
+      // Kipple answers 204, or 401 when the session had ended already. Anything else (also the page of a sign-in proxy,
+      // a 200) is no sign-out: what waits here to be sent is still to be sent.
+      if (r.status !== 204 && r.status !== 401) { err("Sign-out failed (" + r.status + ")."); return; }
+      return wipeDevice().then(function () { stop(); show(false); });
+    }, function () { err("Sign-out failed: cannot reach the server."); });
   });
   $("refresh").addEventListener("click", function () {
     err("");

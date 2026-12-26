@@ -65,6 +65,17 @@ describe("splitText", () => {
     const parts = splitText("word ".repeat(100), 60);
     expect(parts.every((p) => p.length <= 60)).toBe(true);
   });
+  it("goes over a long run of marks once", () => {
+    const text = `${".".repeat(40_000)}x and the rest.`;
+    const start = performance.now();
+    expect(splitText(text).join("").replaceAll(" ", "")).toBe(text.replaceAll(" ", ""));
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+  it("cuts a long run of accents no shorter than other text", () => {
+    expect(splitText("\u0301".repeat(1000), 100).length).toBeLessThanOrEqual(20);
+    // A letter still keeps the accents it has.
+    expect(splitText("e\u0301\u0302\u0303".repeat(100), 50).every((p) => p.startsWith("e"))).toBe(true);
+  });
 });
 
 /** The Listen bar over an article with this markup, reading it. */

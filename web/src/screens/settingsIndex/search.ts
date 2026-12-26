@@ -47,9 +47,12 @@ function weightOf(word: string, f: Fields): number {
   return best;
 }
 
+/** Only the first words of a query count, as in the article search: each synonym in it is one more version of the query to try. */
+const MAX_WORDS = 12;
+
 /** The query as words, and the same query with each synonym phrase it contains swapped for its alternatives. */
 function variants(query: string): string[][] {
-  const base = words(query);
+  const base = words(query).slice(0, MAX_WORDS);
   const out = [base];
   for (const [key, alts] of Object.entries(SYNONYMS)) {
     const k = words(key);

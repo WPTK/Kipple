@@ -66,7 +66,8 @@ export function buildRegexes(terms: string[], g: Pick<Group, "caseSensitive" | "
   const out: RegExp[] = [];
   const seen = new Set<string>();
   for (const t of terms) {
-    const f = foldTerm(t.trim(), g);
+    // Trimmed once folded, as in the engine: an accent typed by itself ("´") folds to a space.
+    const f = foldTerm(t, g).trim();
     if (f.length === 0 || seen.has(f)) continue;
     seen.add(f);
     try {

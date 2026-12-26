@@ -13,9 +13,10 @@ export function speechSupported(): boolean {
 
 /**
  * Where a sentence ends, in any script. The Latin marks end one only before a space (3.14, example.com); the marks of
- * other scripts (the ideographic full stop, the Arabic question mark, the danda) end one wherever they stand.
+ * other scripts (the ideographic full stop, the Arabic question mark, the danda) end one wherever they stand. A run of
+ * Latin marks counts as one: it is looked at from its first mark only.
  */
-const SENTENCE_END = /[.!?]+["'\p{Pe}\p{Pf}]*(?=\s|$)|[^\P{Sentence_Terminal}.!?]+["'\p{Pe}\p{Pf}]*/gu;
+const SENTENCE_END = /(?<![.!?])[.!?]+["'\p{Pe}\p{Pf}]*(?=\s|$)|[^\P{Sentence_Terminal}.!?]+["'\p{Pe}\p{Pf}]*/gu;
 
 function sentences(text: string): string[] {
   const out: string[] = [];
@@ -35,7 +36,7 @@ function cutAt(s: string, max: number): number {
   const comma = [...s.slice(0, max).matchAll(/\p{Terminal_Punctuation}/gu)].at(-1);
   if (comma && comma.index >= max / 2) return comma.index + comma[0].length;
   let at = max;
-  while (at > 1 && /^[\p{M}\uDC00-\uDFFF]/u.test(s.slice(at))) at--;
+  while (at > max / 2 && /^[\p{M}\uDC00-\uDFFF]/u.test(s.slice(at))) at--;
   return at;
 }
 

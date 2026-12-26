@@ -21,6 +21,14 @@ describe("article headings", () => {
       expect(parseFloat(sizes.at(-1)!)).toBeGreaterThan(0);
     });
   }
+  it("are balanced once, with everything inside them", () => {
+    const all = rules();
+    const balanced = all.findIndex((r) => r.sel.startsWith(".article-body h1,") && /text-wrap-style:\s*balance;/.test(r.body));
+    const inside = all.findIndex((r) => r.sel === ".article-body :is(h1, h2, h3, h4, h5, h6) *");
+    expect(balanced).toBeGreaterThan(-1);
+    expect(all[inside]?.body).toMatch(/text-wrap-style:\s*auto;/);
+    expect(inside).toBeGreaterThan(balanced); // of the same weight, so the later one counts
+  });
 });
 
 describe("room under the offline notice", () => {
@@ -85,7 +93,7 @@ describe("choice rows keep a 44px touch size", () => {
 
 describe("status-bar cover", () => {
   it("is a solid, fixed, touch-through strip the height of the notch inset, in the page background", () => {
-    const r = rules().find((x) => x.sel.endsWith("#kp-top-cover"));
+    const r = rules().find((x) => x.sel.endsWith("#top-cover"));
     expect(r?.body).toMatch(/position:\s*fixed;/);
     expect(r?.body).toMatch(/top:\s*0;/);
     expect(r?.body).toMatch(/height:\s*env\(safe-area-inset-top\);/);
@@ -97,7 +105,12 @@ describe("status-bar cover", () => {
 
   it("is in the page before the app root, hidden from assistive technology", () => {
     const html = readFileSync("index.html", "utf8");
-    expect(html).toMatch(/<div id="kp-top-cover" aria-hidden="true"><\/div>\s*<div id="root">/);
+    expect(html).toMatch(/<div id="top-cover" aria-hidden="true"><\/div>\s*<div id="root">/);
+  });
+
+  it("has no id an article can have: the server puts kp- before every id and name in an article", () => {
+    expect(css).not.toMatch(/#kp-[\w-]+[^;{}]*\{/);
+    expect(readFileSync("index.html", "utf8")).not.toMatch(/\bid="kp-/);
   });
 });
 
