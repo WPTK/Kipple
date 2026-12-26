@@ -124,8 +124,8 @@ the library above:
 | 1,000, 2,000, 3,000 | HTTP 500 | 10 s each (the writer's deadline) |
 
 The cost grows faster than linearly with the number of folders (doubling the folders from 250 to 500 tripled the time),
-and an import of somewhere between 500 and 1,000 folders cannot finish in one write. This is known and PR #233 changes the import;
-re-run the bench after it merges.
+and an import of somewhere between 500 and 1,000 folders could not finish in one write. PR #233 changed the import after
+this run, and a library takes at most 1,000 folders.
 
 ### Full-text search (warm)
 
@@ -275,7 +275,8 @@ Anything that failed or was slow enough to matter is an issue:
   more than 75,000 items, is refused as too broad (see Full-text search above).
 - [#237](https://github.com/WPTK/Kipple/issues/237): a refresh of 500 feeds takes 20 s with the nested folder tree, 6
   times the flat-tree figure.
-- OPML import of a folder tree fails somewhere between 500 and 1,000 folders (the writer's deadline); known, PR #233.
+- OPML import of a folder tree failed somewhere between 500 and 1,000 folders (the writer's deadline); PR #233 changed
+  the import after this run.
 
 Nothing else failed: every backup restored with the same counts, every upgrade completed and passed the integrity
 check, and no interactive call needed more than 2 s.

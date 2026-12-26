@@ -199,6 +199,10 @@ it, and the import report lists that folder under `folders_refused` (the first 1
 you ask for "move feeds that already exist into the file's folders" (`kipple import -move-existing`, or
 `POST /api/opml?move_existing=true`); folders that this leaves with no feeds are listed under `folders_emptied` and kept.
 
+Kipple keeps at most 10,000 feeds and 1,000 folders; a library that already has more keeps them. An import lists the
+feeds it has no room for under `skipped` and the folders under `folders_refused`, whose feeds go into the nearest folder
+above. A file with more than 10,000 feeds is refused.
+
 `kipple import [-mark-read-older-than-days N] [-move-existing] <file.opml | ->` is safe while the server runs and prints JSON on standard output. The flags must come before the file. Pipe the file in, because the container user cannot read a bind-mounted `/import`:
 
     docker exec -i kipple /kipple import - < feeds.opml

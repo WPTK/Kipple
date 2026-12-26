@@ -543,6 +543,32 @@ func TestContentsEnvelopeAndSwiftFatalFields(t *testing.T) {
 	require.NotContains(t, w.Body.String(), `"enclosure":null`)
 }
 
+// Every address a client is given is http or https. A restored library can hold others: they are left out.
+func TestOnlyWebAddresses(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := h.addFeed("https://a.example/f", "Alpha", "")
+	id := h.addItem(f, itemSeed{Title: "odd", URL: "ftp://a.example/1", Enclosure: `[{"url":"ftp://a.example/2.mp3","type":"audio/mpeg","length":"1"},{"url":"http://a.example/1.mp3","type":"audio/mpeg","length":"1"}]`})
+	require.NoError(t, h.db.WithWrite(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE feeds SET site_url = 'ftp://a.example/', url = 'ftp://a.example/f' WHERE id = ?", f)
+		return err
+	}))
+	for _, w := range []*httptest.ResponseRecorder{
+		h.post(rd+"stream/items/contents", "T="+h.tok+"&"+contentsBody(FormatLongID(id))),
+		h.get(rd + "stream/contents/" + rl + "?output=json"),
+		h.get(rd + "subscription/list?output=json"),
+	} {
+		require.Equal(t, 200, w.Code)
+		require.NotContains(t, w.Body.String(), "ftp:")
+	}
+	require.Contains(t, h.get(rd+"stream/contents/"+rl+"?output=json").Body.String(), `"enclosure":[{"href":"http://a.example/1.mp3"`)
+
+	require.Equal(t, "HTTPS://a.example/", webAddress("HTTPS://a.example/"))
+	for _, s := range []string{"", "http:/", "//a.example/", "ftp://a.example/", " https://a.example/"} {
+		require.Empty(t, webAddress(s), s)
+	}
+}
+
 func TestContentsIDFormsTrimmedAndUnknown(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

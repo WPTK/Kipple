@@ -62,7 +62,7 @@ type Recorder interface {
 	// RecordMany records a batch of events from one request: it reads stats.enabled and the time
 	// zone once, and drops invalid events like Record. Only a database failure is an error.
 	RecordMany(tx *sql.Tx, evs []Event) error
-	// RecordStars records one star or unstar event per id (kind is KindStar or
+	// RecordStars records one star or unstar event per id and day (kind is KindStar or
 	// KindUnstar) for a bulk edit, in one pass; ErrDropped ids are skipped.
 	RecordStars(tx *sql.Tx, kind, client string, ids []int64) error
 }
@@ -209,7 +209,7 @@ func (r *SQL) record(ctx context.Context, tx *sql.Tx, ev Event, loc *time.Locati
 	})
 }
 
-// RecordStars records one star or unstar event per id in a single transaction.
+// RecordStars records one star or unstar event per id and day in a single transaction.
 // It loads the time zone once and looks each feed up once, so a 10k-id bulk
 // edit stays inside the write deadline. ErrDropped ids are skipped.
 func (r *SQL) RecordStars(tx *sql.Tx, kind, client string, ids []int64) error {
@@ -228,7 +228,11 @@ func (r *SQL) RecordStars(tx *sql.Tx, kind, client string, ids []int64) error {
 		TS: now.Unix(), LocalDate: lt.Format("2006-01-02"), LocalHour: lt.Hour(), LocalWeekday: int(lt.Weekday()),
 		Kind: kind, Client: client,
 	}
-	seen := make(map[int64]struct{}, len(ids)) // a repeated id records one event, live or ledger
+	// An item counts once a day, live or ledger, also when it is repeated in ids: these rows are never trimmed.
+	seen, err := store.StatItemsOn(ctx, tx, kind, row.LocalDate, row.TS)
+	if err != nil {
+		return err
+	}
 	uniq := ids[:0:0]
 	for _, id := range ids {
 		if _, dup := seen[id]; !dup {

@@ -70,6 +70,9 @@ func (g *gen) url(i int) string {
 	case g.has(wDupes):
 		return weirdURLs[g.r.Intn(6)] // the same feed written six ways
 	}
+	if g.has(wLongText) && g.r.Intn(8) == 0 {
+		return fmt.Sprintf("https://rss.example.com/f%d?", i) + strings.Repeat("q", 4000) // near the longest a feed may have
+	}
 	return fmt.Sprintf("https://rss.example.com/f%d", i)
 }
 
@@ -142,7 +145,11 @@ func OPMLFromSeed(seed uint64, k DocKnobs) []byte {
 		switch g.r.Intn(4) {
 		case 0:
 			if open < depth {
-				fmt.Fprintf(&g.b, `<outline text="%s">`, esc(g.text(i)))
+				name := g.text(i)
+				if g.has(wLongText) && g.r.Intn(3) == 0 {
+					name = strings.Repeat("\U0001F4F0", 100) // the longest name a folder may have, in bytes too
+				}
+				fmt.Fprintf(&g.b, `<outline text="%s">`, esc(name))
 				open++
 				continue
 			}
@@ -173,6 +180,20 @@ func OPMLFromSeed(seed uint64, k DocKnobs) []byte {
 	}
 	g.b.WriteString(strings.Repeat("</outline>", open) + "</body></opml>")
 	return g.out()
+}
+
+// OPMLOf builds a plain OPML document with that many folders and, after them, feeds.
+func OPMLOf(folders, feeds int) []byte {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><opml version="2.0"><head><title>many</title></head><body>`)
+	for i := range folders {
+		fmt.Fprintf(&b, `<outline text="Folder %d"/>`, i)
+	}
+	for i := range feeds {
+		fmt.Fprintf(&b, `<outline type="rss" text="Feed %d" xmlUrl="https://rss.example.com/f%d"/>`, i, i)
+	}
+	b.WriteString("</body></opml>")
+	return []byte(b.String())
 }
 
 // AtomFromSeed builds an Atom feed with the entries and oddities the knobs select.

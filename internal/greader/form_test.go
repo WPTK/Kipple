@@ -12,7 +12,9 @@ import (
 )
 
 // readParams reads the request as the API does, with the default body cap.
-func readParams(r *http.Request, raw bool) *Params { return readParamsLimit(r, raw, maxBody, false) }
+func readParams(r *http.Request, raw bool) *Params {
+	return readParamsLimit(r, raw, maxBody, maxPairs, false)
+}
 
 func postForm(body, ctype, query string) *Params {
 	r := httptest.NewRequest(http.MethodPost, "/x?"+query, strings.NewReader(body))

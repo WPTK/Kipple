@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -104,7 +105,26 @@ type API struct {
 
 	// seen is when an authenticated Reader API call last arrived (unix nanoseconds, 0 = never).
 	seen atomic.Int64
+
+	// line is the one place all Reader API requests together have in the line for the writer (store.InLine).
+	line chan struct{}
+
+	// atWork holds a token for each authenticated request at work, largeBodies one for each of those with a body over
+	// maxLoginBody or of unknown length.
+	atWork, largeBodies chan struct{}
 }
+
+const (
+	// maxAtWork bounds the authenticated requests at work at once: each keeps its parameters and the part of its answer
+	// that is on the way, up to a few MiB, for as long as its client takes to send or to read.
+	maxAtWork = 16
+	// maxLargeBodies bounds those of them with a large body (an import, the ids of a long edit-tag), which keep more.
+	maxLargeBodies = 4
+	// placeWait is how long a request waits for its place before it is told to come back. An app that asks for all its
+	// unread articles in many requests at once, over a slow line, needs that long; the body must still arrive within the
+	// server's read timeout (30 s).
+	placeWait = 20 * time.Second
+)
 
 // route is one endpoint under /reader/api/0/.
 type route struct {
@@ -133,7 +153,10 @@ func New(opt Options) *API {
 	a := &API{
 		db: opt.DB, log: opt.Logger, wake: opt.Wake, opt: opt,
 		now: opt.Now, ver: opt.Verifier,
-		routes: map[string]route{},
+		routes:      map[string]route{},
+		line:        make(chan struct{}, 1),
+		atWork:      make(chan struct{}, maxAtWork),
+		largeBodies: make(chan struct{}, maxLargeBodies),
 	}
 	if a.log == nil {
 		a.log = slog.Default()
@@ -255,7 +278,7 @@ func (a *API) serve(w http.ResponseWriter, r *http.Request, rest string) {
 		c.icon(strings.TrimPrefix(rest, "/icon/"))
 		return
 	case rest == "/accounts/ClientLogin":
-		c.p = readParamsLimit(r, false, maxLoginBody, false)
+		c.p = readParamsLimit(r, false, maxLoginBody, maxLoginPairs, false)
 		if c.rejectParams() {
 			return
 		}
@@ -280,17 +303,39 @@ func (a *API) serve(w http.ResponseWriter, r *http.Request, rest string) {
 		c.unauthorized()
 		return
 	}
-	limit := int64(maxBody)
+	limit, pairs := int64(maxBody), maxPairs
 	if !hdrOK {
-		limit = maxLoginBody
+		limit, pairs = maxLoginBody, maxUnprovenPairs
+	} else {
+		// Taken before anything is read, so a request that waits holds nothing in memory. The place for a large body comes
+		// first: waiting for it must not take one that a small request could use.
+		places := []chan struct{}{a.atWork}
+		if r.Method == http.MethodPost && (r.ContentLength < 0 || r.ContentLength > maxLoginBody) {
+			places = []chan struct{}{a.largeBodies, a.atWork}
+		}
+		until := time.Now().Add(placeWait)
+		for _, p := range places {
+			if !takePlace(r.Context(), p, time.Until(until)) {
+				c.busy()
+				return
+			}
+			defer func() { <-p }()
+		}
 	}
-	c.p = readParamsLimit(r, rt.raw, limit, rt.repair)
+	c.p = readParamsLimit(r, rt.raw, limit, pairs, rt.repair)
 	if c.rejectParams() {
 		return
 	}
 	if !c.authenticate(acct, rt) {
 		c.unauthorized()
 		return
+	}
+	if !hdrOK { // known only by the T of its body, which is read: it does not wait with it
+		if !takePlace(r.Context(), a.atWork, 0) {
+			c.busy()
+			return
+		}
+		defer func() { <-a.atWork }()
 	}
 	a.touch()
 	if !found {
@@ -303,12 +348,37 @@ func (a *API) serve(w http.ResponseWriter, r *http.Request, rest string) {
 		c.text(http.StatusMethodNotAllowed, "Method Not Allowed")
 		return
 	}
+	c.r = r.WithContext(store.InLine(r.Context(), a.line))
 	rt.h(c)
 }
 
-// rejectParams answers 413 for a body longer than its read cap (never act on a
-// truncated parse: the T or an id may have been cut off) and 400 for too many
-// pairs. It reports whether it answered.
+// takePlace takes a place, waiting up to wait for one; false means none came free.
+func takePlace(ctx context.Context, places chan struct{}, wait time.Duration) bool {
+	select {
+	case places <- struct{}{}:
+		return true
+	default:
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	select {
+	case places <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// busy answers a request that found no place.
+func (c *call) busy() {
+	c.a.log.Info("greader: no place came free; the client is told to come back", "path", logCut(c.path), "ua", logCut(c.r.UserAgent()))
+	c.w.Header().Set("Retry-After", "10")
+	c.text(http.StatusServiceUnavailable, "Service Unavailable")
+}
+
+// rejectParams answers 413 for a body longer than its read cap or one that broke
+// off (never act on a truncated parse: the T or an id may have been cut off) and
+// 400 for too many pairs. It reports whether it answered.
 func (c *call) rejectParams() bool {
 	switch {
 	case c.p.truncated:
@@ -552,11 +622,12 @@ func (c *call) json(status int, v any) {
 }
 
 // jsonETag writes a list response with ETag = "sha256(body)[:16]" and answers a
-// matching If-None-Match with 304 (design §6.9).
-func (c *call) jsonETag(v any) {
-	body := marshal(v)
-	sum := sha256.Sum256(body)
-	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+// matching If-None-Match with 304 (design §6.9). write writes the same body each time: once to be hashed, then for the
+// client, so a long list is never held whole.
+func (c *call) jsonETag(write func(io.Writer)) {
+	sum := sha256.New()
+	write(sum)
+	etag := `"` + hex.EncodeToString(sum.Sum(nil)[:8]) + `"`
 	h := c.w.Header()
 	h.Set("ETag", etag)
 	for cand := range strings.SplitSeq(c.r.Header.Get("If-None-Match"), ",") {
@@ -568,18 +639,19 @@ func (c *call) jsonETag(v any) {
 	}
 	h.Set("Content-Type", "application/json; charset=utf-8")
 	c.w.WriteHeader(http.StatusOK)
-	_, _ = c.w.Write(body)
+	write(c.w)
 }
 
 // ok is the text/plain OK every write endpoint answers.
 func (c *call) ok() { c.text(http.StatusOK, "OK") }
 
-// serverError answers a genuine database failure (the only 5xx). A folder change
+// serverError answers a genuine database failure (the only 5xx but busy's 503). A folder change
 // the store refuses (store.FolderRefused: a name too long or with control
 // characters, a path another folder has, the nesting rules, a merge it cannot
-// do) is client data, never a 5xx: it is logged and answered OK with nothing
-// changed, like any other ignored value (a non-2xx wedges a client's sync queue),
-// and the client sees the old folders again on its next sync.
+// do, no room for another folder) is client data, never a 5xx: it is logged and
+// answered OK with nothing changed, like any other ignored value (a non-2xx
+// wedges a client's sync queue), and the client sees the old folders again on
+// its next sync.
 func (c *call) serverError(what string, err error) {
 	if store.FolderRefused(err) {
 		c.a.log.Warn("greader: "+what+": folder change refused", "err", err, "path", c.path, "ua", c.r.UserAgent())

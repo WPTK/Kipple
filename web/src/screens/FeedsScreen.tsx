@@ -89,6 +89,7 @@ function folderError(e: unknown): string {
   if (code === "folder_too_deep") return `Folders nest at most ${MAX_FOLDER_DEPTH} levels deep.`;
   if (code === "folder_cycle") return "A folder can't move inside itself or one of its subfolders.";
   if (code === "default_folder") return "The default folder stays at the top level and holds no subfolders.";
+  if (code === "too_many_folders") return "Kipple keeps at most 1,000 folders. Delete some first.";
   return errorMessage(e);
 }
 

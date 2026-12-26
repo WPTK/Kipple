@@ -22,6 +22,13 @@ const maxPairs = 20000
 // authenticated by header.
 const maxLoginBody = 64 << 10
 
+// maxLoginPairs caps the pairs of a ClientLogin's query and of its body. Clients send seven at most.
+const maxLoginPairs = 100
+
+// maxUnprovenPairs caps them for every other request without a valid Authorization header: room for a T and as many
+// ids as its body can hold.
+const maxUnprovenPairs = 4096
+
 // pair is one key=value from a body or query string, decoded and raw.
 type pair struct {
 	key, val       string // QueryUnescape'd (raw text kept on an unescape error)
@@ -36,15 +43,16 @@ type Params struct {
 	body    []pair
 	query   []pair
 	rawBody string
-	// tooMany is set when a query string or body exceeded maxPairs.
+	// tooMany is set when a query string or body held more pairs than the request may send.
 	tooMany bool
-	// truncated is set when the body was longer than the read cap. What was
-	// parsed is then incomplete (a T= or i= past the cap is missing), so callers
+	// truncated is set when the body was longer than the read cap or broke off.
+	// What was parsed is then incomplete (a T= or i= may be missing), so callers
 	// answer 413 instead of acting on it.
 	truncated bool
 }
 
-// capReader reads at most left bytes and records whether the source held more.
+// capReader reads at most left bytes and records (hit) whether the source held more or broke off: either way, what was
+// read is not the whole body.
 type capReader struct {
 	r    io.Reader
 	left int64
@@ -54,7 +62,7 @@ type capReader struct {
 func (c *capReader) Read(p []byte) (int, error) {
 	if c.left <= 0 {
 		var b [1]byte
-		if n, _ := c.r.Read(b[:]); n > 0 {
+		if n, err := c.r.Read(b[:]); n > 0 || err != nil && err != io.EOF {
 			c.hit = true
 		}
 		return 0, io.EOF
@@ -64,6 +72,9 @@ func (c *capReader) Read(p []byte) (int, error) {
 	}
 	n, err := c.r.Read(p)
 	c.left -= int64(n)
+	if err != nil && err != io.EOF { // the connection ended before the body did
+		c.hit = true
+	}
 	return n, err
 }
 
@@ -82,7 +93,13 @@ func splitPairsLimit(s string, repair bool) (out []pair, ok bool) {
 	}
 	work(len(s))
 	parts := strings.Split(s, "&")
-	out = make([]pair, 0, len(parts))
+	n := 0 // the parts that hold something: a run of '&' takes no room
+	for _, part := range parts {
+		if part != "" {
+			n++
+		}
+	}
+	out = make([]pair, 0, n)
 	for i := 0; i < len(parts); i++ {
 		part := parts[i]
 		if part == "" {
@@ -214,15 +231,16 @@ func unescape(s string) string {
 // readParamsLimit parses the query string and, for a POST, the body. Non-multipart
 // bodies are always treated as urlencoded, whatever the media type. When raw is
 // true the body is kept undecoded and unparsed (subscription/import reads OPML).
-// limit caps the body size in bytes.
+// limit caps the body size in bytes, and pairs the key=value pairs of the query and of the body, before any is parsed.
 // repair enables the raw folder name repair for the body (never the query).
-func readParamsLimit(r *http.Request, raw bool, limit int64, repair bool) *Params {
+func readParamsLimit(r *http.Request, raw bool, limit int64, pairs int, repair bool) *Params {
 	p := &Params{}
-	var ok bool
-	if p.query, ok = splitPairsLimit(r.URL.RawQuery, false); !ok {
+	if strings.Count(r.URL.RawQuery, "&") >= pairs {
 		p.tooMany = true
 		return p
 	}
+	// Parsed last: while the body is still arriving, the query is kept as its text alone.
+	defer func() { p.query, _ = splitPairsLimit(r.URL.RawQuery, false) }()
 	if r.Method != http.MethodPost || r.Body == nil {
 		return p
 	}
@@ -239,22 +257,24 @@ func readParamsLimit(r *http.Request, raw bool, limit int64, repair bool) *Param
 	}
 	if mt == "multipart/form-data" {
 		if boundary := mparams["boundary"]; boundary != "" {
-			p.readMultipart(multipart.NewReader(body, boundary))
+			p.readMultipart(multipart.NewReader(body, boundary), pairs)
 			return p
 		}
 	}
 	b, _ := io.ReadAll(body)
 	p.rawBody = string(b)
-	if p.body, ok = splitPairsLimit(p.rawBody, repair); !ok {
+	if strings.Count(p.rawBody, "&") >= pairs {
 		p.tooMany = true
+		return p
 	}
+	p.body, _ = splitPairsLimit(p.rawBody, repair)
 	return p
 }
 
 // maxPartValue caps one multipart form value; a longer one marks the parse truncated.
 const maxPartValue = 1 << 20
 
-func (p *Params) readMultipart(mr *multipart.Reader) {
+func (p *Params) readMultipart(mr *multipart.Reader, pairs int) {
 	for {
 		part, err := mr.NextPart()
 		if err != nil {
@@ -272,7 +292,7 @@ func (p *Params) readMultipart(mr *multipart.Reader) {
 			p.truncated = true
 			return
 		}
-		if len(p.body) >= maxPairs {
+		if len(p.body) >= pairs {
 			p.tooMany = true
 			return
 		}

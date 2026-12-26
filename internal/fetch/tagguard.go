@@ -45,6 +45,9 @@ type tagGuard struct {
 	err    error
 }
 
+// GuardTags is a tagGuard for the other XML from outside, an OPML file.
+func GuardTags(r io.Reader) io.Reader { return &tagGuard{r: r} }
+
 func (g *tagGuard) Read(p []byte) (int, error) {
 	if g.err != nil {
 		return 0, g.err

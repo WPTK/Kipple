@@ -939,11 +939,11 @@ func opmlWithFolders(n int, prefix string) []byte {
 	return []byte(b.String())
 }
 
-// benchImport imports OPML files that create 250 to 3000 nested folders, each size from a new prefix, and
-// records the request time and status of each. A failed import is a result, not an error: folder import
-// work grows faster than linearly with the number of folders and ends at the writer's 10 s deadline.
+// benchImport imports OPML files that create 50 to 250 nested folders, each size from a new prefix, and
+// records the request time and status of each. A failed import is a result, not an error. With the about
+// 540 folders of the library they stay below the most a library takes (store.MaxFolders).
 func benchImport(m *metrics, s *server) error {
-	for _, n := range []int{250, 500, 1000, 2000, 3000} {
+	for _, n := range []int{50, 100, 250} {
 		body := opmlWithFolders(n, fmt.Sprintf("Import %d folder", n))
 		t := time.Now()
 		code, _, _, err := s.req("POST", "/api/opml", body, "text/x-opml", nil)

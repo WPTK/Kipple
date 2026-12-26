@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -272,19 +273,44 @@ func (c *countingQuerier) QueryRowContext(ctx context.Context, query string, arg
 	return c.Querier.QueryRowContext(ctx, query, args...)
 }
 
-// The read side (FindLabel, folderByPath) stops at the first level that matches no folder: a label with a
-// hundred thousand '/' costs a bounded number of probes, so it needs no length gate.
+// The read side (FindLabel, folderByPath) stops at the first level that matches no folder: the longest label it looks up
+// costs a bounded number of probes.
 func TestFolderByPathLongLabelCostsFewProbes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.chain("a", "a", "a")
-	for _, label := range []string{strings.Repeat("a/", 100000) + "a", strings.Repeat("z/", 100000) + "z"} {
+	for _, label := range []string{strings.Repeat("a/", MaxFolderPathRunes/2) + "a", strings.Repeat("z/", MaxFolderPathRunes/2) + "z"} {
 		c := &countingQuerier{Querier: e.db.Reader()}
 		_, found, err := folderByPath(e.ctx, c, label)
 		require.NoError(t, err)
 		require.False(t, found)
 		require.LessOrEqual(t, c.rows, MaxFolderDepth*MaxFolderNameRunes, "probes for a %d-byte label", len(label))
 	}
+}
+
+// A label longer than any folder path is no folder's: looking it up takes no memory for its parts, however many it has.
+func TestFolderByPathLongLabelTakesNoMemory(t *testing.T) {
+	e := newEnv(t)
+	e.chain("a", "a", "a")
+	for _, label := range []string{strings.Repeat("/", 4<<20), strings.Repeat("a/", 2<<20)} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, found, err := folderByPath(e.ctx, e.db.Reader(), label)
+		runtime.ReadMemStats(&after)
+		require.NoError(t, err)
+		require.False(t, found)
+		require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(len(label)), "bytes allocated for a %d-byte label", len(label))
+	}
+	// The longest path a folder can have is still found.
+	names := make([]string, MaxFolderDepth)
+	for i := range names {
+		names[i] = strings.Repeat("ä", MaxFolderNameRunes)
+	}
+	ids := e.chain(names...)
+	id, found, err := folderByPath(e.ctx, e.db.Reader(), strings.Join(names, "/"))
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, ids[len(ids)-1], id)
 }
 
 func TestFolderMoveRefusesCycles(t *testing.T) {

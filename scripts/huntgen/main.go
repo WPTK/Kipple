@@ -92,7 +92,13 @@ func runDocs(args []string) error {
 			}
 		}
 	}
-	fmt.Printf("%d documents in %s\n", 3**n, *out)
+	// One more of each than a library holds (store.MaxFeeds, store.MaxFolders).
+	for name, b := range map[string][]byte{"opml-many-feeds.opml": hunt.OPMLOf(0, 10_001), "opml-many-folders.opml": hunt.OPMLOf(1001, 1)} {
+		if err := os.WriteFile(filepath.Join(*out, name), b, 0o600); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("%d documents in %s\n", 3**n+2, *out)
 	return nil
 }
 

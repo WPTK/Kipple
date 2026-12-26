@@ -43,6 +43,9 @@ func (d *DB) Subscriptions(ctx context.Context) ([]Subscription, error) {
 		if err := rows.Scan(&s.ID, &s.Title, &s.URL, &s.SiteURL, &s.Folder, &s.IconHash); err != nil {
 			return nil, err
 		}
+		if n := len(out); n > 0 && out[n-1].Folder == s.Folder {
+			s.Folder = out[n-1].Folder // one copy of a folder's path, which can be longer than all the rest, for all its feeds
+		}
 		out = append(out, s)
 	}
 	return out, rows.Err()
@@ -103,12 +106,32 @@ const (
 	URLTooLong                         // longer than feedurl.MaxLen
 	URLHostTooLong                     // a host name longer than DNS allows
 	URLPrivate                         // a literal private, loopback or otherwise blocked address
+	URLNoRoom                          // nothing is wrong with the address: the library is full (MaxFeeds)
 )
 
-// The plain-language reasons ValidateFeedURL gives (the Reader API's quickadd error, the web dialog).
+// MaxFeeds is the most feeds a library can grow to, however they are added: the web app's first request and the Reader
+// API's list hold every feed at once. A library that already has more keeps them.
+const MaxFeeds = 10_000
+
+// placeBytes is how long a feed's two addresses may be together before the feed counts as more than one, since every list
+// of the feeds holds them. Hardly any feed reaches it.
+const placeBytes = 500
+
+// FeedPlaces is how many of the MaxFeeds places a feed takes.
+func FeedPlaces(url, siteURL string) int { return 1 + (len(url)+len(siteURL))/placeBytes }
+
+// FeedRoom is how many places are free (0 or less: none).
+func FeedRoom(ctx context.Context, q Querier) (int, error) {
+	var n int
+	err := q.QueryRowContext(ctx, "SELECT ifnull(sum(1 + (octet_length(url) + octet_length(site_url)) / ?), 0) FROM feeds", placeBytes).Scan(&n)
+	return MaxFeeds - n, err
+}
+
+// The plain-language reasons of an InvalidURLError (the Reader API's quickadd error, the web dialog).
 const (
 	MsgNotWebAddress  = "that is not a web address; enter a feed or site address such as https://example.com/feed"
 	MsgPrivateAddress = "that address is on a private network (this computer or your local network), which Kipple does not fetch from unless the feed is allowed to"
+	MsgTooManyFeeds   = "Kipple keeps at most 10,000 feeds and there is no room for another; remove some first"
 )
 
 func (e *InvalidURLError) Error() string { return e.Reason }
@@ -173,6 +196,11 @@ func (d *DB) Subscribe(ctx context.Context, o SubscribeOpts) (SubscribeResult, e
 				return err
 			}
 		} else {
+			if room, err := FeedRoom(ctx, tx); err != nil {
+				return err
+			} else if FeedPlaces(norm, "") > room {
+				return &InvalidURLError{Reason: MsgTooManyFeeds, Kind: URLNoRoom}
+			}
 			folder, refused, err := subscribeFolder(ctx, tx, o.Folder)
 			if err != nil {
 				return err
@@ -822,6 +850,9 @@ func (d *DB) UnreadCounts(ctx context.Context, holdCut int64) ([]UnreadRow, erro
 		var r UnreadRow
 		if err := rows.Scan(&r.FeedID, &r.Folder, &r.Count, &r.MaxID, &r.Archive); err != nil {
 			return nil, err
+		}
+		if n := len(out); n > 0 && out[n-1].Folder == r.Folder {
+			r.Folder = out[n-1].Folder // as in Subscriptions
 		}
 		out = append(out, r)
 	}

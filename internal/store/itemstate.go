@@ -293,6 +293,37 @@ func restoreTrimmed(ctx context.Context, tx *sql.Tx, ids []int64, mode string, n
 	return inserted, nil
 }
 
+// RestoreParts splits the ids of an edit that can bring trimmed articles back (a star, a mark unread) into the
+// transactions to make it in: each ends with the id at which what comes back reaches batchText. An article counts as when
+// it went, with its title and author, which the search index takes too, and leftBehindRow for its row.
+func (d *DB) RestoreParts(ctx context.Context, ids []int64) (parts [][]int64, err error) {
+	js, err := idsJSON(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.reader.QueryContext(ctx, `SELECT COALESCE(`+articleTextSQL+` + octet_length(c.title) + octet_length(c.author) + ?2, 0)
+		FROM json_each(?1) j LEFT JOIN trimmed_content c ON c.id = j.value ORDER BY j.key`, js, leftBehindRow)
+	if err != nil {
+		return nil, fmt.Errorf("store: restore parts: %w", err)
+	}
+	defer rows.Close()
+	from, text := 0, 0
+	for i := 0; rows.Next(); i++ {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, fmt.Errorf("store: restore parts: %w", err)
+		}
+		if text += n; text >= batchText {
+			parts = append(parts, ids[from:i+1])
+			from, text = i+1, 0
+		}
+	}
+	if from < len(ids) {
+		parts = append(parts, ids[from:])
+	}
+	return parts, rows.Err()
+}
+
 // MarkScope selects what MarkAllReadBatched (the Reader API) or MarkScopeRead and MarkLongScope (the web app) touch. The
 // zero value is every item. Each side has a folder scope of its own and refuses the other's.
 type MarkScope struct {

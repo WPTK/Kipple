@@ -278,11 +278,11 @@ func itemParts(r *store.ContentRow) (itemHead, summaryJSON, itemTail) {
 		Updated:       updated,
 		Title:         r.Title,
 		Author:        r.Author,
-		Canonical:     []hrefJSON{{Href: r.URL}},
-		Alternate:     []altJSON{{Href: r.URL, Type: "text/html"}},
+		Canonical:     []hrefJSON{{Href: webAddress(r.URL)}},
+		Alternate:     []altJSON{{Href: webAddress(r.URL), Type: "text/html"}},
 	}, body, itemTail{
 		Categories: cats,
-		Origin:     originJSON{StreamID: feedID(r.FeedID), Title: title, HTMLURL: r.SiteURL},
+		Origin:     originJSON{StreamID: feedID(r.FeedID), Title: title, HTMLURL: webAddress(r.SiteURL)},
 		Enclosure:  parseEnclosures(r.Enclosures),
 	}
 }
@@ -313,9 +313,20 @@ func parseEnclosures(raw string) []enclosureJSON {
 	out := make([]enclosureJSON, 0, len(in))
 	for _, e := range in {
 		n, _ := strconv.ParseInt(e.Length, 10, 64)
-		out = append(out, enclosureJSON{Href: e.URL, URL: e.URL, Type: e.Type, Length: n})
+		if a := webAddress(e.URL); a != "" {
+			out = append(out, enclosureJSON{Href: a, URL: a, Type: e.Type, Length: n})
+		}
 	}
 	return out
+}
+
+// webAddress is s when it is an http or https address, as the fetch stores them, and "" otherwise: a restored library can
+// hold others.
+func webAddress(s string) string {
+	if a := strings.ToLower(s[:min(len(s), len("https://"))]); strings.HasPrefix(a, "http://") || a == "https://" {
+		return s
+	}
+	return ""
 }
 
 // parseItemIDs parses i= values in any accepted id form, skipping the rest
@@ -326,7 +337,7 @@ func (c *call) parseItemIDs(values []string) []int64 {
 		if id, ok := ParseItemID(v); ok {
 			ids = append(ids, id)
 		} else if strings.TrimSpace(v) != "" {
-			c.a.log.Debug("greader: skipping unparseable item id", "value", v)
+			c.a.log.Debug("greader: skipping unparseable item id", "value", logCut(v))
 		}
 	}
 	return ids

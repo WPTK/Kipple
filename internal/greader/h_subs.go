@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -61,18 +62,23 @@ func (c *call) subscriptionList() {
 	}
 	pub := strings.TrimRight(c.a.opt.Reach.PublicURL(), "/")
 	icons := c.a.db.BoolSetting(ctx, "greader.icon_urls", true) && pub != ""
-	out := make([]subscriptionJSON, 0, len(subs))
-	for _, s := range subs {
-		j := subscriptionJSON{
-			ID: feedID(s.ID), Title: s.Title, URL: s.URL, HTMLURL: s.SiteURL,
-			Categories: []categoryJSON{{ID: labelPrefix + s.Folder, Label: s.Folder}},
+	c.jsonETag(func(w io.Writer) {
+		_, _ = io.WriteString(w, `{"subscriptions":[`)
+		for i, s := range subs {
+			j := subscriptionJSON{
+				ID: feedID(s.ID), Title: s.Title, URL: webAddress(s.URL), HTMLURL: webAddress(s.SiteURL),
+				Categories: []categoryJSON{{ID: labelPrefix + s.Folder, Label: s.Folder}},
+			}
+			if icons && s.IconHash != "" {
+				j.IconURL = pub + apiPrefix + "/icon/" + strconv.FormatInt(s.ID, 10) + "-" + s.IconHash + "-" + iconMAC(c.acct.secret, s.ID, s.IconHash)
+			}
+			if i > 0 {
+				_, _ = io.WriteString(w, ",")
+			}
+			_, _ = w.Write(marshal(j))
 		}
-		if icons && s.IconHash != "" {
-			j.IconURL = pub + apiPrefix + "/icon/" + strconv.FormatInt(s.ID, 10) + "-" + s.IconHash + "-" + iconMAC(c.acct.secret, s.ID, s.IconHash)
-		}
-		out = append(out, j)
-	}
-	c.jsonETag(map[string]any{"subscriptions": out})
+		_, _ = io.WriteString(w, "]}")
+	})
 }
 
 // tagList is GET tag/list.
@@ -86,7 +92,8 @@ func (c *call) tagList() {
 	for _, n := range names {
 		tags = append(tags, map[string]string{"id": labelPrefix + n, "type": "folder"})
 	}
-	c.jsonETag(map[string]any{"tags": tags})
+	body := marshal(map[string]any{"tags": tags})
+	c.jsonETag(func(w io.Writer) { _, _ = w.Write(body) })
 }
 
 // icon serves feed icons, only while greader.icon_urls is on and only for a URL that
@@ -351,6 +358,7 @@ func (c *call) subscriptionEdit() {
 			c.serverError("subscribe", err)
 			return
 		}
+		var refused []string // the reason of each address that was not added
 		for i, s := range ss {
 			rest := subscribeTarget(s)
 			if rest == "" {
@@ -361,7 +369,8 @@ func (c *call) subscriptionEdit() {
 				title = ts[i]
 			}
 			res, err := c.a.db.Subscribe(ctx, store.SubscribeOpts{URL: rest, Folder: folder, Title: title})
-			if _, ok := errors.AsType[*store.InvalidURLError](err); ok {
+			if bad, ok := errors.AsType[*store.InvalidURLError](err); ok {
+				refused = append(refused, bad.Reason)
 				continue
 			}
 			if err != nil {
@@ -370,12 +379,15 @@ func (c *call) subscriptionEdit() {
 			}
 			if res.FolderRefused != nil {
 				c.a.log.Warn("greader: subscribe: folder label refused; the feed is not filed under it", "err", res.FolderRefused,
-					"label", folder, "feed_id", res.FeedID, "path", c.path, "ua", c.r.UserAgent())
+					"label", logCut(folder), "feed_id", res.FeedID, "path", c.path, "ua", c.r.UserAgent())
 			}
 			c.afterSubscribe(res)
 			if folder != "" {
 				c.publishFolders() // may have created the folder
 			}
+		}
+		if n := len(refused); n > 0 {
+			c.a.log.Warn("greader: subscribe: feeds not added", "feeds", n, "first_reason", refused[0], "ua", logCut(c.r.UserAgent()))
 		}
 	case "edit":
 		refs, titles := feedRefsTitled(ss, ts)
@@ -444,7 +456,7 @@ func (c *call) subscriptionImport() {
 		return
 	}
 	if err != nil {
-		c.a.log.Warn("greader: subscription/import: bad OPML", "err", err, "ua", c.r.UserAgent())
+		c.a.log.Warn("greader: subscription/import: bad OPML", "err", logCut(err.Error()), "ua", c.r.UserAgent())
 		c.text(http.StatusBadRequest, "Bad OPML")
 		return
 	}
@@ -453,9 +465,13 @@ func (c *call) subscriptionImport() {
 		c.serverError("import", err)
 		return
 	}
-	if len(res.FoldersRefused) > 0 {
+	if n := len(res.FoldersRefused); n > 0 {
+		shown := min(n, 5)
 		c.a.log.Warn("greader: subscription/import: folders not created; their feeds went into the nearest kept folder",
-			"folders", res.FoldersRefused, "more", res.FoldersRefusedMore, "ua", c.r.UserAgent())
+			"folders", res.FoldersRefused[:shown], "more", n-shown+res.FoldersRefusedMore, "ua", c.r.UserAgent())
+	}
+	if n := len(res.Skipped); n > 0 {
+		c.a.log.Warn("greader: subscription/import: feeds not imported", "feeds", n, "first_reason", res.Skipped[0].Reason, "ua", logCut(c.r.UserAgent()))
 	}
 	if res.FeedsAdded > 0 {
 		c.a.wake()
