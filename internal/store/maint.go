@@ -252,7 +252,8 @@ var syncDir = func(dir string) error {
 // snapshotFTSCheck runs the FTS5 integrity-check against a snapshot file through a
 // throwaway connection, never the live database.
 func snapshotFTSCheck(ctx context.Context, path string) error {
-	db, err := sql.Open("sqlite", "file:"+escapePath(path)+"?"+url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(DELETE)"}}.Encode())
+	db, err := sql.Open("sqlite", "file:"+escapePath(path)+"?"+url.Values{"_pragma": {
+		"busy_timeout(5000)", "journal_mode(DELETE)", "cache_size(-2000)"}}.Encode()) // the size a file names itself is never used
 	if err != nil {
 		return fmt.Errorf("store: open snapshot for integrity check: %w", err)
 	}

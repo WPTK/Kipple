@@ -57,7 +57,8 @@ choose "Restore from a backup" and pick this file. It brings back
 your account, settings, feeds and history; Kipple restarts to apply it, then
 you sign in with this backup's account.
 The public URL, allowed host names and trusted proxies are not restored: they
-describe the old server, so set them again for the new one.
+describe the old server, so set them again for the new one. The unsafe options
+of feeds are turned off: turn them on again in Edit feed where one needs them.
 
 To restore over an existing library, use the command line: stop Kipple, run
     kipple restore <this file> --yes

@@ -289,7 +289,7 @@ func TestExtractRefusesDamage(t *testing.T) {
 	_, _ = w.Write([]byte("hi"))
 	require.NoError(t, zw2.Close())
 	_, err = ExtractDB(write("other.zip", buf2.Bytes()), filepath.Join(t.TempDir(), "o4.db"))
-	require.ErrorContains(t, err, "hello.txt, which is not part of a Kipple backup")
+	require.ErrorContains(t, err, "\"hello.txt\", which is not part of a Kipple backup")
 
 	// A zip of known names without a manifest.
 	var buf2b bytes.Buffer

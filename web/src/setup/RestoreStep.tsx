@@ -315,7 +315,7 @@ export function RestoreStep({ resume, inWizard, onBack, onConfirmed }: RestoreHa
             <p className="font-semibold" role="status">
               {serverState === "uploading" ? "A backup is being uploaded from this browser." : "Checking your backup..."}
             </p>
-            <p className="text-sm text-fg2">{serverState === "uploading" ? "Wait for it to finish, or cancel it and start again." : "This can take a minute for a large backup. Keep this page open."}</p>
+            <p className="text-sm text-fg2">{serverState === "uploading" ? "Wait for it to finish, or cancel it and start again." : "This can take several minutes for a large backup. Keep this page open."}</p>
             <StepActions>
               <Button disabled={busy} onClick={() => void discard()}>
                 Cancel
@@ -344,7 +344,7 @@ export function RestoreStep({ resume, inWizard, onBack, onConfirmed }: RestoreHa
                 ) : null}
                 <PasswordField
                   label={passwordNeeded ? "New password" : hasPassword ? "Set a new password (optional)" : "Set a password (optional)"}
-                  help={passwordNeeded ? `At least ${MIN_PASSWORD_LEN} characters.` : hasPassword ? "Leave empty to keep the password in the backup." : "Leave empty to keep the account without a password."}
+                  help={passwordNeeded ? `At least ${MIN_PASSWORD_LEN} characters.` : hasPassword ? "Leave empty to keep the password in the backup. Set one if someone else made the backup: they know the old one." : "Leave empty to keep the account without a password."}
                   error={pwError}
                   inputRef={pwInput}
                   name="new-password"
@@ -356,7 +356,16 @@ export function RestoreStep({ resume, inWizard, onBack, onConfirmed }: RestoreHa
                     setPwError(null);
                   }}
                 />
-                <p className="text-sm text-fg2">Kipple restarts to restore the backup. Images and icons are downloaded again the first time you view them.</p>
+                {backup.unsafe_feeds > 0 ? (
+                  <p className="text-sm">
+                    {backup.unsafe_feeds === 1 ? "1 feed" : `${backup.unsafe_feeds.toLocaleString()} feeds`} can reach addresses on your own network or accept an invalid security certificate. For safety, the restore turns this off. Turn it on
+                    again in Edit feed, under Unsafe options, where a feed needs it.
+                  </p>
+                ) : null}
+                <p className="text-sm text-fg2">
+                  Kipple restarts to restore the backup. Images and icons are downloaded again the first time you view them.
+                  {passwordNeeded || password !== "" ? " With a new password, your sync apps need a new app password too." : ""}
+                </p>
               </div>
             ) : null}
 

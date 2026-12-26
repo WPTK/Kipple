@@ -68,6 +68,7 @@ const BACKUP = {
   feeds: 42,
   items: 1200,
   starred: 7,
+  unsafe_feeds: 0,
   username: "reader",
   password_state: "password",
   needs_new_password: false,
@@ -201,7 +202,10 @@ describe("restore in the setup wizard", () => {
     expect(screen.getByTestId("backup-summary")).toHaveTextContent("Made by Kipple 0.8.0");
     expect(screen.queryByLabelText(/^Feeds only/)).toBeNull();
     expect(screen.queryByText(/Feeds only/)).toBeNull();
-    expect(screen.getByLabelText(/Set a new password \(optional\)/)).not.toBeRequired();
+    expect(screen.queryByText(/Unsafe options/)).toBeNull();
+    const field = screen.getByLabelText(/Set a new password \(optional\)/);
+    expect(field).not.toBeRequired();
+    expect(field).toHaveAccessibleDescription(/Set one if someone else made the backup/);
     expect(sent?.name).toBe("kipple-backup.zip");
     expect(await axe(container)).toHaveNoViolations();
 
@@ -212,6 +216,16 @@ describe("restore in the setup wizard", () => {
     expect(bodyOf(confirm[0] as { init?: RequestInit })).toEqual({});
   });
 
+  it.each([
+    [1, "1 feed"],
+    [3, "3 feeds"],
+  ])("says before the restore that it turns off the unsafe options of feeds (%i)", async (unsafe_feeds, count) => {
+    server({ restore: "ready", setup: true, signedIn: false, status: ready({ unsafe_feeds }) });
+    go();
+    const words = " can reach addresses on your own network or accept an invalid security certificate. For safety, the restore turns this off. Turn it on again in Edit feed, under Unsafe options, where a feed needs it.";
+    expect(await screen.findByText(count + words)).toBeInTheDocument();
+  });
+
   it("needs a new password when the backup cannot sign in here, and sends it", async () => {
     const { calls } = server({ restore: "none", setup: true, signedIn: false, status: ready({ password_state: "none_access", needs_new_password: true, new_password_reason: "access_unavailable" }) });
     go();
@@ -219,6 +233,7 @@ describe("restore in the setup wizard", () => {
     await chooseFile(user);
     expect(await screen.findByText(/Cloudflare Access/)).toBeInTheDocument();
     expect(screen.getByLabelText("New password")).toBeRequired();
+    expect(screen.getByText(/your sync apps need a new app password too/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Restore this backup" }));
     expect(await screen.findByText("Enter a password.")).toBeInTheDocument();
     expect(calls.filter((c) => c.url.pathname === "/api/setup/restore/confirm")).toHaveLength(0);

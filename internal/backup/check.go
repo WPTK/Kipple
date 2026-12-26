@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/WPTK/kipple/internal/store"
 )
@@ -18,6 +19,7 @@ type DBInfo struct {
 	Feeds         int64 // subscriptions, archive holder excluded
 	Items         int64
 	Starred       int64
+	Unsafe        int64 // feeds with an unsafe option on
 }
 
 // NewerError refuses a backup made by a newer Kipple than this one: its
@@ -26,7 +28,7 @@ type DBInfo struct {
 type NewerError struct{ KippleVersion string }
 
 func (e *NewerError) Error() string {
-	if e.KippleVersion == "" {
+	if e.KippleVersion == "" || strings.ContainsFunc(e.KippleVersion, unicode.IsControl) { // the file's own text, on its way to a terminal
 		return "This backup was made by a newer Kipple. Update Kipple first."
 	}
 	return fmt.Sprintf("This backup was made by a newer Kipple (%s). Update Kipple first.", e.KippleVersion)
@@ -39,9 +41,11 @@ func openFile(path string) (*sql.DB, error) {
 	return openDSN(path, url.Values{"_pragma": {"busy_timeout(5000)", "journal_mode(DELETE)"}})
 }
 
+// Every connection sets its cache size (SQLite's own default, in KiB), which else comes from the header of the file
+// (PRAGMA default_cache_size).
 func openDSN(path string, q url.Values) (*sql.DB, error) {
 	u := url.URL{Path: filepath.ToSlash(path)}
-	db, err := sql.Open("sqlite", "file:"+u.EscapedPath()+"?"+q.Encode())
+	db, err := sql.Open("sqlite", "file:"+u.EscapedPath()+"?_pragma=cache_size(-2000)&"+q.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +141,7 @@ func inspect(ctx context.Context, db *sql.DB, full bool) (DBInfo, error) {
 		{"SELECT count(*) FROM feeds WHERE disabled_reason IS NOT 'archive'", &info.Feeds},
 		{"SELECT count(*) FROM items", &info.Items},
 		{"SELECT count(*) FROM items WHERE starred = 1", &info.Starred},
+		{"SELECT count(*) FROM feeds WHERE allow_private_net = 1 OR allow_insecure_tls = 1", &info.Unsafe},
 	} {
 		if err := db.QueryRowContext(ctx, c.q).Scan(c.p); err != nil {
 			return info, fmt.Errorf("read counts: %w", err)

@@ -13,6 +13,7 @@ export interface BackupSummary {
   feeds: number;
   items: number;
   starred: number;
+  unsafe_feeds: number;
   username: string;
   password_state: PasswordState;
   needs_new_password: boolean;

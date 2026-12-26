@@ -35,6 +35,8 @@ export function FeedReason({ feed }: { feed: Pick<Feed, "id" | "last_error" | "l
     <div data-testid="feed-reason" className="flex flex-col gap-0.5 rounded-xl border border-danger bg-surface px-3 py-2">
       <p className="text-sm font-semibold">{failureReason(feed)}.</p>
       {wantsLogin(feed) ? <p className="text-sm">Type it under Advanced, in Login for this feed.</p> : null}
+      {feed.last_error_class === "ssrf" ? <p className="text-sm">If it is a server in your home, tick Allow addresses on my own network under Unsafe options.</p> : null}
+      {feed.last_error_class === "tls" ? <p className="text-sm">If it is a server in your home, tick Allow an invalid security certificate under Unsafe options.</p> : null}
       <FeedFacts id={feed.id} />
     </div>
   );

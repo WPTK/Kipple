@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"strings"
 )
 
@@ -60,6 +61,32 @@ func BuildSchema(ctx context.Context, db *sql.DB, version int) error {
 	}
 	_, err = db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version))
 	return err
+}
+
+// TryUpgrade applies the migrations still missing from the database file at path, a throwaway copy, the way the
+// next start applies them, and returns the error that start would stop on.
+func TryUpgrade(ctx context.Context, path string) error {
+	ms, err := loadMigrations()
+	if err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", buildDSN(path, "writer"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	cur, err := pragmaInt(ctx, db, "user_version")
+	if err != nil {
+		return err
+	}
+	d := &DB{writer: db, log: slog.New(slog.DiscardHandler)}
+	for _, m := range ms[min(cur, len(ms)):] {
+		if err := d.applyMigration(ctx, m); err != nil {
+			return err
+		}
+	}
+	return db.Close()
 }
 
 // ReadSchema lists the schema objects of the main database of q, from

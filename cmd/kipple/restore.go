@@ -12,6 +12,7 @@ import (
 
 	"github.com/WPTK/kipple/internal/backup"
 	"github.com/WPTK/kipple/internal/lock"
+	"github.com/WPTK/kipple/internal/store"
 )
 
 type restoreOptions struct {
@@ -138,14 +139,9 @@ func restore(ctx context.Context, o restoreOptions) error {
 	defer func() { fixOwnership(out, o.DataDir, owned...) }()
 
 	live := filepath.Join(o.DataDir, "kipple.db")
-	tmp := filepath.Join(o.DataDir, "restore-tmp.db")
-	removeTmp := func() {
-		for _, s := range []string{"", "-wal", "-shm", "-journal"} {
-			_ = os.Remove(tmp + s)
-		}
-	}
-	removeTmp() // a leftover of an interrupted restore
-	defer removeTmp()
+	tmp := filepath.Join(o.DataDir, backup.CheckedFile)
+	backup.RemoveChecked(tmp) // a leftover of an interrupted restore
+	defer backup.RemoveChecked(tmp)
 
 	// "-" spools standard input into the data directory first (the distroless
 	// container's user cannot read a bind-mounted /import, and a zip needs random
@@ -185,7 +181,8 @@ func restore(ctx context.Context, o restoreOptions) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", label, err)
 		}
-		created = mf.CreatedAt + " by Kipple " + mf.KippleVersion + "; checksums verified"
+		// Quoted: it is the file's own text, and a terminal acts on control characters.
+		created = fmt.Sprintf("%q by Kipple %q; checksums verified", mf.CreatedAt, mf.KippleVersion)
 	} else {
 		if err := copyFile(o.Src, tmp); err != nil {
 			return fmt.Errorf("copy %s: %w", o.Src, err)
@@ -202,12 +199,22 @@ func restore(ctx context.Context, o restoreOptions) error {
 			created += "; its -wal was applied"
 		}
 	}
-	info, err := backup.CheckRestore(ctx, tmp)
+	info, err := backup.CheckRestore(ctx, tmp, zipped)
 	if err != nil {
 		return fmt.Errorf("%s: %w", label, err)
 	}
 	fmt.Fprintf(out, "Backup: %s\n  taken: %s\n  %d feeds, %d items, %d starred; passes the integrity checks.\n",
 		label, created, info.Feeds, info.Items, info.Starred)
+	if !zipped && info.SchemaVersion < store.LatestVersion() {
+		fmt.Fprintf(out, "  An older Kipple made it (schema %d): this version upgrades it at its next start, which was not tried here.\n", info.SchemaVersion)
+	}
+	grants, err := backup.Grants(ctx, tmp)
+	if err != nil {
+		return fmt.Errorf("%s: %w", label, err)
+	}
+	if len(grants) > 0 {
+		fmt.Fprintf(out, "  It also has:\n    - %s\n", strings.Join(grants, "\n    - "))
+	}
 	if !o.Yes {
 		return errNotConfirmed
 	}
@@ -228,22 +235,19 @@ func restore(ctx context.Context, o restoreOptions) error {
 	if backup.DiscardStaged(o.DataDir) {
 		fmt.Fprintln(out, "A restore or reset that was waiting to be applied at the next start was dropped; this restore replaces it.")
 	}
-	if err := backup.RecordRestoreGap(ctx, tmp, o.Now()); err != nil {
-		fmt.Fprintf(out, "Note: could not record the statistics gap since the backup (%v); comparisons may read those days as quiet.\n", err)
+	done, err := backup.Install(o.DataDir, tmp, func(paths ...string) { fixOwnership(io.Discard, o.DataDir, paths...) }, o.Now(), localZone())
+	if done.GapErr != nil {
+		fmt.Fprintf(out, "Note: could not record the statistics gap since the backup (%v); comparisons may read those days as quiet.\n", done.GapErr)
 	}
-	if err := backup.ForgetContentPolicy(ctx, tmp); err != nil {
-		return err
-	}
-	pre, err := backup.Swap(o.DataDir, tmp, o.Now())
 	if err != nil {
 		return err
 	}
+	pre := done.Pre
 	moved := pre != ""
 	owned = append(owned, live)
 	if moved {
 		owned = append(owned, pre)
 	}
-	backup.PrunePreRestore(backupDir, o.Now(), localZone())
 	if moved {
 		fmt.Fprintf(out, "The previous database was moved to %s\n", pre)
 	} else {

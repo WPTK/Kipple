@@ -11,8 +11,10 @@
 --     document gives itself again (a feed whose own title really is its domain gets it back then).
 -- A disabled, gone or archive feed that has fetched keeps its title: it will not fetch again, and its
 -- title may really be its domain. Runs once, gated by user_version.
+--
+-- Only the start of an address is looked at (no host is as long), and nothing recurses.
 WITH rest(id, r) AS (
-  SELECT id, substr(url_original, instr(url_original, '://') + 3) FROM feeds WHERE url_original IS NOT NULL
+  SELECT id, substr(url_original, instr(url_original, '://') + 3, 4096) FROM feeds WHERE url_original IS NOT NULL
 ), authority(id, a) AS (
   -- Up to the first '/', '?' or '#'.
   SELECT id, substr(r, 1, min(
@@ -20,15 +22,13 @@ WITH rest(id, r) AS (
     CASE WHEN instr(r, '?') > 0 THEN instr(r, '?') ELSE length(r) + 1 END,
     CASE WHEN instr(r, '#') > 0 THEN instr(r, '#') ELSE length(r) + 1 END) - 1) FROM rest
 ), hostport(id, hp) AS (
-  -- User info ends at the last '@'.
-  SELECT id, a FROM authority
-  UNION ALL
-  SELECT id, substr(hp, instr(hp, '@') + 1) FROM hostport WHERE instr(hp, '@') > 0
+  -- User info ends at the last '@': rtrim takes away everything after it (every character that is not one).
+  SELECT id, substr(a, length(rtrim(a, replace(a, '@', ''))) + 1) FROM authority
 ), earlier(id, host) AS (
   SELECT id, lower(CASE
     WHEN hp LIKE '[%' THEN substr(hp, 2, instr(hp, ']') - 2)
     WHEN instr(hp, ':') > 0 THEN substr(hp, 1, instr(hp, ':') - 1)
-    ELSE hp END) FROM hostport WHERE instr(hp, '@') = 0
+    ELSE hp END) FROM hostport
 ), placeholder(id, refetch) AS (
   SELECT f.id, f.last_success_at IS NOT NULL FROM feeds f
   WHERE f.disabled_reason IS NOT 'archive' AND f.title != ''
