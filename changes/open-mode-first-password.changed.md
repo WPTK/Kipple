@@ -1,1 +1,0 @@
-Settings: in open mode (no password), setting a web password also ends the app password and puts Address and access back to its defaults, in the browser or with `kipple password`. Proxy addresses and Cloudflare Access cannot be set in open mode.

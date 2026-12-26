@@ -1,1 +1,0 @@
-Feeds: an address that a site gives by itself, such as its home page or the place its feed moved to, is kept when it has at most 500 characters. A feed that moved to a longer one is still read there, keeps the address you have, and says so in its fetch log.
