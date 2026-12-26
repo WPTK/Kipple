@@ -1,1 +1,0 @@
-Reader: in some feeds, what follows an embedded video keeps its paragraphs, links and pictures, also in articles already stored. A Google Reader compatible app may list such an article as changed once.

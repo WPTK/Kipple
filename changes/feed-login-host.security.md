@@ -1,1 +1,0 @@
-Edit feed: a login typed with a new address is saved only for a feed on that server, and never goes from https to plain http. Moving a feed to another server, or from https to http, removes its saved login.

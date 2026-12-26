@@ -8,6 +8,48 @@ All notable changes to Kipple are documented here. The format follows
 
 Changes not yet in a release are one file each in [`changes/`](changes/); they are folded into this file when a release is cut.
 
+## [2.0.4] - 2026-12-26
+
+If your Kipple once ran without a password, or its library came from someone else's backup, make a new app password for your sync apps, and look through your feeds and Settings, Advanced, Address and access.
+
+### Added
+
+- Feeds: a message at the top of the app says when Kipple could not save what it fetched, for example because the server's disk is full.
+
+### Changed
+
+- Edit feed: a failing feed on your own network says which option it needs.
+- Feed health: of the fetch log entries kept beyond 14 days, such as a moved address, each feed keeps the newest 50.
+- Feeds: Kipple keeps at most 10,000 feeds and 1,000 folders, and a library that already has more keeps them. An import lists the feeds it had no room for, and a file with more than 10,000 feeds is refused.
+- Settings: in open mode (no password), setting a web password also ends the app password and puts Address and access back to its defaults, in the browser or with `kipple password`. Proxy addresses and Cloudflare Access cannot be set in open mode.
+- Settings: for **Days you can restore removed articles**, Kipple keeps up to 64 MB of each feed, the articles removed last. A feed with a lot of text can keep fewer days.
+- Command line: `kipple restore` lists what else a backup has before you confirm, such as feeds that may reach your own network, address and access settings, or an account without a password.
+- Restore in the setup wizard: the unsafe options of feeds are turned off, and a new password also ends the backup's app password. Turn the options on again in Edit feed where a feed needs them, and make a new app password for your sync apps.
+- Restore: the app password of a backup restored with this version ends when you first change the web password. Make a new one for your sync apps then.
+- Search: the first 512 KB of an article's text are searched.
+- Settings search: the first 12 words you type are used.
+- Feeds: an address that a site gives by itself, such as its home page or the place its feed moved to, is kept when it has at most 500 characters. A feed that moved to a longer one is still read there, keeps the address you have, and says so in its fetch log.
+- Stats: a range that holds more than 300,000 opened articles is not added up, and the screen asks for a shorter one.
+- Library: the HTML of all stored articles is cleaned again in the background after the update, and after a restore, which takes a while in a large library. Until that is done, each article is cleaned as it is opened or synced.
+
+### Fixed
+
+- Feeds: an icon is shared only among feeds of the same site. When a feed's home page leads to another site, the icon found there is used for that feed alone.
+- Command line: a `kipple restore` that was cut off while it replaced the library, by a power cut for example, is finished at the next start.
+- Restore: a library from a server whose clock was more than two weeks ahead fetches its feeds and does its nightly work on time.
+- Status page (`/_status`): **Sign out** also removes what Kipple keeps on the device for reading offline, as it does in the app, and a sign-out that fails says so.
+- Sync apps: a star or an unread mark on many removed articles at once brings all of them back. A request that breaks off on the way changes nothing.
+- Reader: in some feeds, what follows an embedded video keeps its paragraphs, links and pictures, also in articles already stored. A Google Reader compatible app may list such an article as changed once.
+
+### Security
+
+- Edit feed: a login typed with a new address is saved only for a feed on that server, and never goes from https to plain http. Moving a feed to another server, or from https to http, removes its saved login.
+- Settings: changing the web password also renews the sign-in of the browser you change it in.
+- Reader: requests for pictures name Kipple and its version, and leave out its public address.
+- Restore: the contents of a backup are checked before it replaces anything, and a backup zip from an older Kipple is first upgraded on a copy.
+- Feeds, web pages and pictures: a connection to another site has fixed limits for its time and size, and few stay open unused.
+- Sync apps: Kipple answers at most 16 requests at a time, and the others wait for their turn. What you change in the web app is saved ahead of a long line of changes from a sync app.
+
 ## [2.0.3] - 2026-12-25
 
 ### Added
@@ -1639,7 +1681,8 @@ Phase 1: fetch, store and Reader API.
 - One-file status page at `/_status` with login, feed health, refresh and live events.
 - Multi-stage Docker image and CI.
 
-[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.3...HEAD
+[Unreleased]: https://github.com/WPTK/Kipple/compare/v2.0.4...HEAD
+[2.0.4]: https://github.com/WPTK/Kipple/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/WPTK/Kipple/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/WPTK/Kipple/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/WPTK/Kipple/compare/v2.0.0...v2.0.1
