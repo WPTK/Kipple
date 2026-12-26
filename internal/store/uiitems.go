@@ -480,7 +480,7 @@ func (d *DB) GetItem(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 	var ftClass sql.NullString
 	var ftEff, ftShows int
 	var ftRow sql.NullInt64
-	all := d.FulltextAll(ctx)
+	all, clean := d.FulltextAll(ctx), d.htmlOut()
 	err = d.reader.QueryRowContext(ctx, `SELECT `+cardCols(all)+`, COALESCE(c.content_html, ''), c.enclosures_json,
 			f.id, `+feedTitleSQL("f")+`, `+siteURLSQL("f")+`,
 			i.fulltext_mode, `+WantsWebSQL("i.", all)+`, `+showsWebSQL("i.", all)+`, `+FeedTextModeSQL("f")+`, ft.item_id, ft.content_html, ft.error,
@@ -509,6 +509,7 @@ func (d *DB) GetItem(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 		if ftShows == 1 {
 			det.ContentHTML = ftHTML.String
 		}
+		det.ContentHTML = clean(det.ContentHTML)
 	case errors.Is(err, sql.ErrNoRows):
 		return d.getStub(ctx, id, now)
 	default:
@@ -536,7 +537,7 @@ func (d *DB) getStub(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 	var img, enc, origin sql.NullString
 	var read int
 	var mode sql.NullInt64
-	all := d.FulltextAll(ctx)
+	all, clean := d.FulltextAll(ctx), d.htmlOut()
 	cutShort := cutShortCall("c", "c", "f")
 	err = d.reader.QueryRowContext(ctx, `SELECT t.id, t.feed_id, `+wordsSQL("c.title")+`, `+AddressSQL("c.url")+`, `+wordsSQL("c.author")+`, substr(c.content_text, 1, 1200), `+AddressSQL("c.image_url")+`,
 			c.published_at, c.sort_at, t.read, c.word_count, c.origin_title, c.content_html, c.enclosures_json,
@@ -552,6 +553,7 @@ func (d *DB) getStub(ctx context.Context, id, now int64) (det ItemDetail, ok boo
 		return det, false, err
 	}
 	det.setSource(origin, sql.NullString{String: det.Feed.Title, Valid: true})
+	det.ContentHTML = clean(det.ContentHTML)
 	det.Read, det.Trimmed = read == 1, true
 	if mode.Valid {
 		m := int(mode.Int64)

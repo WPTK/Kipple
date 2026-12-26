@@ -464,7 +464,7 @@ repository is the ready file). `latest` is the newest stable release; `X.Y` and 
 `docker compose pull kipple && docker compose up -d kipple` (name the service). To go back across a migration, start the
 previous tag's image only after restoring the pre-migration snapshot (see below).
 
-After going back to an earlier version, let it run for a few minutes before updating again: it re-cleans stored articles in the background and logs nothing when it finds nothing to change.
+After going back to an earlier version, let it run for a few minutes (an hour with a very large library) before updating again: it re-cleans stored articles in the background, and may log nothing about it.
 
 To check the build provenance and read the software bill of materials (needs the GitHub CLI and Docker):
 

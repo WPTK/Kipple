@@ -15,8 +15,8 @@ func TestIframesToLinks(t *testing.T) {
 		{"content inside is dropped", `<iframe src="https://x.example/e">Your browser <b>lacks</b> frames</iframe><p>z</p>`,
 			`<p><a href="https://x.example/e">Embedded content from x.example</a></p><p>z</p>`},
 		{"self-closing form", `<iframe src="https://x.example/e"/><p>z</p>`, `<p><a href="https://x.example/e">Embedded content from x.example</a></p><p>z</p>`},
-		{"no source, no link", `<p>a</p><iframe></iframe><iframe srcdoc="x"></iframe><p>b</p>`, `<p>a</p><p>b</p>`},
-		{"non-http source is dropped", `<iframe src="javascript:alert(1)"></iframe><iframe src="data:text/html,x"></iframe>`, ``},
+		{"no source, no link", `<p>a</p><iframe></iframe><iframe srcdoc="x"></iframe><p>b</p>`, `<p>a</p><!----><!----><p>b</p>`},
+		{"non-http source is dropped", `<iframe src="javascript:alert(1)"></iframe><iframe src="data:text/html,x"></iframe>`, `<!----><!---->`},
 		{"youtube kept for the policy", `<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ">x</iframe>`, `<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"></iframe>`},
 		{"vimeo kept for the policy", `<iframe src="https://player.vimeo.com/video/123?dnt=1"></iframe>`, `<iframe src="https://player.vimeo.com/video/123?dnt=1" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"></iframe>`},
 		{"a lookalike host is a link", `<iframe src="https://www.youtube.com.evil.example/embed/dQw4w9WgXcQ"></iframe>`,
@@ -26,6 +26,35 @@ func TestIframesToLinks(t *testing.T) {
 	}
 	for _, c := range cases {
 		require.Equal(t, c.want, IframesToLinks(c.in), c.name)
+	}
+}
+
+// The text on the two sides of a removed iframe stays text.
+func TestTextAroundARemovedIframeStaysText(t *testing.T) {
+	for _, gone := range []string{`<iframe></iframe>`, `<iframe/>`, `<iframe src="about:blank"></iframe>`, `<iframe srcdoc="x"/>`} {
+		h, _ := Content(`<p>1 <`+gone+`b>2</p>`, "https://a.example/")
+		require.Equal(t, `<p>1 &lt;b&gt;2</p>`, h, gone)
+	}
+}
+
+// source[src] and video[poster] keep an http or https address only.
+func TestPolicyKeepsOnlyHTTPAddressesOfMedia(t *testing.T) {
+	h := FeedPolicy().Sanitize(`<video poster="javascript:1"><source src="data:x"/><source src="HTTPS://a.example/v.mp4"/></video><video poster="https://a.example/p.png"></video>`)
+	require.NotContains(t, h, "javascript:")
+	require.NotContains(t, h, "data:")
+	require.Contains(t, h, `src="HTTPS://a.example/v.mp4"`)
+	require.Contains(t, h, `poster="https://a.example/p.png"`)
+}
+
+// "<iframe ... />", as XHTML writes it: the player gets its end tag, and what follows stays the article's own markup.
+func TestSelfClosingEmbedDoesNotSwallowTheArticle(t *testing.T) {
+	h, text := Content(`<p>a</p><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"/><p>after <a href="/x">link</a></p>`+
+		`<iframe src="https://b.example/"></iframe><p>end</p>`, "https://a.example/")
+	require.Contains(t, h, `"></iframe><p>after <a href="https://a.example/x"`)
+	require.Equal(t, "a after link Embedded content from b.example end", text)
+	for tag := range TextOnly { // the others whose content is text up to their end tag
+		h, _ := Content(`<p>a</p><`+tag+`/><p>after <b>it</b></p>`, "https://a.example/")
+		require.Equal(t, `<p>a</p><p>after <b>it</b></p>`, h, tag)
 	}
 }
 

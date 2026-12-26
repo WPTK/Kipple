@@ -560,6 +560,10 @@ func resolveHTML(s string, base baseURL, room *int) string {
 				return tags.ordered(at)
 			}
 			switch {
+			case !drawn && tt == xhtml.SelfClosingTagToken && sanitize.TextOnly[t.Data]:
+				tags.end(t.DataAtom, t.Data)
+				b.WriteString("</" + t.Data + ">")
+				z.NextIsNotRawText()
 			case !drawn:
 				raw = t.Data
 			case tt == xhtml.SelfClosingTagToken:

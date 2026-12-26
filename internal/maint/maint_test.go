@@ -487,3 +487,22 @@ func TestNightlySweepsTheImageCache(t *testing.T) {
 	require.EqualValues(t, 1, j.Rows)
 	require.Zero(t, ic.Stats().Files)
 }
+
+// A cleaning pass that failed at the start is tried again with the nightly jobs.
+func TestNightlyCleansWhatTheStartCouldNot(t *testing.T) {
+	e := newEnv(t, local(23, 4, 0))
+	e.exec(`INSERT INTO items (id, feed_id, uid, published_at, sort_at, content_hash, text_hash) VALUES (7, ?1, 'u', 1, 1, 'c', 't')`, e.feed)
+	e.exec(`INSERT INTO item_content (item_id, content_html, content_text) VALUES (7, '<p class="x">hi</p>', 'hi')`)
+	e.exec(`DELETE FROM settings WHERE key = 'sys.content_policy'`)
+	// No article can be changed until the nightly jobs begin, which is after the pass of the start.
+	e.exec(`CREATE TRIGGER refuse BEFORE UPDATE ON item_content WHEN NOT EXISTS (SELECT 1 FROM settings WHERE key = 'sys.last_nightly_at')
+		BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	require.Zero(t, e.count("SELECT count(*) FROM settings WHERE key = 'sys.last_nightly_at'"))
+	e.start(Options{})
+	e.clk.Advance(11 * time.Minute)
+	require.NoError(t, e.waitJob("snapshot").Err)
+	require.Eventually(t, func() bool {
+		return e.count("SELECT count(*) FROM settings WHERE key = 'sys.content_policy'") == 1
+	}, time.Minute, 10*time.Millisecond)
+	require.Equal(t, 1, e.count("SELECT count(*) FROM item_content WHERE content_html = '<p>hi</p>'"))
+}

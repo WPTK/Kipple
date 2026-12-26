@@ -29,6 +29,9 @@ const embedTail = `([?#][^\s"'<>\\]*)?$`
 // shape of every YouTube id, and of the "videoseries" and "live_stream" players).
 var youtubeEmbed = regexp.MustCompile(`^https://(www\.)?(youtube\.com|youtube-nocookie\.com)/embed/[A-Za-z0-9_-]{11}` + embedTail)
 
+// httpAddress is what the policy keeps as an address on source[src] and video[poster].
+var httpAddress = regexp.MustCompile(`(?i)^https?://`)
+
 // embedSrc is every iframe source the policy keeps: YouTube and Vimeo players.
 var embedSrc = regexp.MustCompile("(?:" + youtubeEmbed.String() + ")|(?:" + vimeoEmbed.String() + ")")
 
@@ -42,11 +45,12 @@ func FeedPolicy() *bluemonday.Policy {
 
 		p.AllowElements("picture", "figure", "figcaption")
 		p.AllowAttrs("srcset", "sizes", "media", "type").OnElements("source", "img")
-		p.AllowAttrs("src").OnElements("source")
+		p.AllowAttrs("src").Matching(httpAddress).OnElements("source")
 		p.AllowAttrs("width", "height", "loading", "decoding").OnElements("img")
 
 		p.AllowElements("video", "audio")
-		p.AllowAttrs("src", "poster", "controls", "preload", "loop", "muted", "playsinline", "width", "height").OnElements("video")
+		p.AllowAttrs("poster").Matching(httpAddress).OnElements("video")
+		p.AllowAttrs("src", "controls", "preload", "loop", "muted", "playsinline", "width", "height").OnElements("video")
 		p.AllowAttrs("src", "controls", "preload", "loop").OnElements("audio")
 		p.AllowURLSchemes("http", "https", "mailto", "tel")
 
@@ -206,12 +210,44 @@ func IsCJK(r rune) bool {
 // PolicyVersion names the feed policy and pipeline above, and WordCount. Stored article HTML is cleaned
 // again, and its words counted again, once, when a database was last cleaned under a different version (a
 // restored backup, or this number raised after the policy or the counter changed), so old rows never keep
-// a weaker policy or an older count than new ones. 3: WordCount counts each Han and Kana character.
-const PolicyVersion = 3
+// a weaker policy or an older count than new ones. 3: WordCount counts each Han and Kana character. 4: an embed always has
+// its end tag, and what follows it is markup again.
+const PolicyVersion = 4
 
 // Resanitize cleans stored article HTML again with the current policy. HTML the pipeline already
-// produced comes back unchanged.
+// produced comes back unchanged. Its tags are limited as a feed's are (LimitTags).
 func Resanitize(stored string) string {
-	out, _ := Content(stored)
+	out, _ := Content(LimitTags(openSelfClosed(LimitTags(stored))))
 	return out
+}
+
+// maxEscapes is the most times openSelfClosed reads one text again.
+const maxEscapes = 8
+
+// openSelfClosed gives back the markup after a "<iframe ... />". Up to version 3 that tag was stored as it is and all
+// after it as text, since HTML knows no self-closing iframe: the reader showed its tags as words. Every cleaning since
+// (a restore, the first start of a release that raised the version) escaped that text once more, so it is read until a
+// tag shows.
+func openSelfClosed(stored string) string {
+	if !strings.Contains(stored, "<iframe") {
+		return stored
+	}
+	var b strings.Builder
+	b.Grow(len(stored))
+	z := newTokenizer(stored)
+	for inside := false; ; {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return b.String()
+		}
+		raw := string(z.Raw())
+		if inside && tt == html.TextToken {
+			for n := 0; n == 0 || n < maxEscapes && !strings.Contains(raw, "<") && strings.Contains(raw, "lt;"); n++ {
+				raw = html.UnescapeString(raw)
+			}
+		}
+		b.WriteString(raw)
+		name, _ := z.TagName()
+		inside = tt == html.SelfClosingTagToken && string(name) == "iframe"
+	}
 }

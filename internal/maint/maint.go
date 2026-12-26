@@ -306,6 +306,7 @@ func (m *Maint) nightly(ctx context.Context, now time.Time, loc *time.Location) 
 	began = time.Now()
 	_, err := db.WriteSnapshot(ctx, unix, now.In(loc).Weekday() == time.Sunday)
 	m.finish(Job{Name: "snapshot", Batches: 1, Err: err}, began)
+	m.cleanStored(ctx) // nothing to do, unless the pass of the start failed
 }
 
 // purge repeats one bounded batch until a batch comes back short, pausing
@@ -399,16 +400,16 @@ func (m *Maint) autoRead(ctx context.Context, now time.Time) {
 // cleanStored cleans the stored article HTML again when it was last cleaned under another sanitize
 // policy version: the first start after a restore, or after the policy changed (store.EnsureContentPolicy).
 // It runs ahead of the nightly loop and ends early when maintenance stops; it is done for the version
-// once it completes, and picks up where it left off otherwise.
+// once it completes, and starts over at the next start, or with the next nightly jobs, otherwise.
 func (m *Maint) cleanStored(ctx context.Context) {
 	began := time.Now()
 	n, err := m.o.DB.EnsureContentPolicy(ctx)
 	switch {
-	case err != nil && ctxErr(err):
+	case err != nil && ctx.Err() != nil:
 		m.log.Info("maint: cleaning stored article HTML interrupted", "rows", n)
 	case err != nil:
 		m.log.Error("maint: cleaning stored article HTML failed", "rows", n, "err", err)
-	case n > 0:
+	case n > 0 || time.Since(began) > time.Second: // one that is already done returns at once
 		m.log.Info("maint: cleaned stored article HTML", "rows", n, "duration", time.Since(began).String())
 	}
 }

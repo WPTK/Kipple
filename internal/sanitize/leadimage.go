@@ -101,7 +101,8 @@ func LeadImages(src string, n int, l *Links) []string {
 	late := func(score int) bool { return len(best) == n && effective(score) <= effective(best[n-1].score) }
 	z := newTokenizer(src)
 	for {
-		switch z.Next() {
+		tt := z.Next()
+		switch tt {
 		case html.ErrorToken:
 			urls := make([]string, len(best))
 			for i, c := range best {
@@ -110,6 +111,9 @@ func LeadImages(src string, n int, l *Links) []string {
 			return urls
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, hasAttr := z.TagName()
+			if tt == html.SelfClosingTagToken {
+				z.NextIsNotRawText() // see TextOnly
+			}
 			if string(name) != "img" || !hasAttr {
 				continue
 			}

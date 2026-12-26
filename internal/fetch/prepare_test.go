@@ -540,6 +540,25 @@ func TestAttributesThatStayAreNotWrittenAgain(t *testing.T) {
 	require.Contains(t, string(out), `<q a='`+quotes+`' b=c d e = 'f' href="/b/x"/>`)
 }
 
+// "<iframe ... />", as XHTML writes it, has nothing in it: what follows stays the article's, whatever the feed's form.
+func TestATagThatClosesItselfSwallowsNothing(t *testing.T) {
+	const rest = `&lt;p>after &lt;a href="/x">link&lt;/a>&lt;/p>&lt;img src="/a.png">`
+	for tag := range sanitize.TextOnly {
+		text := `&lt;p>before&lt;/p>&lt;` + tag + `/>` + rest
+		entry := `<entry><id>1</id><link href="https://example.com/1"/><content type="html">` + text + `</content></entry>`
+		for form, doc := range map[string]string{
+			"RSS":               rssFeed("", `<item><guid>1</guid><link>https://example.com/1</link><description>`+text+`</description></item>`),
+			"Atom":              atomFeed("", entry),
+			"Atom under a base": atomFeed(`xml:base="https://example.com/"`, entry),
+		} {
+			it := parseText(t, doc).Items[0]
+			require.Equal(t, "before after link", it.ContentText, "%s, %s", form, tag)
+			require.Contains(t, it.ContentHTML, `<p>before</p><p>after <a href="https://example.com/x"`, "%s, %s", form, tag)
+			require.Equal(t, "https://example.com/a.png", it.ImageURL, "%s, %s", form, tag)
+		}
+	}
+}
+
 func TestRawTag(t *testing.T) {
 	name, attrs := rawTag([]byte(`<a:b c="d>" e='f' g=h i  j = "k"/>`))
 	require.Equal(t, "a:b", string(name))

@@ -298,13 +298,16 @@ ORDER BY i.id ` + order
 		return batch, len(chunk), rows.Err()
 	}
 	for len(ids) > 0 {
+		clean := d.htmlOut()
 		batch, done, err := readChunk(ids[:min(len(ids), streamChunk)])
 		if err != nil {
 			return err
 		}
 		ids = ids[done:]
 		for i := range batch {
-			if err := fn(&batch[i]); err != nil {
+			r := &batch[i]
+			r.HTML, r.FulltextHTML.String = clean(r.HTML), clean(r.FulltextHTML.String)
+			if err := fn(r); err != nil {
 				return err
 			}
 		}
