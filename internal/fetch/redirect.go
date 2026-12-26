@@ -22,7 +22,7 @@ type RedirectState struct {
 
 // Redirect actions.
 const (
-	RedirectClear   = "clear"   // final == feed URL: clear redirect_to
+	RedirectClear   = "clear"   // final == feed URL, or not to be recorded: clear redirect_to
 	RedirectSet     = "set"     // record To/Kind/Count
 	RedirectMigrate = "migrate" // rewrite feeds.url to To (store checks ownership first)
 )
@@ -36,7 +36,9 @@ type RedirectDecision struct {
 }
 
 // DecideRedirect applies the redirect policy. feedURL is feeds.url, final the
-// normalized URL of the last response, hops the followed redirects in order.
+// normalized URL of the last response, hops the followed redirects in order. A target longer than feedurl.MaxGiven, and
+// than the feed's own address, is followed by each fetch and never recorded, except the feed's own address on https. The
+// answer for a permanent one has a Kind, for Fetch to note.
 func DecideRedirect(feedURL string, cur RedirectState, final string, hops []Hop) RedirectDecision {
 	k1, nf, err1 := feedurl.KeyAndNormalize(feedURL)
 	k2, fin, err2 := feedurl.KeyAndNormalize(final)
@@ -49,6 +51,12 @@ func DecideRedirect(feedURL string, cur RedirectState, final string, hops []Hop)
 		if h.Status != 301 && h.Status != 308 {
 			permanent = false
 		}
+	}
+	if len(fin) > max(feedurl.MaxGiven, len(nf)) && k1 != k2 { // equal keys: the feed's own address on https
+		if permanent {
+			return RedirectDecision{Action: RedirectClear, Kind: "permanent"}
+		}
+		return RedirectDecision{Action: RedirectClear}
 	}
 	if !permanent {
 		return RedirectDecision{Action: RedirectSet, To: fin, Kind: "temporary", Count: 0}

@@ -97,6 +97,11 @@ var ErrUserinfo = errors.New("feedurl: the URL contains a user name or password;
 // stores one and they all agree on which addresses fit.
 const MaxLen = 4096
 
+// MaxGiven is the longest address a site can give a feed by itself, in bytes: the site link of the feed document, where
+// a redirect leads, the feed a page links. Every list of the feeds holds them. A person or an app can enter a longer one,
+// up to MaxLen.
+const MaxGiven = 500
+
 // maxCleanLen is a loose bound that only spares work on huge input: percent-encoding at most triples
 // a byte, so an address longer than this after white space and a fragment are cut cannot fit. The real
 // limit is MaxLen, enforced on the normalized form.

@@ -39,6 +39,9 @@ func TestPatchFeedURLToAnotherHostDropsHTTPAuth(t *testing.T) {
 
 	patch("https://a.example/other", nil) // same host: kept
 	require.Equal(t, "u:p", auth())
+	patch("http://a.example/other", nil) // without https: dropped
+	require.Equal(t, "", auth())
+	e.exec("UPDATE feeds SET http_auth = 'u:p' WHERE id = ?", id)
 	patch("https://b.example/feed", nil) // another host: dropped
 	require.Equal(t, "", auth())
 

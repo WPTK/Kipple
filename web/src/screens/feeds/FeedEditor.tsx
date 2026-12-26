@@ -112,14 +112,16 @@ export function grantsDropped(f: Pick<Form, "privateNet" | "insecureTls">, saved
   return (f.privateNet && !saved.allow_private_net) || (f.insecureTls && !saved.allow_insecure_tls);
 }
 
-/** The confirmation after a new address, saying what the server dropped: the unsafe options (another site) or the saved login (another host). */
+/** The confirmation after a new address, saying what the server dropped: the unsafe options (another site) or the saved login (another host, or no https). */
 export function savedAddressMessage(
   before: Pick<FeedDetail, "has_http_auth">,
   held: Pick<Form, "privateNet" | "insecureTls">,
   saved: Pick<FeedDetail, "enabled" | "allow_private_net" | "allow_insecure_tls" | "has_http_auth">,
 ): string {
-  const lost = [grantsDropped(held, saved) ? "its unsafe options were turned off" : "", before.has_http_auth && !saved.has_http_auth ? "its saved login was removed" : ""].filter(Boolean);
-  return ["Feed address updated.", lost.length ? `It is on another site or host, so ${lost.join(" and ")}.` : "", fetchAfterSave(saved)].filter(Boolean).join(" ");
+  const login = before.has_http_auth && !saved.has_http_auth;
+  const lost = [grantsDropped(held, saved) ? "its unsafe options were turned off" : "", login ? "its saved login was removed" : ""].filter(Boolean);
+  const where = login ? "another site or host, or has no secure connection" : "another site";
+  return ["Feed address updated.", lost.length ? `It is on ${where}, so ${lost.join(" and ")}.` : "", fetchAfterSave(saved)].filter(Boolean).join(" ");
 }
 
 /** The preset numbers, plus the feed's own stored value when it is not one of them, in ascending order. */

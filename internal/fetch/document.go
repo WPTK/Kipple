@@ -71,6 +71,7 @@ type document struct {
 	size    int     // elements and attributes in all
 	space   string  // the root's namespace
 	own     bool    // the parser takes that for RSS's own
+	named   bool    // a prefix other than content stands for the namespace "content" somewhere
 	root    []byte  // its start tag as every part has it (outerTag)
 	channel []byte  // the last channel's
 	groups  int32   // the channels there are
@@ -205,7 +206,7 @@ func (d *document) kindOf(in kind, inName, name, space string, depth int) kind {
 		return foreign
 	}
 	if !d.native(space) {
-		if !d.atom && (depth == 1 || name == "encoded" && inName == "item" && isContent(space)) {
+		if !d.atom && (depth == 1 || name == "encoded" && inName == "item" && d.isContent(space)) {
 			return text
 		}
 		return foreign
@@ -242,9 +243,12 @@ func (d *document) kindOf(in kind, inName, name, space string, depth int) kind {
 	return text
 }
 
-func isContent(space string) bool {
+// isContent reports whether the parser takes an <encoded> of this namespace for an entry's text. A prefix nobody declared
+// is a namespace of that name. The parser goes by the prefix of a namespace it does not know, so "content" is one of an
+// extension where another prefix stands for it.
+func (d *document) isContent(space string) bool {
 	space = strings.TrimSpace(space)
-	return space == "http://purl.org/rss/1.0/modules/content/" || space == "content"
+	return space == "http://purl.org/rss/1.0/modules/content/" || space == "content" && !d.named
 }
 
 // walker reads the elements of a document with a decoder set up as the parser's, and tells where they are.
@@ -431,6 +435,7 @@ func scanXML(body []byte) (doc *document, root string, err error) {
 			for _, a := range t.Attr {
 				if declaresNamespace(a) {
 					n++
+					doc.named = doc.named || a.Name.Local != "content" && a.Name.Space != "" && strings.TrimSpace(a.Value) == "content"
 				}
 				doc.bases = doc.bases || a.Name.Local == "base" && a.Name.Space == xmlNS
 			}
@@ -706,15 +711,17 @@ func (d *document) wrap(group int32, size int, write func(out []byte) []byte) []
 // namespaces, and the xml:base that counts, the first. One longer than any address is replaced by one no more use, and
 // still too long.
 func outerTag(tag []byte, attrs []xml.Attr) []byte {
-	out := append([]byte{'<'}, rawName(tag[1:])...)
+	name, raw := rawTag(tag)
+	if len(raw) != len(attrs) {
+		attrs = nil // cannot be (prepared.tag)
+	}
+	out := append([]byte{'<'}, name...)
 	based := false
-	for _, a := range attrs {
-		name, v := "xml:base", a.Value
+	for i, a := range attrs {
+		name, v := []byte("xml:base"), a.Value
 		switch {
-		case a.Name.Space == "xmlns":
-			name = "xmlns:" + a.Name.Local
 		case declaresNamespace(a):
-			name = "xmlns"
+			name = raw[i].name // as written: where a prefix q stands for "xmlns", q:a="b" declares nothing, and xmlns:a="b" would
 		case based || a.Name.Space != xmlNS || a.Name.Local != "base":
 			continue
 		default:

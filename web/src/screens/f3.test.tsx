@@ -705,7 +705,7 @@ describe("Feed editor", () => {
     expect(grantsDropped({ privateNet: true, insecureTls: false }, { allow_private_net: false, allow_insecure_tls: false })).toBe(true);
     expect(grantsDropped({ privateNet: true, insecureTls: false }, { allow_private_net: true, allow_insecure_tls: false })).toBe(false);
     expect(savedAddressMessage({ has_http_auth: true }, { privateNet: false, insecureTls: false }, { enabled: true, allow_private_net: false, allow_insecure_tls: false, has_http_auth: false })).toBe(
-      "Feed address updated. It is on another site or host, so its saved login was removed. Kipple is fetching it now.",
+      "Feed address updated. It is on another site or host, or has no secure connection, so its saved login was removed. Kipple is fetching it now.",
     );
     expect(savedAddressMessage({ has_http_auth: false }, { privateNet: false, insecureTls: false }, { enabled: true, allow_private_net: false, allow_insecure_tls: false, has_http_auth: false })).toBe("Feed address updated. Kipple is fetching it now.");
     // A paused feed is not fetched, whatever its address.
@@ -749,7 +749,7 @@ describe("Feed editor", () => {
     await user.click(within(dlg2).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit feed" })).toBeNull());
     expect(calls.filter((c) => c.method === "PATCH").map(body).at(-1)).toEqual({ url: "https://elsewhere.example/feed" });
-    expect(toast).toHaveBeenLastCalledWith("Feed address updated. It is on another site or host, so its unsafe options were turned off. Kipple is fetching it now.");
+    expect(toast).toHaveBeenLastCalledWith("Feed address updated. It is on another site, so its unsafe options were turned off. Kipple is fetching it now.");
     toast.mockRestore();
   });
 });

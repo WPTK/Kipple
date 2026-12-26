@@ -148,6 +148,13 @@ func (s *server) routes() *http.ServeMux {
 		w.Header().Set("Location", r.URL.Query().Get("to"))
 		w.WriteHeader(max(qint(r, "code", http.StatusFound), 300))
 	})
+	// long-link: a feed whose site link is ?len bytes long (default 4000). With redirect-to?code=301&to=<a long address of
+	// /ok> it covers the addresses a site can give a feed by itself.
+	m.HandleFunc("/long-link", func(w http.ResponseWriter, r *http.Request) {
+		link := "http://" + r.Host + "/"
+		link += strings.Repeat("p", max(qint(r, "len", 4000)-len(link), 0))
+		writeFeed(w, feedType, []byte(strings.Replace(goodFeed, "https://feeds.example.test/</link>", link+"</link>", 1)))
+	})
 	m.HandleFunc("/redirect-no-location", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusFound) })
 
 	// 304 variants.

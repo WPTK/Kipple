@@ -248,7 +248,7 @@ func (d *document) prepare(part []byte, room *int) ([]byte, []heldText, error) {
 				x.start(t, e.base)
 			case len(open) > 1 && in.kind == text:
 				if top.written = in.written; !top.written {
-					p.tag(t, w, nil)
+					p.tag(t, w, "", nil)
 				}
 			default:
 				if e.kind != holder {
@@ -274,7 +274,11 @@ func (d *document) prepare(part []byte, room *int) ([]byte, []heldText, error) {
 					}
 					short, long = shortType(t.Attr)
 				}
-				p.tag(t, w, func(a xml.Attr) (string, bool) {
+				more := ""
+				if typed && slices.ContainsFunc(t.Attr, func(a xml.Attr) bool { return a.Name.Local == "type" && declaresNamespace(a) }) {
+					more = ` type="text"` // else the parser reads "xmlns:type", which stays, as the type
+				}
+				p.tag(t, w, more, func(a xml.Attr) (string, bool) {
 					switch name := strings.ToLower(a.Name.Local); {
 					case a.Name.Local == "type" && (typed || long):
 						return short, !typed
@@ -382,18 +386,19 @@ func blankLen(b []byte) int {
 	}
 }
 
-// tag writes a start tag again when it holds an xml:base or an attribute that change makes another. change says what an
-// attribute is to be, and whether it stays.
-func (p *prepared) tag(t xml.StartElement, w *walker, change func(xml.Attr) (string, bool)) {
+// tag writes a start tag again when it holds an xml:base or an attribute that change makes another, or gets one more.
+// change says what an attribute is to be, and whether it stays. It is not asked about what declares a namespace, which can
+// have any name ("xmlns:url"): the scan told the elements apart by it.
+func (p *prepared) tag(t xml.StartElement, w *walker, more string, change func(xml.Attr) (string, bool)) {
 	const same, other, gone = 0, 1, 2
-	differs := false
+	differs := more != ""
 	var few [8]uint8
 	what := append(few[:0], make([]uint8, len(t.Attr))...)
 	for i := range t.Attr {
 		a := &t.Attr[i]
 		if a.Name.Local == "base" && a.Name.Space == xmlNS {
 			what[i] = gone
-		} else if change != nil {
+		} else if change != nil && !declaresNamespace(*a) {
 			if v, ok := change(*a); !ok {
 				what[i] = gone
 			} else if v != a.Value {
@@ -411,7 +416,7 @@ func (p *prepared) tag(t xml.StartElement, w *walker, change func(xml.Attr) (str
 		attrs = nil // cannot be: both follow the decoder's rules. The element then goes without its attributes.
 	}
 	p.upTo(w.from, w.to)
-	p.out = append(append(p.out, '<'), name...)
+	p.out = append(append(append(p.out, '<'), name...), more...)
 	for i, a := range attrs {
 		switch what[i] {
 		case same: // as written: a long value would grow when it is escaped again

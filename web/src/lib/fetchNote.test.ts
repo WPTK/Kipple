@@ -30,6 +30,7 @@ describe("the notes of the fetch log, in words", () => {
       ["redirect_target_owned_by_feed 7", "The feed moved to the address of another feed you have, so its address was left as it is."],
       ["redirect_held_new_site: https://y.test/a;b is on another site; the feed's HTTP credentials or network exceptions apply only to x.test, so the move is not automatic: edit the feed URL to accept it (they are then cleared unless the edit keeps them on)", "The feed moved to another site: https://y.test/a;b. Its login or unsafe options are only for x.test, so Kipple didn't change the address. Edit the feed to accept the move."],
       ["redirect_not_recorded: the server name redirected to is longer than DNS allows", "The feed moved to an address that can't be right, so its address was left as it is."],
+      ["redirect_not_recorded: the address redirected to is longer than 500 characters", "The feed moved to an address longer than 500 characters, so its address was left as it is."],
       ["fulltext: skipped (re-key pending)", "Full text was not fetched while duplicate detection was being applied again."],
       ["fulltext: skipped (could not check existing items)", "Full text was not fetched because Kipple couldn't check the articles it has."],
       ["fulltext_picked: 20", "20 articles were queued for their full text."],

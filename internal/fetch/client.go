@@ -1,17 +1,23 @@
 package fetch
 
 import (
+	"context"
 	"crypto/tls"
+	"errors"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
 	maxBodyBytes = 10 << 20
 	maxHops      = 5
+	maxIdleConns = 32
 
 	acceptHeader = "application/rss+xml, application/atom+xml, application/feed+json, application/json;q=0.9, " +
 		"application/xml;q=0.9, text/xml;q=0.9, */*;q=0.8"
@@ -93,8 +99,6 @@ func (c *Client) transport(v variant) *http.Transport {
 	t := &http.Transport{
 		// No Proxy: feed fetches never go through an environment proxy, which
 		// would defeat the dial-time address guard.
-		DialContext:            d.DialContext,
-		TLSHandshakeTimeout:    c.opt.TLSTimeout,
 		ResponseHeaderTimeout:  c.opt.HeaderTimeout,
 		MaxResponseHeaderBytes: 64 << 10,
 		ForceAttemptHTTP2:      !v.noHTTP2,
@@ -102,17 +106,103 @@ func (c *Client) transport(v variant) *http.Transport {
 		// but never held long: the pool is small and idle ones close after 30 s. A reused
 		// connection keeps the address the dial guard already approved.
 		IdleConnTimeout:     30 * time.Second,
-		MaxIdleConns:        32,
+		MaxIdleConns:        maxIdleConns,
 		MaxIdleConnsPerHost: 2,
+		// An HTTP/2 connection keeps a buffer as large as the largest frame it was sent. This is the least the protocol allows.
+		HTTP2: &http.HTTP2Config{MaxReadFrameSize: 16 << 10},
+	}
+	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: v.insecureTLS} // #nosec G402 -- deliberate per-feed opt-in for self-signed feeds (feeds.insecure_tls)
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := d.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return promptConn{conn, writeTimeout}, nil
+	}
+	t.DialContext = dial // HTTP/1 only, for which MaxIdleConns is enough
+	// MaxIdleConns does not close HTTP/2 connections, so what is idle is closed here: after as many new connections, or
+	// after fewer when their hosts sent more than the usual 4 KiB to set them up, which is kept with each (maxHandshake).
+	var opened atomic.Int64
+	t.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, c.opt.TLSTimeout)
+		defer cancel()
+		secure, sent, err := handshake(ctx, conn, addr, t.TLSClientConfig.Clone())
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		if opened.Add(8<<10+sent) >= maxIdleConns*12<<10 {
+			opened.Store(0)
+			t.CloseIdleConnections()
+		}
+		return secureConn{secure}, nil
 	}
 	if v.noHTTP2 {
 		t.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	}
-	if v.insecureTLS {
-		t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // #nosec G402 -- deliberate per-feed opt-in for self-signed feeds (feeds.insecure_tls)
-	}
 	c.transports[v] = t
 	return t
+}
+
+// maxHandshake is the most a host may send to set up a secure connection. What it sends is kept as long as the connection.
+// A real one sends a few KiB; a certificate of 500 names fits too.
+const maxHandshake = 32 << 10
+
+var errHandshake = errors.New("the site sends far more than a secure connection takes to set up")
+
+// handshake sets up a secure connection and says how much the host sent for it.
+func handshake(ctx context.Context, conn net.Conn, addr string, cfg *tls.Config) (secure *tls.Conn, sent int64, err error) {
+	if cfg.ServerName, _, err = net.SplitHostPort(addr); err != nil {
+		return nil, 0, err
+	}
+	limited := &limitedConn{Conn: conn, left: maxHandshake}
+	secure = tls.Client(limited, cfg)
+	err = secure.HandshakeContext(ctx)
+	sent = maxHandshake - limited.left
+	limited.left = math.MaxInt64 // what follows is the answer, which has limits of its own
+	return secure, sent, err
+}
+
+// limitedConn gives no more than left bytes.
+type limitedConn struct {
+	net.Conn
+	left int64
+}
+
+func (c *limitedConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if c.left -= int64(n); c.left < 0 {
+		return 0, errHandshake
+	}
+	return n, err
+}
+
+// secureConn closes without the goodbye of TLS: that is a write, which can wait (promptConn), and a close must not.
+type secureConn struct{ *tls.Conn }
+
+func (c secureConn) Close() error { return c.NetConn().Close() }
+
+// promptConn fails a write that the server has not taken within its limit (writeTimeout), and ends the connection. The time
+// limit of a request does not end a write on an HTTP/2 connection, and HTTP2Config.WriteByteTimeout leaves out what TLS
+// writes by itself.
+type promptConn struct {
+	net.Conn
+	limit time.Duration
+}
+
+const writeTimeout = 10 * time.Second
+
+func (c promptConn) Write(p []byte) (int, error) {
+	_ = c.SetWriteDeadline(time.Now().Add(c.limit))
+	n, err := c.Conn.Write(p)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		_ = c.Close() // else the next write takes as long again
+	}
+	return n, err
 }
 
 // CloseIdle releases idle connections of every transport.
@@ -140,6 +230,10 @@ func (c *Client) httpClient(v variant, hops *[]Hop, feed *url.URL) *http.Client 
 	return &http.Client{
 		Transport: tr, // no Timeout: Fetch has one for all its requests
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			status := 0
+			if req.Response != nil { // CheckRedirect drops it
+				status = req.Response.StatusCode
+			}
 			if err := CheckRedirect(req, via); err != nil {
 				return err
 			}
@@ -147,10 +241,6 @@ func (c *Client) httpClient(v variant, hops *[]Hop, feed *url.URL) *http.Client 
 				req.Header.Del("Authorization")
 			}
 			prev := via[len(via)-1]
-			status := 0
-			if req.Response != nil {
-				status = req.Response.StatusCode
-			}
 			*hops = append(*hops, Hop{Status: status, From: prev.URL.String(), To: req.URL.String()})
 			return nil
 		},

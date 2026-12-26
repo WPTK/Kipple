@@ -356,6 +356,12 @@ func (s *Server) resolveEditedURL(ctx context.Context, id int64, p *store.FeedPa
 		}
 		if !found.IsFeed {
 			u := found.Candidates[0].URL
+			// A login typed with the address goes only where it was entered for, whatever the page links. (The store
+			// drops the feed's own when the feed leaves its host or https.)
+			if p.Cols["http_auth"] != nil && !keepsLogin(norm, u) {
+				return "invalid_url", "That address is a web page whose feed is at another address: " + u +
+					". The login is not sent there. Enter that address, with the login if the feed needs one."
+			}
 			p.URL = &u
 			// An exception the patch sets is saved only if the linked feed keeps it (linkedExceptions);
 			// one it does not set is reset by the store when the feed moves to another site.
@@ -376,6 +382,12 @@ func (s *Server) resolveEditedURL(ctx context.Context, id int64, p *store.FeedPa
 	}
 	return "several_feeds", "That address is a web page that links several feeds: " + strings.Join(urls, ", ") +
 		". Enter the address of the one you want."
+}
+
+// keepsLogin reports whether a login entered for the address from may be sent to the address to: only on the same host, and
+// never from https to plain http (the rule of a first fetch, fetch.discoverFeed).
+func keepsLogin(from, to string) bool {
+	return urlHost(from) == urlHost(to) && !fetch.Downgrade(from, to)
 }
 
 // ---- DELETE /api/feeds/{id}, archive purge ----

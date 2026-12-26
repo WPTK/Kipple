@@ -263,10 +263,10 @@ func (d *DB) PatchFeed(ctx context.Context, id int64, p FeedPatch) (PatchResult,
 				set("url", norm)
 				set("url_key", key)
 				set("host", host)
-				// Credentials are for the host they were entered for: moving the feed
-				// to another host must not send them there. A patch that sets
-				// http_auth in the same request wins.
-				if _, has := p.Cols["http_auth"]; !has && !strings.EqualFold(host, oldHost) {
+				// Credentials are for the host they were entered for, and never go
+				// from https to plain http. A patch that sets http_auth in the same
+				// request wins.
+				if _, has := p.Cols["http_auth"]; !has && (!strings.EqualFold(host, oldHost) || fetch.Downgrade(url, norm)) {
 					sets = append(sets, "http_auth = NULL")
 				}
 				if crossSite {

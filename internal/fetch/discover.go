@@ -30,7 +30,8 @@ func (s Snapshot) Discoverable() bool { return s.LastSuccessAt == 0 && !s.URLCha
 // decoded page body and res the page fetch's result.
 //
 // A link is refused, with the reason as a parse error, when the feed has HTTP credentials and the
-// link is on another host (they are for the host they were entered for), when the feed has a
+// link is on another host (they are for the host they were entered for) or moves from https to plain
+// http (the redirect rule, CheckRedirect), when the feed has a
 // network exception and the link is on another site (the redirect rule, design §4.7), and when the
 // link is a literal private address the feed may not reach. A name that resolves to a private
 // address is stopped by the dial guard when it is fetched.
@@ -38,7 +39,7 @@ func discoverFeed(res *Result, page []byte) *Result {
 	snap := res.Snap
 	var link string
 	for _, l := range FeedLinks(page, res.FinalURL) {
-		if norm, err := feedurl.Normalize(l.URL); err == nil && norm != snap.URL {
+		if norm, err := feedurl.Normalize(l.URL); err == nil && norm != snap.URL && len(norm) <= max(feedurl.MaxGiven, len(snap.URL)) {
 			link = norm
 			break
 		}
@@ -51,6 +52,9 @@ func discoverFeed(res *Result, page []byte) *Result {
 	case snap.HTTPAuth != "" && !strings.EqualFold(from, to):
 		return res.fail(ClassParse, fmt.Sprintf("not a feed: this address is a web page whose feed is %s, on another host; "+
 			"the feed's login is only sent to %s, so edit the feed address to use it (and enter the login again if it needs one)", link, from))
+	case snap.HTTPAuth != "" && Downgrade(snap.URL, link):
+		return res.fail(ClassParse, fmt.Sprintf("not a feed: this address is a web page whose feed is %s, which has no secure connection; "+
+			"the feed's login is not sent there, so edit the feed address to use it (and enter the login again if it needs one)", link))
 	case (snap.AllowPrivateNet || snap.AllowInsecureTLS) && !SameSite(from, to):
 		return res.fail(ClassParse, fmt.Sprintf("not a feed: this address is a web page whose feed is %s, on another site; "+
 			"edit the feed address to use it", link))

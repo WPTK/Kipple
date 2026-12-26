@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/WPTK/kipple/internal/fetch"
 	"github.com/WPTK/kipple/internal/imgcache"
 )
 
@@ -130,7 +131,8 @@ func (h *Handler) fetchAndFill(w http.ResponseWriter, r *http.Request, u *url.UR
 			return
 		}
 		if stale != nil && resp.StatusCode == http.StatusNotModified {
-			if err := sk.c.Revalidated(sk.key, imgcache.Freshness(resp.Header.Get("Cache-Control")), resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")); err != nil {
+			etag, lastModified := fetch.CleanValidators(resp.Header.Get("ETag"), resp.Header.Get("Last-Modified"))
+			if err := sk.c.Revalidated(sk.key, imgcache.Freshness(resp.Header.Get("Cache-Control")), etag, lastModified); err != nil {
 				h.log.Debug("imgproxy: revalidation not recorded", "err", err)
 			}
 			_ = resp.Body.Close()

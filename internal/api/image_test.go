@@ -140,6 +140,25 @@ func TestImageRouteNeedsSessionAndSignature(t *testing.T) {
 	require.Equal(t, 404, rec.Code)
 }
 
+// A request for a picture names Kipple and its version, and leaves out the public address.
+func TestPictureRequestsLeaveOutThePublicURL(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	c := h.login()
+	code, _ := patchIssue(t, h, c, `{"server.public_url":"https://reader.example.com"}`, "")
+	require.Equal(t, http.StatusOK, code)
+	ua := make(chan string, 1)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua <- r.UserAgent()
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(testPNG)
+	}))
+	t.Cleanup(up.Close)
+	path := imgproxy.Path([]byte(testSecret), imgproxy.FlagPrivateNet, up.URL+"/a.png")
+	require.Equal(t, http.StatusOK, h.do("GET", path, "", withCookie(c)).Code)
+	require.Regexp(t, `^Mozilla/5\.0 \(compatible; Kipple/[^;]+\)$`, <-ua)
+}
+
 // The proxy route beats the SPA's catch-all on the shared mux, and only three-segment
 // /img/ paths are claimed.
 func TestImageRouteClaimedBeforeSPA(t *testing.T) {

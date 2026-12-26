@@ -20,6 +20,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/WPTK/kipple/internal/feedurl"
 	"github.com/WPTK/kipple/internal/fetch"
 )
 
@@ -348,6 +349,20 @@ func TestIconLinksPastATagOfManyAttributes(t *testing.T) {
 	require.Len(t, iconLinks(page, "https://example.com/"), 1)
 	runtime.ReadMemStats(&after)
 	require.Less(t, (after.TotalAlloc-before.TotalAlloc)>>20, uint64(8), "MB allocated")
+}
+
+func TestIconLinksReadsNoLongAddress(t *testing.T) {
+	page := func(head string) []candidate {
+		return iconLinks([]byte("<html><head>"+head+"</head></html>"), "https://example.com/blog/")
+	}
+	long := func(n int) string { return strings.Repeat("a", n-1) + "/" }
+
+	require.Len(t, page(`<link rel="icon" href="`+long(feedurl.MaxLen)+`">`), 1)
+	require.Empty(t, page(`<link rel="icon" href="`+long(feedurl.MaxLen+1)+`">`))
+
+	got := page(`<base href="/` + long(feedurl.MaxLen) + `"><link rel="icon" href="i.png">`)
+	require.Len(t, got, 1)
+	require.Equal(t, "https://example.com/blog/i.png", got[0].URL, "a base that long is not used")
 }
 
 // Issue #157: a candidate is offered only if its string parses back as an

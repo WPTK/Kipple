@@ -23,10 +23,10 @@ import (
 //   - otherwise the link becomes the feed's URL (url_original keeps the page, so the same page
 //     address finds this feed again), validators are dropped, and the feed is due at once: the
 //     scheduler fetches it like any feed, under that host's own limits. The HTTP login is cleared
-//     on a change of host and the network exceptions on a change of site, as PatchFeed does (the
-//     fetch already refuses such a link; this commit does not rely on it). A permanent-redirect
-//     migration (applyRedirect, design §4.7) differs: it keeps the login on another host of the
-//     same site. The fetch_log row is outcome ok with the note
+//     on a change of host or from https to http, and the network exceptions on a change of site, as
+//     PatchFeed does (the fetch already refuses such a link; this commit does not rely on it). A
+//     permanent-redirect migration (applyRedirect, design §4.7) differs: it keeps the login on
+//     another host of the same site. The fetch_log row is outcome ok with the note
 //     "discovered: <page> -> <feed>" (kept).
 //
 // Migrated and URL are set when the feed row changed.
@@ -59,7 +59,7 @@ func (d *DB) CommitDiscovered(ctx context.Context, res *fetch.Result) (CommitInf
 		if kerr != nil || herr != nil {
 			return fmt.Errorf("store: discovered URL %q: %w", res.Discovered, errors.Join(kerr, herr))
 		}
-		hostChanged := !strings.EqualFold(curHost, host)
+		loginStays := strings.EqualFold(curHost, host) && !fetch.Downgrade(curURL, res.Discovered)
 		siteChanged := !fetch.SameSite(curHost, host)
 		if _, err := tx.ExecContext(ctx, `UPDATE feeds SET url_original = COALESCE(url_original, url),
 			url_original_key = COALESCE(url_original_key, url_key), url = ?2, url_key = ?3, host = ?4,
@@ -69,7 +69,7 @@ func (d *DB) CommitDiscovered(ctx context.Context, res *fetch.Result) (CommitInf
 			etag = NULL, last_modified = NULL, body_hash = NULL, ttl_hint_s = NULL,
 			redirect_to = NULL, redirect_kind = NULL, redirect_count = 0, redirect_ack = NULL,
 			last_fetch_at = ?7, last_status = ?8, next_fetch_at = ?7, current_delay_s = 0, updated_at = ?7
-			WHERE id = ?1`, feedID, res.Discovered, key, host, hostChanged, siteChanged, now, nullInt(res.Status)); err != nil {
+			WHERE id = ?1`, feedID, res.Discovered, key, host, !loginStays, siteChanged, now, nullInt(res.Status)); err != nil {
 			return err
 		}
 		note := fmt.Sprintf("discovered: %s -> %s", res.Snap.URL, res.Discovered)

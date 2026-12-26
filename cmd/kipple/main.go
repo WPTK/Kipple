@@ -199,6 +199,9 @@ func runServe(opts serveOptions) error {
 	logLevel := new(slog.LevelVar)
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel}))
 	slog.SetDefault(logger)
+	// SetDefault has made the standard log a part of Kipple's. It is left out at every Log detail: only Go's library writes
+	// to it, notes on single connections to other sites. (newServer gives the web server's errors a log of their own.)
+	slog.SetLogLoggerLevel(slog.LevelDebug - 1)
 
 	if err := ensureDataDir(opts.Data); err != nil {
 		return fmt.Errorf("data dir: %w", err)
@@ -564,6 +567,7 @@ func newServer(addr string, h http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
 		Handler:           h,
+		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError), // the panic of a handler, say
 		MaxHeaderBytes:    maxHeaderBytes,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second, // request only; SSE is a response stream

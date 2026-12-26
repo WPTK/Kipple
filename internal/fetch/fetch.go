@@ -174,8 +174,10 @@ func (r *Result) Schedule(now time.Time, rnd Rand) {
 	r.NextFetchAt, r.CurrentDelayS = NextOnSuccess(now, PhaseKey(r.Snap.ID, r.Snap.SlotSalt), r.Snap.IntervalS, r.TTLHintS)
 }
 
+// fail makes r a failed fetch. The message stays with the feed and in its log, so it is cut like a title (CutWords): it
+// can hold an address or a name of the publisher's choice.
 func (r *Result) fail(class, msg string) *Result {
-	r.Outcome, r.ErrClass, r.ErrMsg = OutcomeError, class, msg
+	r.Outcome, r.ErrClass, r.ErrMsg = OutcomeError, class, CutWords(msg)
 	return r
 }
 
@@ -301,6 +303,9 @@ func (c *Client) Fetch(ctx context.Context, snap Snapshot, now time.Time) *Resul
 		res.Notes = append(res.Notes, fmt.Sprintf("redirect_not_recorded: the feed's own address is longer than %d characters", feedurl.MaxLen))
 	}
 	res.Redirect = DecideRedirect(snap.URL, snap.Redirect, res.FinalURL, res.Hops)
+	if res.Redirect.Action == RedirectClear && res.Redirect.Kind != "" {
+		res.Notes = append(res.Notes, fmt.Sprintf("redirect_not_recorded: the address redirected to is longer than %d characters", feedurl.MaxGiven))
+	}
 
 	switch code := resp.StatusCode; {
 	case code == http.StatusNotModified:

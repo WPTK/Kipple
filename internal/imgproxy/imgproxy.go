@@ -122,8 +122,8 @@ type Options struct {
 	// Transport returns the SSRF-guarded transport for a flags variant
 	// (fetch.Client.Transport).
 	Transport func(allowPrivate, insecureTLS bool) http.RoundTripper
-	// UserAgent returns Kipple's own User-Agent, read per request (it names the
-	// public URL in force). Nil is a generic Kipple one.
+	// UserAgent returns Kipple's own User-Agent without the public address, read per
+	// request. Nil is a generic one.
 	UserAgent func() string
 	// BrowserUA returns the plain browser User-Agent of the hotlink retries; it
 	// never names Kipple. It is read per request so a settings change applies

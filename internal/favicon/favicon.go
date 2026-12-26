@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WPTK/kipple/internal/feedurl"
 	"github.com/WPTK/kipple/internal/fetch"
 )
 
@@ -71,26 +72,40 @@ func PageURL(siteURL, feedURL string) (string, error) {
 // Lookup finds an icon for the request's site. The error of the last attempt
 // is returned when no candidate yields a usable icon.
 func Lookup(ctx context.Context, r Request) (Icon, error) {
+	icon, _, err := lookupSite(ctx, r)
+	return icon, err
+}
+
+// lookupSite is Lookup, also reporting whether the outcome is the site's own, the
+// same for each of its feeds. It is not when redirects ended on a page of another
+// site (an "out" link, a shortener): that site's icon says nothing about the other
+// feeds of this one. It is not when the guard refused an address either: a redirect
+// may have led there.
+func lookupSite(ctx context.Context, r Request) (icon Icon, own bool, err error) {
 	if r.Transport == nil {
 		// http.Client sends through http.DefaultTransport when Transport is nil: no dial guard, and the
 		// environment's proxy. A lookup without the guarded transport is refused.
-		return Icon{}, errors.New("favicon: no transport")
+		return Icon{}, true, errors.New("favicon: no transport")
 	}
 	page, err := PageURL(r.SiteURL, r.FeedURL)
 	if err != nil {
-		return Icon{}, err
+		return Icon{}, true, err
 	}
 	hc := &http.Client{Transport: r.Transport, Timeout: requestTimeout, CheckRedirect: fetch.CheckRedirect}
 
 	var cands []candidate
 	origin := page
+	own = true // a page that fails leaves /favicon.ico, the same for each feed of the site
 	if body, final, perr := getPage(ctx, hc, r, page); perr == nil {
 		cands = iconLinks(body, final)
 		origin = final
+		from, _ := feedurl.Host(page)
+		to, _ := feedurl.Host(final)
+		own = fetch.SameSite(from, to)
 	} else if ctx.Err() != nil {
-		return Icon{}, ctx.Err()
+		return Icon{}, own, ctx.Err()
 	} else if blocked(perr) {
-		return Icon{}, perr // the icon would live on the same refused address
+		return Icon{}, false, perr // the icon would live on the same refused address
 	}
 	if fav := faviconURL(origin); fav != "" {
 		dup := false
@@ -109,14 +124,14 @@ func Lookup(ctx context.Context, r Request) (Icon, error) {
 	for _, c := range cands {
 		icon, err := getIcon(ctx, hc, r, c.URL)
 		if err == nil {
-			return icon, nil
+			return icon, own, nil
 		}
 		if ctx.Err() != nil {
-			return Icon{}, ctx.Err()
+			return Icon{}, own, ctx.Err()
 		}
 		lastErr = fmt.Errorf("%s: %w", c.URL, err)
 	}
-	return Icon{}, lastErr
+	return Icon{}, own, lastErr
 }
 
 func blocked(err error) bool {

@@ -119,6 +119,21 @@ func TestDiscoverFeedRefusals(t *testing.T) {
 	res = run(plain, "http://[::1]/feed.xml")
 	require.Equal(t, ClassSSRF, res.ErrClass)
 	require.Equal(t, "https://feeds.example.org/x", run(plain, "https://feeds.example.org/x").Discovered)
+
+	// A link longer than feedurl.MaxGiven is passed over, but one no longer than the page's own address is followed.
+	long := "https://example.com/" + strings.Repeat("a", 600)
+	require.Contains(t, run(plain, long).ErrMsg, "does not link to a feed")
+	require.Equal(t, long, run(Snapshot{ID: 1, URL: long + "/page"}, long).Discovered)
+
+	// A login entered for an https address stays on https.
+	const plainHTTP = "http://example.com/feed.xml"
+	res = run(auth, plainHTTP)
+	require.Equal(t, ClassParse, res.ErrClass)
+	require.Contains(t, res.ErrMsg, plainHTTP, "the message names the feed, so its address can be entered")
+	require.Empty(t, res.Discovered)
+	require.Equal(t, plainHTTP, run(plain, plainHTTP).Discovered, "without a login it is followed")
+	auth.URL = "http://example.com/"
+	require.Equal(t, plainHTTP, run(auth, plainHTTP).Discovered, "the login was entered for plain http")
 }
 
 func TestLooksHTML(t *testing.T) {

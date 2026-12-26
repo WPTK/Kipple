@@ -62,9 +62,11 @@ func TestCheckRedirectPolicy(t *testing.T) {
 func TestCheckRedirectStripsWhatTheLastHopSaid(t *testing.T) {
 	req := hopRequest(t, "http://bob:secret@b.example/x")
 	req.Header.Set("Referer", "http://a.example/?token=1")
+	req.Response = &http.Response{}
 	require.NoError(t, CheckRedirect(req, []*http.Request{hopRequest(t, "http://a.example/")}))
 	require.Nil(t, req.URL.User)
 	require.Empty(t, req.Header.Get("Referer"))
+	require.Nil(t, req.Response)
 }
 
 func TestCheckRedirectErrorsAreTold(t *testing.T) {

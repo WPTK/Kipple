@@ -197,7 +197,7 @@ func ParseDecoded(dec Decoded, opt ParseOptions) (*Feed, error) {
 			if site = out.SiteURL; unread {
 				site = sanitize.NoBase
 			}
-			out.SiteURL = atMost(out.SiteURL, feedurl.MaxLen) // the list of feeds holds it, and so may each article
+			out.SiteURL = atMost(out.SiteURL, feedurl.MaxGiven) // the list of feeds holds it, and so may each article
 			articles -= len(out.Description) + len(out.SiteURL)
 		}
 		if af, ok := orig.(*gatom.Feed); ok && doc.bases && !idBase {
@@ -604,6 +604,9 @@ func checkJSON(body []byte) (*document, error) {
 				}
 				if n > maxBuilt && left == 0 {
 					left = len(stack)
+					if g := len(doc.gaps) - 1; g >= 0 && doc.gaps[g].from >= int32(from) {
+						doc.gaps = doc.gaps[:g] // the end of this value, a string too long: all of it is left out
+					}
 					doc.gaps = append(doc.gaps, span{from: int32(from)})
 				}
 			default:

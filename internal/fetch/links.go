@@ -121,7 +121,7 @@ func FeedLinks(body []byte, base string) []FeedLink {
 		if b != nil {
 			ref = b.ResolveReference(ref)
 		}
-		out = append(out, FeedLink{URL: ref.String(), Title: strings.TrimSpace(attrs["title"]), Type: kind})
+		out = append(out, FeedLink{URL: ref.String(), Title: CutWords(strings.TrimSpace(attrs["title"])), Type: kind})
 	}
 	return out
 }
