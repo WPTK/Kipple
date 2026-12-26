@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Highlight } from "@/api/types";
-import { MAX_MARKS, clearMarks, compileHighlights, groupsFor, highlightRanges, segments, wrapMarks, type Group } from "./highlight";
+import { MAX_MARKS, buildRegexes, clearMarks, compileHighlights, groupsFor, highlightRanges, segments, wrapMarks, type Group } from "./highlight";
 
 const rule = (terms: string[], over: Partial<Highlight> = {}): Highlight => ({
   id: "1",
@@ -61,6 +61,11 @@ describe("matching (the engine's rules)", () => {
   it("treats a term literally: no regex, no markup", () => {
     expect(marked("1+1=2 and (a|b) and [x]", ["1+1", "(a|b)", "[x]"], { whole_word: false })).toEqual(["1+1", "(a|b)", "[x]"]);
     expect(marked("Use <b> for bold", ["<b>"])).toEqual(["<b>"]);
+  });
+
+  it("leaves out the spaces a term begins or ends with, also one its accent folds to", () => {
+    // "\u00B4" folds to a space.
+    expect(buildRegexes(["\u00B4ax", " one \u00B4 two\u00B4"], { caseSensitive: false, fold: true }).map((r) => r.source)).toEqual(["ax", "one\\s+two"]);
   });
 
   it("ignores empty and unusable terms", () => {

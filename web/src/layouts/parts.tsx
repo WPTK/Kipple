@@ -500,10 +500,14 @@ export function rowLinkProps(item: Pick<Card, "read">, className = ""): { classN
 /** A row control's name: the action, then the article it acts on, so a list of buttons or a voice command can tell rows apart. */
 const rowControlName = (action: string, item: Card): string => `${action}: ${item.title || "Untitled"}`;
 
-/** The publish time as a machine-readable <time> (ISO date) with the relative text. One place for every layout. */
+/**
+ * The publish time as a machine-readable <time> (ISO date) with the relative text. One place for every layout. A number
+ * too large for a date has no ISO form: the text stands alone then.
+ */
 export function PublishedTime({ item, className }: { item: Pick<Card, "published_at">; className?: string }) {
+  const at = new Date(item.published_at * 1000);
   return (
-    <time dateTime={new Date(item.published_at * 1000).toISOString()} className={className}>
+    <time dateTime={Number.isNaN(at.getTime()) ? undefined : at.toISOString()} className={className}>
       {relativeTime(item.published_at)}
     </time>
   );

@@ -8,7 +8,7 @@ import { DigestRow } from "./digest";
 import { headlines } from "./headlines";
 import { inbox } from "./inbox";
 import { magazine } from "./magazine";
-import { FrameProbe, OneFeed, ListImage, rowState, titleTone, useImageFailure } from "./parts";
+import { FrameProbe, OneFeed, ListImage, PublishedTime, rowState, titleTone, useImageFailure } from "./parts";
 import { results } from "./results";
 import type { RowLayout, RowMenuActions } from "./types";
 
@@ -302,5 +302,12 @@ describe("a lead picture's fit", () => {
       b.unmount();
       expect(render(<Pic src="/small-remount-b.jpg" />).container.querySelector("img")).toBeNull();
     });
+  });
+});
+
+describe("the publish time", () => {
+  it("is machine-readable, and text alone when the number is no date", () => {
+    const { container } = render([1_767_225_600, 9_007_199_254_740_991].map((published_at) => <PublishedTime key={published_at} item={{ published_at }} />));
+    expect([...container.querySelectorAll("time")].map((t) => t.getAttribute("datetime"))).toEqual(["2026-01-01T00:00:00.000Z", null]);
   });
 });
